@@ -69,15 +69,16 @@ public sealed partial class DocxEditJournal : IDisposable
     /// RULE: raised by every change to what an edit writes or to how a paragraph's places are counted, not only to the records' format.
     /// A replay makes the recorded edits again by the rules of the version that runs, while undo and redo are recorded as byte
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
-    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>). The header's layout
-    /// stays as it is, so any version's can be told.
+    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
+    /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
+    /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited.
     /// </summary>
-    private const ushort FormatVersion = 3;
+    private const ushort FormatVersion = 5;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -102,6 +103,13 @@ public sealed partial class DocxEditJournal : IDisposable
         if (format.FontName is string font) writer.Write(font);
         if (format.ChangeCase is string changeCase) writer.Write(changeCase);
         if (format.GrowSteps is int steps) { writer.Write(steps); writer.Write(format.GrowBaseHalfPoints); }
+    }
+
+    private static DocxParagraphFormatRange ReadFormatToDocumentEnd(BinaryReader reader)
+    {
+        (int offset, int endBlock, int endOffset) = (reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+        bool resets = reader.ReadBoolean();
+        return new DocxParagraphFormatRange(offset, endBlock, endOffset, ReadRunFormat(reader), resets, ToDocumentEnd: true);
     }
 
     private static DocxRunFormat ReadRunFormat(BinaryReader reader)
@@ -503,8 +511,8 @@ public sealed partial class DocxEditJournal : IDisposable
             end = _foundStart;
             if (ours && version != FormatVersion)
             {
-                // another version's edits, not decoded: only whether there are any
-                if (SkipRecord(file, salt, 0)) { State = DocxEditJournalState.ChangedOutside; return; }
+                // another version's edits, not decoded: only whether anything is there
+                if (file.Position < file.Length) { State = DocxEditJournalState.ChangedOutside; return; }
                 file.Dispose();
                 File.Delete(_journalPath);
                 return;
@@ -545,6 +553,13 @@ public sealed partial class DocxEditJournal : IDisposable
         _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
         _file.Position = end;
         Interlocked.Increment(ref _changesWritten);      // the session that wrote the records found may not have flushed them
+    }
+
+    /// <summary>The journal's header is of another <see cref="FormatVersion"/>: its edits are not made again (only the header is read).</summary>
+    internal static bool IsOfAnotherVersion(string journalPath)
+    {
+        using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return TryReadHeader(file, out ushort version, out _, out _, out _, out _) && version != FormatVersion;
     }
 
     private static bool ReadExactly(Stream file, byte[] buffer, int count)
@@ -699,7 +714,8 @@ public sealed partial class DocxEditJournal : IDisposable
                             foreach (string line in range.Lines) writer.Write(line);
                             break;
                         case DocxParagraphFormatRange format:
-                            writer.Write(format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            writer.Write(format.ToDocumentEnd ? ParagraphFormatRangeToDocumentEnd : format.ResetParagraphs ? ParagraphFormatRangeResetting : ParagraphFormatRange); writer.Write(format.Offset); writer.Write(format.EndBlock); writer.Write(format.EndOffset);
+                            if (format.ToDocumentEnd) writer.Write(format.ResetParagraphs);
                             WriteRunFormat(writer, format.Format);
                             break;
                         case DocxInsertTable insertTable:
@@ -919,6 +935,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphSetNoteText => ReadSetNoteText(reader),
                     ParagraphEditNote => ReadEditNote(reader),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
+                    ParagraphFormatRangeToDocumentEnd => ReadFormatToDocumentEnd(reader),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
                     ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader, withLists: false),

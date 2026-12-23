@@ -33,8 +33,9 @@ public static class DocxEditJournalTest
             Volatile.Write(ref stops, true);
         }
         bool failed = false;
-        try { flushing.Wait(); } catch (AggregateException) { failed = true; }
-        TestReport.Check(!failed && flushes > 0, "the journal is flushed beside edits, and up to the close, without an error");
+        // one begun just before the close may come after it: it says so (FlushToDisk) and the host takes it as a closed document
+        try { flushing.Wait(); } catch (AggregateException error) { failed = error.InnerExceptions.Any(one => one is not ObjectDisposedException); }
+        TestReport.Check(!failed && flushes > 0, "the journal is flushed beside edits, and up to the close, without an error but that it is closed");
         using (DocxWindowedDocument document = Open(path, policy))
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.BlockXml(block) == after,
                              "every edit made beside the flushes is replayed");
@@ -349,10 +350,16 @@ public static class DocxEditJournalTest
                          "one journal per document path (case-insensitive)");
     }
 
-    /// <summary>A journal of another format version for this document: told (never replayed, never deleted unsaid) until discarded; one without records goes.</summary>
+    /// <summary>A journal of another format version for this document: told (never replayed, never deleted unsaid) until discarded, however its records are laid out; one that is only a header goes.</summary>
     private static void OtherVersionsJournal(string source, string folder)
     {
-        string path = Path.Combine(folder, "other-version.docx"), journals = Path.Combine(folder, "other-version-journals");
+        int written = OtherVersionsJournal(source, folder, 1);
+        for (int version = 2; version < written; version++) OtherVersionsJournal(source, folder, version);      // up to the one before
+    }
+
+    private static int OtherVersionsJournal(string source, string folder, int version)
+    {
+        string path = Path.Combine(folder, $"other-version-{version}.docx"), journals = Path.Combine(folder, $"other-version-{version}-journals");
         File.Copy(source, path, true);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         string text;
@@ -366,9 +373,10 @@ public static class DocxEditJournalTest
         }
         string journalPath = DocxEditJournal.PathFor(journals, path);
         byte[] bytes = File.ReadAllBytes(journalPath);
-        TestReport.Check(BitConverter.ToUInt16(bytes, 8) > 1, "a journal is written with a format version after 1");
-        // the same journal as version 1 wrote it: the header's version, its CRC made again
-        bytes[8] = 1;
+        int written = BitConverter.ToUInt16(bytes, 8);
+        TestReport.Check(written > version, $"a journal is written with a format version after {version}");
+        // the same journal as that version wrote it: the header's version, its CRC made again
+        BitConverter.GetBytes((ushort)version).CopyTo(bytes, 8);
         int headerEnd = 34 + BitConverter.ToInt32(bytes, 30);
         DocxPackageCrc32 crc = DocxPackageCrc32.Start();
         crc.Append(bytes, 0, headerEnd);
@@ -377,14 +385,16 @@ public static class DocxEditJournalTest
         for (int time = 0; time < 2; time++)
             using (DocxWindowedDocument document = Open(path, policy))
                 TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && document.RunTexts(block)[0] == text && !document.HasEdits && File.Exists(journalPath),
-                                 "a version 1 journal: told as edits that cannot be made again, not replayed, still there");
+                                 $"a version {version} journal: told as edits that cannot be made again, not replayed, still there");
         TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => { }, policy) && File.Exists(journalPath), "nothing is rescued from it");
         // the file changed since too, its original kept: the edits are not made again on that either
         DateTime made = File.GetLastWriteTimeUtc(path);
         File.Copy(path, DocxEditJournal.OriginalPathFor(journalPath, made.Ticks));
         File.SetLastWriteTimeUtc(path, made.AddMinutes(1));
         bool rescued = false;
-        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => rescued = true, policy) && !rescued && File.Exists(journalPath), "nor from the kept original");
+        var indexed = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "other-version-index") };
+        TestReport.Check(!DocxWindowedDocument.RescueEdits(journals, path, _ => rescued = true, indexed) && !rescued && File.Exists(journalPath), "nor from the kept original");
+        TestReport.Check(!Directory.Exists(indexed.CacheDirectory) || Directory.GetFiles(indexed.CacheDirectory).Length == 0, "which is not read for that: no index of it is left");
         using (DocxWindowedDocument document = Open(path, policy))
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && !document.HasEdits, "and it is still told");
         using (DocxWindowedDocument document = Open(path, policy))
@@ -398,10 +408,15 @@ public static class DocxEditJournalTest
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.RunTexts(block)[0] == "new" + text, "discarded, a new journal goes on");
             document.DiscardJournal();
         }
+        // records framed otherwise than this version's
+        File.WriteAllBytes(journalPath, [.. bytes.Take(headerEnd + 4), 1, 2, 3]);
+        using (DocxWindowedDocument document = Open(path, policy))
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.ChangedOutside && File.Exists(journalPath), "another version's records laid out otherwise are told too");
         Array.Resize(ref bytes, headerEnd + 4);
         File.WriteAllBytes(journalPath, bytes);
         using (DocxWindowedDocument document = Open(path, policy))
-            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty && !File.Exists(journalPath), "a version 1 journal without edits is nothing to tell");
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty && !File.Exists(journalPath), $"a version {version} journal without edits is nothing to tell");
+        return written;
     }
 
     /// <summary>
@@ -703,8 +718,8 @@ public static class DocxEditJournalTest
                              && document.SelectionText(lastBlock + 3, 0, lastBlock + 9, 0) == "", $"{name}: out-of-range blocks clamped; an empty range gives nothing");
             TestReport.Check(document.SelectionText(0, 2, 3, 2) == "bc\ndef\nT\nU\nTB\ngh", $"{name}: a range: start and end offsets applied");
             TestReport.Check(document.SelectionText(1, 1, 1, 3) == "ef", $"{name}: inside one paragraph, across runs");
-            TestReport.Check(document.SelectionText(4, 2, 4, 3) == "LINKc" && document.SelectionText(4, 0, 4, 2) == "ab" && document.SelectionText(3, 1, 4, 2) == "hi\nab",
-                             $"{name}: hyperlink text at its place: in when from <= p < to, out at the range's end");
+            TestReport.Check(document.SelectionText(4, 2, 4, 3) == "L" && document.SelectionText(4, 0, 4, 2) == "ab" && document.SelectionText(3, 1, 4, 2) == "hi\nab",
+                             $"{name}: a hyperlink's text counts as the paragraph's own");
             TestReport.Check(document.SelectionText(3, 0, 6, 0) == "ghi\nabLINKcd\n7", $"{name}: a range ending in an empty paragraph");
             int hostBlock = -1, endLinkBlock = -1;
             for (int b = 6; b <= lastBlock; b++)
@@ -715,8 +730,8 @@ public static class DocxEditJournalTest
             }
             TestReport.Check(hostBlock > 0 && document.SelectionText(hostBlock, 0, hostBlock, 4) == "host\nBOX" && document.SelectionText(hostBlock, 0, hostBlock, 2) == "ho",
                              $"{name}: a text box's paragraph after its host's text when its anchor is in the range");
-            TestReport.Check(endLinkBlock > 0 && document.SelectionText(endLinkBlock, 0, endLinkBlock, 2) == "abEND" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 1) == "a" && document.SelectionText(endLinkBlock, 2, endLinkBlock, 2) == "",
-                             $"{name}: a hyperlink at a paragraph's end comes with a range reaching that end");
+            TestReport.Check(endLinkBlock > 0 && document.SelectionText(endLinkBlock, 0, endLinkBlock, 5) == "abEND" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 2) == "ab" && document.SelectionText(endLinkBlock, 0, endLinkBlock, 1) == "a" && document.SelectionText(endLinkBlock, 2, endLinkBlock, 2) == "",
+                             $"{name}: a hyperlink at a paragraph's end: the range's characters alone");
         }
     }
 

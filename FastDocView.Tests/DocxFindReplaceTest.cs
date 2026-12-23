@@ -108,6 +108,15 @@ public static class DocxFindReplaceTest
         TestReport.Check(whole.Length == 10_000 && steps > 1 && places.SequenceEqual(whole), $"a find that gives way after each batch finds the same places ({steps} steps)");
     }
 
+    private static int _copies;
+
+    /// <summary>The next document put in a copy's place, with a time of its own: an index is known by its file's length and time, and two test documents may share both.</summary>
+    private static void CopyWithOwnTime(string file, string copy)
+    {
+        File.Copy(file, copy, true);
+        File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(++_copies));
+    }
+
     /// <summary>
     /// A Replace All brings the index along without reading the body: after it, its undo and redo, with small edits before and between,
     /// the index is the one a fresh scan makes. Over the test data's documents, held whole and read from the file.
@@ -127,7 +136,7 @@ public static class DocxFindReplaceTest
             WordIndexMode mode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory;
             try
             {
-                File.Copy(file, copy, true);
+                CopyWithOwnTime(file, copy);
                 using DocxWindowedDocument document = DocxWindowedDocument.Open(copy, new WordIndexPolicy { ForcedMode = mode });
                 document.ScanAhead(int.MaxValue);
                 if (document.BlockCount is < 3 or > 3000) continue;
@@ -354,8 +363,8 @@ public static class DocxFindReplaceTest
     {
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
         if (!Directory.Exists(data)) { Console.WriteLine("   the text reader: no test-data folder, not compared"); return; }
-        int files = 0, read = 0, left = 0, different = 0;
-        string firstDifference = "";
+        int files = 0, read = 0, left = 0, different = 0, besideLinks = 0, lost = 0;
+        string firstDifference = "", firstLost = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
         {
             byte[] bytes;
@@ -374,6 +383,11 @@ public static class DocxFindReplaceTest
             if (xml.Contains("<!DOCTYPE")) continue;      // entities of its own: refused by both
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
             {
+                if (match.Value.Contains("hyperlink", StringComparison.Ordinal) && DocxLinkEditTest.TextBesideLinks(match.Value) is { } beside)
+                {
+                    besideLinks++;
+                    if (!DocxLinkEditTest.HoldsAll(match.Value, beside) && lost++ == 0) firstLost = $"{Path.GetFileName(file)}: {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
+                }
                 if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? text)) { left++; continue; }
                 string? expected;
                 try { expected = DocxParagraphEditor.Text(match.Value); } catch (DocxEditRefusedException) { expected = null; }
@@ -382,6 +396,7 @@ public static class DocxFindReplaceTest
                 if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{text}' for '{expected}' in {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
             }
         }
+        TestReport.Check(besideLinks > 0 && lost == 0, $"text beside links is found as before links' text was counted: {besideLinks} paragraphs, {lost} lost {firstLost}");
         TestReport.Check(read > 0 && different == 0, $"the find's reader gives the editor's text: {files} files, {read} paragraphs, {left} left to the editor's, {different} different {firstDifference}");
     }
 
@@ -690,7 +705,7 @@ public static class DocxFindReplaceTest
             var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
             try
             {
-                File.Copy(file, copy, true);
+                CopyWithOwnTime(file, copy);
                 if (Directory.Exists(journals)) Directory.Delete(journals, true);
                 string expected, query;
                 string[] before;

@@ -5,7 +5,7 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// An edit of whole paragraphs (a range running through them: format, delete) done once per paragraph shape. Such an edit
-/// depends on the paragraph's markup and on which text elements hold text, never on the text itself (no run is split at an
+/// depends on the paragraph's markup and on which text elements hold text, never on the text itself or the paragraph's ids (no run is split at an
 /// offset inside it), so the paragraph's shape - its XML with each text element's content masked - is edited, and the texts
 /// filled back in (a select-all over 50k paragraphs of a few shapes: a few edits). The edit must be such a whole-paragraph
 /// edit; it may keep every text (one marker each, in order) or drop them all.
@@ -97,10 +97,16 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
     public (string xml, int count) Apply(string paragraphXml)
     {
         if (paragraphXml.IndexOf(Marker) >= 0) return edit(paragraphXml);
+        // the start tag is not part of the shape: Word gives each paragraph a w14:paraId of its own
+        int tagStart = paragraphXml.IndexOf('<'), tagEnd = tagStart < 0 ? -1 : paragraphXml.IndexOf('>', tagStart);
+        if (tagEnd < 1 || paragraphXml[tagEnd - 1] == '/' || paragraphXml.IndexOf("xmlns", tagStart, tagEnd - tagStart, StringComparison.Ordinal) >= 0) return edit(paragraphXml);
+        int nameEnd = tagStart + 1;
+        while (nameEnd < tagEnd && !char.IsWhiteSpace(paragraphXml[nameEnd])) nameEnd++;
+        string tag = paragraphXml.Substring(0, tagEnd + 1), opening = paragraphXml.Substring(tagStart, nameEnd - tagStart) + ">";
         var texts = new List<(int start, int length)>();
-        var shape = new StringBuilder(paragraphXml.Length);
-        int copied = 0;
-        for (int from = 0; NextTextContent(paragraphXml, from, out int contentStart, out int contentLength, out int matchEnd); from = matchEnd)
+        var shape = new StringBuilder(paragraphXml.Length).Append(opening);
+        int copied = tagEnd + 1;
+        for (int from = copied; NextTextContent(paragraphXml, from, out int contentStart, out int contentLength, out int matchEnd); from = matchEnd)
         {
             shape.Append(paragraphXml, copied, contentStart - copied).Append(Marker);
             texts.Add((contentStart, contentLength));
@@ -114,9 +120,10 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
             if (_byShape.Count >= MaxShapes) _byShape.Clear();
             _byShape[key] = known;
         }
-        if (known.xml.IndexOf(Marker) < 0) return known;            // every text dropped
-        var filled = new StringBuilder(known.xml.Length + paragraphXml.Length);
-        int at = 0, text = 0;
+        if (!known.xml.StartsWith(opening, StringComparison.Ordinal)) return edit(paragraphXml);
+        if (known.xml.IndexOf(Marker) < 0) return (string.Concat(tag, known.xml.Substring(opening.Length)), known.count);            // every text dropped
+        var filled = new StringBuilder(known.xml.Length + paragraphXml.Length).Append(tag);
+        int at = opening.Length, text = 0;
         for (int marker = known.xml.IndexOf(Marker); marker >= 0; marker = known.xml.IndexOf(Marker, at))
         {
             if (text == texts.Count) return edit(paragraphXml);
