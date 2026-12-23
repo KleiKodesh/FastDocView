@@ -74,6 +74,79 @@ public static class DocxCommentMarksTest
         ("select all, delete", 0, [Replace(0, 8, 5, "")]),
     ];
 
+    /// <summary>
+    /// Where text and Enter go at a comment's edges: the changed lines as Word left them in the probe (run 51419015314), R a reference run.
+    /// Where several comments end together Word types after the first reference; ours, as LibreOffice's caret, goes after the last.
+    /// </summary>
+    private static readonly (string Name, string[] Lines)[] Expected =
+    [
+        ("type at the start of bravo", ["<alpha X>[S0][S1][S2]<bravo>[E0]R0[E1]R1[E2]R2< charlie delta>"]),
+        ("type at the end of bravo", ["<alpha >[S0][S1][S2]<bravo>[E0]R0[E1]R1[E2]R2<X>< charlie delta>"]),
+        ("type at the paragraph start echo", ["<X>[S3]<echo>[E3]R3< foxtrot golf>"]),
+        ("type at the paragraph end juliet", ["<hotel india >[S4]<juliet>[E4]R4<X>"]),
+        ("type over bravo", ["<alpha X>[S0][S1][S2][E0]R0[E1]R1[E2]R2< charlie delta>"]),
+        ("delete the text of oscar, then type", ["<X>[S6][E6]R6"]),
+        ("Enter at the start of bravo", ["<alpha >", "[S0][S1][S2]<bravo>[E0]R0[E1]R1[E2]R2< charlie delta>"]),
+        ("Enter in bravo", ["<alpha >[S0][S1][S2]<bra>", "<vo>[E0]R0[E1]R1[E2]R2< charlie delta>"]),
+        ("Enter at the end of bravo", ["<alpha >[S0][S1][S2]<bravo>[E0]R0[E1]R1[E2]R2", "< charlie delta>"]),
+        ("Enter at the end of juliet", ["<hotel india >[S4]<juliet>[E4]R4", "<X>"]),
+        ("Enter at the start of echo", ["", "[S3]<echo>[E3]R3< foxtrot golf>"]),
+        ("paste three lines at the end of juliet", ["<hotel india >[S4]<juliet>[E4]R4<one>", "<two>", "<three>"]),
+    ];
+
+    /// <summary>The runs without a look of the paragraph's text as &lt;text&gt; (empty ones left out), a run with properties as {properties}text.</summary>
+    private static string Compact(string line)
+    {
+        line = Regex.Replace(line, @"<w:r><w:rPr><w:rStyle w:val=""CommentReference""/></w:rPr>\{REF(\d+)\}</w:r>", "R$1");
+        line = Regex.Replace(line, "</?w:p>|<w:r></w:r>|<w:r/>", "");
+        return Regex.Replace(line, "<w:r>(.*?)</w:r>", "<$1>");
+    }
+
+    public static void Run()
+    {
+        TestReport.Step("Docx edits at the edges of commented text: typing, Enter, paste, undo");
+        string folder = Path.Combine(TestReport.OutputDirectory, "comments");
+        Directory.CreateDirectory(folder);
+        string made = Path.Combine(folder, "comment-edges-v1.docx");
+        WritePackage(made, Body);
+        string[] before = Short(Part(made, "word/document.xml")!);
+        foreach ((string name, string[] lines) in Expected)
+        {
+            (string _, int block, DocxParagraphEdit[] edits) = Cases.First(one => one.Name == name);
+            string path = Path.Combine(folder, "edge.docx");
+            File.Copy(made, path, true);
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+            {
+                document.ScanAhead(int.MaxValue);
+                foreach (DocxParagraphEdit edit in edits) document.ApplyParagraphEdit(block, edit);
+                document.SaveEdits();
+                File.Copy(path, Path.Combine(folder, $"edge-{Array.FindIndex(Expected, one => one.Name == name) + 1:00}.docx"), true);      // for real Word: word-comments-probe.ps1 -Part answers
+                string[] after = Short(Part(path, "word/document.xml")!);
+                string[] changed = after.Skip(block).Take(after.Length - before.Length + 1).Select(Compact).ToArray();
+                TestReport.Check(changed.SequenceEqual(lines), $"{name}: {string.Join(" / ", changed)}" + (changed.SequenceEqual(lines) ? "" : $" (expected {string.Join(" / ", lines)})"));
+                foreach (DocxParagraphEdit _ in edits) document.Undo();
+                document.SaveEdits();
+                TestReport.Check(Short(Part(path, "word/document.xml")!).SequenceEqual(before), $"{name}: undone, the body as it was");
+            }
+        }
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Bold("one") + End(1) + Run(" two")), 0, 3, "X")), "<{b}X>[S1][E1]R1< two>", "typed over a bold commented word at the paragraph's start: still bold");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one ") + Start(1) + Bold("two") + End(1)), 7, 0, "X")), "<one >[S1]<{b}two>[E1]R1<{b}X>", "typed after a bold commented word: bold");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Run("one") + Reference(1)), 3, 0, "X")), "<one>R1<X>", "a comment without a range: typed after it");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Reference(1) + Run("one")), 0, 0, "X")), "<X>R1<one>", "the same at the paragraph's start: before it");
+        string typed = P(Start(1) + Run("one") + End(1));
+        foreach (string letter in new[] { "a", "b", "c" }) typed = DocxParagraphEditor.ReplaceText(typed, DocxParagraphEditor.Text(typed).Length, 0, letter);
+        Same(Shown(typed), "[S1]<one>[E1]R1<abc>", "letter after letter: one run");
+        Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Run("one") + End(1) + "<w:bookmarkStart w:id=\"7\" w:name=\"b\"/>" + Run(" two")), 3, 0, "X")), "[S1]<one>[E1]R1<X><w:bookmarkStart w:id=\"7\" w:name=\"b\"/>< two>", "a bookmark after the comment: right after the comment");
+    }
+
+    private static string P(string content) => $"<w:p {W}>{content}</w:p>";
+    private static string Bold(string text) => $"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+    private static string Reference(int id) => End(id).Substring(End(id).IndexOf("<w:r>", StringComparison.Ordinal));
+    private static void Same(string actual, string expected, string what) => TestReport.Check(actual == expected, $"{what}: {actual}" + (actual == expected ? "" : $" (expected {expected})"));
+
+    private static string Shown(string paragraph) =>
+        Compact(Short("<w:body>" + paragraph.Replace(" " + W, "").Replace("<w:rPr><w:b/></w:rPr>", "{b}") + "<w:sectPr")[0]);
+
     /// <summary>Every edit made on the document (a Word-saved one when <paramref name="source"/> is given), printed as the probe prints Word's.</summary>
     public static void Show(string? source)
     {

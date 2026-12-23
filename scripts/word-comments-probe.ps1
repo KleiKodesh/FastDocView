@@ -3,8 +3,10 @@
 #                  range, in a table cell): every part that holds them, whole, and the styles they use
 #   -Part edits  : each edit made by Word on that file: the body's marks and the comments left
 #   -Part broken : files with marks taken away or moved: does Word open them, which comments does it show, what does it write back
-#   -Part all    : the three. Files go to probe-out (the run's artifact).
-param([ValidateSet('source', 'edits', 'broken', 'all')][string]$Part = 'all')
+#   -Part answers: answers to answers and answers without their root, as LibreOffice links them: does Word read, keep and delete them so;
+#                  then the harness's own files (--comment-edit, workflow input harness) opened in Word
+#   -Part all    : the first three. Files go to probe-out (the run's artifact).
+param([ValidateSet('source', 'edits', 'broken', 'answers', 'all')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
@@ -185,7 +187,8 @@ if ($Part -in 'edits', 'all') {
   } finally { $word.Quit(0) }
 }
 
-if ($Part -in 'broken', 'all') {
+if ($Part -in 'broken', 'answers', 'all') {
+  $then = @{}
   $changes = [ordered]@{
     'no range end'                      = @{ 'word/document.xml' = { $args[0] -replace '<w:commentRangeEnd w:id="0"/>', '' } }
     'no range start'                    = @{ 'word/document.xml' = { $args[0] -replace '<w:commentRangeStart w:id="0"/>', '' } }
@@ -200,6 +203,18 @@ if ($Part -in 'broken', 'all') {
     'extended names a comment gone'     = @{ 'word/comments.xml' = { $args[0] -replace '(?s)<w:comment [^>]*w:id="1".*?</w:comment>', '' }; 'word/document.xml' = { $args[0] -replace '<w:comment(RangeStart|RangeEnd|Reference) w:id="1"/>', '' } }
     'a comment without date, initials'  = @{ 'word/comments.xml' = { $args[0] -replace '(<w:comment [^>]*?) w:date="[^"]*"', '$1' -replace '(<w:comment [^>]*?) w:initials="[^"]*"', '$1' } }
     'comments.xml in reversed order'    = @{ 'word/comments.xml' = { $x = $args[0]; $m = @([regex]::Matches($x, '(?s)<w:comment .*?</w:comment>') | ForEach-Object Value); $first = $x.IndexOf($m[0]); $lastEnd = $x.IndexOf('</w:comments>'); [array]::Reverse($m); $x.Substring(0, $first) + ($m -join '') + $x.Substring($lastEnd) } }
+  }
+  if ($Part -eq 'answers') {
+    # the source's first comment has two answers: the second one made an answer to the first answer
+    $toAnswer = @{ 'word/commentsExtended.xml' = { $ids = @([regex]::Matches($args[0], 'w15:commentEx w15:paraId="(\w+)"') | ForEach-Object { $_.Groups[1].Value }); $args[0] -replace "(w15:paraId=`"$($ids[2])`" w15:paraIdParent=`")\w+", ('${1}' + $ids[1]) } }
+    $noRoot = @{ 'word/commentsExtended.xml' = { $args[0] -replace ' w15:paraIdParent="\w+"', '' }; 'word/comments.xml' = { $args[0] -replace '(?s)<w:comment [^>]*w:id="0".*?</w:comment>', '' }; 'word/document.xml' = { $args[0] -replace '<w:comment(RangeStart|RangeEnd|Reference) w:id="0"/>', '' } }
+    $changes = [ordered]@{}
+    $changes['an answer to an answer'] = $toAnswer
+    $changes['an answer to an answer, its thread resolved'] = $toAnswer;         $then['an answer to an answer, its thread resolved'] = { $doc.Comments.Item(1).Done = $true }
+    $changes['an answer to an answer, one more answer'] = $toAnswer;             $then['an answer to an answer, one more answer'] = { $c = $doc.Comments.Item(3); $null = $c.Replies.Add($c.Scope, 'answer three') }
+    $changes['an answer to an answer, the first answer deleted'] = $toAnswer;    $then['an answer to an answer, the first answer deleted'] = { $doc.Comments.Item(2).Delete() }
+    $changes['an answer to an answer, the first answer deleted with its answers'] = $toAnswer; $then['an answer to an answer, the first answer deleted with its answers'] = { $doc.Comments.Item(2).DeleteRecursively() }
+    $changes['answers whose root is gone, no parent named'] = $noRoot
   }
   $word = New-Word
   try {
@@ -224,9 +239,25 @@ if ($Part -in 'broken', 'all') {
       try {
         $doc = $word.Documents.Open($file, $false, $false, $false)
         $again = Join-Path $out ('broken-{0:00}-word.docx' -f $n)
-        try { Show-Comments $doc; $doc.SaveAs2($again, 12) } finally { $doc.Close(0) }
+        try { Show-Comments $doc; if ($then[$name]) { '   then:'; try { . $then[$name]; Show-Comments $doc } catch { "   FAILED: $($_.Exception.Message)" } }; $doc.SaveAs2($again, 12) } finally { $doc.Close(0) }
         ((Short-Body (Read-Part $again 'word/document.xml')) -split "`n")[0]
         foreach ($p in 'comments', 'commentsExtended') { "  -- $p"; [string](Read-Part $again "word/$p.xml") -replace '(?s)^.*?<(w:comments|w15:commentsEx)( [^>]*)?>', '' }
+      } catch { "   WORD REFUSES IT: $($_.Exception.Message)" }
+    }
+  } finally { $word.Quit(0) }
+}
+
+if ($Part -eq 'answers') {
+  $made = @(Get-ChildItem -Path $PWD -Recurse -Filter 'edge-*.docx' | Sort-Object Name)
+  "===== OURS: $($made.Count) files of the harness"
+  $word = New-Word
+  try {
+    foreach ($file in $made) {
+      "===== $($file.Name)"
+      ((Short-Body (Read-Part $file.FullName 'word/document.xml')) -split "`n" | Where-Object { $_ -match 'X|one<|two<' }) -join "`n"
+      try {
+        $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
+        try { Show-Comments $doc } finally { $doc.Close(0) }
       } catch { "   WORD REFUSES IT: $($_.Exception.Message)" }
     }
   } finally { $word.Quit(0) }

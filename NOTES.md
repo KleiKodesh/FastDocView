@@ -6415,3 +6415,23 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
   `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
+
+## Text typed at the edges of commented text (2026-12-23)
+
+A comment in the body is `w:commentRangeStart`, its text, `w:commentRangeEnd` and a run with `w:commentReference`. None has a length, so one offset of the text is before, between and after them.
+Before, text typed at the end of commented text went into the comment, and Enter there took the reference to the new line, the text typed next inside its run (small, the reference's style).
+Now `DocxCommentMarks` says the place, for typing, paste, Enter (`DocxParagraphEditor.ReplaceTextKeepingRuns`, `Split`). Word measured (scripts/word-comments-probe.ps1, run 51419015314); LibreOffice read on 2026-12-23.
+
+| | Word | LibreOffice | Ours |
+|---|---|---|---|
+| Typed at the end | after the reference, not commented | the mark does not grow (`ndtxt.cxx` SwTextNode::Update) | after the reference |
+| Typed at the start, the paragraph's too | before the comment | the same | before it |
+| Several comments end there | after the first reference | leaving a comment, the caret goes past all that follow (`AnnotationWin.cxx` MoveCaret, CountFollowing) | after the last |
+| Comment with no text left | before it | the mark is an anchor, the caret on either side | before it |
+| Enter at the end / at the start | marks stay on the old line / go along with the text | - (not compared) | as Word |
+| A reference without a range | - (not probed) | a character: the caret on either side | after it; at the paragraph's start before it |
+
+- The text has the look of the text beside it, never the reference's.
+- Inside a link the place is as before. A replacement of Replace All stays in the comment (`ReplaceEach` puts it in the first character's run).
+- What an edit writes changes: `DocxEditJournal.FormatVersion` has to rise with this.
+- Checks: `--comment-edit` (each edit saved, compared with Word's lines, undone); `--comment-marks` prints 36 edits as the probe prints Word's.

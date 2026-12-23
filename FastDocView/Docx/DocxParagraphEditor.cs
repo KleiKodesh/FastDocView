@@ -308,6 +308,8 @@ public static class DocxParagraphEditor
         }
         if (text.Length == 0) return xml;
         if (linkRun >= 0) return DocxRunEditor.Apply(xml, new DocxRunInsertText(linkRun, 0, text));
+        if (DocxCommentMarks.WithRunToTypeIn(xml, offset) is (string withRun, int besideComment))
+            return DocxRunEditor.Apply(withRun, new DocxRunInsertText(besideComment, 0, text));
         (int runIndex, int within) = RunAt(xml, offset);
         List<(int start, int end, string text)> now = DocxLinks.MayHold(xml) ? DocxRunEditor.Runs(xml) : [];
         if (now.Count > 0 && DocxLinks.OutsideAt(DocxLinks.Of(xml, now), runIndex, offset, typedOver || length > 0) is >= 0 and var beside)
@@ -321,7 +323,7 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
-    /// Text typed where run <paramref name="runIndex"/> is a note's reference mark (no length: the place before it, at the
+    /// Text typed where run <paramref name="runIndex"/> is a note's or a comment's reference mark (no length: the place before it, at the
     /// paragraph's start) is ordinary text, as in Word - never typed into the mark's run (its reference style, superscript).
     /// It goes into a new run just before the mark, with the mark run's formatting less its character style and vertical
     /// alignment; <paramref name="runIndex"/> then names that new run.
@@ -331,10 +333,20 @@ public static class DocxParagraphEditor
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
         if (runIndex >= runs.Count || runs[runIndex].text.Length > 0) return xml;
         (int start, int end, string _) = runs[runIndex];
-        if (!DocxNoteEditor.ReferenceRuns(xml, runs).Any(r => r.length == 0 && r.start == start)) return xml;
+        if (!DocxNoteEditor.ReferenceRuns(xml, runs).Any(r => r.length == 0 && r.start == start) && !DocxCommentMarks.HoldsReference(xml, start, end)) return xml;
         string prefix = ParagraphTags(xml)[0].Prefix;
         string? properties = RunPropertiesOf(xml.Substring(start, end - start));
         return xml.Insert(start, RunWithProperties(prefix, WithoutReferenceLook(properties, prefix)));
+    }
+
+    /// <summary>The run properties of text put beside the run [start, end): not those of the link it is in, nor of the note's mark it holds.</summary>
+    internal static string? LookBeside(string xml, int start, int end, string prefix)
+    {
+        string? look = RunPropertiesOf(xml.Substring(start, end - start));
+        if (look is null) return null;
+        if (DocxCommentMarks.HoldsReference(xml, start, end) || xml.IndexOf("noteReference", start, end - start, StringComparison.Ordinal) >= 0) look = WithoutReferenceLook(look, prefix);
+        List<DocxEditXmlTag> tags = ParagraphTags(xml);
+        return DocxEditXmlTags.ChildrenOf(tags, 0).Any(child => tags[child].Start == start) ? look : DocxLinks.PropertiesOutside(look);
     }
 
     /// <summary>A note mark's run properties without what makes it a mark (its character style, its vertical alignment); null when nothing is left.</summary>
@@ -352,6 +364,7 @@ public static class DocxParagraphEditor
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
         int boundaryRun;                    // the first run of the second half
+        bool besideComment = false;         // the boundary is a run made for it, not to stay
         if (runTexts.Count == 0)
         {
             if (runIndex != 0 || offset != 0) throw new DocxPlaceOutsideParagraphException(nameof(runIndex), "The paragraph has no runs: only its start splits it.");
@@ -368,6 +381,12 @@ public static class DocxParagraphEditor
             {
                 xml = DocxRunEditor.Apply(xml, new DocxRunSplit(runIndex, offset));
                 boundaryRun = runIndex + 1;
+            }
+            // at a comment's edge its marks stay with its text
+            if ((offset == 0 || offset == length) && DocxCommentMarks.PlaceAt(xml, runTexts.Take(runIndex).Sum(text => text.Length) + offset) is >= 0 and var place)
+            {
+                (xml, boundaryRun) = DocxCommentMarks.WithNewRun(xml, place);
+                besideComment = true;
             }
         }
 
@@ -400,17 +419,24 @@ public static class DocxParagraphEditor
             int close = DocxEditXmlTags.CloseOf(tags, runs[run]);
             string? look = RunPropertiesOf(xml.Substring(tags[runs[run]].Start, tags[close].End - tags[runs[run]].Start));
             if (look is null) return null;
-            if (Enumerable.Range(runs[run], close - runs[run]).Any(i => tags[i].LocalName is "footnoteReference" or "endnoteReference")) look = WithoutReferenceLook(look, prefix);
+            if (Enumerable.Range(runs[run], close - runs[run]).Any(i => tags[i].LocalName is "footnoteReference" or "endnoteReference" or "commentReference")) look = WithoutReferenceLook(look, prefix);
             return DocxEditXmlTags.ChildrenOf(tags, 0).Contains(runs[run]) ? look : DocxLinks.PropertiesOutside(look);
         }
-        string? before = LookOf(boundaryRun - 1), after = LookOf(boundaryRun);
+        string? before = LookOf(besideComment ? boundaryRun : boundaryRun - 1), after = LookOf(boundaryRun);
+        bool hasRunAfter = boundaryRun < runs.Count;
+        if (besideComment)
+        {
+            int made = runs[boundaryRun];
+            secondContent = secondContent.Substring(tags[DocxEditXmlTags.CloseOf(tags, made)].End - tags[made].Start);
+            hasRunAfter = boundaryRun + 1 < runs.Count;
+        }
         // An empty line's look is its mark's when no run says another.
         if (runTexts.All(text => text.Length == 0) && before is null && after is null) before = after = DocxParagraphMark.LookOf(properties);
         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
         // a half without a run gets an empty one with the look of the run beside it
         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
+        if (!hasRunAfter) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
@@ -670,5 +696,5 @@ public static class DocxParagraphEditor
         return null;
     }
 
-    private static string RunWithProperties(string prefix, string? runProperties) => $"<{prefix}r>{runProperties}</{prefix}r>";
+    internal static string RunWithProperties(string prefix, string? runProperties) => $"<{prefix}r>{runProperties}</{prefix}r>";
 }

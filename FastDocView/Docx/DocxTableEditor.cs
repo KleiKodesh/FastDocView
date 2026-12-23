@@ -279,7 +279,10 @@ internal static partial class DocxTableEditor
                 bool isRun = tags[child].LocalName == "r";
                 if (tags[child].LocalName != "pPr" && (!isRun || hasRun)) continue;
                 hasRun |= isRun;
-                kept.Append(empty, tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                int start = tags[child].Start, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
+                // a note's or a comment's mark is not repeated: only the look beside it
+                if (isRun && !DocxParagraphEditor.IsEmptyRun(empty.Substring(start, end - start))) kept.Append(DocxParagraphEditor.RunWithProperties(prefix, DocxParagraphEditor.LookBeside(empty, start, end, prefix)));
+                else kept.Append(empty, start, end - start);
             }
             empty = kept.Append("</").Append(tags[0].Name).Append('>').ToString();
             foreach (string property in new[] { "sectPr", "cnfStyle", "pPrChange" }) empty = DocxParagraphPropertyXml.SetChild(empty, property, null);
