@@ -57,6 +57,7 @@ try {
     return [
       `<p>x<a href="#x" id="i1" name="i2" title="t" data-other="1">ab<span id="i3" style="color:red">cd${mark}${cut}ef</span>${mark.replace('n1', 'n2')} gh</a>y</p>`,
       `<p>x<sup class="note-reference" data-note-kind="footnote" id="n1">1${cut}2</sup>y</p>`,
+      `<p>x<span data-field="PAGE">1${cut}2</span>y</p>`,
       `<p>x<a href="#x">${cut}ab</a></p>`, `<p>x<a href="#x">ab${cut}</a>y</p>`,
     ].map(html => {
       const holder = document.createElement('div'), before = document.createElement('div')

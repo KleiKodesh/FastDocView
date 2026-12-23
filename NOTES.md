@@ -6276,7 +6276,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 | Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
 | Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the same. With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
 | Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
-| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Not yet: over several paragraphs, a link whose whole text ends the selection goes; in LibreOffice the text is in it |
 | All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
 | Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
 | Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
@@ -6307,6 +6307,10 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
   inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
   Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- The look of text typed over a selection, in real LibreOffice (24.2, `.uno:InsertText`, which is SwWrtShell::Insert as for a key; 27 selections, one paragraph and more):
+  the look of the letter before the selection, and with it every attribute whose whole text was selected and that ends where the selection does (plain, then a
+  bold word selected to its end: bold; half of it selected: plain). Links go by the same rule. From a paragraph's start with a part of the last run: that run's.
+  Ours takes the letter before, always. Not yet: the second half of the rule.
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
@@ -6353,12 +6357,15 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
 - A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
   element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
-  131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files; the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
-  (the app sets no version). The lift moves no letter in 159 (`breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
+  131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files (run locally, as the counts below); the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
+  (the app sets no version). The lift moves no letter in 159 (run locally: `breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
   first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
+  A `<ruby>` is left whole: a break inside one is still at the wrong place in 131.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
 - A paragraph at a page's top (the document's or a new-page section's first, after a break alone, with a page break before it) that begins
   with a break leaves that page empty, as Word prints it: `.paged-leading-break`, a mark of no height, keeps Chromium from dropping the break.
+  Told by content only, since the measurer and the page must agree: where the paragraph comes to a page's top only because the page before is
+  exactly full, no page is left empty (Word keeps a line for the break, so it may leave one: not checked).
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is

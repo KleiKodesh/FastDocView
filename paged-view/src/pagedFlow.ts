@@ -476,7 +476,7 @@ function liftBreak(mark: Element, root: Element | null): void {
     // a note's mark or a field is counted by its place in the paragraph: it stays one, whole before the break
     if (mark.nextSibling && !parent.matches('.note-reference, .note-mark, [data-note-kind], [data-field]')) {
       const rest = root.ownerDocument.createElement(parent.tagName)
-      for (const name of ['class', 'style', 'lang', 'dir', 'href', 'title']) if (parent.hasAttribute(name)) rest.setAttribute(name, parent.getAttribute(name)!)
+      for (const name of ['class', 'style', 'lang', 'dir', 'href', 'title', 'data-app-link']) if (parent.hasAttribute(name)) rest.setAttribute(name, parent.getAttribute(name)!)
       if (parent.matches('a')) rest.setAttribute(LINK_GOES_ON_ATTRIBUTE, '')
       while (mark.nextSibling) rest.append(mark.nextSibling)
       // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
