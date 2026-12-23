@@ -646,6 +646,7 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        this.rowList.renumber(first, oldLast, newLast)
         this.apply(change)
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null

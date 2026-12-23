@@ -53,9 +53,25 @@ export class PagedRows {
   }
 
   /**
+   * An edit made blocks [first, oldLast] into [first, newLast]: the rows published before move with the numbering, so a page whose
+   * content did not move stays its row. VS Code: viewLayer.ts RenderedLinesCollection.onLinesInserted / onLinesDeleted shift the
+   * numbers of the lines after the edit and keep the lines.
+   */
+  renumber(first: number, oldLast: number, newLast: number): void {
+    const delta = newLast - oldLast, blocks = this.publishedBlock
+    if (delta === 0) return
+    for (let row = 0; row < this.publishedCount; row++) {
+      const block = blocks[row]!
+      if (block > oldLast) blocks[row] = block + delta
+      else if (block > first) blocks[row] = Math.min(block, Math.max(first, newLast))
+    }
+  }
+
+  /**
    * Sets the rows' sizes at the zoom (CSS px, `count` long) and publishes the rebuild: returns the run of rows that are not
-   * the rows published before (none: `at` = the row count, nothing removed or inserted). Rows that kept their identity
-   * but changed size or content (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again.
+   * the rows published before (none: nothing removed or inserted). Rows that kept their identity but changed size or content
+   * (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again. Nor are rows whose page starts
+   * elsewhere now (the text moved over the page's end): as many as there were take their place, only the rest came or went.
    */
   publish(sizes: Float64Array): PagedRowsChange {
     const sizesChanged = sizes.length !== this.sizes.length || sizes.some((size, row) => size !== this.sizes[row])
@@ -74,7 +90,8 @@ export class PagedRows {
     this.publishedBlock.set(this.block.subarray(0, after))
     this.publishedOffset.set(this.offset.subarray(0, after))
     this.publishedCount = after
-    return { at: prefix, removed: before - prefix - suffix, inserted: after - prefix - suffix }
+    const removed = before - prefix - suffix, inserted = after - prefix - suffix, kept = Math.min(removed, inserted)
+    return { at: prefix + kept, removed: removed - kept, inserted: inserted - kept }
   }
 
   /** Row `row` now is the row published at `published`. */

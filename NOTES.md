@@ -6337,3 +6337,21 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## An edit keeps the page rows after it (2026-12-24)
+
+The scroller lists one row per page and is told which rows came and went. A row was known by its page's first block number, so after an Enter
+or a join every page after it counted as taken out and put in: the scroller took in up to 300 rows, and the view drew all of their pages.
+
+| | VS Code | Here |
+|---|---|---|
+| Lines after an inserted one | `viewLayer.ts RenderedLinesCollection.onLinesInserted`: the line objects stay, their numbers shift | `PagedRows.renumber`: the rows told before move with the numbering, so an unmoved page is its row still |
+| A line inserted in view | `onLinesInserted`: as many new lines as came in | `PagedRows.publish`: only as many rows come or go as there are pages more or fewer; a page that starts elsewhere keeps its row and is drawn again |
+
+LibreOffice does: a page frame is made only where one is missing (`pagechg.cxx SwFrame::InsertPage`) and taken out only when empty at the end
+(`SwRootFrame::RemoveSuperfluous`); every other `SwPageFrame` stays the same object, whatever text it holds.
+Counts (`playwright/keptPagesCheck.mjs`, 4,000 paragraphs, an Enter in the middle): rows 3 before, 163 after and 162 pages drawn; now 3 and 2.
+At the first page: 2 before, 301 after and 301 pages drawn; now 2 and 2.
+
+`PagedLayout.isComplete` said the document was laid out whole while the new pages had reached the old ones without meeting them (two runs side by
+side, the first still going on). The page count was told as exact and the layout was saved too early. Now the last run must end the document.
