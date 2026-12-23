@@ -7408,5 +7408,340 @@
     ]
    }
   ]
+ },
+ {
+  "name": "tracked-join-plain-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "plainins|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-plain-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "plaindel|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-plain-rpr",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "plainrpr|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-ins-plain",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "insplain|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-ins-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "insins|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-ins-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "insdel|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-ins-rpr",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "insrpr|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-del-plain",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "delplain|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-del-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "delins|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-del-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "deldel|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-del-rpr",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "delrpr|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-rpr-plain",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "rprplain|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-rpr-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "rprins|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-rpr-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "rprdel|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-rpr-rpr",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "rprrpr|one"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-ins-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "insdelo|ne",
+    "to": "insdelt|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-del-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "delinso|ne",
+    "to": "delinst|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-ins-plain",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "insplaino|ne",
+    "to": "insplaint|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-plain-ins",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "plaininso|ne",
+    "to": "plaininst|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-del-plain",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "delplaino|ne",
+    "to": "delplaint|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-delete-over-plain-del",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "plaindelo|ne",
+    "to": "plaindelt|wo"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-changed-first",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "ppronef|irst"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-changed-last",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "pprtwof|irst"
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-empty-inserted",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "after p|prtwo",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "tracked-join-into-empty-deleted",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "join",
+    "at": "beforeempty|del"
+   }
+  ]
+ },
+ {
+  "name": "tracked-row-below-inserted-paragraph",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "celli|ns last",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "tracked-row-above-inserted-paragraph",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "celli|ns last",
+    "command": "InsertRowsAbove"
+   }
+  ]
+ },
+ {
+  "name": "tracked-column-after-inserted-paragraph",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "cellside|last",
+    "command": "InsertColumnsAfter"
+   }
+  ]
+ },
+ {
+  "name": "tracked-column-before-inserted-paragraph",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "celli|ns last",
+    "command": "InsertColumnsBefore"
+   }
+  ]
+ },
+ {
+  "name": "tracked-row-below-inserted-row",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "rowin|sside",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "tracked-row-above-inserted-row",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "rowin|sside",
+    "command": "InsertRowsAbove"
+   }
+  ]
+ },
+ {
+  "name": "tracked-split-inserted-paragraph",
+  "source": "tracked",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "cellside|last",
+    "rows": 1,
+    "columns": 2
+   }
+  ]
  }
 ]

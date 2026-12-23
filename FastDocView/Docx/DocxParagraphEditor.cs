@@ -576,6 +576,11 @@ public static class DocxParagraphEditor
             firstXml = WithPropertiesOf(firstXml, firstTags, lastXml);
             firstTags = ParagraphTags(firstXml);
         }
+        else if (DocxParagraphMark.WithRevisionsOf(firstXml, lastXml) is var marked && !ReferenceEquals(marked, firstXml))
+        {
+            firstXml = marked;
+            firstTags = ParagraphTags(firstXml);
+        }
         var content = new StringBuilder();
         foreach (string part in contents) content.Append(part);
         DocxEditXmlTag firstOpen = firstTags[0];
