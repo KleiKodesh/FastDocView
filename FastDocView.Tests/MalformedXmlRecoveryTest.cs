@@ -68,6 +68,8 @@ public static class MalformedXmlRecoveryTest
                              $"body scanner, chunks of {chunkSize}: DOCTYPE and a comment with D/'/[ skipped — {scanner.BlockStartOffsets.Count} blocks");
         }
         RunDamagedNumbering();
+        RunLevelsWithoutText();
+        RunListsAddedToDamagedNumbering();
     }
 
     /// <summary>
@@ -95,17 +97,7 @@ public static class MalformedXmlRecoveryTest
         try
         {
             string path = Path.Combine(folder, "damaged.docx");
-            using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
-            {
-                void Part(string name, string xml) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(xml); }
-                const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", types = "application/vnd.openxmlformats-officedocument.wordprocessingml";
-                Part("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
-                     + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"{types}.numbering+xml\"/></Types>");
-                Part("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-                Part("word/_rels/document.xml.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/numbering\" Target=\"numbering.xml\"/></Relationships>");
-                Part("word/document.xml", body);
-                Part("word/numbering.xml", numbering);
-            }
+            WriteNumbered(path, numbering, body);
             var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(folder, "index"), ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true };
             using (var building = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, policy))
             {
@@ -127,6 +119,148 @@ public static class MalformedXmlRecoveryTest
             string[] shown = document.RenderBlocks(0, expected.Count()).Select(block => System.Text.RegularExpressions.Regex.Replace(block.Html, "<[^>]*>", "").Trim()).ToArray();
             TestReport.Check(shown.SequenceEqual(expected), $"damaged numbering.xml, {when}: {string.Join(" | ", shown)}");
         }
+    }
+
+    /// <summary>A .docx of this document.xml and numbering.xml alone.</summary>
+    private static void WriteNumbered(string path, string numbering, string body)
+    {
+        using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Part(string name, string xml) { using var writer = new StreamWriter(zip.CreateEntry(name).Open()); writer.Write(xml); }
+            const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", types = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+            Part("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                 + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"{types}.numbering+xml\"/></Types>");
+            Part("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Part("word/_rels/document.xml.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relationships}/numbering\" Target=\"numbering.xml\"/></Relationships>");
+            Part("word/document.xml", body);
+            Part("word/numbering.xml", numbering);
+        }
+    }
+
+    /// <summary>
+    /// A level whose w:lvlText is missing, empty or without w:val shows no label (Word 16: scripts/word-list-label-limits-probe.ps1); one whose
+    /// w:lvlText is malformed keeps nothing of it, so the same (Word does not open such a file). It once showed "%1." as a bullet.
+    /// </summary>
+    private static void RunLevelsWithoutText()
+    {
+        const string w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        string[] texts = ["", "<w:lvlText w:val=\"\"/>", "<w:lvlText/>", "<w:lvlText w:val=\"%1.\" w:val=\"%1.\"/>"];
+        string[] levels = new[] { "bullet", "decimal" }.SelectMany(format => texts.Select(text => $"<w:start w:val=\"1\"/><w:numFmt w:val=\"{format}\"/>{text}")).ToArray();
+        string numbering = $"<w:numbering {w}>" + string.Concat(levels.Select((level, i) => $"<w:abstractNum w:abstractNumId=\"{i + 1}\"><w:lvl w:ilvl=\"0\">{level}</w:lvl></w:abstractNum>"))
+                         + string.Concat(levels.Select((_, i) => $"<w:num w:numId=\"{i + 1}\"><w:abstractNumId w:val=\"{i + 1}\"/></w:num>")) + "</w:numbering>";
+        string body = $"<w:document {w}><w:body>" + string.Concat(levels.Select((_, i) =>
+            $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{i + 1}\"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p>")) + "</w:body></w:document>";
+        string folder = Path.Combine(Path.GetTempPath(), "levels-without-text-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string path = Path.Combine(folder, "levels.docx");
+            WriteNumbered(path, numbering, body);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            string[] shown = document.RenderBlocks(0, levels.Length).Select(block => System.Text.RegularExpressions.Regex.Replace(block.Html, "<[^>]*>", "").Trim()).ToArray();
+            TestReport.Check(shown.Length == levels.Length && shown.All(text => text == "item"), $"bullet and number levels without a usable w:lvlText show no label: {string.Join(" | ", shown)}");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    /// <summary>
+    /// New lists in a document whose numbering.xml is damaged, as the editor makes them (the Numbering and Bullets buttons, a pasted list),
+    /// then saved: every byte of the part stays, the new lists stand between them and count after a reopen. A part no list can be put into
+    /// refuses the edit when it is made, and the document still takes other edits and is saved.
+    /// </summary>
+    private static void RunListsAddedToDamagedNumbering()
+    {
+        const string w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        static string Abstract(int id, string level) => $"<w:abstractNum w:abstractNumId=\"{id}\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/>{level}</w:abstractNum>";
+        static string Num(int id) => $"<w:num w:numId=\"{id}\"><w:abstractNumId w:val=\"{id}\"/></w:num>";
+        string body = $"<w:document {w}><w:body>"
+                    + string.Concat(new[] { (1, "alpha"), (2, "beta"), (0, "plain"), (0, "point"), (0, "end") }.Select(item => "<w:p>"
+                        + (item.Item1 > 0 ? $"<w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"{item.Item1}\"/></w:numPr></w:pPr>" : "") + $"<w:r><w:t>{item.Item2}</w:t></w:r></w:p>"))
+                    + "<w:sectPr/></w:body></w:document>";
+        const string good = "<w:lvlText w:val=\"[%1]\"/></w:lvl>";
+        string Part(string damaged, string end = "</w:numbering>") => $"<w:numbering {w}>{Abstract(1, damaged)}{Abstract(2, good)}{Num(1)}{Num(2)}{end}";
+        string folder = Path.Combine(Path.GetTempPath(), "damaged-lists-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+            string path = Path.Combine(folder, "lists.docx");
+            foreach ((string damage, string numbering) in new[]
+            {
+                ("a duplicate attribute", Part("<w:lvlText w:val=\"%1)\"/><w:lvlJc w:val=\"left\" w:val=\"left\"/></w:lvl>")),
+                ("a missing end tag", Part("<w:lvlText w:val=\"%1)\"/>")),
+                ("an end tag too many", Part("<w:lvlText w:val=\"%1)\"/></w:lvl></w:lvl>")),
+                ("an undamaged part", Part("<w:lvlText w:val=\"%1)\"/></w:lvl>")),
+            })
+            {
+                File.Delete(path);
+                WriteNumbered(path, numbering, body);
+                string[] expected = ["1)alpha", "[1]beta", "a)plain", "\u2022point", "1.pasted", "2.last"];
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    AddLists(document);
+                    TestReport.Check(Shown(document).SequenceEqual(expected), $"lists added beside {damage}: {string.Join(" | ", Shown(document))}");
+                    document.SaveEdits();
+                }
+                using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+                {
+                    saved.ScanAhead(int.MaxValue);
+                    TestReport.Check(Shown(saved).SequenceEqual(expected), $"lists added beside {damage}, saved and reopened: {string.Join(" | ", Shown(saved))}");
+                    // a second edit and save: ids of the first save's lists are taken, none is written twice
+                    saved.ApplyParagraphEdit(2, new DocxParagraphSetFormat(2, new DocxParagraphFormat { List = "new:number:upperRoman:%1." }));
+                    saved.SaveEdits();
+                }
+                using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
+                using var reader = new StreamReader(zip.GetEntry("word/numbering.xml")!.Open());
+                string part = reader.ReadToEnd();
+                string[] ids = System.Text.RegularExpressions.Regex.Matches(part, "<w:num w:numId=\"([0-9]+)\"").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value).ToArray();
+                TestReport.Check(ids.SequenceEqual(["1", "2", "3", "4", "5", "6"]), $"lists added beside {damage}: each written once, after the file's own ({string.Join(" ", ids)})");
+                if (damage != "an undamaged part")
+                {
+                    int abstractsEnd = numbering.IndexOf("<w:num ", StringComparison.Ordinal), numsEnd = numbering.Length - "</w:numbering>".Length;
+                    TestReport.Check(part.StartsWith(numbering.Substring(0, abstractsEnd), StringComparison.Ordinal) && part.Contains(numbering.Substring(abstractsEnd, numsEnd - abstractsEnd)),
+                                     $"{damage}: the part's own bytes are kept");
+                }
+            }
+
+            File.Delete(path);
+            WriteNumbered(path, Part(good, end: ""), body);          // cut short
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                string[] before = Shown(document);
+                int refused = 0;
+                foreach (DocxParagraphEdit edit in new DocxParagraphEdit[]
+                {
+                    new DocxParagraphSetFormat(2, new DocxParagraphFormat { List = "number:lowerLetter:%1)" }),
+                    new DocxParagraphReplaceRangeFormatted(0, 2, 5, [new DocxPastedParagraph([new DocxPastedRun("pasted")], ListKind: "number"), new DocxPastedParagraph([new DocxPastedRun("last")], ListKind: "number")]),
+                })
+                {
+                    try { document.ApplyParagraphEdit(2, edit); }
+                    catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.Lists) { refused++; }
+                }
+                TestReport.Check(refused == 2 && Shown(document).SequenceEqual(before), $"a numbering.xml cut short: a new list is refused when it is made ({refused} of 2), nothing changed: {string.Join(" | ", Shown(document))}");
+                document.ApplyParagraphEdit(4, new DocxParagraphReplaceRangeFormatted(0, 4, 3, [new DocxPastedParagraph([new DocxPastedRun("typed")])]));
+                document.SaveEdits();
+            }
+            using (DocxWindowedDocument saved = DocxWindowedDocument.Open(path, policy))
+            {
+                saved.ScanAhead(int.MaxValue);
+                TestReport.Check(saved.ParagraphText(4) == "typed", "a numbering.xml cut short: other edits are saved");
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+
+        static void AddLists(DocxWindowedDocument document)
+        {
+            document.ApplyParagraphEdit(2, new DocxParagraphSetFormat(2, new DocxParagraphFormat { List = "new:number:lowerLetter:%1)" }));
+            document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, new DocxParagraphFormat { List = "bullet:\u2022" }));
+            document.ApplyParagraphEdit(4, new DocxParagraphReplaceRangeFormatted(0, 4, 3, [new DocxPastedParagraph([new DocxPastedRun("pasted")], ListKind: "number"), new DocxPastedParagraph([new DocxPastedRun("last")], ListKind: "number")]));
+        }
+        static string[] Shown(DocxWindowedDocument document)
+            => document.RenderBlocks(0, document.BlockCount).Select(block => System.Text.RegularExpressions.Regex.Replace(block.Html, "<[^>]*>", "").Trim()).Where(text => text.Length > 0).ToArray();
     }
 
     private static XElement? Load(string xml)

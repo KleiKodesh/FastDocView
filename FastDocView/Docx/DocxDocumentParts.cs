@@ -435,7 +435,7 @@ public sealed class DocxDocumentParts
                 && _numbering.PictureBulletOf(pictureBulletId) is { } picture && _isShowablePicture?.Invoke(picture.RelationshipId) == true)
                 label = WordListLabelHtml.PictureLabel("x:" + _numberingPartName + "#" + picture.RelationshipId,
                                                        picture.WidthPt > 0 ? picture.WidthPt : 1, picture.HeightPt > 0 ? picture.HeightPt : 1);
-            else if (definition is { Format: "bullet" })
+            else if (definition is { Format: "bullet" } && label.Length > 0)        // no w:lvlText: no bullet (DocxNumberingDefinitions.ReadLevel)
             {
                 (label, bool keepsFont) = WordSymbolFontBullet.Resolve(label, DocxNumberingDefinitions.FontOf(definition.RunProperties));
                 isBulletMapped = !keepsFont;
