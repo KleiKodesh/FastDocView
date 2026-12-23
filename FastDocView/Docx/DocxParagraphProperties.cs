@@ -168,6 +168,11 @@ public sealed record DocxParagraphLooks(
     public int OutlineLevel { get; init; } = 9;
     /// <summary>The style numbers the chapters: its outline level is the style's own (<see cref="DocxNumberingDefinitions.ChapterList"/>).</summary>
     public bool IsHeadingStyle { get; init; }
+    /// <summary>
+    /// Tab at the item's start types a tab: its level and the next have no number and one indent, so a level down would show nothing
+    /// (LibreOffice sw/source/core/doc/number.cxx sw::NumDownChangesIndent, asked by edtwin.cxx KEY_TAB).
+    /// </summary>
+    public bool TabTypesTab { get; init; }
     /// <summary>The tab stops in effect, as <see cref="DocxParagraphFormat.Tabs"/> names them.</summary>
     public string[] TabStops { get; init; } = [];
     /// <summary>The document's default tab distance (settings.xml w:defaultTabStop), twips.</summary>

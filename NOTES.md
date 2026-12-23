@@ -316,14 +316,14 @@ so the host lists the notes of the visible blocks without a second round trip.
   removes w:numPr (numId 0 when the style gives a list, §17.9.18).
 - Measured in Word 16.0.20625 (COM, 2026-12-15):
   - ApplyNumberDefault (taken as the Numbering button) joins the number list of the paragraph just above whatever its format
-    (1. / 1) / a) lists -> 3. / 3) / c)), else a new list from 1. Our button sends "continue:number:...". A library pick joins only a
-    list of its own format: our choice (ApplyListTemplate with ContinuePreviousList false restarts; the gallery's own rule not checked).
+    (1. / 1) / a) lists -> 3. / 3) / c)), else a new list from 1. Our button follows LibreOffice instead, see "The list and indent commands" below. A library pick joins only a
+    list of its own format just above: our choice, LibreOffice always makes a new one (txtnum.cxx ExecSetNumber) (ApplyListTemplate with ContinuePreviousList false restarts; the gallery's own rule not checked).
     Under a heading numbered by its style it joins the headings' list too (1. heading, 2. body, 3. next heading), as here. Under a
     sub-level item: not measured (ours: the same list, level 0). With such a heading list in the document Word also joined it
     from after a plain paragraph (4.); ours starts a new list there.
   - Level places (ListGalleries + saved numbering.xml): bullets / numbers 720 a level hanging 360, lowerRoman levels right-aligned
     hanging 180, hebrew1 centred; multilevel 360 a level hanging 360, "1.1.1." 360/360, 792/432, 1224/504, 1728/648 ... 4320/1440.
-    Word also gives list items the List Paragraph style (contextual spacing): so do we since 2026-12-23, see "Numbering anew" below.
+    Word also gives list items the List Paragraph style (contextual spacing); ours, as LibreOffice, leaves the style alone.
   - Paragraph border sides are PHYSICAL: w:pBdr left in a w:bidi paragraph is drawn at the left margin (exported PDF), the same
     from .doc (sprmPBrcLeft80 / sprmPBrcLeft) and .rtf (\brdrl) saved by Word. w:ind left in the same paragraph is the start side.
     LibreOffice imports pBdr left as LEFT_BORDER too (writerfilter DomainMapper). Table cell borders: not measured.
@@ -333,13 +333,13 @@ so the host lists the notes of the visible blocks without a second round trip.
   counting from N, never joined to the one above. Both from LibreOffice (sw/source/core/edit/autofmt.cxx GetDigitLevel: at most two
   digits; BuildEnum: "-" and "*" make the default bullet, SetStart from the typed number, SetNumRuleMode::CreateNewList). Keys on an
   item: edtwin.cxx KEY_RETURN on an empty item ends the numbering, KEY_TAB / Shift+Tab at its start change the level, KEY_BACKSPACE at
-  its start takes the marker. There LibreOffice keeps the item's indent when it has text; ours goes with the list. Word's own rules
+  its start takes the marker. The item's indent stays, as there. Word's own rules
   for these keys: not measured (COM TypeText / TypeBackspace / TypeParagraph in Word 16.0.20625 skip them); from memory Word makes
   "-" a hyphen bullet and keeps the indent on the first Backspace.
 - Tab / Shift+Tab over a selection (2026-12-15): `IndentSteps` with `ListItemsOnly` (journal key "items"): every list item of the range moves
   a level, the rest stays. Microsoft's support page "Change the list level": select the items, then Tab / Shift+Tab. Plain paragraphs in
   between: no Word source found; LibreOffice docnum.cxx SwDoc::NumUpDown changes the nodes with a list rule alone. One item at the first /
-  last level keeps all of them (#i24560#): see "Several items" below.
+  last level keeps all of them (#i24560#): see "The list and indent commands" below.
 - Enter on an empty list item that ends a section (w:sectPr in its w:pPr): it leaves the list and keeps the break. LibreOffice's
   KEY_RETURN rule has no exception for it; what Word does there: no source found.
 - Character-unit indents (2026-12-22): w:ind can say each indent in hundredths of a character too (leftChars / startChars, rightChars /
@@ -382,28 +382,31 @@ so the host lists the notes of the visible blocks without a second round trip.
   under it away in Word (left 0).
   Speed (run 51194428573, scripts/indent-speed-compare.ps1): 50,000 paragraphs with a w14:paraId each, all selected: start indent, Increase
   and Numbering 49-146 ms; at 14eca8bc 149-424 ms on the same runner. Paragraphs that differ in their start tag alone share one formatting.
-- Increase / Decrease Indent: a list item moves a level and gives up its own start and first line indents (`LevelChanges`; Word, run
-  51200964936: left=2000 at level 1 is 2160 at level 2, no w:ind; LibreOffice's SwDoc::NumUpDown sets the level alone and keeps them),
-  except the w:hanging that says the text began at the margin, which becomes the new level's. Another paragraph's start indent (its first line's place when that hangs) moves to
-  the next / previous multiple of w:defaultTabStop, or to a nearer start indent or first line of the paragraph just before or after it
-  in the same body, cell or note; never below 0. A range moves by what its first plain paragraph moves. Measured (runs above): COM
-  Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons (ExecuteMso) agree in every case but one
-  (over hangingChars COM changes nothing and the other two show the move, but the old w:ind is written; ours writes the move). The 1000 -> 1200 of run 51168726967 was a
-  neighbour's indent. LibreOffice: docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop, each paragraph for itself; the
-  neighbours and the common step are Word's. Not measured: a range that starts with a list item, notes, a neighbour beyond a table.
-- A list put on a plain paragraph keeps its place: the number stands where the text began, the text the level's hanging after it
-  (`DocxParagraphIndents.ListOnChanges`; no direct w:left when the text began at the margin, or when that is the level's own place and
-  the styles alone begin the text there). Word:
-  COM ApplyNumberDefault / ApplyBulletDefault, and the Numbering button when it joins a list above. For a new list the button makes
-  a list definition moved by the indent instead, 18 pt further in (left=1000: number at 68 pt, not 50), and gives a range of differing
-  indents different levels; ours writes a direct indent on level one, so that the definitions stay few and taking the list off
-  gives the first line's place back, as in Word (left=1000 hanging=400 comes back as left=600: the hanging is gone there too). A text at the
-  margin over a style's indent gets the level's own w:hanging, by which taking the list off finds the margin (Word, run 51201574011:
-  a direct left=0 over List Paragraph comes back at 0). LibreOffice drops the start, end and first-line indents (docnum.cxx SwDoc::SetNumRule,
-  ResetIndentAttrs); Word and ours keep the end indent. An item that changes its
-  list keeps its indent (the button in Word; COM drops it).
-- A list taken off an item with an indent of its own: the text begins where the number stood (Word's button: left=1440 hanging=360 -> 1080).
-  An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
+- The list and indent commands (2026-12-23) are LibreOffice's; what they write is as Word reads it. The CARET's paragraph decides (`CaretAtStart` for a
+  selection made backwards, journal key "caret"), the cursor's point there.
+  | action | LibreOffice, and ours | Word (measured, scripts/word-indent-probe.ps1) |
+  |---|---|---|
+  | Bullets / Numbering on | wrtsh1.cxx SwWrtShell::NumOrBulletOn: goes on with the list of the paragraph just above the caret's when it is of that kind (empty paragraphs passed over, not the chapter numbering), else a new list, its levels moved by where the caret's text begins; docnum.cxx SwDoc::SetNumRule (ResetIndentAttrs) takes the paragraphs' own start, first line and end indents away | a list just above whatever its format; the paragraph keeps its place by a w:ind of its own, a new list 18 pt further in |
+  | a library's pick | txtnum.cxx ExecSetNumber: the paragraphs' indents stay | - |
+  | off | SwDoc::DelNumRules: the list alone goes, no indent comes back (undo brings all back) | the text back where the number stood |
+  | Increase / Decrease, the caret in a list | textsh1.cxx SID_INC_INDENT -> SwDoc::NumUpDown: the items change level and keep their own indents, plain paragraphs stay; one item at the first / last level keeps all of them | each item that can moves, its own indents go |
+  | Increase / Decrease, the caret elsewhere | docfmt.cxx SwDoc::MoveLeftMargin: every paragraph's start indent, each by itself, to the multiple of w:defaultTabStop above, or one less than the multiple at or under it (1000 -> 0), never below 0 | to the next stop or a neighbour's indent, all by the first one's move |
+  | the paragraph style | left alone | "List Paragraph" on a paragraph of the default style |
+  Work: the selected paragraphs, and for a new list or a list joined one w:num; the numbers drawn after it are the later items of that list. The search for the list
+  above the button stops at the first paragraph that is not empty.
+  In the file (Word's reading): an indent the button takes away is no w:ind of the paragraph's own; the numbering is put on directly, so the level's w:ind goes over the
+  style's. Where a style's indents are in character units, which Word lets win over the level's twips, leftChars="0" / hangingChars="0" is written.
+  Differences from LibreOffice, with the reason:
+  - spaces and tabs at the start of the text are neither counted into a new list's indent nor taken out (NumOrBulletOn does both): their width needs the page's
+    layout, and the caret's offsets would move under the keys waiting; the text stays as typed;
+  - bullets that need no shift share one definition, so that the file does not grow by one a press;
+  - a library's number pick joins the list just above when that has the same format, and on an item makes a new list, not a changed one for the whole list;
+  - the button's look comes from the selection's first paragraph, not from all of them (SwWrtShell::SelectionHasNumber / SelectionHasBullet);
+  - Increase Indent has no limit at the page's width (edattr.cxx SwEditShell::IsMoveLeftMargin): the document does not know the page;
+  - Tab on a numbered heading's start changes the item's level, not the heading's (SwWrtShell outline up / down).
+- Tab at an item's start types a tab where its level and the next have no number and one indent (`ParagraphLooks.TabTypesTab`; number.cxx sw::NumDownChangesIndent).
+- The chapter numbering (`DocxNumberingDefinitions.ChapterList`) is the list LibreOffice's import would choose (writerfilter NumberingManager.cxx): the heading styles in it
+  keep their outline level, and the Numbering button does not go on with it. A paragraph of any other style may be given an outline level.
 - A border side's change (2026-12-23) goes over the line the side has: what it leaves empty, and w:shadow, w:frame, an art style and a theme
   colour whose colour stays, are kept (DocxParagraphPropertyXml.BorderAttributes). LibreOffice's Borders page writes the shadow, a separate item there, only when its control
   changed (cui/source/tabpages/border.cxx FillItemSet).
@@ -413,27 +416,20 @@ so the host lists the notes of the visible blocks without a second round trip.
 - A list the default paragraph style names (2026-12-23): every paragraph that names no style, or has no w:pPr at all, is an item of it. The scanner
   counts such a paragraph before its first content (DocxBodyBlockScanner._isParagraphUncounted; a text box in it names lists of its own), and
   the numbers' edits read every block then (ListItemScan). Word's numbers: scripts/word-list-check.ps1, list-default-style-v1.docx.
-- Numbering anew (2026-12-23, DocxWindowedDocument.ListNumbering.cs): list "restart", "restart=N" (0-32767) and "previous" on one numbered item
-  (Word: Restart at 1, Set Numbering Value, Continue Numbering). One scan of the live body (256 KB stretches) finds the items that go
-  along, one splice gives them their w:numId, one undo step. The stored form is Word's (runs of scripts/word-list-check.ps1): a new w:num
-  on the same w:abstractNum with w:lvlOverride / w:startOverride for the item's level.
+- Numbering anew (2026-12-23, DocxWindowedDocument.ListNumbering.cs): list "restart", "restart=N" (0-32767) and "previous". One scan of the live body (256 KB
+  stretches) finds the items that go along, one splice gives them their w:numId, one undo step. The stored form is Word's (runs of scripts/word-list-check.ps1): a new
+  w:num on the same w:abstractNum with w:lvlOverride / w:startOverride for the item's level.
   | | LibreOffice | Word (measured) | ours |
   |---|---|---|---|
-  | restart | docnum.cxx SwDoc::SetNumRuleStart: a flag on the node, the rest of the list counts on | the item and the later items of its w:num at its level or deeper take the new w:num, up to one at a higher level; cells too | Word's |
-  | set the value | SetNodeNumStart: a number on the node | as restart, startOverride N | Word's |
-  | continue | ReplaceNumRule / the list id of the list before | the nearest list above, one of the same definition first; only deeper items above: no change | Word's, but the deeper followers go along (Word leaves them behind) |
+  | restart | docnum.cxx SwDoc::SetNumRuleStart: a flag on the caret's node, which then has its level's own start; the rest of the list counts on | the item and the later items of its w:num at its level or deeper take the new w:num, up to one at a higher level; cells too; from 1 | LibreOffice's place and number. A .docx has no such flag, so the items that count on take the new w:num, as Word stores it |
+  | set the value | SetNodeNumStart: a number on the caret's node | as restart, startOverride N | the same |
+  | continue | textsh1.cxx FN_NUM_CONTINUE: SwDoc::SearchNumRule stops at the nearest list item above, number or bullet, then SwEditShell::SetCurNumRule -> SwDoc::SetNumRule on the selected paragraphs alone | the nearest list above, one of the same definition first, the followers too | LibreOffice's; nothing when that item is of the chapter numbering |
+  Work: restart reads from the item to the end of its list's run, which a .docx needs (the followers' w:numId); continue reads back to the nearest item and changes the
+  selected paragraphs. The menu offers the three on a numbered item only.
   A w:num a second change leaves with no user is not written: only the added definitions the body names are saved (`AddPastedListsLocked`);
   an undo over a save brings its definition back (`DocxEditHistory.Lists`). Word counts items in table cells (1. 4. around two of them), our labels do not
-  (UNSUPPORTED-FEATURES.md "Editing tables"). Restart followed by "previous" on an item further down stays as it is: our choice, not measured.
-- List Paragraph (2026-12-23): a list put on a paragraph of the default style (named or not) gives it the style named "List Paragraph",
-  whatever its id, made as Word makes it when the file has none (left 720, contextual spacing); taking the list off takes it away. Another style stays.
-- Several items (2026-12-23): Word and LibreOffice differ, ours is LibreOffice's (Word run 51215133314):
-  1. Increase / Decrease over items one of which cannot move: none moves (SwDoc::NumUpDown). Word moves each that can (levels 1,0,1 -> 0,0,0).
-     To have Word's: `MovesListItemsTogether = false` (DocxWindowedDocument.Paragraphs.cs).
-  2. The buttons with the selection starting on a list's first item at the first level: the level changes. Word moves the whole list 360
-     twips instead. To have Word's: in the same place (`Stepped`), before the levels.
-  3. Tab at the first item's start: the level changes (edtwin.cxx KEY_TAB -> NumDown; the whole list only with Ctrl / Alt). Word
-     moves the whole list 360. Shift+Tab in Word: not measured. To have Word's: as 2.
+  (UNSUPPORTED-FEATURES.md "Editing tables").
+- Tab at a list's first item: the level changes (edtwin.cxx KEY_TAB -> NumDown; the whole list only with Ctrl / Alt); Word moves the whole list 360 twips (run 51215133314).
 - Line and Page Breaks, same-style spacing, outline level (2026-12-23): `Switches` ("keepNext+,widowControl-": keepNext, keepLines, pageBreakBefore,
   widowControl, suppressLineNumbers, suppressAutoHyphens, contextualSpacing) and `OutlineLevel` (0-8, 9 = body text); journal keys "set" and
   "outline". A value the styles give already is taken off the paragraph, another is written, off as w:val="0"; under a table style that gives the
@@ -2910,7 +2906,9 @@ Audit (yes / partial / no per .docx | .doc | RTF | ODT):
   the same, not measured), hebrew2 and
   the Arabic letters after 392 as hebrew1, roman numerals after 32,767 (4000 = MMMM): 1,000 is "lllllllll", 32,767 is "g". So no label grows with
   the number (`DocxNumberingDefinitions.CycleOf`). LibreOffice repeats without a limit (`lcl_formatChars1`); .odt lists still do.
-  A level without w:lvlText, or with an empty one, has no label in Word, a bullet's too (same run).
+  A level without w:lvlText, or with an empty one, has no label in Word, a bullet's too (same run). What follows an empty NUMBER is drawn all the same, the tab and the
+  hanging indent (2026-12-23, `DocxListLabel.IsDrawn`): LibreOffice txtfld.cxx SwTextFormatter::NewNumberPortion under NO_NUMBERING_SHOW_FOLLOWBY, which its .docx and .rtf import
+  sets (DomainMapper.cxx); rendered there with left 2160 hanging 720 the text stands at 108 pt. An empty bullet leaves nothing: 72 pt.
 - **Symbol-font bullets** (`WordSymbolFontBullet`): Symbol is recoded with LibreOffice's Adobe Symbol table (unotools fontcvt.cxx:707
   aAdobeSymbolToAppleSymbolTab) and drawn in the text's font; Wingdings / Wingdings 2 / 3 / Webdings keep their U+F0xx code and their font, as Word
   draws them and as w:sym already did - LibreOffice's tables for those fonts (fontcvt.cxx:185-482) target OpenSymbol's private-use area (197 of 224

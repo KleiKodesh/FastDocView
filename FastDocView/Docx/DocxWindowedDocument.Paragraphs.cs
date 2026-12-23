@@ -479,9 +479,19 @@ public sealed partial class DocxWindowedDocument
         (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
         (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
         string? listFormat = null, listText = null;
+        bool tabTypesTab = false;
         if (isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
             && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8)) is { } definition)
+        {
             (listFormat, listText) = (definition.Format, definition.Text);
+            tabTypesTab = definition.Format == "none" && listLevel < 8 && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Max(listLevel, 0) + 1) is { Format: "none" } next
+                && StartOf(definition) == StartOf(next);
+        }
+        static int StartOf(DocxNumberingDefinitions.LevelDefinition of)
+        {
+            XElement? ind = of.ParagraphProperties?.Element(DocxStyleCascade.W + "ind");
+            return int.TryParse((string?)(ind?.Attribute(DocxStyleCascade.W + "left") ?? ind?.Attribute(DocxStyleCascade.W + "start")), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int start) ? start : 0;
+        }
         var borders = new List<string>();
         if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
         if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");
@@ -513,7 +523,7 @@ public sealed partial class DocxWindowedDocument
                 ? DocxParagraphPropertyXml.Attribute(own, prefix + "val") is not ("0" or "false" or "off") : Given(name) == "1")).ToArray(),
             OutlineLevel = int.TryParse(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "outlineLvl"), prefix + "val") ?? Given("outlineLvl"),
                 NumberStyles.None, CultureInfo.InvariantCulture, out int outline) && outline <= 9 ? outline : 9,
-            IsHeadingStyle = IsHeadingStyleLocked(styleId), TabStops = DocxTabStops.Texts(stops), DefaultTabStop = _styles.Compatibility.DefaultTabStopTwips,
+            IsHeadingStyle = IsHeadingStyleLocked(styleId), TabTypesTab = tabTypesTab, TabStops = DocxTabStops.Texts(stops), DefaultTabStop = _styles.Compatibility.DefaultTabStopTwips,
             BorderLines = new[] { "top", "bottom", "left", "right", "between" }.Select(side => DocxParagraphPropertyXml.BorderLine(Layers("pBdr"), side) is { } drawn ? $"{side}:{drawn}" : null).OfType<string>().ToArray(),
         };
     }
