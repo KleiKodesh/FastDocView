@@ -238,10 +238,18 @@ try {
         Tell "$name; other tables: $around" $doc; $doc.Close(0)
       }
     }
-    foreach ($size in '', '<w:tblPr><w:tblStyleRowBandSize w:val="1"/></w:tblPr>') {
-      foreach ($ind in 'left=720', 'leftChars=300 left=720') {
-        $doc = Open ((Defaults 24 '') + "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"TS`"><w:name w:val=`"TS`"/>$size<w:tblStylePr w:type=`"band1Horz`"><w:pPr><w:ind $(Attributes $ind)/></w:pPr></w:tblStylePr></w:style>") '' (Merged 'TS' '0400' '. ./. ./. .')
-        Tell "bands, $ind, size [$size]" $doc; $doc.Close(0)
+    # bands and where their size stands: the style, one it is based on, the default table style, the table itself; rows (0400) and columns (0200)
+    function BandSize([string]$row, [string]$column) { '<w:tblPr>' + $(if ($row) { "<w:tblStyleRowBandSize w:val=`"$row`"/>" }) + $(if ($column) { "<w:tblStyleColBandSize w:val=`"$column`"/>" }) + '</w:tblPr>' }
+    function Banded([string]$normal, [string]$base, [string]$own) {
+      $x = '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/>' + $normal + '</w:style>'
+      $x += '<w:style w:type="table" w:customStyle="1" w:styleId="TX"><w:name w:val="TX"/><w:basedOn w:val="TableNormal"/>' + $base + '</w:style>'
+      $x + "<w:style w:type=`"table`" w:customStyle=`"1`" w:styleId=`"TS`"><w:name w:val=`"TS`"/><w:basedOn w:val=`"TX`"/>$own<w:tblStylePr w:type=`"band1Horz`"><w:pPr><w:ind w:left=`"720`"/></w:pPr></w:tblStylePr><w:tblStylePr w:type=`"band1Vert`"><w:pPr><w:ind w:left=`"500`"/></w:pPr></w:tblStylePr></w:style>"
+    }
+    foreach ($c in @('no size anywhere', '', '', '', ''), @('row in the style', '', '', (BandSize 1 ''), ''), @('column in the style', '', '', (BandSize '' 1), ''), @('both in the style', '', '', (BandSize 1 1), ''), @('both in the base style', '', (BandSize 1 1), '', ''),
+                   @('both in Normal Table', (BandSize 1 1), '', '', ''), @('both 0 over the base''s 1', '', (BandSize 1 1), (BandSize 0 0), ''), @('row 2', '', '', (BandSize 2 2), ''), @('on the table', '', '', '', '<w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/>')) {
+      foreach ($look in '0400', '0200') {
+        $table = (Merged 'TS' $look '. . ./. . ./. . .').Replace('<w:tblW ', $c[4] + '<w:tblW ')
+        $doc = Open ((Defaults 24 '') + (Banded $c[1] $c[2] $c[3])) '' $table; Tell "bands: $($c[0]), look $look" $doc; $doc.Close(0)
       }
     }
     foreach ($style in 'TB', 'TT', 'TL') {
