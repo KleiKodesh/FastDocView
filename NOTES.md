@@ -5166,7 +5166,7 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
   - **App:** the Pages view button in FastDocViewPage (KleiKodeshProject `FastDocViewPagedView.vue`); live check
     `vue-demo/playwright/pagesViewCheck.mjs`.
 - **Estimated:** page numbers stay estimates (≈) where pages before them are not measured (windowed: no whole-document pass).
-- **Still not done:** blank pages for two page breaks in a row, unequal column widths, page-relative floats and frames,
+- **Still not done:** unequal column widths, page-relative floats and frames,
   repeated header rows of .doc / .rtf tables (rows are separate blocks there), a page-field number's width changing a break.
 
 ## Headers and footers for .docx: story ids, page number format, stories rendered on their own (2026-11-30, branch paged-view)
@@ -6357,6 +6357,8 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   (the app sets no version). The lift moves no letter in 159 (`breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
   first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
+- A paragraph at a page's top (the document's or a new-page section's first, after a break alone, with a page break before it) that begins
+  with a break leaves that page empty, as Word prints it: `.paged-leading-break`, a mark of no height, keeps Chromium from dropping the break.
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
@@ -6366,7 +6368,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 |---|---|---|---|
 | What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
 | Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | each mark breaks | two breaks in a paragraph leave an empty page here, as real Word prints them (run 51216408329): how many the file has is data. LibreOffice's import keeps one; its layout has the empty page when two paragraphs hold one each |
-| In a table | ignored (`deferBreak`: `nTableDepth`; `IsPageBreak`: `IsInTab`) | ignored | none |
+| In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
 | In a note | a page break is dropped on import (`DomainMapper.cxx`: `IsInFootOrEndnote`) | not checked | - |
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
 | Page break, several columns | the next page | the next column only | open |

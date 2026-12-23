@@ -10,6 +10,9 @@ on:
       base:
         description: Baseline commit of the speed job (default master)
         default: ''
+  push:
+    branches: [master]
+    paths: ['paged-view/src/**', 'paged-view/playwright/break*Check.mjs', 'test-data/paged-breaks/**', '.github/workflows/break-words.yml']
   # by hand for every commit meant to land; each night on master (not on Shabbat)
   schedule:
     - cron: '17 1 * * 0-5'

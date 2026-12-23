@@ -17,17 +17,28 @@ const vite = await createServer({ configFile: path.join(repository, 'paged-view/
 await vite.listen()
 const browser = await chromium.launch(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {})
 
-/** The letters seen on the drawn pages: each page's start -> [letter, left, top] from its body's corner, and whether its line is right to left. */
+/** The letters seen on the drawn pages: each page's start -> [letter, left, top] from its body's corner, and whether it may move: right to left, in the line that begins with a space after the break. */
 const letters = () => Object.fromEntries([...document.querySelectorAll('.paged-page')].filter(page => page.querySelector('.paged-page-body')).map(page => {
   const body = page.querySelector('.paged-page-body'), corner = body.getBoundingClientRect(), range = document.createRange(), seen = []
+  /** The tops of those lines. */
+  const spaced = []
+  for (const mark of body.querySelectorAll('[dir="rtl"] .page-break')) {
+    const after = document.createTreeWalker(mark.closest('p'), NodeFilter.SHOW_TEXT)
+    after.currentNode = mark
+    let node = after.nextNode()
+    while (node && !/[^\u200B]/.test(node.data)) node = after.nextNode()
+    if (!node || node.data[0] !== ' ') continue
+    range.setStart(node, 1); range.setEnd(node, 2)
+    spaced.push({ paragraph: mark.closest('p'), top: range.getBoundingClientRect().top })
+  }
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const isRtl = getComputedStyle(node.parentElement.closest('p') ?? body).direction === 'rtl'
+    const lines = spaced.filter(line => line.paragraph.contains(node))
     for (let i = 0; i < node.data.length; i++) {
       if (!/[^\s\u200B]/.test(node.data[i])) continue
       range.setStart(node, i); range.setEnd(node, i + 1)
       const box = range.getBoundingClientRect()
-      if (box.width > 0 && box.right > corner.left && box.left < corner.right && box.bottom > corner.top && box.top < corner.bottom) seen.push([node.data[i], box.left - corner.left, box.top - corner.top, isRtl])
+      if (box.width > 0 && box.right > corner.left && box.left < corner.right && box.bottom > corner.top && box.top < corner.bottom) seen.push([node.data[i], box.left - corner.left, box.top - corner.top, lines.some(line => Math.abs(line.top - box.top) < 6)])
     }
   }
   return [`${page.dataset.block}:${page.dataset.offset}`, seen]
@@ -36,6 +47,30 @@ const letters = () => Object.fromEntries([...document.querySelectorAll('.paged-p
 let failures = 0
 const fail = text => { failures++; console.log(`FAIL ${text}`) }
 try {
+  // the cut run's text, ids, note marks and links
+  const page = await browser.newPage()
+  await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
+  const cuts = await page.evaluate(async url => {
+    const { buildFlow } = await import(url)
+    const mark = '<sup class="note-reference" data-note-kind="footnote" data-note-id="1" id="n1">1</sup>', cut = '<span class="page-break"></span>'
+    const section = window.__pagedViewTest ? { firstBlockIndex: 0, columnCount: 1 } : null
+    return [
+      `<p>x<a href="#x" id="i1" name="i2" title="t" data-other="1">ab<span id="i3" style="color:red">cd${mark}${cut}ef</span>${mark.replace('n1', 'n2')} gh</a>y</p>`,
+      `<p>x<sup class="note-reference" data-note-kind="footnote" id="n1">1${cut}2</sup>y</p>`,
+      `<p>x<a href="#x">${cut}ab</a></p>`, `<p>x<a href="#x">ab${cut}</a>y</p>`,
+    ].map(html => {
+      const holder = document.createElement('div'), before = document.createElement('div')
+      before.innerHTML = html
+      buildFlow(holder, [{ index: 0, html }], [section], { block: 0, offset: 0, y0: 0 })
+      const read = root => { for (const line of root.querySelectorAll('.paged-mark-line')) line.remove(); return {
+        text: root.textContent, notes: root.querySelectorAll('.note-reference[data-note-kind]').length,
+        links: [...root.querySelectorAll('a')].map(a => a.textContent).join(''), ids: [...root.querySelectorAll('[id], [name]')].flatMap(e => [e.id, e.getAttribute('name')]).filter(Boolean).sort().join() } }
+      const isLifted = holder.querySelector('.page-break').parentElement.matches('p')
+      return { html, isLifted, before: read(before), after: read(holder) }
+    })
+  }, `/@fs/${path.join(repository, 'paged-view/src/pagedFlow.ts').replaceAll('\\', '/').replace(/^\//, '')}`)
+  for (const cut of cuts) if (!cut.isLifted || JSON.stringify(cut.before) !== JSON.stringify(cut.after)) fail(`${cut.html}\n       lifted ${cut.isLifted}, before ${JSON.stringify(cut.before)}, after ${JSON.stringify(cut.after)}`)
+  await page.close()
   const read = async isLifted => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 1300 } })
     let removed = 0
@@ -60,7 +95,7 @@ try {
     if (a.map(one => one[0]).join('') !== b.map(one => one[0]).join('')) { fail(`page ${start}: other letters`); continue }
     count += a.length
     // (a space at 14 pt is 4.7 px)
-    const moved = a.findIndex(([, left, top, isRtl], i) => Math.abs(top - b[i][2]) > 0.2 || Math.abs(left - b[i][1]) > (isRtl ? 5 : 0.2))
+    const moved = a.findIndex(([, left, top, mayMove], i) => Math.abs(top - b[i][2]) > 0.2 || Math.abs(left - b[i][1]) > (mayMove ? 5 : 0.2))
     if (moved >= 0) fail(`page ${start}: "${a[moved][0]}" at ${a[moved].slice(1, 3)} without the lift, ${b[moved].slice(1, 3)} with it`)
   }
   if (Object.keys(after).length !== 57) fail(`${Object.keys(after).length} pages, not 57`)
