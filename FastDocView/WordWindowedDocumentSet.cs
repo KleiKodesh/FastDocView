@@ -299,10 +299,17 @@ public static class WordWindowedDocumentHostExtensions
     /// <summary>The estimated text length of every block known so far (index-time data, no file access).</summary>
     public static int[] EstimatedTextLengths(this IWordWindowedDocument document)
     {
+        if (document is IWordDocumentListsTextLengths lists) return lists.EstimatedTextLengths();
         var lengths = new int[document.BlockCount];
         for (int index = 0; index < lengths.Length; index++) lengths[index] = document.EstimatedTextLength(index);
         return lengths;
     }
+}
+
+/// <summary>A format that lists every block's estimated text length in one step (else each is asked for alone, a lock and a lookup a block).</summary>
+internal interface IWordDocumentListsTextLengths
+{
+    int[] EstimatedTextLengths();
 }
 
 /// <summary>A format that can render blocks with their notes as keys only (<see cref="WordWindowedDocumentHostExtensions.RenderBlocks(IWordWindowedDocument, int, int, bool)"/>).</summary>
