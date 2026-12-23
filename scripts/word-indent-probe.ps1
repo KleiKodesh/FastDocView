@@ -144,7 +144,8 @@ try {
       (1..[math]::Min(3, $list.ListLevels.Count) | ForEach-Object { $l = $list.ListLevels.Item($_); "$([math]::Round($l.NumberPosition * 20))/$([math]::Round($l.TextPosition * 20))" }) -join ' '
     }
     function Key([string]$key, [string[]]$cases, [int]$from, [int]$to = 0, [int]$at = 0) {
-      $doc = Open ((Defaults 24 '') + $named) '' (($cases | ForEach-Object { Paragraph $_ }) -join '')
+      $doc = $null
+      foreach ($try in 1..20) { try { $doc = Open ((Defaults 24 '') + $named) '' (($cases | ForEach-Object { Paragraph $_ }) -join ''); break } catch { Start-Sleep -Milliseconds 500 } }
       "{0}  [{1}] {2}-{3} at {4}" -f $key, ($cases -join ' ; '), $from, $to, $at
       $start = $doc.Paragraphs.Item($from).Range.Start
       if ($to) { $doc.Range($start, $doc.Paragraphs.Item($to).Range.End - 1).Select() } else { $doc.Range($start + $at, $start + $at).Select() }
@@ -152,8 +153,10 @@ try {
         'increase' { $word.Run('IncreaseIndent') } 'decrease' { $word.Run('DecreaseIndent') } 'TypeText' { $word.Selection.TypeText("`t") }
         default { $word.Activate(); $doc.ActiveWindow.Activate(); [System.Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 400 }
       }
+      # shown, Word is busy for a moment after a key (or asks something: Esc)
+      foreach ($try in 1..40) { try { $null = $doc.Paragraphs.Count; $null = $word.Selection.Start; break } catch { Start-Sleep -Milliseconds 500; if ($try % 8 -eq 0) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } } }
       foreach ($p in $doc.Paragraphs) { "      {0,-3} {1}  {2} [{3}] levels {4}" -f $p.Range.ListFormat.ListString, (Indents $p), (Written $p), ($p.Range.Text.Trim([char]13) -replace "`t", '<tab>'), (Levels $p) }
-      $doc.Close(0)
+      foreach ($try in 1..40) { try { $doc.Close(0); break } catch { if ($try -eq 1) { "      (close: $($_.Exception.Message))" }; Start-Sleep -Milliseconds 500; if ($try % 8 -eq 0) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') } } }
     }
     "`n=== several items, one that cannot move"
     foreach ($act in 'increase', 'decrease') {
