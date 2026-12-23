@@ -1,0 +1,41 @@
+name: Script expressions
+# Find with a regular expression in the notebook: the page's expression as .NET reads it (DocxScriptExpression.cs), against JavaScript's own
+# results on random patterns, against ICU's words (LibreOffice's search), and its speed beside JavaScript's and .NET's own, all on one runner;
+# net10 and the real .NET Framework 4.8.
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: 'Random patterns against JavaScript'
+        default: '200000'
+      seed:
+        description: 'Their seed (default: the run number)'
+        default: ''
+  push:
+    paths: ['FastDocView/Docx/DocxScriptExpression.cs', '.github/bench/ScriptExpression/**', '.github/workflows/script-expression.yml']
+
+jobs:
+  expressions:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: .github/bench/ScriptExpression
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build -c Release -nologo -v q
+      - name: Cases from JavaScript, and its times
+        env:
+          CASES: ${{ inputs.cases || '200000' }}
+          SEED: ${{ inputs.seed || github.run_number }}
+        run: node cases.mjs "$RUNNER_TEMP/cases" ../../../samples/dor-hamelaktim-shabbat.docx "$CASES" "$SEED"
+      - name: net10
+        run: dotnet bin/Release/net10.0/ScriptExpression.dll "$RUNNER_TEMP/cases"
+      - name: .NET Framework 4.8
+        if: always()
+        run: bin/Release/net48/ScriptExpression.exe "$RUNNER_TEMP/cases"

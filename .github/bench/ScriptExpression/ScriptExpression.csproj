@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DocxScriptExpression alone (one source file, so it builds in seconds): against JavaScript's own results, against ICU's words, and
+       its speed. net48 too: the real .NET Framework's Regex. See Program.cs and .github/workflows/script-expression.yml. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\FastDocView\Docx\DocxScriptExpression.cs" />
+    <Compile Include="..\..\..\FastDocView\NetFrameworkCompilerShims.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)'=='net48'">
+    <PackageReference Include="System.Memory" Version="4.5.5" />
+  </ItemGroup>
+</Project>
