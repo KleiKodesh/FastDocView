@@ -6141,3 +6141,33 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
 - Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
+
+## Fields in an edited note (2026-12-23)
+
+A note's paragraphs that hold fields are edited; before, the whole paragraph was refused. `DocxNoteFields` takes each field out of the paragraph's XML before the edit, puts a stand
+in its place, and puts the field back after it, byte for byte (its code, `w:fldLock`, `w:dirty`, `w:fldData`); the body's own paragraph editors make the edit. Which stand a field
+gets is decided from its XML alone, so a journal replayed later makes the same edit. LibreOffice read at 519be9d0. (VS Code has no fields.)
+
+| | LibreOffice | Ours |
+|---|---|---|
+| PAGE, REF, NOTEREF, DATE, SEQ, IF, ... | a text field, one character of the paragraph (CH_TXTATR_BREAKWORD): `DomainMapper_Impl.cxx` lcl_GetFieldConversion, PopFieldContext | one character, U+FFFC (`FieldCharacter`), in an element of its own on the page (`field-object`) |
+| Typed beside it, deleted | text goes in at the character's side; the character is deleted as any other | the same; the run is split, the field between |
+| HYPERLINK | an attribute over the text, no field (PopFieldContext) | "Text inside links": outside at its edges, a link in each paragraph after Enter |
+| A field it does not know (ADDIN, ...) and FORMTEXT | a field mark over the text, ODF_UNHANDLED with the code as a parameter (`DomainMapper_Impl.cxx` CloseFieldCommand, createFieldmark) | a range of text: typed in, formatted; its code stays |
+| Its edges | the field mark's start and end are characters, so the caret has a place on both sides of each | one place at each edge: typed there, the text is outside the field, as at a link |
+| Enter in such a field | the paragraph is split, the field mark stays one over both | the same: its begin in the first paragraph, its end in the last. A `w:fldSimple` cannot be in two paragraphs: it is written as `w:fldChar` then, as LibreOffice writes every field mark (`docxattributeoutput.cxx` StartField_Impl, CmdField_Impl, CmdEndField_Impl) |
+| A deletion over one end of it | goes around the end, which stays (`DocumentContentOperationsManager.cxx` sw::CalcBreaks, lcl_DoWithBreaks) | the same; over both ends the field goes |
+| A format over it | on every run of the field (`docxattributeoutput.cxx` DoWriteFieldRunProperties) | on the code's and the ends' runs too |
+| XE, TC, SET, ... (nothing shown) | - (its shape there was not compared) | no length; deleted with a range it is strictly inside of |
+
+- Refused still, and the paragraph locked in the page: a paragraph where a field ends that began in a paragraph before and is one character in LibreOffice (an IF over two paragraphs), or
+  whose code itself runs over a paragraph's end. The note's other paragraphs are edited. LibreOffice has such a field as one character in one paragraph; ours keeps the file's paragraphs.
+- Text typed over a selection that holds one end of a field goes where the selection starts.
+- The page (app `notebookDomText.ts` lockedText, `useFastDocViewNoteField.ts` isAtEdge): a key right beside a field, or at a link's edge, is made by the service and the note drawn from the file; any other
+  key in the paragraph is drawn by the browser, as before.
+- Offsets are counted differently from now on: a simple field that is not a link (`w:fldSimple` PAGE) had no length in an edited note, now it is one character. So
+  `DocxEditJournal.FormatVersion` has to rise with this. What was edited before is written as before: every place of plain, `w:hyperlink` and simple HYPERLINK paragraphs, replaced and
+  formatted, gives the same XML as the paragraph editors alone (`DocxNoteFieldsTest.RunAsBefore`).
+- The body's paragraphs are not changed by this: one holding a field's code is refused as before.
+- Not yet: typing beside a link that holds a field (its side is not told).
+- Checks: `--note-edit` (DocxNoteFieldsTest); docx-package-save.yml: Word opens a note with a field split by Enter, finds one field with its text in both paragraphs, and keeps it in its own save.

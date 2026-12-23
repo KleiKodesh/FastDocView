@@ -107,6 +107,7 @@ public static class DocxNoteFieldsTest
         RunSimple();
         RunHidden();
         RunNotEdited();
+        RunAsBefore();
     }
 
     /// <summary>Enter in the text of a field LibreOffice knows only as a field mark: one field over two paragraphs; an end alone is never deleted.</summary>
@@ -176,5 +177,43 @@ public static class DocxNoteFieldsTest
         string? refusal = null;
         try { Edited("typed in it", note, Replace(1, 1, 1, 1, "X")); } catch (DocxEditRefusedException exception) { refusal = exception.Message; }
         TestReport.Check(refusal is not null, "typed where such a field ends: refused");
+    }
+
+    /// <summary>What was edited before fields were (plain text, w:hyperlink, a simple HYPERLINK field; a paragraph with w:fldChar was refused) is written as before: every place, against the paragraph's own editors.</summary>
+    private static void RunAsBefore()
+    {
+        const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        string element = "<w:hyperlink w:anchor=\"Mark\">" + Run("cd", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr>") + Run("ef") + "</w:hyperlink>";
+        string simple = "<w:fldSimple w:instr=\" HYPERLINK &quot;http://a.example/&quot; \">" + Run("cdef") + "</w:fldSimple>";
+        var different = new List<string>();
+        int edits = 0;
+        foreach ((string name, string content) in new[] { ("plain", Run("ab") + Run("cd", "<w:rPr><w:b/></w:rPr>")), ("w:hyperlink", Run("ab") + element + Run("gh")), ("a link alone", element),
+                     ("a simple HYPERLINK field", Run("ab") + simple + Run("gh")), ("a simple HYPERLINK field alone", simple), ("two links", simple + element) })
+        {
+            string paragraph = $"<w:p {W}>{content}</w:p>";
+            int length = DocxParagraphEditor.Text(paragraph).Length;
+            for (int from = 0; from <= length; from++)
+                for (int to = from; to <= length; to++)
+                {
+                    foreach (string[] lines in new[] { new[] { "" }, ["X"], ["", ""], ["X", "Y"], ["X", "", "Z"] })
+                    {
+                        edits++;
+                        if (!Written(() => DocxNoteEditor.ReplaceRange([paragraph], from, to, lines)).SequenceEqual(Written(() => DocxNoteFields.WithRange([paragraph], from, to, lines))))
+                            different.Add($"{name} {from}-{to} [{string.Join("|", lines)}]");
+                    }
+                    if (from == to) continue;
+                    edits++;
+                    var fields = new DocxNoteFields();
+                    if (!Written(() => [DocxParagraphFormatter.FormatRange(paragraph, from, to, new DocxRunFormat(Bold: true))])
+                            .SequenceEqual(Written(() => fields.Restored([fields.Formatted(fields.Without(paragraph), from, to, new DocxRunFormat(Bold: true), out _)]))))
+                        different.Add($"{name} {from}-{to} bold");
+                }
+        }
+        TestReport.Check(different.Count == 0, $"{edits} edits of paragraphs edited before: the same XML as before" + (different.Count == 0 ? "" : $", {different.Count} not: {string.Join("; ", different.Take(30))}"));
+
+        static IReadOnlyList<string> Written(Func<IReadOnlyList<string>> edit)
+        {
+            try { return edit(); } catch (DocxEditRefusedException exception) { return ["refused: " + exception.Message]; }
+        }
     }
 }
