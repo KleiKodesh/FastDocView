@@ -154,8 +154,11 @@ const FRAME_WAIT_MAX_MS = 100
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
  */
 const IDLE_STEP_BUDGET_MS = 25
-/** How long (ms) the pump measures passes before it lets a frame through: half a frame, so that one pass more still ends in it. */
-const PUMP_FRAME_BUDGET_MS = 8
+/**
+ * How long (ms) the pump measures passes before it lets a frame through and looks at the input: as long as an idle step may take. A frame after every
+ * short pass costs its own rendering each time (a long table's page is a pass of a few ms: about a fifth of the whole layout went to frames).
+ */
+const PUMP_FRAME_BUDGET_MS = 25
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
 

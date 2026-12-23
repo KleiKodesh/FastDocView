@@ -64,16 +64,28 @@ else {
   for (const file of ['blocks.ts', 'blocks.html', 'demoViewport.ts']) fs.copyFileSync(path.join(here, 'demo', file), path.join(timed, 'demo', file))
   process.env.PAGED_VIEW_DEMO_PORT = String(Number(process.env.PAGED_VIEW_DEMO_PORT ?? 5190) + 1)        // (vite.config.ts reads it)
   const other = await serve(timed), limit = 120_000
-  const best = async (url, blocks, mode) => {
-    let least = null
-    for (let i = 0; i < 3; i++) { const one = await layOut(url, blocks, mode, false, limit); if (!one.isComplete) return one; if (!least || one.milliseconds < least.milliseconds) least = one }
-    return least
+  const show = one => `${one.isComplete ? '' : 'NOT DONE in '}${one.milliseconds} ms${one.times ? ` (${one.times.join(' ')})` : ''}, ${(one.milliseconds / one.starts.length).toFixed(1)} a page, its pages in view drawn after ${one.drawnAfter}, ${one.starts.length} pages${one.error && ` (${one.error})`}`
+  // five rounds, the two in turn: the median and every time. One that does not end is not tried again
+  const rounds = async (blocks, mode, count = 5) => {
+    const all = [[], []], ended = [null, null]
+    for (let round = 0; round < count; round++) for (const side of round % 2 ? [1, 0] : [0, 1]) {
+      if (ended[side]) continue
+      const one = await layOut([own, other][side], blocks, mode, false, limit)
+      if (one.isComplete) all[side].push(one); else ended[side] = one
+    }
+    return all.map((list, side) => {
+      if (ended[side]) return ended[side]
+      const middle = [...list].sort((a, b) => a.milliseconds - b.milliseconds)[list.length >> 1]
+      return { ...middle, times: list.map(one => one.milliseconds) }
+    })
   }
-  const show = one => `${one.isComplete ? '' : 'NOT DONE in '}${one.milliseconds} ms (its pages in view drawn: ${one.drawnAfter}), ${one.starts.length} pages${one.error && ` (${one.error})`}`
-  await best(own, [KINDS.plain(100)], 15); await best(other, [KINDS.plain(100)], 15)
-  const compare = async (name, blocks, mode) => {
-    const mine = await best(own, blocks, mode), theirs = await best(other, blocks, mode)
-    say(mine.isComplete && (!theirs.isComplete || mine.milliseconds <= theirs.milliseconds * 1.1), `${name}: ${show(mine)}; the other ${show(theirs)}`)
+  // slower: the median above the other's slowest round, or slower in every round
+  const isSlower = (mine, theirs) => theirs.isComplete && (mine.milliseconds > Math.max(...theirs.times) || mine.times.every((time, round) => time > theirs.times[round]))
+  await rounds([KINDS.plain(100)], 15, 1)
+  const compare = async (name, blocks, mode, exception = null) => {
+    const [mine, theirs] = await rounds(blocks, mode)
+    const slower = mine.isComplete && isSlower(mine, theirs), isAllowed = slower && exception !== null && mine.milliseconds <= theirs.milliseconds * exception.atMost
+    say(mine.isComplete && (!slower || isAllowed), `${name}: ${show(mine)}; the other ${show(theirs)}${slower ? `\n    SLOWER ${(mine.milliseconds / theirs.milliseconds).toFixed(2)} times${isAllowed ? `, allowed: ${exception.reason}` : ''}` : ''}`)
     return mine.milliseconds
   }
   for (const [name, make] of Object.entries(KINDS)) {
@@ -81,9 +93,10 @@ else {
     say(twice <= once * 3, `${name}: ${(twice / once).toFixed(1)} times as long for twice the rows`)
   }
   const { blocks, mode } = JSON.parse(fs.readFileSync(path.join(here, '../test-data/paged-tables/nested-7002.json'), 'utf8'))
-  // (where the other loses or repeats words - master bf84d47a: 65 pages for these 57 -, its time is no measure: only shown)
-  const mine = await best(own, blocks, mode), theirs = await best(other, blocks, mode)
-  say(mine.isComplete && (mine.starts.length !== theirs.starts.length || mine.milliseconds <= theirs.milliseconds * 1.1), `nested tables (the random check's document nested 7002): ${show(mine)}; the other ${show(theirs)}`)
+  await compare('nested tables (the random check\'s document nested 7002)', blocks, mode, {
+    // Word is no measure of the page count here: it gives nested-7002-v1.docx 47 pages, with 1,032 of the 3,585 words on none (word-pdf.yml 51295750356);
+    // LibreOffice gives 58. The random check asks that every word is on one page: right in these 57, wrong in master's 65
+    atMost: 1.7, reason: 'master (7d3c1309) shows 534 words on no page and 30 on two here; each page is a pass of its own, as its cells are cut at different places: its slice copied, its layout and its frame' })
 }
 await browser.close()
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)
