@@ -6406,3 +6406,49 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
   `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
+
+## Undo and redo tell which blocks they changed (2026-12-23)
+
+Before: only an undo of a Replace All told its blocks; after any other the host read the whole document again, and the Pages view laid out
+every page from the first one: at the end of 50,000 paragraphs an undo took 11 to 13 s (the app's docs/COMMAND-SPEED.md).
+
+| Step | VS Code (read 2026-12-23, src/vs/editor) | Ours | Difference and reason |
+| --- | --- | --- | --- |
+| The step undone | textModel.ts `_applyUndo` / `_applyRedo`: the stored `TextChange`s turned round -> `_applyUndoRedoEdits` -> `_doApplyEdits`, the function an edit goes through | `DocxLiveBody.Undo` / `Redo` -> `DocxPieceTree.ReplaceWithRun` | Same: one splice |
+| What changed | `_doApplyEdits`: from the change's own range and line breaks - `ModelRawLineChanged` a line edited, `ModelRawLinesDeleted` / `ModelRawLinesInserted` for the rest | `UndoOrRedoToldLocked`: from the step's own bytes - the tree counts the blocks before them (`BlocksBefore`, O(log n)) and the blocks added -> `DocxBlocksChange` First, OldLast, NewLast | One range instead of a list of lines: a step is one splice. The number of blocks is read from the tree, so it holds whatever way the index follows, and for a step from before a save |
+| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxUndoneChange.Then` (`DocxBlocksChange.Add`): touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
+| The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
+
+LibreOffice (read 2026-12-23, core e0111ec, sw/source/core) has no list of changed paragraphs either: docundo.cxx `UndoManager::impl_DoUndoRedo`
+puts one action round the step (`UnoActionContext`), and the step edits the nodes as an edit does - unins.cxx `SwUndoInsert::UndoImpl`
+`EraseText`, unspnd.cxx `SwUndoSplitNode::UndoImpl` `JoinNext`, unattr.cxx `SwUndoAttr::UndoImpl` the old attributes put back
+(`TmpRollback`). Each node tells its own frames (txtfrm.cxx `SwTextFrame::SwClientNotify`: `InvalidateRange` for text, `Prepare` for a
+style), so only those are laid out again. A page style's undo is wider there too (SwUndoPageDesc.cxx `UndoImpl` -> `ChgPageDesc`). Ours has no
+frame a paragraph listening for its node, so the range is told instead.
+
+What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
+- A note's text: no body block changed; the range is the block that refers to it.
+- `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
+  each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
+  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
+  the body is not scanned for it: taken as renumbering.
+- `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
+  before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
+  header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
+  Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
+- A style the step itself made, or a rename: no other block; the step's own range.
+- The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
+  differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
+  LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
+  alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
+Known gaps, the same after an ordinary edit:
+- An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
+- REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
+  drawn again. LibreOffice does: works all reference fields out again when idle (DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
+Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
+- Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
+  the told blocks again) and its page layout; VS Code's event finds the lines in the same process.
+- In the middle of the document an Enter, its undo and its redo still cost the pages after them: 345 to 2,926 ms (run 51406632619).
+- Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
+Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
+the file); every block outside what was told is drawn before and after and must be the same.
