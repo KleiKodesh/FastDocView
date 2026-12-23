@@ -1315,6 +1315,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             _noteReader.Dispose();
             _blockReader.Dispose();
             _livePackage?.Dispose();
+            _live?.DisposeHeld();
+            _carried?.Dispose();
+            _savedHistory?.Dispose();
             _journal?.Dispose();
         }
     }

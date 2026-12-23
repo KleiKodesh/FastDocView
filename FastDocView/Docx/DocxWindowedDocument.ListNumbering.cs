@@ -198,6 +198,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The lists added before the save (<see cref="DocxEditHistory"/>): still ours, those the file did not get known again.</summary>
     private void AdoptAddedListsLocked(IReadOnlyList<(XElement? AbstractNum, XElement Num)> lists)
     {
+        if (lists.Count == 0) return;
         DocxNumberingDefinitions numbering = _parts.Numbering;
         foreach ((XElement? abstractNum, XElement num) in lists)
         {
