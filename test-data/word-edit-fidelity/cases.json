@@ -566,7 +566,7 @@
     }
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "color-over-field",
@@ -2922,8 +2922,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "edge-bold-cells",
@@ -3018,7 +3017,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-size-edges",
@@ -3032,7 +3031,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-grow-edges",
@@ -3046,7 +3045,7 @@
     "all": true
    }
   ],
-  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "runs in a tracked insertion, a content control and notes' marks are not formatted"
  },
  {
   "name": "all-clear-edges",
@@ -4303,7 +4302,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
  },
  {
   "name": "link-clear-half",
@@ -4314,7 +4314,8 @@
     "at": "|splitlink",
     "to": "first half| second"
    }
-  ]
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
  },
  {
   "name": "link-bold-into",
@@ -4328,7 +4329,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
  },
  {
   "name": "link-clear-into",
@@ -4378,7 +4380,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
  },
  {
   "name": "link-clear-from",
@@ -4494,7 +4497,8 @@
     "to": "the held| target",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
  },
  {
   "name": "link-style-upto",
@@ -4506,7 +4510,8 @@
     "to": "the held target|",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
  },
  {
   "name": "link-style-head",
@@ -4554,7 +4559,8 @@
     "to": "first half| second",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
  },
  {
   "name": "link-color-mid",
@@ -4582,7 +4588,8 @@
      "underline": false
     }
    }
-  ]
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn"
  },
  {
   "name": "link-style-caret",
@@ -4602,10 +4609,13 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": "held",
+    "first": " the held",
     "last": "closing",
     "bold": true
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -4619,6 +4629,10 @@
     "last": "its",
     "bold": true
    }
+  ],
+  "open": "a selection that crosses a link's edge is of the whole link in Word; the page's stays where it was drawn",
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -4628,10 +4642,13 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": "held",
+    "first": " the held",
     "last": "closing",
     "clearAll": true
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -4645,6 +4662,10 @@
     "last": "its",
     "clearAll": true
    }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties",
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -4654,10 +4675,13 @@
    {
     "op": "noteFormat",
     "at": "noted link words|",
-    "first": "held",
+    "first": " the held",
     "last": "closing",
     "align": "center"
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  }
 ]
