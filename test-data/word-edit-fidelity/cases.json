@@ -3834,7 +3834,8 @@
     "to": "|cellstrong words",
     "style": "Made here"
    }
-  ]
+  ],
+  "open": "a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
  },
  {
   "name": "style-select-one-part",
