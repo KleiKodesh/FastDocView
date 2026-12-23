@@ -105,6 +105,17 @@ internal static class DocxLinkEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, [""]));
             TestReport.Check(!document.BlockXml(0).Contains("hyperlink") && document.BlockXml(0).Contains("<w:tc>"), "a document that is one table: its cell emptied, the link at its start too");
         });
+        // typed over a document of one formatted paragraph: the look of the first character, as the same text typed over a selection in it (Word)
+        string Run(string look, string text) => $"<w:r><w:rPr>{look}</w:rPr><w:t>{text}</w:t></w:r>";
+        foreach (string looks in new[] { Run("<w:b/><w:color w:val=\"C00000\"/>", "one"), Run("<w:b/>", "one") + Run("<w:i/>", "two"), T("plain") + Run("<w:b/>", "two") })
+            On(Write("links-edges-looks-v1.docx", "<w:p><w:pPr><w:jc w:val=\"center\"/><w:rPr><w:u w:val=\"single\"/></w:rPr></w:pPr>" + looks + "</w:p>"), document =>
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, document.ParagraphText(0).Length, "x"));
+                string selected = document.BlockXml(0);
+                document.Undo();
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, ["x"]));
+                TestReport.Check(document.BlockXml(0) == selected && selected.Contains(looks.Substring(0, looks.IndexOf("<w:t", StringComparison.Ordinal))), "typed over select all of one formatted paragraph: " + document.BlockXml(0) + " / " + selected);
+            });
         // one paragraph between holds half a field: refused by the edit, and told by the check before it
         On(Write("links-edges-refused-v1.docx", "<w:p>" + T("one") + "</w:p><w:p>" + T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end") + "</w:p><w:p>" + T("two") + "</w:p>"), document =>
             TestReport.Check(Refused(() => document.CheckDelete(0, 1, 2, 2)) && Refused(() => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 2, 2, [""]))), "a delete the edit refuses is refused by the check"));
