@@ -18,6 +18,7 @@ public static class DocxParagraphFormatEditTest
         RunCharacterUnitIndentChecks();
         RunIndentStepChecks();
         RunDocumentChecks();
+        DocxListNumberingTest.Run();
     }
 
     private static void RunXmlChecks()
@@ -70,6 +71,7 @@ public static class DocxParagraphFormatEditTest
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
+        public DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove) => !isListItem ? DocxIndentStepKind.Indent : canMove ? DocxIndentStepKind.Level : DocxIndentStepKind.None;
         public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }
 
@@ -495,8 +497,11 @@ public static class DocxParagraphFormatEditTest
             TestReport.Check(Labels(document) == before && document.ParagraphLooks(7).ListLevel == 0, "one undo takes all of it back: " + Labels(document));
             document.Redo();
             TestReport.Check(Labels(document) == after, "redo");
-            Levels(document, 0, 1, -1);
-            TestReport.Check(document.ParagraphLooks(0).ListLevel == 0 && document.ParagraphLooks(1).ListLevel == 0 && Labels(document).StartsWith("1. 2. a. ", StringComparison.Ordinal), "the first level is the last up, the others still move: " + Labels(document));
+            // one at the first level: none moves up (LibreOffice SwDoc::NumUpDown; Word moves the others)
+            DocxEditOutcome held = Levels(document, 0, 1, -1);
+            TestReport.Check(held is { Changed: false, HasListItem: true } && Labels(document) == after, "the first level is the last up, and no other item moves without it: " + Labels(document));
+            Levels(document, 1, 1, -1);
+            TestReport.Check(document.ParagraphLooks(1).ListLevel == 0 && Labels(document).StartsWith("1. 2. a. ", StringComparison.Ordinal), "alone it moves: " + Labels(document));
             DocxEditOutcome stuck = Levels(document, 0, 1, -1), none = Levels(document, 3, 3, 1);
             TestReport.Check(stuck is { Changed: false, HasListItem: true } && none is { Changed: false, HasListItem: false } && document.BlockXml(3) == plain, "items at the first level: nothing changed, told as list items; a plain paragraph: told as none");
             Levels(document, 2, 2, 9);

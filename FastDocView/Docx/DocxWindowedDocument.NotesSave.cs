@@ -61,7 +61,7 @@ public sealed partial class DocxWindowedDocument
                 AddNotesPart(result, kind, written, partName);
             }
             if (_notePropertiesEdited) MirrorNotePropertiesInSettingsLocked(result);
-            AddPastedListsLocked(result);
+            AddPastedListsLocked(live, result);
             return result;
         }
         catch
@@ -181,12 +181,12 @@ public sealed partial class DocxWindowedDocument
     private const string NumberingContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
     /// <summary>
-    /// The lists pastes added (<see cref="_addedLists"/>) into numbering.xml as the file holds it now: each w:abstractNum after the
+    /// The lists edits added (<see cref="_addedLists"/>) and paragraphs name into numbering.xml as the file holds it now: each w:abstractNum after the
     /// part's last one, each w:num after its last one (CT_Numbering: numPicBullet*, abstractNum*, num*, numIdMacAtCleanup?, ECMA-376
     /// Part 1 §17.9.17, from memory); one already there (an earlier save of this version wrote it) is not added again. A document
     /// without numbering gets a new numbering.xml beside document.xml, its relationship and content type.
     /// </summary>
-    private void AddPastedListsLocked(NotesSaveParts parts)
+    private void AddPastedListsLocked(DocxLiveBody live, NotesSaveParts parts)
     {
         if (_addedLists.Count == 0) return;
         XNamespace w = DocxStyleCascade.W;
@@ -201,34 +201,65 @@ public sealed partial class DocxWindowedDocument
         XElement root = document.Root!;
         if (root.Name.Namespace != w)
             throw new DocxEditRefusedException("The numbering part is not in the transitional WordprocessingML namespace: pasted lists are not saved into it.");
-        var abstractIds = new HashSet<string>(root.Elements(w + "abstractNum").Select(e => (string?)e.Attribute(w + "abstractNumId") ?? ""), StringComparer.Ordinal);
-        var numIds = new HashSet<string>(root.Elements(w + "num").Select(e => (string?)e.Attribute(w + "numId") ?? ""), StringComparer.Ordinal);
-        foreach ((XElement abstractNum, XElement num) in _addedLists)
+        // the ones no paragraph names stay out of the file, and one an earlier save of this version wrote goes from it: a list numbered anew
+        // time and again leaves none behind (LibreOffice writes only the used ones: wrtw8num.cxx MSWordExportBase::EnsureUsedNumberingTable).
+        // They stay known here: an undo or redo that brings one back is saved with it.
+        static string IdOf(XElement element, string name) => (string?)element.Attribute(DocxStyleCascade.W + name) ?? "";
+        string AbstractOf(XElement num) => (string?)num.Element(w + "abstractNumId")?.Attribute(w + "val") ?? "";
+        XElement? NumOf(string id) => root.Elements(w + "num").FirstOrDefault(e => IdOf(e, "numId") == id);
+        XElement? AbstractNumOf(string id) => root.Elements(w + "abstractNum").FirstOrDefault(e => IdOf(e, "abstractNumId") == id);
+        HashSet<string> used = AddedNumsInUseLocked(live);
+        List<XElement> nums = _addedLists.Select(list => list.Num).Where(num => used.Contains(IdOf(num, "numId"))).ToList();
+        // a list numbered anew may be the only one left on an abstractNum that came with another
+        var usedAbstracts = new HashSet<string>(nums.Select(AbstractOf), StringComparer.Ordinal);
+        List<XElement> abstractNums = _addedLists.Select(list => list.AbstractNum).OfType<XElement>().Where(abstractNum => usedAbstracts.Contains(IdOf(abstractNum, "abstractNumId"))).ToList();
+        bool changed = false;
+        foreach ((XElement? abstractNum, XElement num) in _addedLists)
         {
-            // an id the file holds that is not this paste's own list (another program added a list since): never reused
-            XElement? held = root.Elements(w + "num").FirstOrDefault(e => (string?)e.Attribute(w + "numId") == (string?)num.Attribute(w + "numId"));
-            if (held is not null && (string?)held.Element(w + "abstractNumId")?.Attribute(w + "val") != (string?)num.Element(w + "abstractNumId")?.Attribute(w + "val"))
-                throw new DocxEditRefusedException("The file's numbering changed outside: the pasted lists' ids are taken, this version is not saved over it.");
-            if (held is null && abstractIds.Contains((string?)abstractNum.Attribute(w + "abstractNumId") ?? ""))
-                throw new DocxEditRefusedException("The file's numbering changed outside: the pasted lists' ids are taken, this version is not saved over it.");
-            if (abstractIds.Add((string?)abstractNum.Attribute(w + "abstractNumId") ?? ""))
+            if (!used.Contains(IdOf(num, "numId")) && NumOf(IdOf(num, "numId")) is { } written && AbstractOf(written) == AbstractOf(num))
             {
-                var copy = new XElement(abstractNum);
-                copy.Attribute(XNamespace.Xmlns + "w")?.Remove();
-                if (root.Elements(w + "abstractNum").LastOrDefault() is { } lastAbstract) lastAbstract.AddAfterSelf(copy);
-                else if (root.Elements(w + "num").FirstOrDefault() is { } firstNum) firstNum.AddBeforeSelf(copy);
-                else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(copy);
-                else root.Add(copy);
+                written.Remove();
+                changed = true;
             }
-            if (numIds.Add((string?)num.Attribute(w + "numId") ?? ""))
-            {
-                var copy = new XElement(num);
-                copy.Attribute(XNamespace.Xmlns + "w")?.Remove();
-                if (root.Elements(w + "num").LastOrDefault() is { } lastNum) lastNum.AddAfterSelf(copy);
-                else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(copy);
-                else root.Add(copy);
-            }
+            if (abstractNum is null || usedAbstracts.Contains(AbstractOf(num)) || root.Elements(w + "num").Any(e => AbstractOf(e) == AbstractOf(num))) continue;
+            if (AbstractNumOf(AbstractOf(num)) is not { } unused) continue;
+            unused.Remove();
+            changed = true;
         }
+        // an id the file holds that is not this document's own list (another program added a list since): never reused
+        const string Taken = "The file's numbering changed outside: the added lists' ids are taken, this version is not saved over it.";
+        foreach (XElement num in nums)
+            if (NumOf(IdOf(num, "numId")) is { } held && AbstractOf(held) != AbstractOf(num)) throw new DocxEditRefusedException(Taken);
+        static XElement Copy(XElement element)
+        {
+            var copy = new XElement(element);
+            copy.Attribute(XNamespace.Xmlns + "w")?.Remove();
+            return copy;
+        }
+        foreach (XElement abstractNum in abstractNums)
+        {
+            string id = IdOf(abstractNum, "abstractNumId");
+            if (AbstractNumOf(id) is not null)
+            {
+                // written by an earlier save: then a num of ours in the file names it
+                if (!_addedLists.Any(list => AbstractOf(list.Num) == id && NumOf(IdOf(list.Num, "numId")) is not null)) throw new DocxEditRefusedException(Taken);
+                continue;
+            }
+            if (root.Elements(w + "abstractNum").LastOrDefault() is { } lastAbstract) lastAbstract.AddAfterSelf(Copy(abstractNum));
+            else if (root.Elements(w + "num").FirstOrDefault() is { } firstNum) firstNum.AddBeforeSelf(Copy(abstractNum));
+            else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(Copy(abstractNum));
+            else root.Add(Copy(abstractNum));
+            changed = true;
+        }
+        foreach (XElement num in nums)
+        {
+            if (NumOf(IdOf(num, "numId")) is not null) continue;
+            if (root.Elements(w + "num").LastOrDefault() is { } lastNum) lastNum.AddAfterSelf(Copy(num));
+            else if (root.Element(w + "numIdMacAtCleanup") is { } cleanup) cleanup.AddBeforeSelf(Copy(num));
+            else root.Add(Copy(num));
+            changed = true;
+        }
+        if (!changed) return;
         if (exists) { parts.Replaced[partName!] = WritePart(document, encoding, preamble); return; }
         string documentPart = _parts.PartNames.Document;
         int slash = documentPart.LastIndexOf('/');
@@ -237,6 +268,36 @@ public sealed partial class DocxWindowedDocument
         parts.Added[newPart] = WritePart(document, encoding, preamble);
         if (partName is null) AddMainRelationship(parts, NumberingRelationshipType, "numbering.xml");
         AddContentType(parts, newPart, NumberingContentType);
+    }
+
+    /// <summary>
+    /// The w:numId of the added lists (<see cref="_addedLists"/>) that a paragraph of the body, a held note or a style the save writes names: the
+    /// body read a stretch at a time, up to where every one was met.
+    /// </summary>
+    private HashSet<string> AddedNumsInUseLocked(DocxLiveBody live)
+    {
+        var added = new HashSet<string>(_addedLists.Select(list => (string?)list.Num.Attribute(DocxStyleCascade.W + "numId") ?? ""), StringComparer.Ordinal);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        void Read(ReadOnlySpan<byte> xml)
+        {
+            while (used.Count < added.Count && xml.IndexOf("numId"u8) is >= 0 and int at)
+            {
+                xml = xml.Slice(at + 5);
+                int end = xml.IndexOf((byte)'>'), quote = end < 0 ? -1 : xml.Slice(0, end).IndexOfAny((byte)'"', (byte)'\'');
+                if (quote < 0) continue;
+                ReadOnlySpan<byte> value = xml.Slice(quote + 1);
+                int close = value.IndexOf(xml[quote]);
+                if (close is <= 0 or > 10) continue;
+                string id = Encoding.ASCII.GetString(value.Slice(0, close).ToArray());
+                if (added.Contains(id)) used.Add(id);
+            }
+        }
+        foreach (string note in live.Notes.Values) Read(Encoding.UTF8.GetBytes(note));
+        foreach (string? xml in live.Styles.Values)
+            if (xml is not null) Read(Encoding.UTF8.GetBytes(xml));
+        const int Stretch = 256 * 1024, Overlap = 256;       // a w:numId element is shorter than the overlap
+        for (long at = 0; at < live.Length && used.Count < added.Count; at += Stretch) Read(live.Read(at, Math.Min(Stretch + Overlap, live.Length - at)));
+        return used;
     }
 
     /// <summary>The CT_Settings elements after w:endnotePr (ECMA-376 Part 1 §17.15.1.78 settings order, from memory).</summary>

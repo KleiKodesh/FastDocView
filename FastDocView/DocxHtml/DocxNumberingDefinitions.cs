@@ -264,12 +264,27 @@ public sealed class DocxNumberingDefinitions
     /// A list the document gets while it is edited (a pasted list): its w:abstractNum and w:num, known at once to every label
     /// resolved after this (the save writes them into numbering.xml). Their ids must be free (<see cref="MaxIds"/>).
     /// </summary>
-    public void Add(XElement abstractNum, XElement num)
+    /// <param name="abstractNum">Null: the num is one more of an abstractNum the document has (a list numbered anew).</param>
+    public void Add(XElement? abstractNum, XElement num)
     {
         if (DocxStyleCascade.TwipsAttribute(abstractNum, "abstractNumId") is { } abstractId) _loadedAbstractNums.Add(abstractId);
-        if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId) _loadedNums.Add(numId);
-        ReadAbstractNum(abstractNum);
+        if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId) (_, _added[numId]) = (_loadedNums.Add(numId), num);
+        if (abstractNum is not null) ReadAbstractNum(abstractNum);
         ReadNum(num);
+    }
+
+    /// <summary>The w:num elements <see cref="Add"/> brought, by w:numId.</summary>
+    private readonly Dictionary<int, XElement> _added = new();
+
+    /// <summary>A w:num as the document has it (the last of its id, which counts), for a copy; null for none.</summary>
+    public XElement? NumOf(int numId)
+    {
+        if (_added.TryGetValue(numId, out XElement? added)) return added;
+        if (_slices is not null)
+            return _slices.NumsById.TryGetValue(numId, out List<DocxNumberingPartSlices.Slice>? slices) ? ParseSlice(_slices, slices[slices.Count - 1]) : null;
+        XElement? root = _partRoot ?? (_partBytes is null ? null
+            : WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(_partBytes, writable: false))?.Root);
+        return root?.Elements(W + "num").LastOrDefault(num => DocxStyleCascade.TwipsAttribute(num, "numId") == numId);
     }
 
     /// <summary>The abstractNum whose levels and counters a num uses — through w:numStyleLink when the abstractNum is only a link.</summary>

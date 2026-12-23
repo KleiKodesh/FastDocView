@@ -9,7 +9,7 @@
 #   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
 #   cells : a table style's parts for other rows, a nested table, w:cnfStyle left out / after row and cell commands, a style's own list over
 #           w:pPrDefault and a table style, lists on and off where the number lands on the level's own place
-#   keys  : Tab / Shift+Tab, really pressed, at the start of a list's first item, of a later one and in the text; Increase / Decrease over
+#   keys  : Tab, really pressed, at the start of a list's first item; Increase / Decrease over
 #           several items when one of them cannot move
 #   order : where a style's own list stands among the styles it is based on and those based on it, and over a table style in twips
 param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order', 'keys')][string]$Part = 'all')
@@ -165,12 +165,8 @@ try {
     }
     "`n=== the keys; the option is $($word.Options.TabIndentKey)"
     $word.Visible = $true
-    foreach ($key in '{TAB}', '+{TAB}', 'TypeText') {
-      Key $key @($nine, $nine, $sub) 1; Key $key @('|', $nine, $nine, $sub) 2; Key $key @($nine, $nine, $sub) 2; Key $key @($nine, $sub, $sub) 2; Key $key @($sub, $sub, $nine) 1; Key $key @($nine, $nine) 1 0 2
-      Key $key @($nine, '|', $r, $r) 3; Key $key @($nine, $nine, $sub) 1 3; Key $key @($nine, $nine) 2 2; Key $key @('|') 1; Key $key @('||num=1', '||num=1') 1; Key $key @('|left=1000|num=4', $nine) 1
-    }
-    $word.Options.TabIndentKey = $true; "the option is $($word.Options.TabIndentKey)"
-    foreach ($key in '{TAB}', '+{TAB}') { Key $key @($nine, $nine, $sub) 1; Key $key @($nine, $nine, $sub) 2; Key $key @('|') 1 }
+    # one case a run: an unactivated Word that is shown takes no more calls after the first key
+    Key '{TAB}' @($nine, $nine, $sub) 1
     return
   }
   if ($Part -eq 'order') {

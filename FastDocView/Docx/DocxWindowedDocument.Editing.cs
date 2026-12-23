@@ -701,8 +701,8 @@ public sealed partial class DocxWindowedDocument
         return styleIds[styleName] = styleId;
     }
 
-    /// <summary>Lists a paste added (<see cref="PastedListNumIdLocked"/>): the save writes them into numbering.xml.</summary>
-    private readonly List<(XElement AbstractNum, XElement Num)> _addedLists = [];
+    /// <summary>Lists an edit added (<see cref="PastedListNumIdLocked"/>; no w:abstractNum: one numbered anew, on another's): the save writes those in use into numbering.xml.</summary>
+    private readonly List<(XElement? AbstractNum, XElement Num)> _addedLists = [];
     /// <summary>The bullet list pastes share (bullets have no count to restart); 0 before the first.</summary>
     private int _pastedBulletNumId;
 
@@ -2830,7 +2830,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxLiveBody? live = _savedHistory;
             _savedHistory = null;
-            return live is null ? null : new DocxEditHistory(live);
+            return live is null ? null : new DocxEditHistory(live, _addedLists);
         }
     }
 
@@ -2851,6 +2851,7 @@ public sealed partial class DocxWindowedDocument
             _live = history.Live;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
+            AdoptAddedListsLocked(history.Lists);
             CaptureDefaultDirectionLocked();
         }
     }
@@ -3105,8 +3106,10 @@ public sealed partial class DocxWindowedDocument
 /// <summary>A small document's edit history (its body and undo / redo), carried from the copy that saved it to the copy of the saved file.</summary>
 public sealed class DocxEditHistory
 {
-    internal DocxEditHistory(DocxLiveBody live) => Live = live;
+    internal DocxEditHistory(DocxLiveBody live, IReadOnlyList<(System.Xml.Linq.XElement? AbstractNum, System.Xml.Linq.XElement Num)> lists) => (Live, Lists) = (live, lists);
     internal DocxLiveBody Live { get; }
+    /// <summary>The lists its edits added: an undo or redo may bring back one the save left out of the file.</summary>
+    internal IReadOnlyList<(System.Xml.Linq.XElement? AbstractNum, System.Xml.Linq.XElement Num)> Lists { get; }
 }
 
 /// <summary>The index's block bounds and the piece tree's disagree (<see cref="DocxWindowedDocument.VerifiesTreeBoundsForTest"/>).</summary>

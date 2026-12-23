@@ -14,9 +14,10 @@ namespace FastDocView.Docx;
 /// <item><see cref="RightToLeft"/>: <c>w:bidi</c> (§17.3.1.6).</item>
 /// <item><see cref="IndentStart"/>, <see cref="IndentEnd"/>, <see cref="FirstLine"/> (negative = hanging): <c>w:ind</c> (§17.3.1.12),
 /// written as w:left / w:right / w:firstLine / w:hanging (transitional names); character units that would win over them go (<see cref="DocxParagraphIndents"/>).</item>
-/// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level (its own start and first line indents go: the new level's show), any other paragraph moves its
+/// <item><see cref="IndentSteps"/>: Increase (+) / Decrease (-) Indent: a list item changes level (its own start and first line indents go: the new level's show; of several
+/// items none does when one of them is at the last level that way), any other paragraph moves its
 /// start indent to the next / previous default tab stop or the nearer indent of a paragraph beside it, a range by what its first
-/// one moves (<see cref="DocxParagraphIndents.Step"/>). With <see cref="ListItemsOnly"/>
+/// one moves (<see cref="DocxParagraphIndents.Step"/>); over items and plain paragraphs together the items keep their level and move their indent too. With <see cref="ListItemsOnly"/>
 /// (Tab / Shift+Tab over a selection) only the list items change.</item>
 /// <item><see cref="SpaceBefore"/>, <see cref="SpaceAfter"/>, <see cref="Line"/> + <see cref="LineRule"/> ("auto" 240ths of a line,
 /// "exact", "atLeast"): <c>w:spacing</c> (§17.3.1.33).</item>
@@ -24,7 +25,7 @@ namespace FastDocView.Docx;
 /// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides each with "+" (single 1/2 pt line)
 /// or "-" (removed): top, bottom, left, right, between.</item>
 /// <item><see cref="List"/>: <c>w:numPr</c> (§17.3.1.19): "none", "bullet:&lt;char&gt;", "number:&lt;ST_NumberFormat&gt;:&lt;lvlText&gt;" ("continue:" before it: joins the number list above)
-/// or "multilevel:&lt;scheme&gt;" (<see cref="DocxParagraphLists"/>).</item>
+/// or "multilevel:&lt;scheme&gt;" (<see cref="DocxParagraphLists"/>); on a numbered item "restart", "restart=N" or "previous" (<see cref="DocxParagraphLists.Renumbering"/>).</item>
 /// </list>
 /// </summary>
 public sealed record DocxParagraphFormat
@@ -63,7 +64,9 @@ public sealed record DocxParagraphFormat
             foreach (string side in borders.Split(','))
                 if (side.Length < 2 || side[side.Length - 1] is not ('+' or '-') || Array.IndexOf(Sides, side.Substring(0, side.Length - 1)) < 0)
                     throw new ArgumentException($"Border \"{side}\" is not a side with + or -.");
-        if (List is { } list && list != "none") DocxParagraphLists.Levels(list);
+        if (List is not { } list || list == "none") return;
+        if (DocxParagraphLists.Renumbering(list) is null) DocxParagraphLists.Levels(list);
+        else if (this != new DocxParagraphFormat { List = list }) throw new ArgumentException("A list is numbered anew in an edit of its own.");
     }
 
     /// <summary>One line, for the edit journal (key=value;..., values escaped).</summary>
@@ -138,6 +141,19 @@ public static class DocxParagraphLists
     /// has no prefix and joins only a list of its own format.
     /// </summary>
     internal const string ContinuePrefix = "continue:";
+
+    /// <summary>
+    /// "restart" (at 1), "restart=N" (Set Numbering Value: N, 0 to 32767) and "previous" (Continue Previous List) on the range's first numbered
+    /// item and those after it that go with it; null for any other spec.
+    /// </summary>
+    internal static (bool Continues, int StartAt)? Renumbering(string spec)
+    {
+        if (spec == "previous") return (true, 0);
+        Match match = Regex.Match(spec, "^restart(?:=([0-9]{1,5}))?$");
+        if (!match.Success) return null;
+        int start = match.Groups[1].Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : 1;
+        return start <= short.MaxValue ? (false, start) : throw new ArgumentException($"A list starts at 0 to {short.MaxValue}, not {start}.");
+    }
 
     /// <summary>
     /// "new:" or "new=N:" before a number spec: a list of its own counting from N (1), whatever is above - a marker typed as text
@@ -234,6 +250,9 @@ public static class DocxParagraphLists
     }
 }
 
+/// <summary>What one Increase / Decrease Indent does to a paragraph: nothing, its list level, its start indent.</summary>
+internal enum DocxIndentStepKind { None, Level, Indent }
+
 /// <summary>What <see cref="DocxParagraphPropertyXml.Apply"/> needs from the document.</summary>
 internal interface IDocxParagraphFormatContext
 {
@@ -253,6 +272,8 @@ internal interface IDocxParagraphFormatContext
     (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level);
     /// <summary>The w:numId the range's list items get (made once per edit).</summary>
     int ListNumId { get; }
+    /// <summary>What Increase / Decrease Indent does to a paragraph of the range (<see cref="DocxIndentStepKind"/>); <paramref name="canMove"/>: a list item not at the last level that way.</summary>
+    DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove);
     /// <summary>How far the range's plain paragraphs move, twips: one Increase / Decrease Indent (<paramref name="steps"/> of them) of the first asked about.</summary>
     int IndentMove(DocxParagraphIndents first, int steps);
 }
@@ -312,19 +333,16 @@ internal static class DocxParagraphPropertyXml
         {
             (int numId, int level) = DirectNumbering(xml, prefix);
             (bool isList, int listNumId, int current) = context.ListOf(styleId, numId, level);
-            if (isList)
+            int newLevel = Math.Min(8, Math.Max(0, current + format.IndentSteps));
+            DocxIndentStepKind kind = !isList && format.ListItemsOnly ? DocxIndentStepKind.None : context.IndentStepOf(isList, isList && newLevel != current);
+            if (kind == DocxIndentStepKind.Level)
             {
-                int moved = Math.Min(8, Math.Max(0, current + format.IndentSteps));
-                // at the first / last level already: nothing to write (without ListItemsOnly written as ever: older journals replay the same)
-                if (moved != current || !format.ListItemsOnly)
-                {
-                    Dictionary<string, string?>? changes = moved == current ? null : IndentsOf(xml, prefix, styleId, context)
-                        .LevelChanges(context.StyleIndents(styleId).Concat(context.IndentsElsewhere), context.LevelIndent(styleId, numId, level), context.LevelIndent(styleId, listNumId, moved));
-                    xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, moved));
-                    if (changes is not null) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
-                }
+                Dictionary<string, string?>? changes = IndentsOf(xml, prefix, styleId, context)
+                    .LevelChanges(context.StyleIndents(styleId).Concat(context.IndentsElsewhere), context.LevelIndent(styleId, numId, level), context.LevelIndent(styleId, listNumId, newLevel));
+                xml = SetChild(xml, "numPr", NumPr(prefix, listNumId, newLevel));
+                if (changes is not null) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
             }
-            else if (!format.ListItemsOnly)
+            else if (kind == DocxIndentStepKind.Indent)
             {
                 DocxParagraphIndents indents = IndentsOf(xml, prefix, styleId, context);
                 int start = indents.Start ?? 0, moved = indents.Moved(context.IndentMove(indents, format.IndentSteps), format.IndentSteps > 0);
@@ -375,6 +393,29 @@ internal static class DocxParagraphPropertyXml
 
     private static string NumPr(string prefix, int numId, int level)
         => $"<{prefix}numPr><{prefix}ilvl {prefix}val=\"{Number(level)}\"/><{prefix}numId {prefix}val=\"{Number(numId)}\"/></{prefix}numPr>";
+
+    /// <summary>
+    /// A list item moved to list <paramref name="numId"/> at its level, where it stands: its own w:numId changed, or its style's list taken
+    /// over as its own - which goes over the style's indents, so an indent the style had over the list is written on the paragraph.
+    /// </summary>
+    internal static string WithNumId(string xml, int numId, int level, IDocxParagraphFormatContext context)
+    {
+        string prefix = PrefixOf(xml);
+        if (DirectNumbering(xml, prefix).NumId >= 0)
+        {
+            string numPr = Child(xml, "numPr")!;
+            DocxEditXmlTag tag = DocxEditXmlTags.Read(numPr).First(t => t.LocalName == "numId" && t.Prefix == prefix && t.Kind != DocxEditXmlTagKind.Close);
+            string element = $"<{prefix}numId {prefix}val=\"{Number(numId)}\"{(tag.Kind == DocxEditXmlTagKind.Empty ? "/" : "")}>";
+            return SetChild(xml, "numPr", numPr.Substring(0, tag.Start) + element + numPr.Substring(tag.End));
+        }
+        DocxParagraphIndents before = IndentsOf(xml, context);
+        xml = SetChild(xml, "numPr", NumPr(prefix, numId, level));
+        DocxParagraphIndents after = IndentsOf(xml, context);
+        int start = before.Start ?? 0, first = before.TextStart - start;
+        int? newStart = start == (after.Start ?? 0) ? null : start, newFirst = first == after.TextStart - (after.Start ?? 0) ? null : first;
+        return newStart is null && newFirst is null ? xml
+            : SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", after.Changes(newStart, null, newFirst)));
+    }
 
     /// <summary>The paragraph's own w:numPr numId / ilvl (-1 when not set).</summary>
     internal static (int NumId, int Level) DirectNumbering(string paragraphXml, string prefix)

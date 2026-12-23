@@ -19,6 +19,44 @@ public sealed partial class DocxWindowedDocument
         public bool HasListItem { get; private set; }
         public bool IsRightToLeft(string? styleId) => document._styles.ResolveParagraphStyle(styleId).IsRightToLeft;
         private int? _move;
+        /// <summary>
+        /// Several list items, one of them at the last level that way: none moves (LibreOffice sw/source/core/doc/docnum.cxx SwDoc::NumUpDown:
+        /// "Only promote or demote if all selected paragraphs are promotable resp. demotable"). Word moves the others (measured,
+        /// scripts/word-indent-probe.ps1 -Part keys): false for Word's way.
+        /// </summary>
+        private const bool MovesListItemsTogether = true;
+        private bool _hasPlain, _isStuck, _onlyLooks, _movesAll;
+        /// <summary>The range turned out to be another case than it was edited as: nothing of it is kept (<see cref="Stepped"/>).</summary>
+        private sealed class OtherStepKindException : Exception;
+
+        public DocxIndentStepKind IndentStepOf(bool isListItem, bool canMove)
+        {
+            if (_movesAll) return DocxIndentStepKind.Indent;
+            if (isListItem) (HasListItem, _isStuck) = (true, _isStuck || !canMove);
+            else _hasPlain = true;
+            if (_onlyLooks) return DocxIndentStepKind.None;
+            if ((HasListItem && _hasPlain) || (_isStuck && MovesListItemsTogether)) throw new OtherStepKindException();
+            return !isListItem ? DocxIndentStepKind.Indent : canMove ? DocxIndentStepKind.Level : DocxIndentStepKind.None;
+        }
+
+        /// <summary>
+        /// <paramref name="edit"/> over a range: as its paragraphs come, the usual range (items alone, or none) read once. One with items and
+        /// plain paragraphs is made again with every paragraph moving its indent (Word, scripts/word-indent-probe.ps1 -Part numbers), one
+        /// with an item that cannot move is left as it is; an edit throws before it puts anything in the body.
+        /// </summary>
+        public static T Stepped<T>(DocxWindowedDocument document, int listNumId, Func<ParagraphFormatContext, T> edit)
+        {
+            var context = new ParagraphFormatContext(document, listNumId);
+            try { return edit(context); }
+            catch (OtherStepKindException) { }
+            if (!context._hasPlain)
+            {
+                context = new ParagraphFormatContext(document, listNumId) { _onlyLooks = true };
+                T unchanged = edit(context);
+                if (!context._hasPlain) return unchanged;
+            }
+            return edit(new ParagraphFormatContext(document, listNumId) { _movesAll = true, HasListItem = true });
+        }
         /// <summary>The paragraphs just before and after the one being formatted (null: none, or not a paragraph of the same cell).</summary>
         public Func<(string? Before, string? After)>? Around { get; set; }
         public int IndentMove(DocxParagraphIndents first, int steps)
@@ -156,12 +194,18 @@ public sealed partial class DocxWindowedDocument
     {
         DocxParagraphFormat format = edit.Format;
         format.Validate();
+        if (format.List is { } renumbered && DocxParagraphLists.Renumbering(renumbered) is not null) return RenumberListLocked(live, blockIndex, edit);
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
         if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
         int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
-        var context = new ParagraphFormatContext(this, listNumId);
+        return ParagraphFormatContext.Stepped(this, listNumId, context => SetParagraphFormatLocked(live, blockIndex, edit, context));
+    }
+
+    private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit, ParagraphFormatContext context)
+    {
+        DocxParagraphFormat format = edit.Format;
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
         bool inTable = false;
