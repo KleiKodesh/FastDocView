@@ -106,7 +106,7 @@ internal static class DocxLinkEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, [""]));
             TestReport.Check(!document.BlockXml(0).Contains("hyperlink") && document.BlockXml(0).Contains("<w:tc>"), "a document that is one table: its cell emptied, the link at its start too");
         });
-        // typed over a document of one formatted paragraph: the look of the first character, as the same text typed over a selection in it (Word)
+        // typed over a document of one formatted paragraph: the look of the last, as the same text typed over a selection in it (LibreOffice, RunTypedOverLooks)
         string Run(string look, string text) => $"<w:r><w:rPr>{look}</w:rPr><w:t>{text}</w:t></w:r>";
         foreach (string looks in new[] { Run("<w:b/><w:color w:val=\"C00000\"/>", "one"), Run("<w:b/>", "one") + Run("<w:i/>", "two"), T("plain") + Run("<w:b/>", "two") })
             On(Write("links-edges-looks-v1.docx", "<w:p><w:pPr><w:jc w:val=\"center\"/><w:rPr><w:u w:val=\"single\"/></w:rPr></w:pPr>" + looks + "</w:p>"), document =>
@@ -115,7 +115,7 @@ internal static class DocxLinkEditTest
                 string selected = document.BlockXml(0);
                 document.Undo();
                 document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 0, edge, ["x"]));
-                TestReport.Check(document.BlockXml(0) == selected && selected.Contains(looks.Substring(0, looks.IndexOf("<w:t", StringComparison.Ordinal))), "typed over select all of one formatted paragraph: " + document.BlockXml(0) + " / " + selected);
+                TestReport.Check(document.BlockXml(0) == selected && selected.Contains(looks.Substring(looks.LastIndexOf("<w:r>", StringComparison.Ordinal)).Split(["<w:t>"], StringSplitOptions.None)[0] + "<w:t>x"), "typed over select all of one formatted paragraph: " + document.BlockXml(0) + " / " + selected);
             });
         // one paragraph between holds half a field: refused by the edit, and told by the check before it
         On(Write("links-edges-refused-v1.docx", "<w:p>" + T("one") + "</w:p><w:p>" + T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end") + "</w:p><w:p>" + T("two") + "</w:p>"), document =>
@@ -257,8 +257,9 @@ internal static class DocxLinkEditTest
         Same(Links(1, 2, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "aX[nk_]zz", "into a link: before it");
         Same(Links(1, 5, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "aXz", "past a link: it goes");
         Same(Links(0, 4, Runs(("abc", "")), Runs(("link", "link"), ("zz", ""))), "[X_]zz", "from the paragraph's start to a link's end");
-        Same(Links(1, 1, Runs(("ab", ""), ("cd", "link")), italicThen), "a[X_]*ef*zz", "a link at the end of the first paragraph");
+        Same(Links(1, 1, Runs(("ab", ""), ("cd", "link")), italicThen), "a[X_]efzz", "a link at the end of the first paragraph");
         Same(Links(1, 6, Runs(("ab", bold), ("link", "link"), ("zz", ""))), "*a*[*X_*]zz", "bold, then a link: a bold link");
+        Same(string.Join("|", DocxParagraphEditor.ReplaceRange([Runs(("link", "link"))], 0, 4, ["X"], runsIn: true, runsOut: true).Select(Shown)), "[X_]", "select all of a document that is one link: in the link");
     }
 
     private static void RunSplitsAndJoins()

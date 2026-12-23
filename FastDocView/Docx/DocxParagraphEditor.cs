@@ -432,11 +432,11 @@ public static class DocxParagraphEditor
         // (its note references and links left whole go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
         var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
-        // typed over several paragraphs: a link whose whole text ends the selection, or its part of the first paragraph, goes on over the text (DocxTypedOverLook)
-        bool isTypedOver = lines.Count == 1 && lines[0].Length > 0 && (last > 0 || endOffset > offset) && !runsIn && !runsOut;
-        int inLinkOf = !isTypedOver || last == 0 ? -1
-            : DocxTypedOverLook.EndsWithLink(paragraphs[last], 0, endOffset) ? last
-            : offset > 0 && DocxTypedOverLook.EndsWithLink(paragraphs[0], offset, Text(paragraphs[0]).Length) ? 0 : -1;
+        // typed over a selection: a link whose whole text ends the selection, or its part of the first paragraph, goes on over the text (DocxTypedOverLook)
+        bool isTypedOver = lines.Count == 1 && lines[0].Length > 0 && (last > 0 || endOffset > offset);
+        int inLinkOf = !isTypedOver ? -1
+            : DocxTypedOverLook.EndsWithLink(paragraphs[last], last == 0 ? offset : 0, endOffset) ? last
+            : last > 0 && offset > 0 && DocxTypedOverLook.EndsWithLink(paragraphs[0], offset, Text(paragraphs[0]).Length) ? 0 : -1;
         string Trimmed(int i)
         {
             int length = Text(paragraphs[i]).Length;

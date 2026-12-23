@@ -30,7 +30,7 @@ internal static class DocxTypedOverLook
             if (EndingAt(lastRuns, 0, endOffset) is { } ending) over.Add(ending);
         }
         Run? after = offset == 0 ? lastRuns.Where(run => run.To > endOffset).Select(run => (Run?)run).FirstOrDefault() : null;
-        if (over.Count == 0 && after is null) return paragraphXml;
+        if (over.Count == 0 && after is null && offset == 0) return paragraphXml;
 
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         int index = 0, start = 0;
