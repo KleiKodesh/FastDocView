@@ -7,9 +7,6 @@ on:
       modes:
         description: 'Harness runs after the build, split at ";" (e.g. "--editing; --find-replace"); empty: only the build'
         default: ''
-  push:
-    branches: [wip/quick-build]
-    paths: [.github/workflows/quick-build.yml]
 
 concurrency:
   group: quick-build-${{ github.ref }}
