@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       count:
-        description: Documents of each kind (empty = 100; nested 40, mixed 20: a page of a table in a table takes a pass over the whole table)
+        description: 'Documents of each kind (empty = 100; nested 40, mixed 20: a page of a table in a table takes a pass over the whole table)'
         default: ''
       seed:
-        description: First seed, or 'new' (random-known.json is of seed 7000 on)
+        description: "First seed, or 'new' (random-known.json is of seed 7000 on)"
         default: '7000'
       base:
-        description: A commit to lay the failing documents out with too (which of them are this one's own); empty = none
+        description: 'A commit to lay the failing documents out with too (which of them are this one's own); empty = none'
         default: ''
   push:
     branches: [master, pages-layout-rebased, 'wip/random-check*']
