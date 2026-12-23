@@ -154,6 +154,10 @@ export class PagedMeasurer {
     this.clearProbe()
     this.probe.style.width = width
     buildFlow(this.probe, [{ index: start.block, html }], sections, blockStart(start.block))
+    // (in a section of columns buildFlow puts it into the section's own box, whose columns would divide this width again: probeOf)
+    const block = this.probe.querySelector<HTMLElement>('.paged-block')!
+    if (block.parentElement?.classList.contains('paged-columns')) block.dir = block.parentElement.dir
+    this.probe.replaceChildren(block)
     this.decorate(this.probe)
     const table = this.probe.querySelector('table'), columns = table && columnsOf(table, this.cssZoom)
     this.clearProbe()

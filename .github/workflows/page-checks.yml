@@ -37,3 +37,6 @@ jobs:
       - name: Long tables, time beside master
         if: ${{ !cancelled() }}
         run: node playwright/tableWindowCheck.mjs --time ../other/paged-view
+      - name: Long tables, where the time goes
+        if: ${{ !cancelled() }}
+        run: node playwright/tableWindowCheck.mjs --profile
