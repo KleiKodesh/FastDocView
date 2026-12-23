@@ -59,6 +59,15 @@ try {
     $hebrew = "$([char]0x05D0)$([char]0x05D9)$([char]0x05D5)$([char]0x05E8)"
     foreach ($name in 'My Label', "$hebrew $hebrew", "$([char]0x05E8)$([char]0x05E9)$g$([char]0x05D9)", 'Q"R', 'Q\R') {
       try { $l = $word.CaptionLabels.Add($name); $s.InsertCaption($name, ' t', '', 1, 0); $s.InsertCaption($name, ' u', '', 1, 0); $f = $d.Fields.Item($d.Fields.Count); [void]$f.Update(); "label [$name] -> code '$($f.Code.Text)' result '$($f.Result.Text)'"; $l.Delete() } catch { "label [$name]: $($_.Exception.Message)" } } }
+  # a counter and a caption deleted while changes are tracked: which numbers the later ones get, shown with the changes and without them, and what a reference to a deleted one gives
+  Case 'names' 'tracked-deletion' { param($d, $s) foreach ($n in 1..4) { [void]$d.Fields.Add($s.Range, -1, 'SEQ T', $false); [void]$s.EndKey(6); $s.TypeText(' ') }
+    [void]$d.Bookmarks.Add('Second', $d.Fields.Item(2).Result); [void]$d.Fields.Add($s.Range, -1, 'REF Second', $false); [void]$s.EndKey(6); [void]$d.Fields.Update()
+    $d.TrackRevisions = $true; $f = $d.Fields.Item(2); $f.Select(); [void]$word.Selection.Delete(); $d.TrackRevisions = $false
+    foreach ($view in $true, $false) { $word.ActiveWindow.View.ShowRevisionsAndComments = $view; [void]$d.Fields.Update(); "changes shown ${view}: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
+    $d.Revisions.AcceptAll(); [void]$d.Fields.Update(); 'accepted: ' + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
+  # keepNext on a table with a caption below it, and a caption for a picture
+  Case 'names' 'caption-of-picture' { param($d, $s) Add-Type -AssemblyName System.Drawing; $file = Join-Path $folder 'dot.png'; $b = New-Object Drawing.Bitmap 20, 20; $b.Save($file); $b.Dispose()
+    $s.TypeText('one'); $s.TypeParagraph(); $p = $d.InlineShapes.AddPicture($file, $false, $true, $s.Range); $p.Select(); $word.Selection.InsertCaption('Figure', ' t', '', 1, 0) }
   # ---- cross-references: Selection.InsertCrossReference(Type, Kind, Item, InsertAsHyperlink, IncludePosition, SeparateNumbers, SeparatorString)
   function Sources($d, $s) {
     $s.TypeText('First heading'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph(); $s.Style = 'Normal'
@@ -74,6 +83,12 @@ try {
   Case 'references' 'ref-bookmark' { param($d, $s) References $d $s 2 }
   Case 'references' 'ref-notes' { param($d, $s) Sources $d $s; foreach ($p in @(3, 5), @(3, 16), @(3, 7), @(3, 15), @(4, 6), @(4, 17), @(4, 7)) { try { $s.TypeText("[$($p[0]) $($p[1])] "); $s.InsertCrossReference($p[0], $p[1], 1, $true, $false); $s.TypeText(' ') } catch { "note $($p -join ' '): $($_.Exception.Message)" } } }
   Case 'references' 'ref-caption' { param($d, $s) Sources $d $s; foreach ($k in 2, 3, 4, 7, 15) { try { $s.TypeText("[$k] "); $s.InsertCrossReference('Figure', $k, 1, $true, $false); $s.TypeText(' ') } catch { "caption ${k}: $($_.Exception.Message)" } } }
+  # the relative number of an item of level 2 (1.1, or 1(a)), from a plain paragraph after the list and from a text box; then a paragraph whose number was taken off
+  Case 'references' 'ref-relative-place' { param($d, $s) $s.Range.ListFormat.ApplyOutlineNumberDefault(); $s.TypeText('level one'); $s.TypeParagraph(); $s.Range.ListFormat.ListIndent(); $s.TypeText('level two'); $s.TypeParagraph(); $s.TypeText('level two again'); $s.TypeParagraph()
+    $s.Range.ListFormat.RemoveNumbers(); $s.TypeText('after: '); foreach ($k in -2, -3, -4) { $s.InsertCrossReference(0, $k, 2, $true, $false); $s.TypeText(' ') }
+    $box = $d.Shapes.AddTextbox(1, 300, 300, 200, 60); $box.TextFrame.TextRange.InsertCrossReference(0, -2, 2, $true, $false)
+    "after the list: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # '); "in a box: $($box.TextFrame.TextRange.Text)"
+    $d.Paragraphs.Item(2).Range.ListFormat.RemoveNumbers(); [void]$d.Fields.Update(); 'number taken off: ' + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
   Case 'references' 'ref-no-link-with-position' { param($d, $s) Sources $d $s; $s.InsertCrossReference(1, -1, 1, $false, $false); $s.TypeText(' '); $s.InsertCrossReference(1, -4, 1, $true, $true); $s.TypeText(' '); $s.InsertCrossReference(1, 7, 1, $true, $true) }
   Case 'references' 'ref-right-to-left' { param($d, $s) Sources $d $s; $s.TypeParagraph(); $s.RtlPara(); $s.RtlRun(); $s.InsertCrossReference(1, -1, 1, $true, $false); $s.TypeText(' '); $s.InsertCrossReference(1, 7, 1, $true, $false) }
   Case 'references' 'ref-edit-then-update' { param($d, $s) Sources $d $s; $s.InsertCrossReference('Figure', 3, 1, $true, $false); $r = $d.Range(0, 0); $r.InsertParagraphBefore(); $d.Range(0, 0).Select(); $word.Selection.InsertCaption('Figure', ' before', '', 0, 0); [void]$d.Fields.Update()
