@@ -4348,7 +4348,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-half",
@@ -4360,7 +4360,7 @@
     "to": "first half| second"
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-bold-into",
@@ -4375,7 +4375,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-into",
@@ -4426,7 +4426,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-clear-from",
@@ -4635,7 +4635,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in"
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in"
  },
  {
   "name": "link-style-caret",
@@ -4675,7 +4675,7 @@
     "bold": true
    }
   ],
-  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (txtatr2.cxx SwTextAttrNesting); Word takes all of a link the selection's edge is in",
+  "open": "LibreOffice's rule: what is selected is formatted, a link is an attribute of its text (DocumentContentOperationsManager.cxx lcl_InsAttr: the range as it is); Word takes all of a link the selection's edge is in",
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
