@@ -4165,5 +4165,499 @@
     "toEnd": true
    }
   ]
+ },
+ {
+  "name": "link-bold-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|midlink",
+    "to": "and after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|midlink",
+    "to": "and after|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|taillink",
+    "to": "last target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|taillink",
+    "to": "last target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|the leading",
+    "to": "headlink after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|the leading",
+    "to": "headlink after|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|the only",
+    "to": "only target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|the only",
+    "to": "only target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|heavylink",
+    "to": "strong rest|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|heavylink",
+    "to": "strong rest|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|splitlink",
+    "to": "first half| second",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|splitlink",
+    "to": "first half| second"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "midlink |before",
+    "to": "the held| target"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "midlink |before",
+    "to": "the held target|"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-from",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "held |target",
+    "to": "and |after",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-from",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "held |target",
+    "to": "and |after"
+   }
+  ]
+ },
+ {
+  "name": "link-bold-inside",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "the |held target",
+    "to": "the held| target",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-clear-inside",
+  "source": "links",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "the |held target",
+    "to": "the held| target"
+   }
+  ]
+ },
+ {
+  "name": "link-align-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|midlink",
+    "to": "and after|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-align-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|taillink",
+    "to": "last target|",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-style-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|midlink",
+    "to": "and after|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-upto",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "midlink |before",
+    "to": "the held target|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|the leading",
+    "to": "headlink after|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-only",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|the only",
+    "to": "only target|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|heavylink",
+    "to": "strong rest|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-style-half",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|splitlink",
+    "to": "first half| second",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-color-mid",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|midlink",
+    "to": "and after|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-underline-into",
+  "source": "links",
+  "ops": [
+   {
+    "op": "format",
+    "at": "midlink |before",
+    "to": "the held| target",
+    "format": {
+     "underline": false
+    }
+   }
+  ]
+ },
+ {
+  "name": "link-style-caret",
+  "source": "links",
+  "ops": [
+   {
+    "op": "style",
+    "at": "held |target",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "link-note-bold",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "held",
+    "last": "closing",
+    "bold": true
+   }
+  ]
+ },
+ {
+  "name": "link-note-bold-part",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "beside",
+    "last": "its",
+    "bold": true
+   }
+  ]
+ },
+ {
+  "name": "link-note-clear",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "held",
+    "last": "closing",
+    "clearAll": true
+   }
+  ]
+ },
+ {
+  "name": "link-note-clear-part",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "beside",
+    "last": "its",
+    "clearAll": true
+   }
+  ]
+ },
+ {
+  "name": "link-note-align",
+  "source": "links",
+  "ops": [
+   {
+    "op": "noteFormat",
+    "at": "noted link words|",
+    "first": "held",
+    "last": "closing",
+    "align": "center"
+   }
+  ]
  }
 ]

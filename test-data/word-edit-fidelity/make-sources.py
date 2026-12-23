@@ -262,6 +262,22 @@ def edges_body():
     ])
 
 
+def links_body():
+    """Links in text that is styled, formatted, cleared and aligned; a note holding one."""
+    def styled(text, look=''): return '<w:hyperlink w:anchor="here">' + r(text, '<w:rStyle w:val="Hyperlink"/>' + look) + '</w:hyperlink>'
+    return ''.join([
+        p(r('midlink before ') + styled('the held target') + r(' and after')),
+        p(r('taillink before ') + styled('the last target')),
+        p(styled('the leading target') + r(' headlink after')),
+        p(styled('the only target')),
+        p(r('heavylink ', B) + styled('strong target', B) + r(' strong rest', B), '<w:jc w:val="center"/>'),
+        p(r('splitlink before ') + '<w:hyperlink w:anchor="here">' + r('first half', '<w:rStyle w:val="Hyperlink"/>') + r(' second half', '<w:rStyle w:val="Hyperlink"/><w:i/><w:iCs/>') + '</w:hyperlink>' + r(' done')),
+        p(r('noted link words') + '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="2"/></w:r>'),
+        p(r('last of links')),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
 def bold_body():
     """A style that is itself bold: on and off it, with text bold directly, in part and whole, Latin alone (w:b) and with w:bCs."""
     heavy, off = '<w:pStyle w:val="HeavyA"/>', '<w:b w:val="0"/><w:bCs w:val="0"/>'
@@ -372,6 +388,12 @@ _para[0] = 0x71000000
 package('ends-v1.docx', f'<w:document {NS}><w:body>{ends_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x72000000
+package('links-v1.docx', f'<w:document {NS}><w:body>{links_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/footnotes.xml': (FOOTNOTES.replace(r(" text"), r(" beside ") + '<w:hyperlink w:anchor="here">' + r('its target', '<w:rStyle w:val="Hyperlink"/>') + '</w:hyperlink>' + r(' closing')), CT + 'footnotes+xml', 'footnotes', 'rId3'),
+    'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x70000000
 package('bold-v1.docx', f'<w:document {NS}><w:body>{bold_body()}</w:body></w:document>', {
