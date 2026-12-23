@@ -12,7 +12,7 @@ namespace FastDocView.Docx;
 /// change buffer): a splice is VS Code's <c>TextChange</c>, its removed bytes read from the tree before the edit
 /// (<c>_getInverseEditRanges</c>), and a snapshot is the piece list, not a copy of the body.
 /// </summary>
-internal sealed class DocxLiveBody
+internal sealed partial class DocxLiveBody
 {
     private readonly DocxPieceTree _tree;
     private readonly Func<byte[], int[]> _blockStartsOf;
@@ -228,10 +228,10 @@ internal sealed class DocxLiveBody
     private readonly int[] _maxNoteIdSeen = new int[2];
 
     /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
-    public Splice? NextUndo => _undo.Count > 0 ? _undo.Peek() : null;
+    public Splice? NextUndo => Next(_undo);
 
     /// <summary>The change the next <see cref="Redo"/> makes again (null: none).</summary>
-    public Splice? NextRedo => _redo.Count > 0 ? _redo.Peek() : null;
+    public Splice? NextRedo => Next(_redo);
 
     /// <summary>
     /// Records on the change on top of the undo stack (the last <see cref="Replace"/>) how many blocks it took out and put in.
@@ -371,7 +371,7 @@ internal sealed class DocxLiveBody
     {
         _nextId++;
         _joinedStep = null;
-        if (continuesStep && _redo.Count == 0 && _undo.Count > 0 && _undo.Peek() is var last
+        if (continuesStep && _redo.Count == 0 && NextUndo is { } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
@@ -426,7 +426,7 @@ internal sealed class DocxLiveBody
     public int? Undo()
     {
         _joinedStep = null;
-        if (_undo.Count == 0) return null;      // _clearedRedo kept: a change refused after it was made is taken back as an undo
+        if (NextUndo is null) return null;      // _clearedRedo kept: a change refused after it was made is taken back as an undo
         // VS Code (undoRedoService.ts _undo): the element moves to the future stack (moveBackward), then its undo runs; an error
         // drops the resource's undo / redo stacks (_onError -> removeElements)
         Splice splice = _undo.Pop();
@@ -439,6 +439,7 @@ internal sealed class DocxLiveBody
     /// <summary>Takes back the last change for good (its journal record could not be written): it is not offered as a redo.</summary>
     public void TakeBackLast()
     {
+        _ = NextUndo;
         Splice splice = _undo.Pop();
         Do(splice.Inverted);
         RestoreClearedRedo();
@@ -456,7 +457,7 @@ internal sealed class DocxLiveBody
     {
         _joinedStep = null;
         _clearedRedo = null;
-        if (_redo.Count == 0) return null;
+        if (NextRedo is null) return null;
         // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
         Splice splice = _redo.Pop();
         _undo.Push(splice);

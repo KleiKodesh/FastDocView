@@ -304,6 +304,20 @@ internal static class DocxListNumberingTest
             TestReport.Check(Nums(path) == "4 5 6 41 42 43 45" && NumberingOf(path).Contains("w:val=\"%1)\"") && Label(reopened, 4) == "3)", "an added list numbered anew keeps its look: " + Nums(path));
         }
         using (DocxWindowedDocument reopened = Open(path)) TestReport.Check(Label(reopened, 4) == "3)", "and after a reopen");
+        // a big document hands its steps on, not its body: the lists its steps name go with them
+        path = Write(Body("4 4 4 4") + string.Concat(Enumerable.Range(0, 12000).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>")), "list-numbers-big-v1.docx");
+        DocxEditHistory? history;
+        using (DocxWindowedDocument big = Open(path))
+        {
+            for (int i = 0; i < 3; i++) Set(big, 1, 1, "restart");
+            big.SaveEdits();
+            history = big.TakeEditHistory();
+        }
+        using DocxWindowedDocument saved = Open(path);
+        saved.AdoptEditHistory(history!);
+        string kept = Lists(saved, 4);
+        saved.Undo();
+        TestReport.Check(kept == "1.4 1.44 2.44 3.44" && Lists(saved, 4) == "1.4 1.43 2.43 3.43", $"a big document's undo past the save brings the list back: {kept}, then {Lists(saved, 4)}");
     }
 
     /// <summary>Items by their style: the list becomes the paragraph's own, where it stood.</summary>
