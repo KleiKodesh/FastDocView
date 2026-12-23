@@ -35,6 +35,7 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
 jobs:
@@ -193,6 +194,10 @@ jobs:
               'Word: PASS (paragraph-format-v2.docx opened without repair, lists, sort, border and spacing as saved)'
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
+
+      - name: Word gives the indents set over character units (leftChars, hangingChars..., direct and inherited)
+        shell: pwsh
+        run: ./scripts/word-indent-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
         shell: pwsh
