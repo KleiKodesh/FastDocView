@@ -6233,3 +6233,29 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
 - Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
+
+## Undo across a save, for big documents (2026-12-23)
+
+Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
+steps are pieces of the file the save replaces (`SaveLiveLocked`), and a held one that grew past the limit was refused it
+(`AdoptEditHistory`). An autosave before Ctrl+Z made Ctrl+Z do nothing.
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Whose history | the model's: undoRedoService.ts holds the elements by resource; the model stays over a save | the document's: `sw::UndoManager` (docundo.cxx) | the open copy's; a save opens a new copy, which takes it over (`TakeEditHistory`, `AdoptEditHistory`) |
+| What a save does | textFileEditorModel.ts `doSave`: `pushStackElement`; `handleSaveSuccess`: `setDirty(false)` | docsh.cxx `SwDocShell::SaveCompleted`: `ResetModified`; docundo.cxx `SetUndoNoModifiedPosition` marks the saved step, `impl_DoUndoRedo` clears the modified flag there again | steps carried over (`DocxLiveBody.Carry`), `MarkSaved` marks the saved step |
+| Text a step took out | in memory: `SingleModelEditStackData.changes` (editStack.ts) | in memory: `SwUndoSaveContent::MoveToUndoNds` (undobj.cxx) moves the nodes to the undo nodes array | in the saved file when it has it; else at most 1 MB in memory, more in one file beside the edit journal |
+| Another file under it | modelService.ts `_createModelData`: a closed model's elements come back only for the same SHA-1; over 20 MB of them dropped at close | not looked at | taken over only by the file with the saved length and write time; no undo once the file changed outside |
+
+Ours differs because the document is not held in memory: a step names bytes, and each save gives them a new place.
+- The history's file: `<journal>.undo-<guid>`, one per open document, deleted on close (`FileOptions.DeleteOnClose`: a crash too on Windows);
+  what a power cut leaves is deleted when a journal is next attached in that folder, but not one in use (it is opened unshared). The
+  journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
+- A held document that grew over the limit writes what its steps need of its old text out the same way when the saved copy takes the history
+  over. That can be much more than the document ever was: every text its steps took out.
+- A step waiting on the stack knows only the buffers it reads (`DocxCarriedBuffers`), never the body it came from: with a reference to that,
+  each autosave kept one more closed document in memory.
+- A save with nothing edited since the last one hands the waiting history on as it is.
+- Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
+- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
