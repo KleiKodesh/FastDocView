@@ -344,6 +344,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>VS Code <c>nodeAt2</c> by block: the node holding <paramref name="block"/>, its ordinal in the piece, and the sums before the node.</summary>
     private (Node Node, int Remainder, Metrics Before) NodeAtBlock(int block)
     {
+        if (DocxWorkCount.IsOn) DocxWorkCount.Lookups++;
         Node x = _root;
         Metrics before = default;
         while (x != _sentinel)
@@ -366,6 +367,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     private (Node Node, int Remainder, Metrics Before) NodeAtItem(int ordinal, Func<Metrics, int> count)
     {
+        if (DocxWorkCount.IsOn) DocxWorkCount.Lookups++;
         Node x = _root;
         Metrics before = default;
         while (x != _sentinel)
@@ -436,7 +438,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             totals[group] = (int)(through - before);
             before = through;
         }
-        return totals;
+        return DocxWorkCount.Listed(totals);
     }
 
     /// <summary>The anchors whose block is before <paramref name="block"/>.</summary>
@@ -585,7 +587,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstHeading; i < piece.FirstHeading + piece.Sums.Headings; i++)
                 result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start });
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>The saved page breaks in body order, with their block indexes and page numbers (position + 1).</summary>
@@ -598,7 +600,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstPage; i < piece.FirstPage + piece.Sums.Pages; i++)
                 result.Add(source[i] with { BlockIndex = blockBase + source[i].BlockIndex - piece.Start, PageIndex = result.Count + 1 });
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>Every note reference in body order, numbered (one walk).</summary>
@@ -616,7 +618,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 result.Add(new DocxNoteReference(blockBase + note.Record - piece.Start, note.Kind, note.NoteId, number));
             }
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>The fields open where <paramref name="block"/> starts (its record's stack), or null: O(log n).</summary>
@@ -636,7 +638,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             var source = _buffers[piece.Buffer].OpenFields;
             for (int i = piece.FirstOpenField; i < piece.FirstOpenField + piece.Sums.OpenFields; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Stack));
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>
@@ -656,6 +658,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         int? found = null;
         WalkUntil(_root, Total.Bookmarks, 0, static m => m.Bookmarks, (piece, blockBase) =>
         {
+            if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed += piece.Sums.Bookmarks;
             var source = _buffers[piece.Buffer].Bookmarks;
             for (int i = piece.FirstBookmark; i < piece.FirstBookmark + piece.Sums.Bookmarks; i++)
                 if (source[i].Name == name) { found = blockBase + source[i].Record - piece.Start; return true; }
@@ -692,7 +695,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             var source = _buffers[piece.Buffer].Bookmarks;
             for (int i = piece.FirstBookmark; i < piece.FirstBookmark + piece.Sums.Bookmarks; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Name));
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>Every XE / TA code in body order with its block.</summary>
@@ -704,7 +707,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             var source = _buffers[piece.Buffer].IndexEntries;
             for (int i = piece.FirstIndexEntry; i < piece.FirstIndexEntry + piece.Sums.IndexEntries; i++) result.Add((blockBase + source[i].Record - piece.Start, source[i].Code));
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>The section end recorded at <paramref name="block"/> (its Over kept), or null.</summary>
@@ -727,7 +730,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++)
                 result.Add(source[i] with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
         });
-        return result.ToArray();
+        return DocxWorkCount.Listed(result.ToArray());
     }
 
     /// <summary>Every anchor in body order, as the index lists them (offsets from the byte lengths).</summary>
@@ -740,7 +743,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
                 blocks.Add((blockBase + source[i].Record - piece.Start, FactsOf(piece.Buffer, source[i])));
         });
-        return blocks.Select(a => ToAnchor(a.Block, a.Facts)).ToArray();
+        return DocxWorkCount.Listed(blocks.Select(a => ToAnchor(a.Block, a.Facts)).ToArray());
     }
 
     public DocxIndexAnchor ToAnchor(int block, AnchorFacts facts) =>
@@ -1008,6 +1011,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         for (Node node = _root == _sentinel ? _sentinel : Leftest(_root); node != _sentinel; node = node.Next(_sentinel))
         {
             Piece piece = node.Piece;
+            if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed += piece.Count;
             DocxRecordPrefix bytes = _buffers[piece.Buffer].BytesBefore;
             long first = bytes[piece.Start];
             for (int i = 0; i < piece.Count; i++) yield return before + bytes[piece.Start + i] - first;

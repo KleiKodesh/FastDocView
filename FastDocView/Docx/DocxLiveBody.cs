@@ -470,7 +470,11 @@ internal sealed partial class DocxLiveBody
     internal readonly record struct State(DocxPieceTree.Piece[] Pieces, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
                                           Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles);
 
-    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal));
+    public State Snapshot()
+    {
+        if (DocxWorkCount.IsOn) DocxWorkCount.PiecesCopied += _undo.Count + _redo.Count;
+        return new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal));
+    }
 
     public void Restore(State state)
     {

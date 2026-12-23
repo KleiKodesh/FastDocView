@@ -187,6 +187,7 @@ internal sealed class DocxBodyBlockScanner
 
     public void Feed(byte[] chunk, int count)
     {
+        if (DocxWorkCount.IsOn) DocxWorkCount.BytesScanned += count;
         var span = new ReadOnlySpan<byte>(chunk, 0, count);
         int position = 0;
         while (position < count)

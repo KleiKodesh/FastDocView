@@ -262,6 +262,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
         for (; _noteReferencesRecorded < references.Count; _noteReferencesRecorded++)
         {
+            if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed++;
             DocxNoteReference reference = references[_noteReferencesRecorded];
             _noteNumbers[(reference.Kind, reference.NoteId)] = reference;
             if (reference.Kind == WordDocumentNoteKind.Footnote) _footnoteCount++; else _endnoteCount++;
@@ -459,6 +460,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         // a note made or edited in this session is held by the live body (its part does not have it yet)
         XElement? body = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held)
             ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
+        if (DocxWorkCount.IsOn) DocxWorkCount.StoriesRendered++;
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
         bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }
@@ -642,6 +644,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         if (_noteNumbering is { } cached) return cached;
         bool isFinal = _builder is null;
         IReadOnlyList<int> lastBlocks = isFinal ? _index!.SectionLastBlocks : _builder!.KnownSectionLastBlocks;
+        if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed += lastBlocks.Count;
         var footnotes = new List<WordDocumentNoteNumberRule>(isFinal ? _index!.SectionFootnoteRules : _builder!.KnownSectionFootnoteRules);
         var endnotes = new List<WordDocumentNoteNumberRule>(isFinal ? _index!.SectionEndnoteRules : _builder!.KnownSectionEndnoteRules);
         var firstBlocks = new List<int>(lastBlocks.Count + 1);
@@ -723,6 +726,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         int count = _blocks.BlockCount;
         for (int block = forward ? from + 1 : Math.Min(from, count - 1); forward ? block < count : block >= 0; block += forward ? 1 : -1)
         {
+            if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed++;
             if (_blocks.StyleIdOf(block) != styleId) continue;
             foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) return (block, DocxBlockHtmlRenderer.PlainText(read));
         }
@@ -877,6 +881,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
+                if (DocxWorkCount.IsOn) DocxWorkCount.StoriesRendered++;
                 // drawings collapsed to their layout first, as a body block's or a note's bytes are (DocxXmlFragment.Parse); a malformed part keeps what precedes its first error
                 XElement? root = null;
                 if (_parts.ReadPartBytes(partName) is { } bytes)

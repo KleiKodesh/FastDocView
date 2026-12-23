@@ -165,6 +165,7 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
     /// <param name="from">What the block offsets count <paramref name="bytes"/>' first byte as (a part of something longer).</param>
     public long Append(ReadOnlySpan<byte> bytes, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds, int from = 0)
     {
+        if (DocxWorkCount.IsOn) DocxWorkCount.BytesAdded += bytes.Length;
         long at = _length;
         if (_length + bytes.Length > _bytes.Length)
             Array.Resize(ref _bytes, (int)Math.Max(_length + bytes.Length, Math.Min((long)_bytes.Length * 2, int.MaxValue - 64)));

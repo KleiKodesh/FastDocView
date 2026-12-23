@@ -35,6 +35,13 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'FastDocView.Tests/DocxEditWorkTest.cs'
+      - 'FastDocView.Tests/edit-work-known.json'
+      - 'FastDocView/Docx/DocxWorkCount.cs'
+      - 'FastDocView/Docx/DocxPieceTree.cs'
+      - 'FastDocView/Docx/DocxBlockRecordTree.cs'
+      - 'FastDocView/Docx/DocxCompactBlockTable.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.cs'
       - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
@@ -58,6 +65,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "harness failed: $LASTEXITCODE" }
           $saved = Resolve-Path 'TestOutput\package-save\save-v1.docx'
           "saved: $saved ($((Get-Item $saved).Length) bytes)"
+
+      # counts, not times: the bytes, lookups and list items an action goes through in 1,000 and in 50,000 paragraphs
+      - name: Harness - the work of an edit does not grow with the document
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-work
+          if ($LASTEXITCODE -ne 0) { throw "edit work harness failed: $LASTEXITCODE" }
 
       - name: Harness - footnotes made, deleted, edited and saved
         shell: pwsh

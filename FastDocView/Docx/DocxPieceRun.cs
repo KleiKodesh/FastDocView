@@ -55,6 +55,7 @@ internal sealed class DocxPieceRun
     {
         if (from < 0 || to > Length || to < from) throw new ArgumentOutOfRangeException(nameof(from));
         if (to == from) return;
+        if (DocxWorkCount.IsOn) DocxWorkCount.BytesRead += to - from;
         byte[] array = ArrayPool<byte>.Shared.Rent((int)Math.Min(ChunkSize, to - from));
         try
         {

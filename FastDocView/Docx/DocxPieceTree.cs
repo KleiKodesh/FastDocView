@@ -176,6 +176,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     {
         if (start < 0 || start + destination.Length > Length) throw new ArgumentOutOfRangeException(nameof(start));
         if (destination.IsEmpty) return;
+        if (DocxWorkCount.IsOn) DocxWorkCount.BytesRead += destination.Length;
         var (node, remainder, _) = NodeAt(start);
         if (remainder == node.Piece.Length) { node = node.Next(_sentinel); remainder = 0; }
         int done = 0;
@@ -202,6 +203,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     {
         var pieces = new List<Piece>();
         for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel)) pieces.Add(x.Piece);
+        if (DocxWorkCount.IsOn) DocxWorkCount.PiecesCopied += pieces.Count;
         return pieces.ToArray();
     }
 
@@ -252,6 +254,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel))
         {
             Piece piece = x.Piece;
+            if (DocxWorkCount.IsOn) DocxWorkCount.ItemsListed += piece.StartCount;
             DocxPieceBuffer buffer = _buffers[piece.BufferIndex];
             for (int i = 0; i < piece.StartCount; i++) yield return before + buffer.BlockStart(piece.FirstStart + i) - piece.Start;
             before += piece.Length;
