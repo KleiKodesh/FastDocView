@@ -21,7 +21,9 @@ public static class DocxFieldCountersTest
         RunNumbersMoved();
         RunKeptStates();
         RunAtRandom();
+        RunEdits();
         RunIndexFile();
+        RunCost();
     }
 
     private static string P(string text, string style = "") => $"<w:p>{(style.Length > 0 ? $"<w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -64,7 +66,7 @@ public static class DocxFieldCountersTest
         string body = P("first") + Counted("SEQ Figure \\* ARABIC", "Figure ", ": a title") + string.Concat(Enumerable.Range(0, 300).Select(i => P("text " + i)))
                       + P("Head", "H1") + Counted("REF Mark \\h", "see ") + Counted("SEQ Figure \\* ARABIC", "Figure ", ": last") + P("end");
         using DocxWindowedDocument document = Open("local", body);
-        int heading = 302, last = document.BlockCount - 1;
+        int heading = 302, last = document.BlockCount - 2;        // the last block is the section's end: changing that one is a new scan by design
         document.ReplaceBlockXmlForTest(last, P("ends"));        // the first edit makes the live body
         TakeTold(document);
         void Local(string what, Action edit)
@@ -154,7 +156,7 @@ public static class DocxFieldCountersTest
         CheckIndex(document, "many captions");
     }
 
-    private static readonly string[] Codes = ["SEQ A", "SEQ B", "seq a", "SEQ A \\c", "SEQ B \\r 3", "SEQ A \\s 1", "SEQ B \\s 2", "SEQ A \\h", "AUTONUM", "LISTNUM", "LISTNUM \\l 2", "LISTNUM \\l 1 \\s 4", "PAGE"];
+    private static readonly string[] Codes = ["SEQ A", "SEQ B", "seq a", "SEQ A \\c", "SEQ B \\r 3", "SEQ A \\s 1", "SEQ B \\s 2", "SEQ A \\h", "AUTONUM", "LISTNUM", "LISTNUM \\l 2", "LISTNUM \\l 1 \\s 4", "PAGE", "SEQ A Mark", "SEQ"];
 
     /// <summary>Random counted fields, headings and tables, random edits, undo and redo: at every block the counters a fresh scan finds; every block showing another number is told, no other.</summary>
     private static void RunAtRandom()
@@ -176,7 +178,7 @@ public static class DocxFieldCountersTest
             string Block() => random.Next(12) == 0
                 ? $"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4680\"/></w:tblGrid>{Cell(Paragraph() + Paragraph())}{Cell(Paragraph())}</w:tbl>" : Paragraph();
             using DocxWindowedDocument document = Open("random-" + seed, string.Concat(Enumerable.Range(0, 700).Select(_ => Block())) + P("end"));
-            document.ReplaceBlockXmlForTest(document.BlockCount - 1, P("ends"));
+            document.ReplaceBlockXmlForTest(document.BlockCount - 2, P("ends"));        // not the last: the section's end
             string problem = "";
             int rescans = DocxWindowedDocument.WholeRescansForTest;
             bool isTold = true;
@@ -184,7 +186,7 @@ public static class DocxFieldCountersTest
             string[] before = Texts(document);
             for (int step = 0; step < 40 && problem.Length == 0; step++)
             {
-                int at = random.Next(document.BlockCount - 1), blocks = document.BlockCount;
+                int at = random.Next(document.BlockCount - 2), blocks = document.BlockCount;
                 string what;
                 switch (random.Next(5))
                 {
@@ -222,5 +224,152 @@ public static class DocxFieldCountersTest
         string[] shown = Texts(first);
         using DocxWindowedDocument again = DocxWindowedDocument.Open(path, Sidecar);
         TestReport.Check(Texts(again).SequenceEqual(shown) && shown.Count(text => text.Length > 0) > 400, "the counted fields come back from the index file");
+        // one of the version before (33: the counters as text at each block): not read, made again
+        string cache = Fresh("field-counters-old-index");
+        WordIndexPolicy own = new() { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = cache };
+        using (DocxWindowedDocument made = DocxWindowedDocument.Open(path, own)) made.ScanAhead(int.MaxValue);
+        string[] files = Directory.GetFiles(cache, "*", SearchOption.AllDirectories).Where(file => VersionPlace(File.ReadAllBytes(file)) >= 0).ToArray();
+        if (files.Length != 1) { TestReport.Check(false, $"one index file in the cache: {files.Length}"); return; }
+        byte[] bytes = File.ReadAllBytes(files[0]);
+        int place = VersionPlace(bytes), version = BitConverter.ToInt32(bytes, place);
+        BitConverter.GetBytes(version - 1).CopyTo(bytes, place);
+        DateTime written = File.GetLastWriteTimeUtc(files[0]);
+        File.WriteAllBytes(files[0], bytes);
+        File.SetLastWriteTimeUtc(files[0], written);
+        string[] after;
+        using (DocxWindowedDocument renewed = DocxWindowedDocument.Open(path, own)) { renewed.ScanAhead(int.MaxValue); after = Texts(renewed); }
+        int now = File.Exists(files[0]) ? BitConverter.ToInt32(File.ReadAllBytes(files[0]), place) : -1;
+        TestReport.Check(after.SequenceEqual(shown) && now == version && version == 34, $"an index of version {version - 1} is made again: version {now}");
+
+        static int VersionPlace(byte[] file)
+        {
+            byte[] magic = System.Text.Encoding.ASCII.GetBytes("KHWORDIDX");
+            return file.Length > 14 && file.Skip(1).Take(magic.Length).SequenceEqual(magic) ? 1 + magic.Length : -1;
+        }
+    }
+
+    private static string Fresh(string name)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    /// <summary>
+    /// The editor's own edits at random - typing, Enter, join, paste, headings made, removed and changed in level, undo, redo, saves - in a held document and
+    /// in one over its file: after each one the index is what a fresh scan gives, a block after the edit that shows another number is in the range the
+    /// edit tells, and typing (in headings, captions and paragraphs with a field too) reads the body again 0 times.
+    /// </summary>
+    private static void RunEdits()
+    {
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            bool isBig = seed % 2 == 0;
+            var random = new Random(1000 + seed);
+            string Paragraph(int i) => random.Next(8) switch
+            {
+                0 => P("Head " + i, "H1"),
+                1 => P("Sub " + i, "H2"),
+                2 => Counted("SEQ A \\s 1", "Table ", ": title " + i),
+                3 => Counted("SEQ B \\r 3", "Set ", " to three"),
+                4 => Counted(random.Next(2) == 0 ? "AUTONUM" : "LISTNUM \\l 2", "n ", " auto"),
+                5 => Counted("REF Mark \\h", "see ", " there"),
+                6 => P("plain text " + i),
+                _ => Counted("SEQ Figure \\* ARABIC", "Figure ", ": title " + i, random.Next(4) == 0 ? "H2" : ""),
+            };
+            string path = DocxFormatEditTest.WritePackage($"field-counters-edits-{seed}.docx", Styles, string.Concat(Enumerable.Range(0, isBig ? 3000 : 250).Select(Paragraph)) + P("end"));
+            string cache = Fresh("field-counters-edits-index");
+            WordIndexPolicy policy = new() { ForcedMode = isBig ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = isBig, CacheDirectory = cache };
+            DocxWindowedDocument Opened(DocxEditHistory? history)
+            {
+                DocxWindowedDocument opened = DocxWindowedDocument.Open(path, policy);
+                if (history is not null) opened.AdoptEditHistory(history);
+                opened.ScanAhead(int.MaxValue);
+                return opened;
+            }
+            DocxWindowedDocument document = Opened(null);
+            string problem = "", scans = "";
+            int refused = 0, saves = 0, made = 0, moved = 0;
+            try
+            {
+                string[] before = Texts(document);
+                for (int step = 0; step < 120 && problem.Length == 0; step++)
+                {
+                    int at = random.Next(document.BlockCount - 3), length = document.ParagraphText(at, keepsCodes: true).Length, kind = random.Next(12), blocks = document.BlockCount;
+                    int rescans = DocxWindowedDocument.WholeRescansForTest;
+                    string what = $"block {at}";
+                    DocxEditOutcome outcome = default;
+                    bool isEdit = true;
+                    try
+                    {
+                        switch (kind)
+                        {
+                            case 0 or 1 or 2: what = "typing in " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(random.Next(2) == 0 ? 0 : length, 0, "x")); break;
+                            case 3: what = "Enter in " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphSplit(0, random.Next(2))); break;
+                            case 4: what = "join after " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphJoinNext()); break;
+                            case 5: what = "paste over " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceRange(random.Next(length + 1), at + 2, 0, ["one", "two", "three"])); break;
+                            case 6: what = "paste with headings in " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceRangeFormatted(length, at, length, [new([new("a")]), new([new("Pasted")], "heading 1"), new([new("b")])])); break;
+                            case 7: what = "heading made at " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphSetStyle(at, random.Next(2) == 0 ? "heading 1" : "heading 2")); break;
+                            case 8: what = "headings taken off from " + what; outcome = document.ApplyParagraphEdit(at, new DocxParagraphSetStyle(at + 1, null)); break;
+                            case 9 when document.CanUndo: what = "undo"; isEdit = false; document.Undo(); break;
+                            case 10 when document.CanRedo: what = "redo"; isEdit = false; document.Redo(); break;
+                            case 11 when document.HasEdits && random.Next(3) == 0:
+                                document.SaveEdits();
+                                DocxEditHistory? history = document.TakeEditHistory();
+                                document.Dispose();
+                                document = Opened(history);
+                                saves++;
+                                if (!Texts(document).SequenceEqual(before)) problem = $"step {step}: the numbers after a save are not those before it";
+                                continue;
+                            default: continue;
+                        }
+                    }
+                    catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { refused++; continue; }
+                    made++;
+                    int read = DocxWindowedDocument.WholeRescansForTest - rescans;
+                    if (read > 0) scans += $" {what} (step {step})";
+                    string[] now = Texts(document);
+                    if (isEdit)
+                    {
+                        // the blocks after the edit, from the end back: another text only from where the edit says
+                        int delta = now.Length - blocks, editEnd = at + 3 + Math.Max(0, delta);
+                        if (outcome.RenumbersFrom is not null) moved++;
+                        for (int block = now.Length - 1; block > editEnd && problem.Length == 0; block--)
+                            if (now[block] != before[block - delta] && !(outcome.RenumbersFrom <= block)) problem = $"step {step}, {what}: block {block} '{before[block - delta]}' -> '{now[block]}', told from {outcome.RenumbersFrom}";
+                        if (kind <= 2 && outcome.RenumbersFrom is not null) problem = $"step {step}, {what}: a letter tells other numbers from {outcome.RenumbersFrom}";
+                    }
+                    if (problem.Length == 0 && !document.LiveIndexMatchesFreshScan(out string scan)) problem = $"step {step}, {what}: {scan}";
+                    before = now;
+                }
+            }
+            finally { document.Dispose(); }
+            TestReport.Check(problem.Length == 0 && scans.Length == 0 && made > 60 && moved > 3,
+                $"edits at random, {(isBig ? "over the file" : "held")}, seed {seed}: {made} made ({moved} moved numbers), {refused} refused, {saves} saves; the body read again:{(scans.Length == 0 ? " never" : scans)}. {problem}");
+        }
+    }
+
+    /// <summary>What the list of counts costs the scan and Find: 10,000 captions, and the same bytes with a field that does not count (no limit checked: read the numbers).</summary>
+    private static void RunCost()
+    {
+        string Body(string name) => string.Concat(Enumerable.Range(0, 10_000).Select(i => Counted(name + " Figure \\* ARABIC", "Figure ", ": title") + P("text of a paragraph") + P("another one", i % 10 == 0 ? "H2" : "") + P("more") + P("and more")));
+        string counting = DocxFormatEditTest.WritePackage("field-counters-cost-with.docx", Styles, Body("SEQ")), without = DocxFormatEditTest.WritePackage("field-counters-cost-without.docx", Styles, Body("SEZ"));
+        double[] open = [double.MaxValue, double.MaxValue], find = [double.MaxValue, double.MaxValue], held = new double[2];
+        int[] hits = new int[2];
+        for (int round = 0; round < 7; round++)
+            for (int one = 0; one < 2; one++)
+            {
+                long heap = GC.GetTotalMemory(forceFullCollection: true);
+                long began = Stopwatch.GetTimestamp();
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(one == 0 ? counting : without, InMemory);
+                document.ScanAhead(int.MaxValue);
+                open[one] = Math.Min(open[one], (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
+                held[one] = (GC.GetTotalMemory(forceFullCollection: true) - heap) / 1024.0;
+                began = Stopwatch.GetTimestamp();
+                hits[one] = document.Search("more", WordDocumentSearchOptions.Default, 0, int.MaxValue).HitBlocks.Length;
+                find[one] = Math.Min(find[one], (Stopwatch.GetTimestamp() - began) * 1000.0 / Stopwatch.Frequency);
+            }
+        TestReport.Check(hits[0] == 20_000 && hits[1] == 20_000, $"Find beside counted fields: {hits[0]} and {hits[1]} blocks");
+        Console.WriteLine($"   cost of 10,000 counted fields and 1,000 headings among 50,000 blocks (the fastest of 7, counted / not counted): scan {open[0]:0.0} / {open[1]:0.0} ms, held {held[0]:0} / {held[1]:0} KB, Find {find[0]:0.0} / {find[1]:0.0} ms");
     }
 }

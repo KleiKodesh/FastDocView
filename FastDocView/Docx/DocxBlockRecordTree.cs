@@ -664,10 +664,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// </summary>
     public (int From, Fields.WordFieldSequenceCounters? Shown, Fields.WordFieldSequenceCounters Now)? NumbersToTell { get; set; }
 
+    /// <summary>The first block after the changes made since this was null whose counters are not what they were; null: none.</summary>
+    public int? CountersMovedFrom { get; set; }
+
     /// <summary>Counted fields [<paramref name="at"/>, at + removed) became <paramref name="added"/> others; the counters after them were <paramref name="before"/>, are <paramref name="now"/>.</summary>
-    private void MoveNumbers(int at, int removed, int added, Fields.WordFieldSequenceCounters before, Fields.WordFieldSequenceCounters now)
+    private void MoveNumbers(int at, int removed, int added, Fields.WordFieldSequenceCounters before, Fields.WordFieldSequenceCounters now, int blockAfter)
     {
         bool isMoved = !before.IsSameAs(now);
+        if (isMoved) CountersMovedFrom = Math.Min(CountersMovedFrom ?? int.MaxValue, blockAfter);
         _counterStates?.Replaced(at, removed, added, isMoved);
         int after = at + added;
         if (NumbersToTell is not { } waiting) { if (isMoved) NumbersToTell = (after, before, now); return; }
@@ -994,7 +998,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             foreach (Piece piece in removedOriginal)
                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
         ComputeTotal();
-        if (countersNow is not null) MoveNumbers(firstCount, oldCounts, newCounts.Count, countersBefore!, countersNow);
+        if (countersNow is not null) MoveNumbers(firstCount, oldCounts, newCounts.Count, countersBefore!, countersNow, first + added);
     }
 
     /// <summary>

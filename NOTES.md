@@ -2407,6 +2407,11 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
   | State at a place | the line's | the value in the field | from the last kept state on, at most 256 records; after an edit not counted on yet, the records since it |
   | After an edit | lines after are invalid until an end state equals the old one | `UpdateExpFields`: every field again | the counters after the changed blocks compared with the old: the same = done, the kept states shifted; else as below |
   | The rest | `DefaultBackgroundTokenizer`, when idle, until a state is as before | the idle job (DocumentTimerManager.cxx `DoIdleJobs`), all fields | `CountOnLocked` in `FoldListNumbering`'s idle steps: only blocks whose number changed are told, up to where the counters are as before |
+  | How the edit says it | `onDidChangeTokens` with the lines | a flag, set when a changed paragraph holds a field or is a heading (`SetFieldsDirty`) | `DocxEditOutcome.RenumbersFrom` (an undo: `DocxBlocksChange.RenumbersFrom`): from this block on, only when the counters after the edit are others. The host reads the shown blocks again at once; every other one is right when it is read |
+
+  LibreOffice does: an edit marks the fields dirty (DocumentFieldsManager.cxx `DocumentFieldsManager::SetFieldsDirty`: looks at the changed nodes only),
+  the values are counted when idle (DocumentTimerManager.cxx `DocumentTimerManager::DoIdleJobs`, case IdleJob::Fields -> `UpdateExpFields`).
+  SEQ with a bookmark after the name does not count, SEQ without a name neither (Word 16, probe run 51444830166, case counters).
 
   Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on
   50,000 paragraphs; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.

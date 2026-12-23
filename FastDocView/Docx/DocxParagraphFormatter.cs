@@ -173,6 +173,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     public int CaretOffset { get; init; }
     /// <summary>Paragraph properties over a range: it holds a list item (one already at its last level too).</summary>
     public bool HasListItem { get; init; }
+    /// <summary>The edit moved the counters of SEQ / AUTONUM / LISTNUM fields: from this block on they may show other numbers, though the blocks did not change; null: none.</summary>
+    public int? RenumbersFrom { get; init; }
     /// <summary>
     /// A replace that kept the block count: the blocks it really changed, as [first, last] pairs in order (adjacent blocks
     /// joined), so a view lays out only those again (LibreOffice: SwTextFrame::InvalidateRange_ marks only the frames of the

@@ -516,7 +516,7 @@ public sealed partial class DocxWindowedDocument
                 StartStages();
                 DocxEditOutcome outcome;
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
-                try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
+                try { outcome = ToldNumbersLocked(blockIndex, () => ApplyNamedEditLocked(blockIndex, edit)); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
                 Stage("edit");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
@@ -2618,6 +2618,7 @@ public sealed partial class DocxWindowedDocument
     {
         DocxLiveBody live = _live!;
         WholeRescansForTest++;
+        _wholeRescans++;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
