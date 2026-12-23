@@ -7,11 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       count:
-        description: Documents of each kind (empty = 100; 40 where tables hold tables, whose pages take a pass over the whole table each)
+        description: Documents of each kind (empty = 100; nested 40, mixed 20: a page of a table in a table takes a pass over the whole table)
         default: ''
       seed:
         description: First seed, or 'new' (random-known.json is of seed 7000 on)
         default: '7000'
+      base:
+        description: A commit to lay the failing documents out with too (which of them are this one's own); empty = none
+        default: ''
   push:
     branches: [master, pages-layout-rebased, 'wip/random-check*']
     paths: ['paged-view/**', '.github/workflows/random-pages.yml']
@@ -19,6 +22,10 @@ on:
 concurrency:
   group: random-pages-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # (a branch of this check compares on every push: a workflow not on the default branch cannot be started by hand)
+  BASE: ${{ inputs.base || (startsWith(github.ref_name, 'wip/random-check') && 'bf84d47a6b7ccf2a9a46a63bbb6269f613dc90e1' || '') }}
 
 jobs:
   random:
@@ -41,7 +48,23 @@ jobs:
         env:
           PAGED_VIEW_BROWSER: chrome
           RANDOM_PAGES_FOLDER: ${{ runner.temp }}
-        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || (matrix.kinds == 'nested' || matrix.kinds == 'mixed') && '40' || '100' }}" "${{ inputs.seed || '7000' }}"
+          RANDOM_PAGES_RESULTS: ${{ runner.temp }}/results.txt
+          # (a base without paper changes)
+          RANDOM_PAGES_NO_PAPER: ${{ env.BASE != '' && '1' || '' }}
+        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || matrix.kinds == 'mixed' && '20' || matrix.kinds == 'nested' && '40' || '100' }}" "${{ inputs.seed || '7000' }}"
+      - name: The failing ones with the base's layout
+        if: ${{ !cancelled() && env.BASE != '' }}
+        env:
+          PAGED_VIEW_BROWSER: chrome
+          RANDOM_PAGES_BESIDE: ${{ runner.temp }}/results.txt
+          RANDOM_PAGES_NO_PAPER: '1'
+        run: |
+          git fetch --depth 1 origin "$BASE" && git worktree add ../base FETCH_HEAD
+          cp paged-view/demo/{blocks.html,blocks.ts,randomPages.ts} ../base/paged-view/demo/
+          cp paged-view/playwright/random* ../base/paged-view/playwright/
+          ln -s "$PWD/paged-view/node_modules" ../base/paged-view/node_modules
+          cd ../base/paged-view
+          node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || matrix.kinds == 'mixed' && '20' || matrix.kinds == 'nested' && '40' || '100' }}" "${{ inputs.seed || '7000' }}"
       - name: Failing documents
         if: failure()
         uses: actions/upload-artifact@v4

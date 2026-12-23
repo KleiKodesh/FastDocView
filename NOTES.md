@@ -6343,3 +6343,18 @@ bf84d47a too). Behind the last block it begins no page, as no frame follows ther
 | The cut | Between two lines, with widow and orphan control | Between two lines (`PagedMeasurer.noteCut`); no widow or orphan control in notes |
 
 Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
+
+## Random documents in the Pages view (2026-12-23)
+
+`paged-view/playwright/randomPagesCheck.mjs` over `demo/randomPages.ts`, in GitHub by `random-pages.yml` (Linux, the runner's Chrome, seeds from 7000
+on, each part a few minutes). A document is right when every word, picture and footnote word is drawn whole on exactly one page, the page starts
+go forward, and passes of 1, 2, 3, 4, 6, 9 and 20 pages give the same pages; `sequences` makes random edits, undo and paper changes and compares
+with a fresh layout.
+
+- Four results: right, wrong, known (the exact first problem is in `random-known.json`) and timed out (still being laid out at the limit: neither
+  right nor wrong, exit code 2). A known document that is right now, or wrong in another way, fails the check.
+- "Without end" is said only of a layout with more pages than the document has words, paragraphs and breaks to fill.
+- Input `base`: the documents that are not right are laid out with that commit too, and listed as new here, wrong on both, or not comparable
+  (paper changes are left out of the edits then).
+- `written` holds documents that were wrong once, in a short notation (`writtenDocument`).
+- Not generated: tab stops, endnotes, notes in header rows, floating pictures.

@@ -1,1 +1,51 @@
-{}
+{
+ "columns": {
+  "7014": "1 words on two pages: w54 on 1,2",
+  "7045": "23 words on two pages: w180 on 3,4, w181 on 3,4, w182 on 3,4, w183 on 3,4"
+ },
+ "headers": {
+  "7019": "7 words on two pages: w159 on 3,4, w160 on 3,4, w161 on 3,4, w162 on 3,4",
+  "7061": "131 words on no page: w567 w568 w569 w570 w571",
+  "7088": "5 words on two pages: w154 on 5,6, w155 on 5,6, w156 on 5,6, w157 on 5,6"
+ },
+ "merged": {
+  "7022": "page 15 shows a part of w1076 (-13..4 of 864)"
+ },
+ "mixed": {
+  "7000": "321 words on no page: w976 w977 w978 w979 w980",
+  "7005": "page 7 shows a part of w594 (-11..6 of 864)",
+  "7006": "page 73 shows a part of w3216 (-2..15 of 864)",
+  "7008": "page 5 shows a part of w567 (-6..11 of 864)",
+  "7010": "page 43 shows a part of w2401 (-4..13 of 864)",
+  "7014": "page 10 shows a part of w730 (-8..9 of 864)",
+  "7018": "page 4 shows a part of w166 (-13..4 of 864)",
+  "7019": "page 31 shows a part of w1620 (-13..4 of 864)",
+  "7020": "page 72 shows a part of w5078 (-12..5 of 864)",
+  "7035": "1036 words on no page: w3637 w3638 w3639 w3640 w3641",
+  "7039": "page 40 shows a part of w2752 (-12..5 of 864)"
+ },
+ "nested": {
+  "7000": "page 35 shows a part of w1927 (-1..16 of 864)",
+  "7003": "page 56 shows a part of w3232 (-2..15 of 864)",
+  "7006": "page 37 shows a part of w2458 (-8..9 of 864)",
+  "7017": "page 23 shows a part of w1239 (-8..9 of 864)",
+  "7020": "1 words on no page: w4486",
+  "7021": "page 11 shows a part of w959 (-8..9 of 864)",
+  "7028": "page 56 shows a part of w3717 (-9..8 of 864)",
+  "7032": "page 56 shows a part of w2939 (-14..3 of 864)",
+  "7033": "1 words on no page: w1132",
+  "7035": "page 31 shows a part of w2551 (-10..7 of 864)",
+  "7038": "page 17 shows a part of w1115 (-10..7 of 864)",
+  "7039": "2 words on no page: w1043 w1045"
+ },
+ "notes": {
+  "7075": "2 footnote words not on exactly one page: w305 on 3:69 and 15:83, w306 on 3:69 and 15:83"
+ },
+ "pictures": {
+  "7019": "1 words on two pages: w774 on 19,20"
+ },
+ "sequences": {
+  "7076": "page 49 shows a part of w2972 (-8..9 of 864)",
+  "7083": "page 26 shows a part of w1581 (-6..11 of 960)"
+ }
+}

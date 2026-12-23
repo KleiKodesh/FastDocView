@@ -184,7 +184,10 @@ const nameOf = (start: PageStart) => `${start.block}:${Math.round(start.offset *
 /** Every page's start, text height and paper, or GAP where nothing is laid out. */
 const pagesOf = (view: PagedView) => (view as unknown as Inside).layout.regions.flatMap(({ run }) => run
   ? Array.from({ length: run.pages.length }, (_, i) => `${nameOf(run.pages.startAt(i))}|${Math.round(run.pages.bodyHeightAt(i))}|${run.pages.geometryAt(i).key}`) : ['GAP'])
-const isBefore = (a: PageStart, b: PageStart) => a.block < b.block || (a.block === b.block && a.offset < b.offset)
+/** A start inside a table row of an older layout is named by a number from here on, not by a text offset: only its height places it. */
+const NAMED_BY_PLACE = 1_000_000_000
+const isBefore = (a: PageStart, b: PageStart) => a.block < b.block || (a.block === b.block
+  && ((a.offset >= NAMED_BY_PLACE) !== (b.offset >= NAMED_BY_PLACE) && a.y0 > 0 && b.y0 > 0 ? a.y0 < b.y0 : a.offset < b.offset))
 /** The first difference of two lists, or ''. */
 function difference(a: string[], b: string[]): string {
   const i = a.findIndex((one, k) => one !== b[k])
@@ -312,7 +315,7 @@ const PAPERS: Partial<PagedSection>[] = [LETTER, { textWidthTwips: 10800, column
   { topMarginTwips: 1440, bottomMarginTwips: 1440 }, { pageWidthTwips: 15840, pageHeightTwips: 12240, textWidthTwips: 12960 }, { pageWidthTwips: 12240, pageHeightTwips: 15840, textWidthTwips: 9360 }, { columnCount: 2 }, { columnCount: 1 }]
 
 /** Edits, undo, paper changes and jumps one after the other, some while the last is still laid out; then the pages of a fresh layout. */
-async function checkSequence(seed: number): Promise<{ problems: string[]; timedOut: string[]; pages: number; steps: string[] }> {
+async function checkSequence(seed: number, hasPaperChanges = true): Promise<{ problems: string[]; timedOut: string[]; pages: number; steps: string[] }> {
   const random = new Random(seed), kind = (['tables', 'merged', 'headers', 'nested', 'breaks', 'breaks-mark-line', 'tables', 'notes'] as const)[random.below(8)]!
   // (tables in tables: a page is a pass over the whole table, so fewer of them)
   const document = randomDocument(random, kind, kind === 'nested' ? 26 + random.below(20) : 40 + random.below(160)), problems: string[] = [], timedOut: string[] = [], steps: string[] = [kind]
@@ -366,6 +369,7 @@ async function checkSequence(seed: number): Promise<{ problems: string[]; timedO
         break
       }
       case 4: case 5: {
+        if (!hasPaperChanges) break
         const which = random.below(document.sections.length + 1), paper = PAPERS[random.below(PAPERS.length)]!, isAll = which === document.sections.length, second = document.sections[1]?.firstBlockIndex ?? count
         document.sections = document.sections.map((section, i) => isAll || i === which ? { ...section, ...paper } : section)
         const pairs = isAll ? [0, count - 1] : which === 0 ? [0, second - 1] : [second, count - 1]

@@ -3,6 +3,8 @@
 // What is still being laid out at the time limit is counted on its own, TIME-OUT: not wrong, and not right either (exit code 2 when nothing is
 // wrong). A failure listed in random-known.json is counted as KNOWN; one that is right now, or wrong in another way, fails the check.
 //   node playwright/randomPagesCheck.mjs <kind,... | all | sequences | written> <count of each> [<first seed> | new] [<pages at once>]
+// RANDOM_PAGES_RESULTS: a file each document's result is written to. RANDOM_PAGES_BESIDE: such a file of another tree (random-pages.yml's base):
+// only its documents that are not right are laid out here, nothing is judged, and the two trees' results are printed side by side.
 // The first seed is printed; with it the same documents come again. A document that fails is made smaller block by block and printed, and with
 // RANDOM_PAGES_FOLDER written there whole; one of those files in place of the kinds checks that document again.
 import { chromium } from 'playwright'
@@ -10,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
 import { createServer } from 'vite'
+import { compare } from './randomPagesCompare.mjs'
 
 const KINDS = ['tables', 'merged', 'headers', 'nested', 'breaks', 'breaks-mark-line', 'columns', 'doc', 'rtf', 'odt', 'notes', 'mixed', 'first-page', 'pictures', 'cell-notes']
 // Documents that were laid out or drawn wrong once (written as writtenDocument in demo/randomPages.ts says), in Word modes 15 and 11.
@@ -39,7 +42,9 @@ const open = async () => {
   await page.waitForFunction(() => window.__randomPages)
   return page
 }
-const LIMIT = 240_000
+const resultsFile = process.env.RANDOM_PAGES_RESULTS, beside = process.env.RANDOM_PAGES_BESIDE ? JSON.parse(fs.readFileSync(process.env.RANDOM_PAGES_BESIDE, 'utf8')) : null
+const results = {}, hasPaperChanges = process.env.RANDOM_PAGES_NO_PAPER !== '1'
+const LIMIT = 150_000
 /** Runs one check in `slot`'s page, a new page after one that failed. */
 async function run(slot, name, ...values) {
   slot.page ??= await open()
@@ -84,9 +89,12 @@ for (const kind of kinds) {
     const slot = { page: null }
     while (next < total) {
       const place = next++, seed = isWritten ? 0 : first + place, mode = place % 2 ? 11 : 15, name = isWritten ? `${WRITTEN[place >> 1]} mode ${mode}` : `${seed}`
-      const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13] : ['checkDocument', kind, seed * 7919 + 13])
+      if (beside && !(beside[kind]?.[name]?.state !== 'right')) continue
+      const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13, hasPaperChanges] : ['checkDocument', kind, seed * 7919 + 13])
       const { problems } = result, expected = known[kind]?.[name]
-      pages += result.pages
+      pages += result.pages;
+      (results[kind] ??= {})[name] = { state: problems.length > 0 ? 'wrong' : result.timedOut.length > 0 ? 'timed out' : 'right', first: problems[0] ?? result.timedOut[0] ?? '' }
+      if (beside) continue
       if (problems.length === 0 && result.timedOut.length > 0) { timedOut++; console.log(`  TIME-OUT ${kind} ${name}: ${result.timedOut.join('\n      ')}`); continue }
       if (expected !== undefined && problems[0] === expected) { asKnown++; console.log(`  KNOWN ${kind} ${name}: ${expected}`); continue }
       if (expected !== undefined) problems.push(`random-known.json has it as: ${expected}`)
@@ -99,10 +107,13 @@ for (const kind of kinds) {
     }
     await slot.page?.close()
   }))
+  if (beside) continue
   if (wrong > 0) failures++
   if (timedOut > 0) late++
   console.log(`${wrong > 0 ? 'FAIL' : timedOut > 0 ? 'TIME-OUT' : asKnown > 0 ? 'ONLY KNOWN FAILURES' : 'PASS'} ${kind}${isWritten ? '' : `, seeds ${first} to ${first + count - 1}`}: ${total - wrong - asKnown - timedOut} right, ${wrong} wrong, ${asKnown} known wrong, ${timedOut} timed out, of ${total} (${pages} pages, ${Math.round((Date.now() - began) / 1000)} s)`)
 }
+if (resultsFile) fs.writeFileSync(resultsFile, JSON.stringify(results))
+if (beside) { compare(beside, results); failures = late = 0 }
 await browser.close()
 await vite.close()
 process.exit(failures > 0 ? 1 : late > 0 ? 2 : 0)
