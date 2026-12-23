@@ -147,6 +147,78 @@ public static class DocxCommentMarksTest
         foreach (string letter in new[] { "a", "b", "c" }) typed = DocxParagraphEditor.ReplaceText(typed, DocxParagraphEditor.Text(typed).Length, 0, letter);
         Same(Shown(typed), "[S1]<one>[E1]R1<abc>", "letter after letter: one run");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(Start(1) + Run("one") + End(1) + "<w:bookmarkStart w:id=\"7\" w:name=\"b\"/>" + Run(" two")), 3, 0, "X")), "[S1]<one>[E1]R1<X><w:bookmarkStart w:id=\"7\" w:name=\"b\"/>< two>", "a bookmark after the comment: right after the comment");
+        RunRandom(made, folder);
+    }
+
+    /// <summary>
+    /// Random edits, undos and redos, then a save: the text is the one the edits count, and no mark names a comment that comments.xml has not (Word calls such
+    /// a file corrupted: probe run 51419015314), each comment's marks being there once, start, end, reference in this order.
+    /// </summary>
+    private static void RunRandom(string made, string folder)
+    {
+        int edits = 0, refused = 0, wrongText = 0, badFiles = 0;
+        string? first = null;
+        for (int seed = 0; seed < 150; seed++)
+        {
+            var random = new Random(seed);
+            string path = Path.Combine(folder, "random.docx");
+            File.Copy(made, path, true);
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+            {
+                document.ScanAhead(int.MaxValue);
+                for (int step = 0; step < 40; step++)
+                {
+                    int choice = random.Next(12);
+                    if (choice == 0) { document.Undo(); continue; }
+                    if (choice == 1) { document.Redo(); continue; }
+                    int block = random.Next(document.BlockCount);
+                    if (document.BlockXml(block).StartsWith("<w:sectPr", StringComparison.Ordinal)) continue;
+                    int last = choice < 5 ? Math.Min(document.BlockCount - 1, block + random.Next(3)) : block;
+                    try
+                    {
+                        string firstText = document.ParagraphText(block), lastText = last == block ? firstText : document.ParagraphText(last);
+                        int from = random.Next(firstText.Length + 1);
+                        int to = last > block ? random.Next(lastText.Length + 1) : random.Next(3) == 0 ? from : random.Next(from, firstText.Length + 1);
+                        string typed = random.Next(3) == 0 ? "" : "X";
+                        DocxParagraphEdit edit = choice switch
+                        {
+                            2 or 3 or 4 => Replace(from, last, to, typed),
+                            5 or 6 => Replace(from, last, to, typed, "Y"),
+                            7 => Replace(from, last, to, "one", "two", "three"),
+                            8 when to > from => new DocxParagraphReplaceEach(0, [new DocxTextChange(0, from, 0, to, typed)]),
+                            9 when document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal) => new DocxTableEdit(from, from, random.Next(2) == 0 ? DocxTableCommand.DeleteRows : DocxTableCommand.DeleteColumns),
+                            _ => new DocxParagraphReplaceText(from, to - from, typed),
+                        };
+                        document.ApplyParagraphEdit(block, edit);
+                        edits++;
+                        if (edit is DocxParagraphReplaceText or DocxParagraphReplaceEach && document.ParagraphText(block) != firstText.Remove(from, to - from).Insert(from, typed))
+                        {
+                            wrongText++;
+                            first ??= $"seed {seed}, step {step}: {edit}: '{document.ParagraphText(block)}' from '{firstText}'";
+                        }
+                    }
+                    catch (DocxEditRefusedException) { refused++; }
+                }
+                document.SaveEdits();
+            }
+            if (MarksOutOfOrder(path) is { } what) { badFiles++; first ??= $"seed {seed}: {what}"; }
+        }
+        TestReport.Check(edits > 3000 && wrongText == 0 && badFiles == 0, $"150 documents after {edits} random edits ({refused} refused), undos and redos: {wrongText} with other text, {badFiles} with marks out of place{(first is null ? "" : $"; first: {first}")}");
+    }
+
+    /// <summary>What is wrong with the saved file's comment marks; null: nothing.</summary>
+    private static string? MarksOutOfOrder(string path)
+    {
+        string body = Part(path, "word/document.xml")!;
+        HashSet<int> known = [.. Ids(Part(path, "word/comments.xml")!, "comment")];
+        foreach (var marks in Regex.Matches(body, @"<w:(commentRangeStart|commentRangeEnd|commentReference) [^>]*?w:id=""(-?\d+)""")
+                     .GroupBy(match => int.Parse(match.Groups[2].Value), match => match.Groups[1].Value))
+        {
+            if (!known.Contains(marks.Key)) return $"comment {marks.Key} is not in comments.xml";
+            string order = string.Join(" ", marks.Select(mark => mark["comment".Length..]));
+            if (order != "RangeStart RangeEnd Reference") return $"comment {marks.Key}: {order}";
+        }
+        return null;
     }
 
     private static string P(string content) => $"<w:p {W}>{content}</w:p>";
