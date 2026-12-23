@@ -1,0 +1,4062 @@
+[
+ {
+  "name": "none",
+  "source": "mixed",
+  "ops": []
+ },
+ {
+  "name": "none-minimal",
+  "source": "minimal",
+  "ops": []
+ },
+ {
+  "name": "type-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain al|pha",
+    "text": "XY z"
+   }
+  ]
+ },
+ {
+  "name": "type-after-bold",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "bravo| charlie",
+    "text": "NEW"
+   }
+  ]
+ },
+ {
+  "name": "type-paragraph-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "charlie delta|",
+    "text": " more"
+   }
+  ]
+ },
+ {
+  "name": "type-paragraph-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|plain alpha",
+    "text": "start "
+   }
+  ]
+ },
+ {
+  "name": "type-tab-and-space",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain |alpha",
+    "text": "a\tb  "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "רב "
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-with-mark-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "big mark words|",
+    "down": 1,
+    "text": "typed in the empty one"
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-plain",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "after the empty one|",
+    "down": 1,
+    "text": "typed plain"
+   }
+  ]
+ },
+ {
+  "name": "type-in-empty-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "type",
+    "at": "middle words here|",
+    "down": 1,
+    "text": "typed plain"
+   }
+  ]
+ },
+ {
+  "name": "type-after-note",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "| after note",
+    "text": "NEXT"
+   }
+  ],
+  "open": "text typed right after a note's mark goes before it"
+ },
+ {
+  "name": "type-in-comment",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "commented |words",
+    "text": "more "
+   }
+  ]
+ },
+ {
+  "name": "type-beside-control",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": " control |after",
+    "text": "right "
+   }
+  ]
+ },
+ {
+  "name": "type-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "cell |six",
+    "text": "number "
+   }
+  ]
+ },
+ {
+  "name": "type-over-range",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "type",
+    "at": "alp|ha bravo",
+    "to": "alpha bra|vo",
+    "text": "NEW"
+   }
+  ]
+ },
+ {
+  "name": "delete-in-paragraph",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "alp|ha bravo",
+    "to": "alpha bra|vo"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "bravo |charlie",
+    "to": "keeps |look"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-bookmark",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "bookmark opens| here",
+    "to": "bookmark| closes"
+   }
+  ]
+ },
+ {
+  "name": "delete-whole-paragraph-text",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|big mark words",
+    "to": "big mark words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-over-note",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "noted |words",
+    "to": "after| note"
+   }
+  ]
+ },
+ {
+  "name": "enter-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "keeps lo|ok"
+   }
+  ]
+ },
+ {
+  "name": "enter-middle-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "First heading| words"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "First heading words|"
+   },
+   {
+    "op": "type",
+    "at": "First heading words|",
+    "down": 1,
+    "text": "below the heading"
+   }
+  ]
+ },
+ {
+  "name": "enter-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain alpha"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": " glow| tail"
+   }
+  ]
+ },
+ {
+  "name": "enter-end-bold",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|closing words here",
+    "to": "closing words here|",
+    "format": {
+     "bold": true,
+     "size": 36
+    }
+   },
+   {
+    "op": "enter",
+    "at": "closing words here|"
+   },
+   {
+    "op": "enter",
+    "at": "closing words here|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-list",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "list first|"
+   },
+   {
+    "op": "type",
+    "at": "list first|",
+    "down": 1,
+    "text": "list between"
+   }
+  ]
+ },
+ {
+  "name": "enter-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "שלום לכל |תלמיד"
+   }
+  ]
+ },
+ {
+  "name": "enter-section-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "section ends| here"
+   }
+  ]
+ },
+ {
+  "name": "enter-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "cell| six"
+   }
+  ]
+ },
+ {
+  "name": "join-plain",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "zulu line|"
+   }
+  ]
+ },
+ {
+  "name": "join-heading-with-text",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "First heading words|"
+   }
+  ]
+ },
+ {
+  "name": "join-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "charlie delta|"
+   }
+  ]
+ },
+ {
+  "name": "join-empty-with-next",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "big mark words|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "join-with-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "after the empty one|"
+   }
+  ]
+ },
+ {
+  "name": "join-bookmark",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "join",
+    "at": "bookmark opens here|"
+   }
+  ]
+ },
+ {
+  "name": "bold",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-off",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "bold": false
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-off-strong",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "look |styled",
+    "to": "styled| strong",
+    "format": {
+     "bold": false
+    }
+   }
+  ]
+ },
+ {
+  "name": "italic-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "שלום |לכל",
+    "to": "תלמיד חדש| היום",
+    "format": {
+     "italic": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "underline-strike",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "underline": true,
+     "strike": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "color-highlight",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "color": "C00000",
+     "highlight": "yellow"
+    }
+   }
+  ]
+ },
+ {
+  "name": "size-font",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "keeps |look",
+    "to": "strong glow| tail",
+    "format": {
+     "size": 36,
+     "font": "Courier New"
+    }
+   }
+  ]
+ },
+ {
+  "name": "superscript",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "alpha| bravo",
+    "format": {
+     "vert": "superscript"
+    }
+   }
+  ]
+ },
+ {
+  "name": "size-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|big mark words",
+    "to": "after the empty one|",
+    "format": {
+     "size": 60
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-over-list",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|list first",
+    "to": "list second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-over-tracked",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|tracked before",
+    "to": " tracked after|",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+ },
+ {
+  "name": "color-over-field",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|page field",
+    "to": " field after|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "bold-table",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|grid one",
+    "to": "grid four|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "clear-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|keeps look",
+    "to": " tail|",
+    "format": {
+     "clear": true
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "clear-all",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|keeps look",
+    "to": " tail|"
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "case-upper",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain |alpha",
+    "to": "bravo cha|rlie",
+    "format": {
+     "case": "upper"
+    }
+   }
+  ]
+ },
+ {
+  "name": "grow",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|keeps look",
+    "to": " tail|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "align-center",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain |alpha",
+    "to": "keeps| look",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "indents-spacing",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "keeps| look",
+    "paragraph": {
+     "start": 720,
+     "end": 360,
+     "first": 240,
+     "before": 200,
+     "after": 100,
+     "line": 360
+    }
+   }
+  ]
+ },
+ {
+  "name": "hanging-exact",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "start": 720,
+     "first": -360,
+     "line": 300,
+     "rule": "exact"
+    }
+   }
+  ]
+ },
+ {
+  "name": "direction-rtl",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "rtl": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "shading-border",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "plain| alpha",
+    "paragraph": {
+     "shading": "FFFF00",
+     "borders": "top+,bottom+,left+,right+"
+    }
+   }
+  ]
+ },
+ {
+  "name": "indent-hebrew",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "שלום| לכל",
+    "paragraph": {
+     "start": 720,
+     "first": 240
+    }
+   }
+  ]
+ },
+ {
+  "name": "list-level",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "list| second",
+    "paragraph": {
+     "steps": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "list-off",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "list| second",
+    "paragraph": {
+     "list": "none"
+    }
+   }
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+ },
+ {
+  "name": "list-new-number",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|zulu line",
+    "to": "echo line|",
+    "paragraph": {
+     "list": "number:decimal:%1."
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"ListParagraph\""
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+ },
+ {
+  "name": "list-new-bullet",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|zulu line",
+    "to": "echo line|",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"ListParagraph\"",
+   "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+ },
+ {
+  "name": "list-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|opening words",
+    "to": "middle words here|",
+    "paragraph": {
+     "list": "number:decimal:%1."
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"ListParagraph\""
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+ },
+ {
+  "name": "style-heading",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "plain| alpha",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-normal",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "First| heading",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-over-direct",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "big| mark words",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-mixed",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "keeps| look",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "paste-lines",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "one",
+     "two & three",
+     "four"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-lines-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big ma|rk",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-over-paragraphs",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu |line",
+    "to": "echo| line",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-in-empty-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "replace-all",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceAll",
+    "find": "words",
+    "text": "terms"
+   }
+  ],
+  "open": "a text wholly inside a tracked insertion is not found"
+ },
+ {
+  "name": "replace-over-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceAll",
+    "find": "alpha bravo",
+    "text": "single"
+   }
+  ]
+ },
+ {
+  "name": "note-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "footnote",
+    "text": "a new note"
+   }
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+ },
+ {
+  "name": "note-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "note",
+    "at": "middle words| here",
+    "kind": "footnote",
+    "text": "a new note"
+   }
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+ },
+ {
+  "name": "note-end-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "endnote",
+    "text": "a new end note"
+   }
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+ },
+ {
+  "name": "note-deleted",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "deleteNote",
+    "at": "noted words|"
+   }
+  ]
+ },
+ {
+  "name": "sort",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "sort",
+    "at": "|zulu line",
+    "to": "echo line|"
+   }
+  ]
+ },
+ {
+  "name": "table-new",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|second section words",
+    "rows": 2,
+    "columns": 3
+   }
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+ },
+ {
+  "name": "table-new-minimal",
+  "source": "minimal",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|middle words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+ },
+ {
+  "name": "table-row-below",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "table-row-above",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertRowsAbove"
+   }
+  ]
+ },
+ {
+  "name": "table-column-after",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertColumnsAfter"
+   }
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+ },
+ {
+  "name": "table-column-before",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "InsertColumnsBefore"
+   }
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+ },
+ {
+  "name": "table-row-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| three",
+    "command": "DeleteRows"
+   }
+  ]
+ },
+ {
+  "name": "table-column-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| two",
+    "command": "DeleteColumns"
+   }
+  ]
+ },
+ {
+  "name": "table-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "grid| two",
+    "command": "DeleteTable"
+   }
+  ]
+ },
+ {
+  "name": "table-merge",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|grid one",
+    "to": "grid two|",
+    "command": "MergeCells"
+   }
+  ]
+ },
+ {
+  "name": "table-merged-row-below",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "cell| three",
+    "command": "InsertRowsBelow"
+   }
+  ],
+  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+ },
+ {
+  "name": "undo-all",
+  "source": "mixed",
+  "undo": true,
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain al|pha",
+    "text": "XY"
+   },
+   {
+    "op": "enter",
+    "at": "keeps lo|ok"
+   },
+   {
+    "op": "format",
+    "at": "|list first",
+    "to": "list second|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "note",
+    "at": "charlie| delta",
+    "kind": "footnote",
+    "text": "gone again"
+   },
+   {
+    "op": "table",
+    "at": "|second section words",
+    "rows": 2,
+    "columns": 3
+   },
+   {
+    "op": "paragraph",
+    "at": "zulu| line",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike| its mark"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|unlike its mark"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   },
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-end-bold-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line one|"
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-at-look",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red start| then plain"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-before-look",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|red start"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-between",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain then |red end"
+   }
+  ]
+ },
+ {
+  "name": "mark-enter-red-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   }
+  ]
+ },
+ {
+  "name": "mark-type-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT"
+   }
+  ]
+ },
+ {
+  "name": "mark-empty-text-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|red start",
+    "to": "then plain|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words| here"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-style-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|titled words here"
+   }
+  ]
+ },
+ {
+  "name": "enter-list-alone",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "list alone|"
+   }
+  ]
+ },
+ {
+  "name": "join-empty-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "join-empty-next-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|",
+    "down": 2
+   }
+  ]
+ },
+ {
+  "name": "join-text-empty-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "join-text-text-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "join",
+    "at": "centered first words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|centered first words",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-start-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|centered first words",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-middle-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "centered| first words",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "delete-from-middle-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "centered| first words",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "type-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|centered first words",
+    "text": "NEXT",
+    "to": "indented| second words"
+   }
+  ]
+ },
+ {
+  "name": "type-from-start-to-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "|centered first words",
+    "text": "NEXT",
+    "to": "indented second words|"
+   }
+  ]
+ },
+ {
+  "name": "paste-from-start-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|centered first words",
+    "to": "indented| second words",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-from-middle-into",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "centered| first words",
+    "to": "indented| second words",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-at-end-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "centered first words|",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-at-title-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "titled words here|",
+    "lines": [
+     "one",
+     "two"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "style-heading-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "centered| first",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-normal-over-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "titled| words",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-same-again",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "titled| words",
+    "style": "Title A"
+   }
+  ]
+ },
+ {
+  "name": "style-mostly-bold",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "mostly| bold",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-hebrew-props",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "גדול| מאוד",
+    "style": "heading 1"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-over-list",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "list| alone",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-list-same",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "list| alone",
+    "style": "List Paragraph"
+   }
+  ]
+ },
+ {
+  "name": "style-part-red",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "red start| then",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-marked",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "unlike| its",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-over-two",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "centered| first",
+    "style": "heading 1",
+    "to": "indented second| words"
+   }
+  ]
+ },
+ {
+  "name": "format-vert-highlight-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "indented second| words",
+    "format": {
+     "vert": "superscript",
+     "highlight": "yellow"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-from-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "plain line one|",
+    "to": "centered| first",
+    "format": {
+     "bold": true,
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-over-empties",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "indented second| words",
+    "to": "after two| empties",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "format-grow-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "centered first| words",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-grow-hebrew",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|גדול מאוד",
+    "to": "גדול מאוד|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-font-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "centered first| words",
+    "format": {
+     "font": "Courier New"
+    }
+   }
+  ]
+ },
+ {
+  "name": "clear-over-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|unlike its mark",
+    "to": "plain line| one",
+    "format": {
+     "clear": true
+    }
+   }
+  ],
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
+  ]
+ },
+ {
+  "name": "enter-next-bidi",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "titled| words",
+    "paragraph": {
+     "rtl": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   }
+  ]
+ },
+ {
+  "name": "enter-next-colored",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|titled words here",
+    "to": "titled words here|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-next-cell-title",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "style",
+    "at": "grid| one",
+    "style": "heading 1"
+   },
+   {
+    "op": "enter",
+    "at": "grid one|"
+   }
+  ]
+ },
+ {
+  "name": "format-whole-in-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|grid one",
+    "to": "grid one|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-whole-paragraph",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "color": "C00000"
+    }
+   }
+  ]
+ },
+ {
+  "name": "format-whole-paragraph-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|plain line one",
+    "to": "plain line one|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line one|"
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "enter-red-end-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   },
+   {
+    "op": "type",
+    "at": "plain then red end|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "enter-red-end-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "red end|"
+   },
+   {
+    "op": "type",
+    "at": "plain then red end|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "enter-marked-end-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "unlike its mark|"
+   },
+   {
+    "op": "type",
+    "at": "unlike its mark|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "enter-next-colored-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|titled words here",
+    "to": "titled words here|",
+    "format": {
+     "color": "C00000"
+    }
+   },
+   {
+    "op": "enter",
+    "at": "titled words here|"
+   },
+   {
+    "op": "type",
+    "at": "titled words here|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "style-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re50",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "man|yruns",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "few|runs",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "two|colors",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "cro|ssing",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "par|tred",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "siz|eonly",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "spa|ced",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongred",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "emp|hasized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "eff|ects",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "bol|doff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fre|nch",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fon|ts",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "עבר|יתא",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "not|edbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "not|edraw",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "ins|ertedpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fie|ldbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|konly",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lay|out",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "fra|med",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "שמא|ליתא",
+    "style": "heading 1"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-looks-links",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "lin|kpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "|last of",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-linked",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|עבריתא",
+    "down": 1,
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-bluelink",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|עבריתא",
+    "down": 2,
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-over-two",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1",
+    "to": "shar|e51"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-whole",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|strongall",
+    "to": "strong|part",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-looks-normal",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "par|tred",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "mar|kpart",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "lay|out",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "Normal"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-looks-again",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sha|re51",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongall",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "clear-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|strongall",
+    "to": "strongall|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|emphasized",
+    "to": "emphasized|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|effects",
+    "to": "effects|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|boldoff",
+    "to": "boldoff|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|french",
+    "to": "french|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|fonts",
+    "to": "fonts|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|עבריתא",
+    "to": "עבריתא|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|strongpart",
+    "to": "strongpart|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|notedbold",
+    "to": "notedbold|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|notedraw",
+    "to": "notedraw|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|fieldbold",
+    "to": "fieldbold|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|markpart",
+    "to": "markpart|",
+    "format": {
+     "clear": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|sizeonly",
+    "to": "sizeonly|",
+    "format": {
+     "clear": true
+    }
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "clear-looks-all",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|strongall",
+    "to": "strongall|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|emphasized",
+    "to": "emphasized|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|effects",
+    "to": "effects|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|boldoff",
+    "to": "boldoff|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|french",
+    "to": "french|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|fonts",
+    "to": "fonts|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|עבריתא",
+    "to": "עבריתא|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|strongpart",
+    "to": "strongpart|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|notedbold",
+    "to": "notedbold|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|notedraw",
+    "to": "notedraw|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|fieldbold",
+    "to": "fieldbold|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|markpart",
+    "to": "markpart|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|sizeonly",
+    "to": "sizeonly|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|layout",
+    "to": "layout|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|framed",
+    "to": "framed|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|סדורבית",
+    "to": "סדורבית|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|שמאליתא",
+    "to": "שמאליתא|"
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "clear-looks-caret-all",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "str|ongall"
+   },
+   {
+    "op": "clearAll",
+    "at": "lay|out"
+   },
+   {
+    "op": "clearAll",
+    "at": "סדו|רבית"
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "grow-looks",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|sizeonly",
+    "to": "sizeonly|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|share51",
+    "to": "share51|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|עבריתא",
+    "to": "עבריתא|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|סדורבית",
+    "to": "סדורבית|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|strongall",
+    "to": "strongall|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "grow-looks-heading",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "סדו|רבית",
+    "style": "heading 1"
+   },
+   {
+    "op": "format",
+    "at": "|סדורבית",
+    "to": "סדורבית|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "style",
+    "at": "sha|re49",
+    "style": "heading 1"
+   },
+   {
+    "op": "format",
+    "at": "|share49",
+    "to": "share49|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "caret-bold-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD|"
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "caret-bold-middle-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line| one",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain lineBOLD| one"
+   },
+   {
+    "op": "type",
+    "at": "plain lineBOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-empty-enter-type",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    },
+    "down": 1
+   },
+   {
+    "op": "enter",
+    "at": "BOLD|"
+   },
+   {
+    "op": "type",
+    "at": "BOLD|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "caret-bold-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "caret-bold-middle-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line| one",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain lineBOLD| one",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain lineBOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "caret-bold-empty-enter-type-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    },
+    "down": 1
+   },
+   {
+    "op": "enter",
+    "at": "BOLD|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "BOLD|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ],
+  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+ },
+ {
+  "name": "edge-enter-inserted-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inserted heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inse|rted heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-deleted-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "deleted heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-deleted-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "dele|ted heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "changed heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "chan|ged heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-recolored-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "recolored heading|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-recolored-heading-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "reco|lored heading"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-plain",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "changed plain words|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-changed-plain-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "chan|ged plain words"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-plain",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inserted plain words|"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-inserted-plain-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "inse|rted plain words"
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-empty-heading",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|before empty heading",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "edge-enter-empty-heading-type",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|before empty heading",
+    "down": 1
+   },
+   {
+    "op": "type",
+    "at": "|before empty heading",
+    "down": 2,
+    "text": "TYPED"
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see linktail",
+    "to": "see linktail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-head",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "| linkhead rest",
+    "to": "linkhead rest|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-inserted-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see instail",
+    "to": "see instail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-control-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|see sdttail",
+    "to": "see sdttail |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-note-tail",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|notetail",
+    "to": "notetail|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-bold-link-middle",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|linkmid ",
+    "to": " linkmidend|",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+ },
+ {
+  "name": "edge-bold-cells",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellplain",
+    "to": "cellplain|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "format",
+    "at": "|celllink",
+    "to": "celllink |",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-grow-cell",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|cellgrow",
+    "to": "cellgrow|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "edge-lone-mark-clear",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "clear": true
+    }
+   }
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
+ },
+ {
+  "name": "edge-lone-mark-baseline",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "vert": "baseline"
+    }
+   }
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
+ },
+ {
+  "name": "edge-lone-mark-bold",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|before lone marks",
+    "to": "after lone| marks",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a note's mark keeps its own look; Word formats it as text"
+ },
+ {
+  "name": "all-bold-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "bold": true
+    },
+    "all": true
+   }
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+ },
+ {
+  "name": "all-size-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+ },
+ {
+  "name": "all-grow-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ],
+  "open": "runs in a link, a tracked insertion, a content control and notes' marks are not formatted"
+ },
+ {
+  "name": "all-clear-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "clearAll",
+    "all": true
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "all-style-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "style",
+    "all": true,
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "all-bold-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "bold": true
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-size-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-grow-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-clear-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "all": true
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "all-style-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "all": true,
+    "style": "heading 1"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "to-end-bold-marks",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "list| alone",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-edges",
+  "source": "edges",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last| words of edges",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-one",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|last of marks",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-bold-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last |of marks",
+    "format": {
+     "bold": true
+    },
+    "toEnd": true
+   }
+  ]
+ },
+ {
+  "name": "style-count-values",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "qua|rrela",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelb",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelc",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rreld",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrele",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelf",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelg",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelh",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rreli",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "qua|rrelj",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "thr|eesizes",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "siz|esplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "bol|donoff",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-count-runs",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "str|ongrest",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "str|ongmost",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|khalf",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "mar|kmost",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lin|kadds",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "ins|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "del|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sdt|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "cod|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "tab|bed",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-count-kinds",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "cap|sall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sma|llcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "out|lined",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "emb|ossed",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "lat|infont",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "שין|קטנה",
+    "style": "heading 1"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-count-tie",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "tie|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "tie|plain",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-select-two",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "two|lines",
+    "style": "heading 1",
+    "to": "othertwo pl|ain"
+   }
+  ]
+ },
+ {
+  "name": "style-select-two-majority",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "sma|llcaps",
+    "style": "heading 1",
+    "to": "outl|ined"
+   }
+  ]
+ },
+ {
+  "name": "style-select-one-whole",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|onewhole",
+    "to": "|onepart",
+    "style": "heading 1"
+   }
+  ],
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-bold-to-normal",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-bold-to-heading",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-bold-again",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-to-bold",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "normal|few",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|bold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|latin",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|cs",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|most",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|off",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|mark",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "מודגשת| בגוף",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-to-bold-two",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "two|first",
+    "to": "twosecond| words",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "select-end-align",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "align": "right"
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-spacing",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "before": 100,
+     "after": 100
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-list",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off",
+  "accept": [
+   "styleId=\"ListParagraph\"",
+   "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
+  ]
+ },
+ {
+  "name": "select-end-list-off",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|גדול מאוד",
+    "to": "|list alone",
+    "paragraph": {
+     "list": "none"
+    }
+   }
+  ],
+  "open": "taking a list off takes the paragraph's own indent away too in Word (lists: the home-tab work)"
+ },
+ {
+  "name": "select-end-clear",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|centered first words",
+    "to": "|indented second words"
+   }
+  ]
+ },
+ {
+  "name": "select-end-style",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|red start",
+    "to": "|plain then",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-style-three",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "red| start",
+    "to": "|mostly bold",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "indented| second",
+    "to": "after| two empties",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-cell-style",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-cell-align",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "style-select-one-part",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "on|epart",
+    "to": "onep|art",
+    "style": "heading 1"
+   }
+  ],
+  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+ },
+ {
+  "name": "style-select-one-text",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|layout words",
+    "to": "layout words|",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "|markpart words",
+    "to": "markpart words and more|",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "clear-one-text",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|layout words",
+    "to": "layout words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|סדורבית בעברית",
+    "to": "סדורבית בעברית|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|markpart words and more",
+    "to": "markpart words and more|"
+   }
+  ],
+  "open": "clearing keeps a character style, the language, the writing direction and the numbering, and takes the highlight, which Word keeps; Word's clearing of a part leaves the paragraph's properties"
+ },
+ {
+  "name": "note-new-old",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "markonly| words",
+    "kind": "footnote",
+    "text": "a note beside old ones"
+   }
+  ],
+  "open": "the notes' own styles are not used, the new part's separators have no spacing of their own"
+ },
+ {
+  "name": "cell-bold-two",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo first",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-two-part",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "celltwo| first",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-grow-two",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo first",
+    "to": "celltwo second|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-second",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo second",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "cell-bold-across",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|celltwo second",
+    "to": "other cell words|",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+ },
+ {
+  "name": "cell-bold-from-body",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "before| cells",
+    "to": "celltwo second|",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+ },
+ {
+  "name": "cell-bold-to-body",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "celltwo |second",
+    "to": "between cells|",
+    "format": {
+     "bold": true
+    }
+   }
+  ],
+  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+ },
+ {
+  "name": "cell-grow-styles",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|headed cell",
+    "to": "headed cell words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|sized cell",
+    "to": "sized cell words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|small sized",
+    "to": "small sized words|",
+    "format": {
+     "grow": 1
+    }
+   },
+   {
+    "op": "format",
+    "at": "|lower cell",
+    "to": "lower cell words|",
+    "format": {
+     "grow": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-size-to-text-end",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "drag| start words",
+    "to": "final words here|",
+    "format": {
+     "size": 30
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-to-text-end",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|drag start words",
+    "to": "final words here|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-to-last-text",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "list| alone",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-last-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "last |of marks",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "drag-bold-last-whole",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "format",
+    "at": "|last of marks",
+    "to": "last of marks|",
+    "format": {
+     "bold": true
+    }
+   }
+  ]
+ },
+ {
+  "name": "all-size-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "size": 30
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "all-grow-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "format": {
+     "grow": 1
+    },
+    "all": true
+   }
+  ]
+ },
+ {
+  "name": "to-end-size-cells",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "format",
+    "at": "final| words",
+    "format": {
+     "size": 30
+    },
+    "toEnd": true
+   }
+  ]
+ }
+]

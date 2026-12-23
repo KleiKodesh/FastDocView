@@ -1,0 +1,411 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// The docx fidelity audit (docs/EDIT-FIDELITY.md): each case of test-data/word-edit-fidelity/cases.json is one edit made twice from
+/// the same file - by the service (<see cref="Run"/>) and by real Word through COM (scripts/word-edit-fidelity.ps1, docx-package-save.yml).
+/// Word then opens ours and saves both, and <see cref="Compare"/> compares what Word wrote: every part, every paragraph, every property.
+/// <see cref="Run"/> also checks on its own that a save changed nothing it had no business with.
+/// </summary>
+public static class WordEditFidelity
+{
+    private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+    /// <summary>A place: the text around it with '|' where it is (unique in the document), and paragraphs further down.</summary>
+    private static (int Block, int Offset) Place(DocxWindowedDocument document, string marker, int down)
+    {
+        int bar = marker.IndexOf('|');
+        string text = marker.Remove(bar, 1);
+        for (int block = 0; block < document.BlockCount; block++)
+        {
+            string held;
+            try { held = document.ParagraphText(block, keepsCodes: true); }
+            catch (DocxEditRefusedException) { continue; }
+            int at = held.IndexOf(text, StringComparison.Ordinal);
+            if (at < 0) continue;
+            if (down == 0) return (block, at + bar);
+            for (; down > 0; down--)
+                do block++; while (!Regex.IsMatch(document.BlockXml(block), @"^\s*<w:p[\s/>]"));
+            return (block, 0);
+        }
+        throw new InvalidOperationException($"\"{marker}\" is not in the document.");
+    }
+
+    /// <summary>The page's documentEnd (useFastDocViewEditor.ts): the end of the last block that has a text.</summary>
+    private static (int Block, int Offset) DocumentEnd(DocxWindowedDocument document)
+    {
+        for (int block = document.BlockCount - 1; block >= 0; block--)
+            try { return (block, document.ParagraphText(block, keepsCodes: true).Length); }
+            catch (DocxEditRefusedException) { }
+        return (0, 0);
+    }
+
+    private static DocxRunFormat RunFormat(JsonElement json)
+    {
+        bool? Bool(string name) => json.TryGetProperty(name, out JsonElement value) ? value.GetBoolean() : null;
+        string? Text(string name) => json.TryGetProperty(name, out JsonElement value) ? value.GetString() : null;
+        int? Number(string name) => json.TryGetProperty(name, out JsonElement value) ? value.GetInt32() : null;
+        return new DocxRunFormat(Bool("bold"), Bool("italic"), Bool("underline"), Text("color"), Text("highlight"), Number("size"), Bool("clear") ?? false)
+        { Strike = Bool("strike"), VertAlign = Text("vert"), FontName = Text("font"), ChangeCase = Text("case"), GrowSteps = Number("grow") };
+    }
+
+    private static DocxParagraphFormat ParagraphFormat(JsonElement json)
+    {
+        string? Text(string name) => json.TryGetProperty(name, out JsonElement value) ? value.GetString() : null;
+        int? Number(string name) => json.TryGetProperty(name, out JsonElement value) ? value.GetInt32() : null;
+        return new DocxParagraphFormat
+        {
+            Alignment = Text("align"), RightToLeft = json.TryGetProperty("rtl", out JsonElement rtl) ? rtl.GetBoolean() : null,
+            IndentStart = Number("start"), IndentEnd = Number("end"), FirstLine = Number("first"), IndentSteps = Number("steps") ?? 0,
+            SpaceBefore = Number("before"), SpaceAfter = Number("after"), Line = Number("line"), LineRule = Text("rule"),
+            Shading = Text("shading"), Borders = Text("borders"), List = Text("list"),
+        };
+    }
+
+    private static void Apply(DocxWindowedDocument document, JsonElement op, bool entersByReplace = false)
+    {
+        string Text(string name) => op.GetProperty(name).GetString()!;
+        (int block, int offset) = op.TryGetProperty("at", out JsonElement at)
+            ? Place(document, at.GetString()!, op.TryGetProperty("down", out JsonElement down) ? down.GetInt32() : 0) : (0, 0);
+        (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, 0) : (block, offset);
+        bool toEnd = op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _);
+        if (toEnd) (endBlock, endOffset) = DocumentEnd(document);
+        int NoteOrdinal() => Regex.Matches(document.BlockXml(block).Substring(0, document.BlockXml(block).IndexOf(Text("at").Split('|')[0], StringComparison.Ordinal)), "noteReference ").Count;
+        switch (Text("op"))
+        {
+            case "type":
+                document.ApplyParagraphEdit(block, endBlock == block
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null }
+                    : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [Text("text")]));
+                break;
+            case "delete":
+                document.ApplyParagraphEdit(block, endBlock == block
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, "")
+                    : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]));
+                break;
+            case "enter":      // as the page sends it (useFastDocViewEditor.ts): "split", in a table a "replace"; the replace, which closing and pasting send, must do the same
+                if (entersByReplace || document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal))
+                    document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, block, offset, ["", ""]));
+                else
+                {
+                    (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(block), offset);
+                    document.ApplyParagraphEdit(block, new DocxParagraphSplit(run, within));
+                }
+                break;
+            case "join": document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); break;
+            case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray())); break;
+            case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")), ToDocumentEnd: toEnd)); break;
+            case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
+            case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
+            case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: toEnd ? int.MaxValue : endOffset)); break;
+            case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
+            case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
+            case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
+            case "replaceAll":
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind(Text("find"), true, false), Text("find").Length, Text("text")));
+                break;
+            case "note":
+                var kind = Text("kind") == "endnote" ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
+                DocxEditOutcome made = document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(offset, kind));
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(made.NoteOrdinal, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [Text("text")]))]));      // typed where the page puts the caret, the note's end (useFastDocViewNoteField.ts endOfNote): after the space its mark is followed by
+                break;
+            case "deleteNote": document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(NoteOrdinal())); break;
+            default: throw new InvalidOperationException("Unknown op " + Text("op"));
+        }
+    }
+
+    /// <summary>
+    /// Every case's edits made by the service on a copy of its source (&lt;out&gt;/&lt;source&gt;/&lt;case&gt;.ours.docx), and what a save may
+    /// not touch checked: the parts the edit does not concern byte for byte, the blocks it does not concern in document.xml.
+    /// </summary>
+    public static void Run(string folder, string output, string? only = null)
+    {
+        TestReport.Step("Edit fidelity: the service's edits on " + folder);
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        foreach (string variant in new[] { "", "-word" })
+            foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
+            {
+                string name = testCase.GetProperty("name").GetString()!;
+                if (only is not null && !Regex.IsMatch(name, only)) continue;
+                string source = Path.Combine(folder, testCase.GetProperty("source").GetString() + "-v1" + variant + ".docx");
+                if (!File.Exists(source)) continue;
+                string made = Path.Combine(output, "case" + variant, name + ".ours.docx");
+                Directory.CreateDirectory(Path.GetDirectoryName(made)!);
+                File.Copy(source, made, overwrite: true);
+                try
+                {
+                    using (DocxWindowedDocument document = DocxWindowedDocument.Open(made, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+                    {
+                        document.ScanAhead(int.MaxValue);
+                        foreach (JsonElement op in testCase.GetProperty("ops").EnumerateArray()) Apply(document, op);
+                        if (testCase.TryGetProperty("undo", out _)) while (document.CanUndo) document.Undo();
+                        if (document.HasEdits || testCase.TryGetProperty("undo", out _)) document.SaveEdits();
+                    }
+                    List<string> problems = Untouched(source, made, testCase);
+                    TestReport.Check(problems.Count == 0, $"{name}{variant}: nothing changed but the edit{(problems.Count == 0 ? "" : ": " + string.Join("; ", problems))}");
+                    if (testCase.GetProperty("ops").GetRawText().Contains("\"op\": \"enter\"")) CheckEnterByReplace(source, made, testCase, name + variant);
+                }
+                catch (Exception exception) { TestReport.Check(false, $"{name}{variant}: {exception.GetType().Name}: {exception.Message}"); }
+            }
+    }
+
+    /// <summary>The page's Enter is a split; the same line break sent as a replace (typed while closing in a table, a paste) leaves the same document.</summary>
+    private static void CheckEnterByReplace(string source, string made, JsonElement testCase, string name)
+    {
+        string other = made.Replace(".ours.docx", ".replace.docx");
+        File.Copy(source, other, overwrite: true);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(other, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            foreach (JsonElement op in testCase.GetProperty("ops").EnumerateArray()) Apply(document, op, entersByReplace: true);
+            if (testCase.TryGetProperty("undo", out _)) while (document.CanUndo) document.Undo();
+            if (document.HasEdits || testCase.TryGetProperty("undo", out _)) document.SaveEdits();
+        }
+        TestReport.Check(Parts(made)["word/document.xml"].AsSpan().SequenceEqual(Parts(other)["word/document.xml"]), $"{name}: Enter as a split and as a replace give one document");
+        File.Delete(other);
+    }
+
+    private static Dictionary<string, byte[]> Parts(string path)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(path);
+        return zip.Entries.ToDictionary(entry => entry.FullName, entry =>
+        {
+            using Stream data = entry.Open();
+            var held = new MemoryStream();
+            data.CopyTo(held);
+            return held.ToArray();
+        });
+    }
+
+    /// <summary>The parts a case's edits may write besides document.xml.</summary>
+    private static bool MayWrite(string part, JsonElement testCase)
+    {
+        string ops = testCase.GetProperty("ops").GetRawText();
+        // a list's definition stays after its undo, used by nothing (as Word keeps those no paragraph uses any more)
+        if (testCase.TryGetProperty("undo", out _)) return part is "word/numbering.xml" && ops.Contains("\"list\": ");
+        if (part is "word/document.xml") return ops != "[]";
+        bool notes = ops.Contains("\"note\"") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
+        bool table = ops.Contains("\"op\": \"table\"");
+        return part switch
+        {
+            "word/footnotes.xml" or "word/endnotes.xml" => notes,
+            "word/settings.xml" => notes,
+            "word/numbering.xml" => lists,
+            "word/styles.xml" => table || notes || lists,
+            "[Content_Types].xml" or "word/_rels/document.xml.rels" => notes || lists,
+            _ => false,
+        };
+    }
+
+    private static List<string> Untouched(string source, string made, JsonElement testCase)
+    {
+        var problems = new List<string>();
+        Dictionary<string, byte[]> before = Parts(source), after = Parts(made);
+        foreach ((string part, byte[] bytes) in before)
+            if (!after.TryGetValue(part, out byte[]? now)) problems.Add(part + " is gone");
+            else if (!bytes.AsSpan().SequenceEqual(now) && !MayWrite(part, testCase)) problems.Add(part + " changed");
+        foreach (string part in after.Keys)
+        {
+            if (!before.ContainsKey(part) && !MayWrite(part, testCase)) problems.Add(part + " is new");
+            if (part.EndsWith(".xml", StringComparison.Ordinal) || part.EndsWith(".rels", StringComparison.Ordinal))
+                try { XDocument.Load(new MemoryStream(after[part])); }
+                catch (System.Xml.XmlException exception) { problems.Add(part + " is not XML: " + exception.Message); }
+        }
+        return problems;
+    }
+
+    /// <summary>
+    /// Word's own file of the edit (&lt;case&gt;.word.docx) against Word's file of ours (&lt;case&gt;.ours-word.docx): both written by Word, so only
+    /// what the edits did differently differs. Ids and marks of the editing session (rsid, paraId, proofing, saved page breaks) are
+    /// left out, runs of one look joined, numbering compared by the level each paragraph has. A difference a case names in "accept" (a regular expression over the line) is not one.
+    /// </summary>
+    /// <remarks>
+    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours), then the differences to read; "A or B" where Word itself does not do the same in every run. Another
+    /// difference, for the better or the worse, fails with its lines; <paramref name="record"/> writes the ones of this run instead.
+    /// </remarks>
+    public static void Compare(string folder, string output, string? only = null, bool record = false)
+    {
+        TestReport.Step("Edit fidelity: Word's file of the edit against Word's file of ours");
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        int compared = 0, known = 0;
+        string openFile = Path.Combine(folder, "open-differences.json");
+        var held = new SortedDictionary<string, string[]>(File.Exists(openFile) ? JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(openFile))! : [], StringComparer.Ordinal);
+        var openNow = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string variant in new[] { "", "-word" })
+            foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
+            {
+                string name = testCase.GetProperty("name").GetString()!;
+                if (only is not null && !Regex.IsMatch(name, only)) continue;
+                string words = Path.Combine(output, "case" + variant, name + ".word.docx"), ours = Path.Combine(output, "case" + variant, name + ".ours-word.docx");
+                if (!File.Exists(words) || !File.Exists(ours)) { TestReport.Check(false, $"{name}{variant}: Word wrote no file ({(File.Exists(words) ? "of ours" : "of its own edit")})"); continue; }
+                string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
+                List<string> differences = Differences(words, ours).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).ToList();
+                compared++;
+                // "open": a known difference, with its reason; one that is gone must be taken off the list, so it is guarded from then on
+                if (testCase.TryGetProperty("open", out JsonElement open))
+                {
+                    openNow.Add(name + variant);
+                    string pages = Path.Combine(output, "case" + variant, name + ".pages.txt");
+                    string found = $"{differences.Count} lines, {Hash(differences)}, pages {(File.Exists(pages) ? File.ReadAllText(pages).Trim() : "unknown")}";
+                    if (differences.Count == 0) TestReport.Check(false, $"{name}{variant}: is as Word's own edit now: take its \"open\" off cases.json");
+                    else if (record)
+                    {
+                        // the lines themselves, for the one who reads what is accepted; Word's variant of the source has mostly the same
+                        bool isAsFirst = variant.Length > 0 && held.TryGetValue(name, out string[]? first) && first[0] == found;
+                        held[name + variant] = isAsFirst ? [found] : [found, .. differences];
+                    }
+                    else if (held.TryGetValue(name + variant, out string[]? expected) && expected[0].Split(" or ").Contains(found))
+                    {
+                        known++;
+                        Console.WriteLine($"   open  {name}{variant}: {open.GetString()}");
+                        continue;
+                    }
+                    else TestReport.Check(false, $"{name}{variant}: differs from Word's own edit otherwise than known: {found}; open-differences.json: {expected?[0] ?? "nothing"}");
+                }
+                else TestReport.Check(differences.Count == 0, $"{name}{variant}: as Word's own edit");
+                if (!record) foreach (string line in differences) Console.WriteLine("         " + line);
+            }
+        if (only is null)
+            foreach (string gone in held.Keys.Where(key => !openNow.Contains(key)).ToList())
+                if (record) held.Remove(gone); else TestReport.Check(false, $"{gone}: in open-differences.json, but not \"open\" in cases.json");
+        if (record) File.WriteAllText(openFile, JsonSerializer.Serialize(held, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n") + "\n");
+        TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
+    }
+
+    private static string Hash(List<string> lines)
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Substring(0, 16);
+    }
+
+    private static List<string> Differences(string words, string ours)
+    {
+        var differences = new List<string>();
+        Dictionary<string, List<string>> a = Lines(words), b = Lines(ours);
+        (a["lists"], b["lists"]) = (ListLines(words), ListLines(ours));
+        a.Remove("word/numbering.xml");
+        b.Remove("word/numbering.xml");
+        foreach (string part in a.Keys.Union(b.Keys).OrderBy(part => part, StringComparer.Ordinal))
+        {
+            List<string> left = a.TryGetValue(part, out List<string>? l) ? l : [], right = b.TryGetValue(part, out List<string>? r) ? r : [];
+            // the longest common subsequence: a paragraph more or less does not shift the rest
+            var length = new int[left.Count + 1, right.Count + 1];
+            for (int i = left.Count - 1; i >= 0; i--)
+                for (int j = right.Count - 1; j >= 0; j--)
+                    length[i, j] = left[i] == right[j] ? length[i + 1, j + 1] + 1 : Math.Max(length[i + 1, j], length[i, j + 1]);
+            for (int i = 0, j = 0; i < left.Count || j < right.Count;)
+            {
+                if (i < left.Count && j < right.Count && left[i] == right[j]) { i++; j++; }
+                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} Word: {left[i++]}");
+                else differences.Add($"{part} ours: {right[j++]}");
+            }
+        }
+        return differences;
+    }
+
+    private static readonly HashSet<string> SessionElements = ["proofErr", "lastRenderedPageBreak", "rsids", "rsid", "zoom", "nsid", "tmpl", "noProof", "docId", "chartTrackingRefBased", "docVars", "proofState", "attachedTemplate"];
+
+    /// <summary>The parts Word wrote as comparable lines: one per paragraph, table row property, style, list level, note, setting.</summary>
+    private static Dictionary<string, List<string>> Lines(string path)
+    {
+        var parts = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach ((string part, byte[] bytes) in Parts(path))
+        {
+            if (!part.StartsWith("word/", StringComparison.Ordinal) || !part.EndsWith(".xml", StringComparison.Ordinal) || part.Contains("theme") || part.Contains("webSettings") || part.Contains("fontTable")) continue;
+            XElement root = XDocument.Load(new MemoryStream(bytes)).Root!;
+            Clean(root);
+            var lines = new List<string>();
+            AddLines(root, lines, "");
+            parts[part] = lines;
+        }
+        return parts;
+    }
+
+    /// <summary>
+    /// The lists as they show: each paragraph with a direct w:numPr and the level it has, in place of the definitions (Word over COM makes
+    /// a one-level one, ours is the nine-level one its buttons make).
+    /// </summary>
+    private static List<string> ListLines(string path)
+    {
+        Dictionary<string, byte[]> parts = Parts(path);
+        if (!parts.TryGetValue("word/numbering.xml", out byte[]? bytes)) return [];
+        XElement numbering = XDocument.Load(new MemoryStream(bytes)).Root!;
+        Clean(numbering);
+        var lines = new List<string>();
+        foreach (XElement paragraph in XDocument.Load(new MemoryStream(parts["word/document.xml"])).Descendants(W + "p"))
+        {
+            if (paragraph.Element(W + "pPr")?.Element(W + "numPr") is not { } own) continue;
+            string number = (string?)own.Element(W + "numId")?.Attribute(W + "val") ?? "", level = (string?)own.Element(W + "ilvl")?.Attribute(W + "val") ?? "0";
+            string? definition = (string?)numbering.Elements(W + "num").FirstOrDefault(num => (string?)num.Attribute(W + "numId") == number)?.Element(W + "abstractNumId")?.Attribute(W + "val");
+            XElement? shown = numbering.Elements(W + "abstractNum").FirstOrDefault(made => (string?)made.Attribute(W + "abstractNumId") == definition)?.Elements(W + "lvl").FirstOrDefault(lvl => (string?)lvl.Attribute(W + "ilvl") == level);
+            lines.Add(string.Concat(paragraph.Descendants(W + "t").Select(t => t.Value)) + ": " + (shown is null ? "no level" : Short(shown)));
+        }
+        return lines;
+    }
+
+    private static void Clean(XElement root)
+    {
+        foreach (XElement element in root.Descendants().ToList())
+        {
+            if (SessionElements.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
+            // the editing session's ids; an id that only ties a drawing's copies together
+            foreach (XAttribute attribute in element.Attributes().ToList())
+                if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight" or "tplc") attribute.Remove();
+        }
+        // ours names the East Asian font too; a Word without East Asian support does not take one (the runner's)
+        foreach (XElement fonts in root.Descendants(W + "rFonts")) if ((string?)fonts.Attribute(W + "eastAsia") == (string?)fonts.Attribute(W + "ascii")) fonts.Attribute(W + "eastAsia")?.Remove();
+        foreach (XElement revision in root.Descendants().Where(e => e.Name.LocalName is "ins" or "del" or "moveFrom" or "moveTo" || e.Name.LocalName.EndsWith("Change", StringComparison.Ordinal))) revision.Attribute(W + "id")?.Remove();
+        foreach (XElement bookmark in root.Descendants().Where(e => e.Name.LocalName is "bookmarkStart" or "bookmarkEnd").ToList()) bookmark.Attribute(W + "id")?.Remove();
+        foreach (XElement run in root.Descendants(W + "rPr").Where(e => !e.HasElements).ToList()) run.Remove();
+        foreach (XElement paragraph in root.DescendantsAndSelf().Where(e => e.Elements(W + "r").Any()).ToList())
+        {
+            foreach (XElement run in paragraph.Elements(W + "r").Where(run => run.Elements().All(e => e.Name == W + "rPr")).ToList()) run.Remove();
+            XElement? last = null;
+            foreach (XElement run in paragraph.Elements(W + "r").ToList())
+            {
+                if (last is not null && last.NextNode == run && XNode.DeepEquals(last.Element(W + "rPr"), run.Element(W + "rPr")))
+                {
+                    last.Add(run.Elements().Where(e => e.Name != W + "rPr"));
+                    run.Remove();
+                }
+                else last = run;
+            }
+            foreach (XElement run in paragraph.Elements(W + "r"))
+            {
+                XElement? text = null;
+                foreach (XElement content in run.Elements().ToList())
+                {
+                    if (content.Name == W + "t") { content.Attributes().Remove(); if (text is not null && text.NextNode == content) { text.Value += content.Value; content.Remove(); } else text = content; }
+                    else text = null;
+                }
+            }
+        }
+    }
+
+    private static void AddLines(XElement element, List<string> lines, string indent)
+    {
+        bool isLine = element.Name.LocalName is "p" or "style" or "lvl" or "sectPr" or "tblPr" or "tblGrid" or "trPr" or "tcPr" or "latentStyles" or "docDefaults" or "compat"
+                      || !element.HasElements || element.Name.LocalName is "footnotePr" or "endnotePr";
+        if (isLine) { lines.Add(indent + Short(element)); return; }
+        lines.Add(indent + "<" + element.Name.LocalName + string.Concat(element.Attributes().Where(a => !a.IsNamespaceDeclaration && a.Name.LocalName != "Ignorable").Select(a => $" {a.Name.LocalName}={a.Value}")) + ">");
+        foreach (XElement child in element.Elements()) AddLines(child, lines, indent + " ");
+    }
+
+    private static string Short(XElement element)
+    {
+        string xml = Regex.Replace(element.ToString(SaveOptions.DisableFormatting), " xmlns(:\\w+)?=\"[^\"]*\"", "");
+        return xml.Replace("w:", "");
+    }
+
+    /// <summary>For tests of the comparison itself and a look at a file: its comparable lines.</summary>
+    public static void Print(string path)
+    {
+        foreach ((string part, List<string> lines) in Lines(path)) foreach (string line in lines) Console.WriteLine(part + " " + line);
+    }
+}
