@@ -432,8 +432,9 @@ so the host lists the notes of the visible blocks without a second round trip.
   counts widow and orphan lines, which w:widowControl cannot hold. A paragraph of a heading style keeps the style's outline level.
   `ParagraphLooks.Switches` / `OutlineLevel` / `IsHeadingStyle` for the dialog. Checked by DocxParagraphBreaksTest and
   scripts/word-breaks-check.ps1; Word's object model has no contextual spacing of a paragraph, so the script measures where Word puts the lines.
-  Drawn space: a paragraph with contextualSpacing drops the space to the one BEFORE it alone (WordParagraphFormatting.ToCss); set on the first of two only,
-  the page still shows the space between them. Word's place there: not measured.
+  Drawing differs from Word when only one of two paragraphs of a style has it (measured, run 51286832179, space after 20 pt): on the first alone Word puts no space
+  between them, on the second alone the 20 pt stay. Each paragraph drops its OWN space on that side; the page takes the first's space after away when the SECOND has
+  it (WordParagraphFormatting.ToCss knows only the style of the paragraph before). Both or a style having it is drawn right. Not fixed: all four readers and the Pages view share it.
 - Tab stops and border lines (2026-12-23): `Tabs` = every stop the paragraph is to have ("1440:left:none,5000:right:dot"); only what differs from the styles and
   the list's level is written, one of theirs that goes as w:val="clear", at most 64 elements, the clears first (docxattributeoutput.cxx ParaTabStop).
   A range gets the whole set on each paragraph, as LibreOffice's page (tabstpge.cxx FillItemSet); Word changes only the stops touched (from memory, not measured).
