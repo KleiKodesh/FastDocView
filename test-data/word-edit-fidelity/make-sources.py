@@ -7,6 +7,7 @@ minimal-v1.docx   : the least a document needs: no settings, numbering, notes or
 marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a join, a style: marks whose look is not their text's, paragraphs of
                     different properties one after another, a style with a next one.
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
+bold-v1.docx      : a bold style, on and off text that is bold or not.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
@@ -260,6 +261,22 @@ def edges_body():
     ])
 
 
+def bold_body():
+    """A style that is itself bold: on and off it, with text bold directly, in part and whole, Latin alone (w:b) and with w:bCs."""
+    heavy, off = '<w:pStyle w:val="HeavyA"/>', '<w:b w:val="0"/><w:bCs w:val="0"/>'
+    b = '<w:b/>'
+    return ''.join([
+        p(r('heavyplain words here'), heavy), p(r('heavybold words here', B), heavy), p(r('heavylatin words here', b), heavy),
+        p(r('heavypart ') + r('some bold words', B), heavy), p(r('heavyoff words here', off), heavy), p(r('heavyoffpart words here ') + r('few', off), heavy),
+        p(r('heavymark words here', B), heavy + f'<w:rPr>{B}</w:rPr>'),
+        p(r('normalfew words here and more ') + r('bold', B)), p(r('normalbold words here', B)), p(r('normallatin words here', b)), p(r('normalcs words here', '<w:bCs/>')),
+        p(r('normalmost bold words ', B) + r('few')), p(r('normaloff words here', off)), p(r('normalmark words here', B), f'<w:rPr>{B}</w:rPr>'),
+        p(r('עברית מודגשת כאן', B + HEB), heavy + '<w:rPr><w:rtl/></w:rPr>'), p(r('מודגשת בגוף הטקסט', B + HEB), '<w:rPr><w:rtl/></w:rPr>'),
+        p(r('twofirst words', B)), p(r('twosecond ', B) + r('words')), p(r('last of bold')),
+        f'<w:sectPr>{PAGE}</w:sectPr>',
+    ])
+
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -334,6 +351,11 @@ package('edges-v1.docx', f'<w:document {NS}><w:body>{edges_body()}</w:body></w:d
 _para[0] = 0x60000000
 package('cells-v1.docx', f'<w:document {NS}><w:body>{cells_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="table" w:customStyle="1" w:styleId="SizedTable"><w:name w:val="Sized Table"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="99"/><w:rPr><w:sz w:val="28"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x70000000
+package('bold-v1.docx', f'<w:document {NS}><w:body>{bold_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x40000000

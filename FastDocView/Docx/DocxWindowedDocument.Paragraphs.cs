@@ -37,6 +37,12 @@ public sealed partial class DocxWindowedDocument
     {
         DocxParagraphFormat format = edit.Format;
         format.Validate();
+        // (Tab over list items: the page has worked out which it takes, and gives an end of 0 with the last of them)
+        if (!format.ListItemsOnly)
+        {
+            (int lastBlock, int endOffset) = TakenTo(blockIndex, edit.EndBlock, edit.EndOffset);
+            edit = edit with { EndBlock = lastBlock, EndOffset = endOffset };
+        }
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
@@ -64,7 +70,7 @@ public sealed partial class DocxWindowedDocument
         // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
             editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? edit.Offset : 0,
-                block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) => Formatted(block, paragraph)));
+                block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (paragraph, _, _, _) => Formatted(block, paragraph), wholeParagraphs: true));
         return new DocxEditOutcome(changed, 0, tables) { HasListItem = context.HasListItem };
     }
 

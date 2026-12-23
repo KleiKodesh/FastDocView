@@ -19,6 +19,9 @@ on:
       fidelity_cases:
         description: Edit fidelity cases to run (a regular expression over their names; empty = all)
         default: ''
+      speed_against:
+        description: Only the speed of select-all styles and formats beside this commit (scripts/style-speed-compare.ps1)
+        default: ''
   push:
     branches: [master]
     paths:
@@ -48,6 +51,7 @@ on:
       - 'FastDocView/Docx/DocxPlainFind.cs'
       - 'FastDocView/Docx/DocxPastedParagraphShapes.cs'
       - 'FastDocView/Docx/DocxStyle*.cs'
+      - 'FastDocView/DocxHtml/DocxStyleCascade.cs'
       - 'FastDocView.Tests/WordEditFidelity.cs'
       - 'FastDocView.SchemaCheck/**'
       - 'scripts/word-edit-fidelity.ps1'
@@ -60,8 +64,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  style-speed:
+    if: ${{ inputs.speed_against }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: 50,000 paragraphs, this commit beside the other
+        shell: pwsh
+        env:
+          BASE: ${{ inputs.speed_against }}
+        run: ./scripts/style-speed-compare.ps1 -Base $env:BASE
+
   save:
-    if: ${{ !inputs.only_fidelity }}
+    if: ${{ !inputs.only_fidelity && !inputs.speed_against }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -374,7 +393,7 @@ jobs:
   # On every push to master that touches the editing, and alone by hand (only_fidelity). A known difference ("open" in cases.json) is held
   # to what test-data/word-edit-fidelity/open-differences.json says it is; any other fails the run.
   edit-fidelity:
-    if: ${{ inputs.only_fidelity || github.event_name == 'push' }}
+    if: ${{ !inputs.speed_against && inputs.only_fidelity || github.event_name == 'push' }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:

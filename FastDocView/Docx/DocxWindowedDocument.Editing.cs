@@ -871,12 +871,12 @@ public sealed partial class DocxWindowedDocument
                     unformatted += nested;
                     return formatted;
                 }
-                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks)
+                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
                 {
                     int nested = 0;
                     string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, looks, out nested);
                     unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
-                    return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !isUntaken ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
                 int lastTo = format.ToDocumentEnd ? int.MaxValue : format.EndOffset;      // on to the document's end: its last mark too (Ctrl+A)
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
@@ -887,7 +887,7 @@ public sealed partial class DocxWindowedDocument
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? lastTo : int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
-                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks);
+                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex);
                 }, countTable: () => tables++, editTable: (block, xml) =>
                 {
                     // a size step starts from the table style's size too: another table's paragraph of the same shape may grow otherwise
@@ -898,9 +898,10 @@ public sealed partial class DocxWindowedDocument
                     {
                         // one paragraph's text alone takes its mark; the last of several leaves it (the first of several has to == int.MaxValue)
                         bool isAlone = isFirst || blockIndex != format.EndBlock;
+                        bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start (TakenTo)
                         isFirst = false;
                         return from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph, tableWhole)
-                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks);
+                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken);
                     });
                 });
                 return new DocxEditOutcome(changed, unformatted, tables);
@@ -1195,11 +1196,25 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// The range an edit of whole paragraphs (a style, an alignment, a list) takes: one that only comes to a paragraph's start leaves that
+    /// paragraph alone, as Word (docs/EDIT-FIDELITY.md, "select-end-*"); a browser's triple click selects a paragraph so. An end of
+    /// int.MaxValue takes the last one whole, an empty one too: what a selection to the document's end (Ctrl+A) is given as.
+    /// </summary>
+    internal (int LastBlock, int EndOffset) TakenTo(int firstBlock, int lastBlock, int endOffset)
+    {
+        if (lastBlock <= firstBlock || endOffset != 0) return (lastBlock, endOffset);
+        // bookmarks and the like between the blocks are not the range's last either
+        do lastBlock--; while (lastBlock > firstBlock && _blocks.BlockKindOf(lastBlock) is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table));
+        return (lastBlock, int.MaxValue);
+    }
+
+    /// <summary>
     /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs of the range, with the style
     /// <paramref name="added"/> (null: the document has it) known meanwhile and kept when anything changed.
     /// </summary>
     private DocxEditOutcome PutStyleLocked(DocxLiveBody live, int blockIndex, int lastBlock, int offset, int endOffset, string? styleId, XElement? added, Func<string, bool, string> edit)
     {
+        (lastBlock, endOffset) = TakenTo(blockIndex, lastBlock, endOffset);
         if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
         bool changed;
         int tables = 0;
@@ -1207,7 +1222,7 @@ public sealed partial class DocxWindowedDocument
         {
             changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++,
                 editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? offset : 0, block == lastBlock ? endOffset : int.MaxValue,
-                    (paragraph, _, _, _) => edit(paragraph, true)));
+                    (paragraph, _, _, _) => edit(paragraph, true), wholeParagraphs: true));
         }
         catch
         {

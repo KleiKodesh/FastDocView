@@ -6,7 +6,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
-  properties, links and notes at a paragraph's edges), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
+  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
   `make-sources.py` and again as saved by Word (`-word`, made in the run).
 - Run: docx-package-save.yml, job `edit-fidelity` (every push to master that touches the editing; by hand input `only_fidelity`, `fidelity_cases` =
   a regular expression over the names).
@@ -16,7 +16,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
 - The edits are the ones the page sends (`useFastDocViewEditor.ts`, `FastDocViewOpenDocuments.Editing.cs`): Enter is a split (in a table a replace), made
   as a replace too, which must give the same document; a note's text is typed into it.
-- `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (a hash of its lines, their number, the pages of
+- `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (the number and hash of its lines, the lines to read, the pages of
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
   artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
@@ -75,7 +75,10 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - Each character property on its own: the value most characters of the first selected paragraph have goes, from every selected paragraph, when no fewer have it than have
   none (`style-count-tie`, `style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
   change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
-- What the new style gives itself goes as well (`threesizes`, `boldoff`).
+- What the new style gives itself goes as well (`threesizes`, `boldoff`), and what the old one gave: Word does not even read a direct value that says what the paragraph's
+  style says, so bold text in a bold style is plain in Normal (`style-bold-to-normal`; Word's own files hold no such value). A bold or the like turned off goes always (`style-bold-again`).
+- A selection that ends at a paragraph's start does not take that paragraph (`select-end-*`; a browser's triple click gives one): so with every edit of whole paragraphs, in a
+  cell too (`TakenTo`). LibreOffice does take it (`docfmt.cxx SwDoc::SetTextFormatColl`). The document's end is given as an end of int.MaxValue.
 - Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
 - LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
   (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
@@ -104,7 +107,6 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
-- `style-select-one-whole`: a selection that ends at the next paragraph's start leaves that paragraph in Word; ours styles it too, as LibreOffice (same function: every node to the end's, it included).
 - `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
   six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.

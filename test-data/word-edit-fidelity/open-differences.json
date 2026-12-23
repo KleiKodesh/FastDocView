@@ -1,98 +1,290 @@
 {
-  "all-bold-edges": "16 lines, 3F109548F1127B3B, pages 1 / 1",
-  "all-bold-edges-word": "16 lines, 3F109548F1127B3B, pages 1 / 1",
-  "all-clear-edges": "13 lines, 51A89E31B4AFD8E4, pages 1 / 1",
-  "all-clear-edges-word": "13 lines, 51A89E31B4AFD8E4, pages 1 / 1",
-  "all-clear-marks": "5 lines, A44D1F2EC8388B09, pages 1 / 1",
-  "all-clear-marks-word": "5 lines, A44D1F2EC8388B09, pages 1 / 1",
-  "all-grow-edges": "16 lines, E22E943E12668B05, pages 1 / 1",
-  "all-grow-edges-word": "16 lines, E22E943E12668B05, pages 1 / 1",
-  "all-size-edges": "16 lines, EAA10E6335F3BE9A, pages 1 / 1",
-  "all-size-edges-word": "16 lines, EAA10E6335F3BE9A, pages 1 / 1",
-  "all-style-marks": "2 lines, 94D10BED060B0929, pages 1 / 1",
-  "all-style-marks-word": "2 lines, 94D10BED060B0929, pages 1 / 1",
-  "bold-over-tracked": "2 lines, 967A0EFC0A726750, pages 2 / 2",
-  "bold-over-tracked-word": "2 lines, 967A0EFC0A726750, pages 2 / 2",
-  "caret-bold-empty-enter-type": "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-  "caret-bold-empty-enter-type-live": "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-  "caret-bold-empty-enter-type-live-word": "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-  "caret-bold-empty-enter-type-word": "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-  "caret-bold-enter-type": "2 lines, B29A77BD944C9A96, pages 1 / 1",
-  "caret-bold-enter-type-live": "2 lines, B29A77BD944C9A96, pages 1 / 1",
-  "caret-bold-enter-type-live-word": "2 lines, B29A77BD944C9A96, pages 1 / 1",
-  "caret-bold-enter-type-word": "2 lines, B29A77BD944C9A96, pages 1 / 1",
-  "cell-bold-across": "2 lines, FA7661A516A233C8, pages 1 / 1",
-  "cell-bold-across-word": "2 lines, FA7661A516A233C8, pages 1 / 1",
-  "cell-bold-from-body": "2 lines, AB6E15BB8C47D2D7, pages 1 / 1",
-  "cell-bold-from-body-word": "2 lines, AB6E15BB8C47D2D7, pages 1 / 1",
-  "cell-bold-to-body": "4 lines, 39444E59852E2D99, pages 1 / 1",
-  "cell-bold-to-body-word": "4 lines, 39444E59852E2D99, pages 1 / 1",
-  "clear-all": "2 lines, E93B67BD0D54DA22, pages 2 / 2",
-  "clear-all-word": "2 lines, E93B67BD0D54DA22, pages 2 / 2",
-  "clear-look": "2 lines, D04462C7D3EA1363, pages 2 / 2",
-  "clear-look-word": "2 lines, D04462C7D3EA1363, pages 2 / 2",
-  "clear-looks": "10 lines, 12B0FC221D36AAA0, pages 5 / 5",
-  "clear-looks-all": "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4",
-  "clear-looks-all-word": "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4",
-  "clear-looks-caret-all": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "clear-looks-caret-all-word": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "clear-looks-word": "10 lines, 12B0FC221D36AAA0, pages 5 / 5",
-  "clear-one-text": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "clear-one-text-word": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "edge-bold-link-middle": "2 lines, 861894225F8CB377, pages 1 / 1",
-  "edge-bold-link-middle-word": "2 lines, 861894225F8CB377, pages 1 / 1",
-  "edge-lone-mark-baseline": "2 lines, 059D7077AB75212B, pages 1 / 1",
-  "edge-lone-mark-baseline-word": "2 lines, 059D7077AB75212B, pages 1 / 1",
-  "edge-lone-mark-bold": "2 lines, BE01899E3066CF06, pages 1 / 1",
-  "edge-lone-mark-bold-word": "2 lines, BE01899E3066CF06, pages 1 / 1",
-  "edge-lone-mark-clear": "4 lines, 3475B5B6662773B6, pages 1 / 1",
-  "edge-lone-mark-clear-word": "4 lines, 3475B5B6662773B6, pages 1 / 1",
-  "enter-red-end-type": "2 lines, 39481329B1F84517, pages 1 / 1",
-  "enter-red-end-type-live": "2 lines, 39481329B1F84517, pages 1 / 1",
-  "enter-red-end-type-live-word": "2 lines, 39481329B1F84517, pages 1 / 1",
-  "enter-red-end-type-word": "2 lines, 39481329B1F84517, pages 1 / 1",
-  "grow-looks-heading": "2 lines, 5DD0A2965D03A94D, pages 5 / 5",
-  "grow-looks-heading-word": "2 lines, 5DD0A2965D03A94D, pages 5 / 5",
-  "list-new-bullet": "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2",
-  "list-new-bullet-word": "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2",
-  "list-new-minimal": "4 lines, B6DFE40573F0B96F, pages 1 / 1",
-  "list-new-minimal-word": "4 lines, B6DFE40573F0B96F, pages 1 / 1",
-  "list-new-number": "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2",
-  "list-new-number-word": "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2",
-  "list-off": "2 lines, CE210A40526D1361, pages 2 / 2",
-  "list-off-word": "2 lines, CE210A40526D1361, pages 2 / 2",
-  "note-end-new": "11 lines, 33EFE1C688C82101, pages 2 / 2",
-  "note-end-new-word": "7 lines, 40ED00E381BDA8A0, pages 2 / 2",
-  "note-new": "4 lines, 86EEE05E3C391971, pages 2 / 3",
-  "note-new-minimal": "7 lines, EBC61ABE1DA4CC56, pages 1 / 1",
-  "note-new-minimal-word": "11 lines, 1B47CE427096235C, pages 1 / 1",
-  "note-new-old": "4 lines, 918E0CC8F92BB5E3, pages 5 / 5",
-  "note-new-old-word": "4 lines, 918E0CC8F92BB5E3, pages 5 / 5",
-  "note-new-word": "4 lines, 86EEE05E3C391971, pages 2 / 3",
-  "replace-all": "2 lines, 53F87B1273D2800D, pages 2 / 2",
-  "replace-all-word": "2 lines, 53F87B1273D2800D, pages 2 / 2",
-  "style-count-kinds": "2 lines, A518F493454A9494, pages 5 / 5",
-  "style-count-kinds-word": "2 lines, A518F493454A9494, pages 5 / 5",
-  "style-hebrew-props": "2 lines, 3A34FA6CAED859FA, pages 1 / 1",
-  "style-hebrew-props-word": "2 lines, 3A34FA6CAED859FA, pages 1 / 1",
-  "style-looks": "6 lines, F0503E8FC78EBC20, pages 6 / 6",
-  "style-looks-normal": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "style-looks-normal-word": "2 lines, 22A813C00D053BDD, pages 4 / 4",
-  "style-looks-word": "6 lines, F0503E8FC78EBC20, pages 6 / 6",
-  "style-select-one-part": "2 lines, B9EED2233139947A, pages 5 / 5",
-  "style-select-one-part-word": "2 lines, B9EED2233139947A, pages 5 / 5",
-  "style-select-one-whole": "4 lines, D28A522B284FFF37, pages 5 / 5",
-  "style-select-one-whole-word": "4 lines, D28A522B284FFF37, pages 5 / 5",
-  "table-column-after": "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
-  "table-column-after-word": "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
-  "table-column-before": "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
-  "table-column-before-word": "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
-  "table-merged-row-below": "10 lines, 9FFB2744BF48D7F5, pages 3 / 3",
-  "table-merged-row-below-word": "10 lines, 9FFB2744BF48D7F5, pages 3 / 3",
-  "table-new": "12 lines, 329AD886B567A5E8, pages 2 / 2",
-  "table-new-minimal": "14 lines, 7D7572F69688B489, pages 1 / 1",
-  "table-new-minimal-word": "10 lines, 38C3BC572EC46A96, pages 1 / 1",
-  "table-new-word": "12 lines, 329AD886B567A5E8, pages 2 / 2",
-  "type-after-note": "2 lines, A959DA10A8EA7262, pages 2 / 2",
-  "type-after-note-word": "2 lines, A959DA10A8EA7262, pages 2 / 2"
+  "all-bold-edges": [
+    "16 lines, 3F109548F1127B3B, pages 1 / 1"
+  ],
+  "all-bold-edges-word": [
+    "16 lines, 3F109548F1127B3B, pages 1 / 1"
+  ],
+  "all-clear-edges": [
+    "13 lines, 51A89E31B4AFD8E4, pages 1 / 1"
+  ],
+  "all-clear-edges-word": [
+    "13 lines, 51A89E31B4AFD8E4, pages 1 / 1"
+  ],
+  "all-clear-marks": [
+    "5 lines, A44D1F2EC8388B09, pages 1 / 1"
+  ],
+  "all-clear-marks-word": [
+    "5 lines, A44D1F2EC8388B09, pages 1 / 1"
+  ],
+  "all-grow-edges": [
+    "16 lines, E22E943E12668B05, pages 1 / 1"
+  ],
+  "all-grow-edges-word": [
+    "16 lines, E22E943E12668B05, pages 1 / 1"
+  ],
+  "all-size-edges": [
+    "16 lines, EAA10E6335F3BE9A, pages 1 / 1"
+  ],
+  "all-size-edges-word": [
+    "16 lines, EAA10E6335F3BE9A, pages 1 / 1"
+  ],
+  "all-style-marks": [
+    "2 lines, 94D10BED060B0929, pages 1 / 1"
+  ],
+  "all-style-marks-word": [
+    "2 lines, 94D10BED060B0929, pages 1 / 1"
+  ],
+  "bold-over-tracked": [
+    "2 lines, 967A0EFC0A726750, pages 2 / 2"
+  ],
+  "bold-over-tracked-word": [
+    "2 lines, 967A0EFC0A726750, pages 2 / 2"
+  ],
+  "caret-bold-empty-enter-type": [
+    "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
+  ],
+  "caret-bold-empty-enter-type-live": [
+    "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
+  ],
+  "caret-bold-empty-enter-type-live-word": [
+    "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
+  ],
+  "caret-bold-empty-enter-type-word": [
+    "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
+  ],
+  "caret-bold-enter-type": [
+    "2 lines, B29A77BD944C9A96, pages 1 / 1"
+  ],
+  "caret-bold-enter-type-live": [
+    "2 lines, B29A77BD944C9A96, pages 1 / 1"
+  ],
+  "caret-bold-enter-type-live-word": [
+    "2 lines, B29A77BD944C9A96, pages 1 / 1"
+  ],
+  "caret-bold-enter-type-word": [
+    "2 lines, B29A77BD944C9A96, pages 1 / 1"
+  ],
+  "cell-bold-across": [
+    "2 lines, FA7661A516A233C8, pages 1 / 1"
+  ],
+  "cell-bold-across-word": [
+    "2 lines, FA7661A516A233C8, pages 1 / 1"
+  ],
+  "cell-bold-from-body": [
+    "2 lines, AB6E15BB8C47D2D7, pages 1 / 1"
+  ],
+  "cell-bold-from-body-word": [
+    "2 lines, AB6E15BB8C47D2D7, pages 1 / 1"
+  ],
+  "cell-bold-to-body": [
+    "4 lines, 39444E59852E2D99, pages 1 / 1"
+  ],
+  "cell-bold-to-body-word": [
+    "4 lines, 39444E59852E2D99, pages 1 / 1"
+  ],
+  "clear-all": [
+    "2 lines, E93B67BD0D54DA22, pages 2 / 2"
+  ],
+  "clear-all-word": [
+    "2 lines, E93B67BD0D54DA22, pages 2 / 2"
+  ],
+  "clear-look": [
+    "2 lines, D04462C7D3EA1363, pages 2 / 2"
+  ],
+  "clear-look-word": [
+    "2 lines, D04462C7D3EA1363, pages 2 / 2"
+  ],
+  "clear-looks": [
+    "10 lines, 12B0FC221D36AAA0, pages 5 / 5"
+  ],
+  "clear-looks-all": [
+    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4"
+  ],
+  "clear-looks-all-word": [
+    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4 or 18 lines, 9650ABD87662404F, pages 5 / 4"
+  ],
+  "clear-looks-caret-all": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "clear-looks-caret-all-word": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "clear-looks-word": [
+    "10 lines, 12B0FC221D36AAA0, pages 5 / 5"
+  ],
+  "clear-one-text": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "clear-one-text-word": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "edge-bold-link-middle": [
+    "2 lines, 861894225F8CB377, pages 1 / 1"
+  ],
+  "edge-bold-link-middle-word": [
+    "2 lines, 861894225F8CB377, pages 1 / 1"
+  ],
+  "edge-lone-mark-baseline": [
+    "2 lines, 059D7077AB75212B, pages 1 / 1"
+  ],
+  "edge-lone-mark-baseline-word": [
+    "2 lines, 059D7077AB75212B, pages 1 / 1"
+  ],
+  "edge-lone-mark-bold": [
+    "2 lines, BE01899E3066CF06, pages 1 / 1"
+  ],
+  "edge-lone-mark-bold-word": [
+    "2 lines, BE01899E3066CF06, pages 1 / 1"
+  ],
+  "edge-lone-mark-clear": [
+    "4 lines, 3475B5B6662773B6, pages 1 / 1"
+  ],
+  "edge-lone-mark-clear-word": [
+    "4 lines, 3475B5B6662773B6, pages 1 / 1"
+  ],
+  "enter-red-end-type": [
+    "2 lines, 39481329B1F84517, pages 1 / 1"
+  ],
+  "enter-red-end-type-live": [
+    "2 lines, 39481329B1F84517, pages 1 / 1"
+  ],
+  "enter-red-end-type-live-word": [
+    "2 lines, 39481329B1F84517, pages 1 / 1"
+  ],
+  "enter-red-end-type-word": [
+    "2 lines, 39481329B1F84517, pages 1 / 1"
+  ],
+  "grow-looks-heading": [
+    "2 lines, 5DD0A2965D03A94D, pages 5 / 5"
+  ],
+  "grow-looks-heading-word": [
+    "2 lines, 5DD0A2965D03A94D, pages 5 / 5"
+  ],
+  "list-new-bullet": [
+    "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2"
+  ],
+  "list-new-bullet-word": [
+    "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2"
+  ],
+  "list-new-minimal": [
+    "4 lines, B6DFE40573F0B96F, pages 1 / 1"
+  ],
+  "list-new-minimal-word": [
+    "4 lines, B6DFE40573F0B96F, pages 1 / 1"
+  ],
+  "list-new-number": [
+    "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2"
+  ],
+  "list-new-number-word": [
+    "6 lines, 0B5F90C9F0ABCA53, pages 2 / 2"
+  ],
+  "list-off": [
+    "2 lines, CE210A40526D1361, pages 2 / 2"
+  ],
+  "list-off-word": [
+    "2 lines, CE210A40526D1361, pages 2 / 2"
+  ],
+  "note-end-new": [
+    "11 lines, 33EFE1C688C82101, pages 2 / 2"
+  ],
+  "note-end-new-word": [
+    "7 lines, 40ED00E381BDA8A0, pages 2 / 2"
+  ],
+  "note-new": [
+    "4 lines, 86EEE05E3C391971, pages 2 / 3"
+  ],
+  "note-new-minimal": [
+    "7 lines, EBC61ABE1DA4CC56, pages 1 / 1"
+  ],
+  "note-new-minimal-word": [
+    "11 lines, 1B47CE427096235C, pages 1 / 1"
+  ],
+  "note-new-old": [
+    "4 lines, 918E0CC8F92BB5E3, pages 5 / 5"
+  ],
+  "note-new-old-word": [
+    "4 lines, 918E0CC8F92BB5E3, pages 5 / 5"
+  ],
+  "note-new-word": [
+    "4 lines, 86EEE05E3C391971, pages 2 / 3"
+  ],
+  "replace-all": [
+    "2 lines, 53F87B1273D2800D, pages 2 / 2"
+  ],
+  "replace-all-word": [
+    "2 lines, 53F87B1273D2800D, pages 2 / 2"
+  ],
+  "style-count-kinds": [
+    "2 lines, A518F493454A9494, pages 5 / 5"
+  ],
+  "style-count-kinds-word": [
+    "2 lines, A518F493454A9494, pages 5 / 5"
+  ],
+  "style-hebrew-props": [
+    "2 lines, 3A34FA6CAED859FA, pages 1 / 1"
+  ],
+  "style-hebrew-props-word": [
+    "2 lines, 3A34FA6CAED859FA, pages 1 / 1"
+  ],
+  "style-looks": [
+    "6 lines, F0503E8FC78EBC20, pages 6 / 6"
+  ],
+  "style-looks-normal": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "style-looks-normal-word": [
+    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+  ],
+  "style-looks-word": [
+    "6 lines, F0503E8FC78EBC20, pages 6 / 6"
+  ],
+  "style-select-one-part": [
+    "2 lines, B9EED2233139947A, pages 5 / 5"
+  ],
+  "style-select-one-part-word": [
+    "2 lines, B9EED2233139947A, pages 5 / 5"
+  ],
+  "style-select-one-whole": [
+    "4 lines, D28A522B284FFF37, pages 5 / 5"
+  ],
+  "style-select-one-whole-word": [
+    "4 lines, D28A522B284FFF37, pages 5 / 5"
+  ],
+  "table-column-after": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
+  "table-column-after-word": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
+  "table-column-before": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
+  "table-column-before-word": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
+  "table-merged-row-below": [
+    "10 lines, 9FFB2744BF48D7F5, pages 3 / 3"
+  ],
+  "table-merged-row-below-word": [
+    "10 lines, 9FFB2744BF48D7F5, pages 3 / 3"
+  ],
+  "table-new": [
+    "12 lines, 329AD886B567A5E8, pages 2 / 2"
+  ],
+  "table-new-minimal": [
+    "14 lines, 7D7572F69688B489, pages 1 / 1"
+  ],
+  "table-new-minimal-word": [
+    "10 lines, 38C3BC572EC46A96, pages 1 / 1"
+  ],
+  "table-new-word": [
+    "12 lines, 329AD886B567A5E8, pages 2 / 2"
+  ],
+  "type-after-note": [
+    "2 lines, A959DA10A8EA7262, pages 2 / 2"
+  ],
+  "type-after-note-word": [
+    "2 lines, A959DA10A8EA7262, pages 2 / 2"
+  ]
 }

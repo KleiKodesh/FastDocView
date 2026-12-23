@@ -25,6 +25,8 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
     /// <summary>The value of each property that covers most of the first paragraph; null: no paragraph was counted yet.</summary>
     private Dictionary<string, string>? _most;
     private DocxParagraphShapeMemo? _memo;
+    /// <summary>The style the paragraph being made had.</summary>
+    private string? _before;
 
     /// <summary>The paragraph with the style; the first one given decides which looks go, from all of them.</summary>
     public string Apply(string paragraphXml)
@@ -144,11 +146,12 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
     private static bool IsOfFace(string attribute, string face) => attribute == face || attribute == face + "Theme" || face == "cs" && attribute == "cstheme";
     private static string ValueOfFace(List<(string name, string value)> attributes, string face) => string.Join(" ", attributes.Where(held => IsOfFace(held.name, face)).Select(held => held.name + "=" + held.value));
 
-    /// <summary>The style, no direct paragraph properties, and the looks gone that most of the first paragraph had or that the style gives itself.</summary>
+    /// <summary>The style, no direct paragraph properties, and the looks gone that <see cref="IsGone"/> names.</summary>
     private string Put(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return DocxParagraphFormatter.SetStyle(paragraphXml, styleId);
+        _before = DocxParagraphStyles.StyleIdOf(paragraphXml);
         var made = new StringBuilder(paragraphXml.Length);
         int copied = 0;
         void Replace(int tag, string with)
@@ -194,7 +197,7 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
             string element = xml.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start), name = tags[child].LocalName;
             if (tags[child].Prefix != prefix || !Taken.Contains(name)) { kept.Append(element); continue; }
             List<(string name, string value)> attributes = AttributesOf(xml, tags[child]).ToList();
-            List<string> gone = Values(name, attributes).Where(held => _most!.TryGetValue(held.name, out string? most) && most == held.value || styleValue(styleId, held.name) == held.value).Select(held => held.name).ToList();
+            List<string> gone = Values(name, attributes).Where(IsGone).Select(held => held.name).ToList();
             if (gone.Count == 0) kept.Append(element);
             else if (name == "rFonts")
             {
@@ -204,6 +207,14 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
         }
         return kept.Length == 0 ? "" : $"<{tags[properties].Name}>{kept}</{tags[properties].Name}>";
     }
+
+    /// <summary>
+    /// What most of the first paragraph had; what the new style gives itself; what the old one gave (Word does not even read a value that says what the
+    /// paragraph's style says); a toggle turned off (style-bold-again).
+    /// </summary>
+    private bool IsGone((string name, string value) held) =>
+        _most!.TryGetValue(held.name, out string? most) && most == held.value || held.value == "0"
+        || styleValue(styleId, held.name) == held.value || styleValue(_before, held.name) == held.value;
 
     /// <summary>What a style's chain and the document's defaults give a run, written as <see cref="Values"/> writes it; "0" for a toggle nothing sets.</summary>
     public static string? ValueIn(DocxStyleCascade styles, string? styleId, string name)

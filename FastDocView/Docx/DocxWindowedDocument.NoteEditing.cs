@@ -46,7 +46,7 @@ public sealed partial class DocxWindowedDocument
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     nested += DocxParagraphFormatter.NestedRunCount(paragraph, from, to);
                     string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, looks, out _);
-                    return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !(i > 0 && to == 0) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }).ToList());
                 unformatted += nested;
                 return formatted;
@@ -56,7 +56,8 @@ public sealed partial class DocxWindowedDocument
                 paragraphFormat.Format.Validate();
                 if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
                 var context = new ParagraphFormatContext(this, 0);
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
+                int last = paragraphFormat.EndBlock > step.Paragraph && paragraphFormat.EndOffset == 0 ? paragraphFormat.EndBlock - 1 : paragraphFormat.EndBlock;      // as TakenTo
+                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last,
                     paragraphs => paragraphs.Select(paragraph => DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context)).ToList());
             }
             default: throw new DocxEditRefusedException($"A note does not take {step.Edit.GetType().Name}.");

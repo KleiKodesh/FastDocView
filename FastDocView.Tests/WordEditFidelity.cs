@@ -102,8 +102,8 @@ public static class WordEditFidelity
             case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray())); break;
             case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")), ToDocumentEnd: toEnd)); break;
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
-            case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, endOffset)); break;
-            case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: endOffset)); break;
+            case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
+            case "style": document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(endBlock, Text("style"), Offset: offset, EndOffset: toEnd ? int.MaxValue : endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
             case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
@@ -226,7 +226,7 @@ public static class WordEditFidelity
     /// left out, runs of one look joined, numbering compared by the level each paragraph has. A difference a case names in "accept" (a regular expression over the line) is not one.
     /// </summary>
     /// <remarks>
-    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours); "A or B" where Word itself does not do the same in every run. Another
+    /// An "open" case is held to open-differences.json: the hash of its differences and the pages (Word's own edit / ours), then the differences to read; "A or B" where Word itself does not do the same in every run. Another
     /// difference, for the better or the worse, fails with its lines; <paramref name="record"/> writes the ones of this run instead.
     /// </remarks>
     public static void Compare(string folder, string output, string? only = null, bool record = false)
@@ -235,7 +235,7 @@ public static class WordEditFidelity
         using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
         int compared = 0, known = 0;
         string openFile = Path.Combine(folder, "open-differences.json");
-        var held = new SortedDictionary<string, string>(File.Exists(openFile) ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(openFile))! : [], StringComparer.Ordinal);
+        var held = new SortedDictionary<string, string[]>(File.Exists(openFile) ? JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(openFile))! : [], StringComparer.Ordinal);
         var openNow = new HashSet<string>(StringComparer.Ordinal);
         foreach (string variant in new[] { "", "-word" })
             foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
@@ -254,14 +254,19 @@ public static class WordEditFidelity
                     string pages = Path.Combine(output, "case" + variant, name + ".pages.txt");
                     string found = $"{differences.Count} lines, {Hash(differences)}, pages {(File.Exists(pages) ? File.ReadAllText(pages).Trim() : "unknown")}";
                     if (differences.Count == 0) TestReport.Check(false, $"{name}{variant}: is as Word's own edit now: take its \"open\" off cases.json");
-                    else if (record) held[name + variant] = found;
-                    else if (held.TryGetValue(name + variant, out string? expected) && expected.Split(" or ").Contains(found))
+                    else if (record)
+                    {
+                        // the lines themselves, for the one who reads what is accepted; Word's variant of the source has mostly the same
+                        bool isAsFirst = variant.Length > 0 && held.TryGetValue(name, out string[]? first) && first[0] == found;
+                        held[name + variant] = isAsFirst ? [found] : [found, .. differences];
+                    }
+                    else if (held.TryGetValue(name + variant, out string[]? expected) && expected[0].Split(" or ").Contains(found))
                     {
                         known++;
                         Console.WriteLine($"   open  {name}{variant}: {open.GetString()}");
                         continue;
                     }
-                    else TestReport.Check(false, $"{name}{variant}: differs from Word's own edit otherwise than known: {found}; open-differences.json: {expected ?? "nothing"}");
+                    else TestReport.Check(false, $"{name}{variant}: differs from Word's own edit otherwise than known: {found}; open-differences.json: {expected?[0] ?? "nothing"}");
                 }
                 else TestReport.Check(differences.Count == 0, $"{name}{variant}: as Word's own edit");
                 if (!record) foreach (string line in differences) Console.WriteLine("         " + line);
@@ -269,7 +274,7 @@ public static class WordEditFidelity
         if (only is null)
             foreach (string gone in held.Keys.Where(key => !openNow.Contains(key)).ToList())
                 if (record) held.Remove(gone); else TestReport.Check(false, $"{gone}: in open-differences.json, but not \"open\" in cases.json");
-        if (record) File.WriteAllText(openFile, JsonSerializer.Serialize(held, new JsonSerializerOptions { WriteIndented = true }).Replace("\r\n", "\n") + "\n");
+        if (record) File.WriteAllText(openFile, JsonSerializer.Serialize(held, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n") + "\n");
         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
     }
 
