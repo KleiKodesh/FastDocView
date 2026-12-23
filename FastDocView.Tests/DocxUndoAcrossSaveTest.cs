@@ -290,7 +290,8 @@ public static class DocxUndoAcrossSaveTest
             history = document.TakeEditHistory();
         }
         static double Median(IEnumerable<double> values) => values.OrderBy(v => v).ElementAt(values.Count() / 2);
-        Console.WriteLine($"   save / the history made ready and taken over, median ms: saves 11-50 {Median(save.Skip(10).Take(40)):0.0} / {Median(carry.Skip(10).Take(40)):0.00}, saves {saves - 39}-{saves} ({saves * 20} steps) {Median(save.Skip(saves - 40)):0.0} / {Median(carry.Skip(saves - 40)):0.00}");
+        Console.WriteLine($"   autosave medians, saves 11-50: save {Median(save.Skip(10).Take(40)):0.0} ms, the history made ready and taken over {Median(carry.Skip(10).Take(40)):0.00} ms");
+        Console.WriteLine($"   autosave medians, saves {saves - 39}-{saves} ({saves * 20} steps): save {Median(save.Skip(saves - 40)):0.0} ms, the history made ready and taken over {Median(carry.Skip(saves - 40)):0.00} ms");
         using DocxWindowedDocument last = Opened(path, policy, journals, history);
         TestReport.Check(last.EditSteps(int.MaxValue).Undo.Length == saves * 20, $"{saves} autosaves: every step is still there");
         TestReport.Check(Median(carry.Skip(saves - 40)) < Median(save.Skip(saves - 40)) / 4, "the history is a small part of a save, after thousands of steps too");
