@@ -3408,7 +3408,341 @@
     "style": "heading 1"
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose; a selection to the next paragraph's start does not take that paragraph in Word"
+  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+ },
+ {
+  "name": "style-bold-to-normal",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "Normal"
+   }
+  ]
+ },
+ {
+  "name": "style-bold-to-heading",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "style-bold-again",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "heavy|plain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|bold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|latin",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|part",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|off words",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|offpart",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "heavy|mark",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "עברית| מודגשת",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-to-bold",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "normal|few",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|bold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|latin",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|cs",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|most",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|off",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "normal|mark",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "מודגשת| בגוף",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "style-to-bold-two",
+  "source": "bold",
+  "ops": [
+   {
+    "op": "style",
+    "at": "two|first",
+    "to": "twosecond| words",
+    "style": "Heavy A"
+   }
+  ]
+ },
+ {
+  "name": "select-end-align",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "align": "right"
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-spacing",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "before": 100,
+     "after": 100
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-list",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|centered first words",
+    "to": "|indented second words",
+    "paragraph": {
+     "list": "bullet:•"
+    }
+   }
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off",
+  "accept": [
+   "styleId=\"ListParagraph\"",
+   "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
+  ]
+ },
+ {
+  "name": "select-end-list-off",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|גדול מאוד",
+    "to": "|list alone",
+    "paragraph": {
+     "list": "none"
+    }
+   }
+  ],
+  "open": "the List Paragraph style is not put on a new list's items nor taken off"
+ },
+ {
+  "name": "select-end-clear",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|centered first words",
+    "to": "|indented second words"
+   }
+  ]
+ },
+ {
+  "name": "select-end-style",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|red start",
+    "to": "|plain then",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-style-three",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "style",
+    "at": "red| start",
+    "to": "|mostly bold",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "indented| second",
+    "to": "after| two empties",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
+ },
+ {
+  "name": "select-end-cell-style",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "style",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "style": "heading 1"
+   }
+  ]
+ },
+ {
+  "name": "select-end-cell-align",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "paragraph",
+    "at": "|celltwo first",
+    "to": "|celltwo second",
+    "paragraph": {
+     "align": "center"
+    }
+   }
+  ]
  },
  {
   "name": "style-select-one-part",

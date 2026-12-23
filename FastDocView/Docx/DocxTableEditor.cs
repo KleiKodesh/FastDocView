@@ -93,7 +93,8 @@ internal static partial class DocxTableEditor
     /// <paramref name="edit"/> that refuses them); a paragraph the range goes on past is edited to int.MaxValue (its mark too), as
     /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected).
     /// </summary>
-    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
+    /// <param name="wholeParagraphs">An edit of whole paragraphs: one the range only comes to the start of is not taken (<see cref="DocxWindowedDocument.TakenTo"/>).</param>
+    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit, bool wholeParagraphs = false)
     {
         DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
         if (table.Paragraphs.Count == 0) return tableXml;
@@ -108,8 +109,10 @@ internal static partial class DocxTableEditor
             return Splice(tableXml, replacements);
         }
         int length = table.Text.Length;
-        if (endOffset == int.MaxValue) endOffset = length;
+        bool toEnd = endOffset == int.MaxValue;
+        if (toEnd) endOffset = length;
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
+        if (wholeParagraphs && !toEnd && last > first && endOffset == table.Paragraphs[last].TextStart) endOffset = table.Paragraphs[--last].TextStart + table.Paragraphs[last].TextLength;
         for (int i = first; i <= last; i++)
         {
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
