@@ -27,23 +27,41 @@ function Dump([string]$file, [bool]$rsids) {
   } finally { $zip.Dispose() }
 }
 
-$word = New-Object -ComObject Word.Application
-$word.Visible = $true; $word.DisplayAlerts = 0
+$script:sel = $null; $script:word = $null; $script:wordId = 0
+function StartWord {
+  $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
+  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0; Start-Sleep 2
+  $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
+}
+# Word at times turns calls down for a while (RPC_E_CALL_REJECTED): the case is then made once more, in a new Word.
+function StopWord {
+  try { $script:word.Quit(0) } catch { }
+  Start-Sleep 2
+  if ($script:wordId) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue }   # only the one this script started
+  $script:word = $null; $script:wordId = 0
+}
+StartWord
 "Word $($word.Version) build $($word.Build)"
-$script:sel = $null
 
 function Case([string]$name, [scriptblock]$make, [switch]$rsids) {
   if ($Only -and $name -notmatch $Only) { return }
   "================ CASE $name"
-  $doc = $word.Documents.Add()
   $file = Join-Path $folder "$name.docx"
-  try {
-    $doc.Content.Text = "one`rtwo`rthree`rfour"
-    $script:sel = $word.Selection
-    & $make $doc
-    "sections: $($doc.Sections.Count) paragraphs: $($doc.Paragraphs.Count)"
-    $doc.SaveAs2($file, 16)
-  } catch { "CASE $name FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" } finally { $doc.Close(0) }
+  foreach ($try in 1, 2) {
+    $doc = $null; $failed = $false
+    try {
+      if ($null -eq $script:word) { StartWord }
+      $doc = $script:word.Documents.Add()
+      $doc.Content.Text = "one`rtwo`rthree`rfour"
+      $script:sel = $script:word.Selection
+      & $make $doc
+      "sections: $($doc.Sections.Count) paragraphs: $($doc.Paragraphs.Count)"
+      $doc.SaveAs2($file, 16)
+    } catch { $failed = $true; "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
+    try { if ($doc) { $doc.Close(0) } } catch { $failed = $true }
+    if (-not $failed) { break }
+    StopWord
+  }
   if (Test-Path $file) { Dump $file ([bool]$rsids) }
 }
 
@@ -74,7 +92,7 @@ function Shown($doc) {
 }
 function Basic([string]$command, [hashtable]$named) {
   $names = [string[]]@($named.Keys); $values = [object[]]@($names | ForEach-Object { $named[$_] })
-  [void][System.__ComObject].InvokeMember($command, [Reflection.BindingFlags]::InvokeMethod, $null, $word.WordBasic, $values, $null, $null, $names)
+  [void][System.__ComObject].InvokeMember($command, [Reflection.BindingFlags]::InvokeMethod, $null, $script:word.WordBasic, $values, $null, $null, $names)
 }
 
 try {
@@ -126,8 +144,8 @@ try {
   Case 'paste-break-only' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.LeftMargin = 36; Pick $d 3 3; $script:sel.Copy(); Caret $d ($d.Paragraphs.Count) 0; $script:sel.Paste(); Shown $d }
   Case 'paste-with-headers' { param($d) Caret $d 3 0; InsertBreak 2; Heads $d 1 'one'; Heads $d 2 'two'; Pick $d 2 4; $script:sel.Copy(); Caret $d ($d.Paragraphs.Count) (-1); $script:sel.Paste(); Shown $d }
   Case 'paste-to-other-document' { param($d) Caret $d 3 0; InsertBreak 2; Heads $d 1 'one'; $d.Sections.Item(1).PageSetup.LeftMargin = 36; Pick $d 2 4; $script:sel.Copy()
-    $other = $word.Documents.Add(); $file2 = Join-Path $folder 'paste-target.docx'
-    try { $other.Content.Text = "left`rright"; $word.Selection.SetRange(5, 5); $word.Selection.Paste(); Shown $other; $other.SaveAs2($file2, 16) } finally { $other.Close(0) }
+    $other = $script:word.Documents.Add(); $file2 = Join-Path $folder 'paste-target.docx'
+    try { $other.Content.Text = "left`rright"; $script:word.Selection.SetRange(5, 5); $script:word.Selection.Paste(); Shown $other; $other.SaveAs2($file2, 16) } finally { $other.Close(0) }
     Dump $file2 $false }
   # 5. What a section holds
   Case 'section-start-kinds' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.SectionStart = 4; $d.Sections.Item(2).PageSetup.SectionStart = 1; Shown $d }
@@ -140,4 +158,4 @@ try {
   Case 'tracked-insert-start' { param($d) $d.TrackRevisions = $true; Caret $d 3 0; InsertBreak 3; "revisions $($d.Revisions.Count)" }
   Case 'tracked-delete' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.LeftMargin = 36; $d.TrackRevisions = $true; SectionStart $d 2; $script:sel.TypeBackspace(); "revisions $($d.Revisions.Count)"; Shown $d }
   Case 'tracked-setup' { param($d) Caret $d 3 0; InsertBreak 2; $d.TrackRevisions = $true; $d.Sections.Item(2).PageSetup.LeftMargin = 36; "revisions $($d.Revisions.Count)" }
-} finally { $word.Quit(0) }
+} finally { StopWord }
