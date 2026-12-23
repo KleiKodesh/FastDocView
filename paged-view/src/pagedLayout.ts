@@ -520,7 +520,7 @@ export class PagedLayout {
       let covered = 0
       this.regions = regions.filter(region => {
         if (region.kind === 'run') { covered = region.run.next === null ? Number.MAX_SAFE_INTEGER : region.run.next.block; return true }
-        region.gap.first = Math.max(region.gap.first, covered)
+        region.gap.first = Math.max(region.gap.first, covered)                         // (made above, in this change: no one else holds it)
         covered = Math.max(covered, region.gap.end)
         return region.gap.first < region.gap.end
       })
@@ -570,7 +570,10 @@ export class PagedLayout {
   /** The block an edit of block `first` is laid out again from (editRestart), or null. */
   blockLaidOutFrom(first: number): number | null { return this.editRestart(first)?.start.block ?? null }
 
-  /** A document without a block is one empty page, as Word and LibreOffice show it (their text always has a paragraph). */
+  /**
+   * A document without a block is one empty page, as LibreOffice's: it is made with one empty text node (docnew.cxx SwDoc::ClearDoc,
+   * MakeTextNode), and SwRootFrame::Init (newfrm.cxx) puts in a first page even without a node to show.
+   */
   async planEmpty(): Promise<PagedChange> {
     const start = blockStart(0)
     await this.headers.prepare(this.sections[0]!)

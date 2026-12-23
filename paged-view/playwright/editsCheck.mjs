@@ -30,7 +30,7 @@ try {
       isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
     // `note`: a footnote of that many lines
     const note = (block, i) => ({ kind: 'footnote', number: i + 1, html: `<p style="margin:0;font:16px/20px Arial">${Array.from({ length: block.note }, (_, n) => `line ${n}`).join('<br>')}</p>` })
-    const html = (block, i) => `<p style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2"${block.breaks ? ' data-page-break-before' : ''}>${'lorem ipsum '.repeat(block.words)}${block.note ? `<sup class="note-reference" data-note-kind="footnote">${i + 1}</sup>` : ''}</p>`
+    const html = (block, i) => `<p style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2"${block.breaks ? ' data-page-break-before' : ''}>${block.name ?? ''}${'lorem ipsum '.repeat(block.words)}${block.note ? `<sup class="note-reference" data-note-kind="footnote">${i + 1}</sup>` : ''}</p>`
     window.openText = async (blocks, pagesPerPass) => {
       let viewport
       const text = { blocks: blocks.slice() }, trips = []
@@ -95,6 +95,43 @@ try {
     delete measurer.measure
     const wrong = await compare(doc)
     return from === 0 || passes.length === 0 || passes.some(block => block < from - 20) || wrong ? { from, passes, wrong } : null
+  }))
+
+  // The pages above are laid out after the shown ones and get more: the text in view stays where it is, its page number and the notes going on into it
+  // are in the end those of a fresh layout, and until then the page count is not called exact
+  report('the pages above get more after the shown ones are laid out: the reader stays, numbers and notes come right', await page.evaluate(async () => {
+    const doc = await openText(Array.from({ length: 2000 }, (_, i) => ({ name: `#${i} `, words: 20 + i * 7 % 23, note: i % 5 === 0 ? 30 : 0 })))
+    const before = (await settled(doc.view, 120)).length
+    const host = document.getElementById('pages'), box = host.getBoundingClientRect()
+    // the number of the block in the middle of the view, and how far its top stands from the view's
+    const inView = () => {
+      for (let y = box.top + box.height / 2; y > box.top; y -= 10) {
+        const name = document.elementFromPoint(box.left + box.width / 2, y)?.closest('p')?.textContent.match(/^#(\d+) /)
+        if (name) return Number(name[1])
+      }
+      return -1
+    }
+    const topOf = block => { const p = [...document.querySelectorAll('#pages p')].find(one => one.textContent.startsWith(`#${block} `)); return p ? Math.round(p.getBoundingClientRect().top - box.top) : null }
+    // a page a note goes on on, in the middle of the document
+    const starts = doc.view.layout.regions[0].run.pages
+    let at = before >> 1
+    while (!starts.carryAt(at)?.length) at++
+    await doc.view.goToPage(at + 1)
+    for (let i = 0; i < 200 && doc.view.shownSpan().from === 0; i++) await new Promise(resolve => setTimeout(resolve, 10))
+    await doc.change(0, 2000, doc.text.blocks.map((block, i) => ({ ...block, words: block.words + (i < 700 ? 9 : 1) })))
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+    const block = inView(), top = topOf(block), moved = [], wrongExact = []
+    for (let quiet = 0, k = 0; quiet < 20 && k < 12000; k++) {
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+      const now = topOf(block), { isExact } = doc.view.pageInfo()
+      if (now === null || Math.abs(now - top) > 2) moved.push([k, now])
+      if (isExact && (doc.view.dirty.length > 0 || doc.view.layout.regions.some(region => region.kind === 'gap'))) wrongExact.push(k)
+      quiet = isExact && doc.view.editsPending === 0 ? quiet + 1 : 0
+    }
+    const shown = doc.view.pageInfo().page, notes = [...document.querySelectorAll('#pages .paged-page')].length
+    const now = await settled(doc.view, 120), wrong = await compare(doc, 120)
+    return wrong || moved.length > 0 || wrongExact.length > 0 || now.length <= before || block < 0 || parseInt(now[shown - 1]) > block || parseInt(now[shown] ?? 1e9) < block
+      ? { wrong, block, top, moved: moved.slice(0, 6), count: moved.length, wrongExact: wrongExact.length, pages: [before, now.length], shown, start: now[shown - 1], notes } : null
   }))
 
   // From the first page on: the blocks of the shown pages in one request, and no pass of several pages past them
