@@ -77,7 +77,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
 - What the new style gives itself goes as well (`threesizes`, `boldoff`).
 - Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
-- LibreOffice keeps the characters' direct formatting unless asked to reset it (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
+- LibreOffice takes away only a look that covers the whole paragraph (`edfcol.cxx SwEditShell::SetTextFormatColl`: `RstTextAttrs` with bExactRange), the rest when asked to
+  (`docfmt.cxx lcl_SetTextFormatColl`); Word's is followed.
 
 ## Font sizes (Grow / Shrink Font)
 
@@ -99,10 +100,11 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `bold-over-tracked`, `edge-bold-link-middle`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a link, a content control are not formatted;
   Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
-  the table of whole rows; ours formats the text selected, as the page shows it.
+  the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
+  the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
 - `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
-- `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph.
-- `style-select-one-whole`: a selection that ends at the next paragraph's start leaves that paragraph in Word; the page sends it as the range's end.
+- `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
+- `style-select-one-whole`: a selection that ends at the next paragraph's start leaves that paragraph in Word; ours styles it too, as LibreOffice (same function: every node to the end's, it included).
 - `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
   six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.

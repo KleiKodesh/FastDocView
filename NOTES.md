@@ -5930,7 +5930,7 @@ A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in b
 | | Word (measured) | LibreOffice | Ours |
 |---|---|---|---|
 | Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
-| A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' kept unless reset (docfmt.cxx lcl_RstAttr, lcl_SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
+| A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' only where it covers the whole paragraph (docfmt.cxx lcl_RstAttr, edfcol.cxx SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
 | Grow Font | each script's size from its own effective one, on the size list | from the shown size, 2 pt more, one size for every script (txtattr.cxx FN_GROW_FONT_SIZE) | Word's (`DocxWindowedDocument.FontSizes.cs`) |
 | Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
 

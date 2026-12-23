@@ -3408,7 +3408,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose; a selection to the next paragraph's start does not take that paragraph in Word"
+  "open": "the writing direction is kept on purpose; the paragraph the selection ends at the start of is styled too, as LibreOffice (docfmt.cxx SwDoc::SetTextFormatColl: to the end's node, it included); Word leaves it"
  },
  {
   "name": "style-select-one-part",
@@ -3421,7 +3421,7 @@
     "style": "heading 1"
    }
   ],
-  "open": "on a part of one paragraph Word puts the style's character twin or its look; ours is put on the paragraph"
+  "open": "the style is put on the whole paragraph, as LibreOffice (docfmt.cxx SwDoc::SetTextFormatColl: nodes, not text); Word puts its character twin or its look on the part"
  },
  {
   "name": "style-select-one-text",
@@ -3545,7 +3545,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "ours formats the text the page shows selected; Word and LibreOffice (crsrsh.cxx SwCursorShell::UpdateCursor: a table cursor) select whole cells, which the page must show first"
  },
  {
   "name": "cell-bold-from-body",
@@ -3560,7 +3560,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "ours formats the text the page shows selected; Word selects whole rows, LibreOffice the whole table or refuses (swcrsr.cxx SwCursor::IsSelOvr), which the page must show first"
  },
  {
   "name": "cell-bold-to-body",
@@ -3575,7 +3575,7 @@
     }
    }
   ],
-  "open": "a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "ours formats the text the page shows selected; Word selects whole rows, LibreOffice the whole table or refuses (swcrsr.cxx SwCursor::IsSelOvr), which the page must show first"
  },
  {
   "name": "cell-grow-styles",
