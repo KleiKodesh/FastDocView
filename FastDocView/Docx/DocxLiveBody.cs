@@ -296,7 +296,7 @@ internal sealed partial class DocxLiveBody
     /// <summary>
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="xml"/>; <paramref name="caretBlock"/>
     /// is the block an undo or redo of it returns (where the change is). <paramref name="continuesStep"/>: it joins the
-    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
+    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone or saved since), so one undo
     /// takes both back: the step keeps the bytes first taken out and now puts in the newest. <paramref name="joinable"/> false:
     /// no later change joins this step (a formatting command is an undo step of its own, typing after it never joins it).
     /// </summary>
@@ -371,7 +371,9 @@ internal sealed partial class DocxLiveBody
     {
         _nextId++;
         _joinedStep = null;
-        if (continuesStep && _redo.Count == 0 && NextUndo is { } last
+        // never into the step the file was saved at (VS Code textFileEditorModel.ts doSave: pushStackElement, an undo comes back to the saved
+        // text), nor into one from before the journal: its replay knows only the typing after it
+        if (continuesStep && TopId != _savedId && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
