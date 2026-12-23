@@ -1,0 +1,80 @@
+# Page and column breaks at the end of a paragraph, alone in it, two in a row and in a table cell, for
+# paged-view/playwright/breakEndCheck.mjs: every line is one word, "L01", "L02", ..., that must be drawn on exactly one page.
+#   python make-break-end-fixtures.py        (writes break-end-<case>-v1.docx / .rtf / .odt beside it)
+# The .doc files are the .docx ones saved by Word (.github/workflows/word-pdf.yml, saveAs doc).
+import os, zipfile
+here = os.path.dirname(os.path.abspath(__file__))
+PAGE, COLUMN = 'page', 'column'
+# a paragraph: a list of words and breaks; a table: ('table', rows of cells of paragraphs); 'long': a paragraph over several pages
+LONG = ' '.join(['word'] * 1500)
+CASES = {
+    'one': [['L01'], ['L02', PAGE], ['L03'], ['L04']],
+    'alone': [['L01'], [PAGE], ['L02'], ['L03']],
+    'two': [['L01'], ['L02', PAGE, PAGE], ['L03'], ['L04'], [PAGE, PAGE], ['L05'], [PAGE], [PAGE], ['L06']],
+    'cell': [['L01'], ('table', [[[['L02', PAGE], ['L03']], [['L04']]], [[[PAGE]], [['L05', PAGE]]]]), ['L06', PAGE], ['L07']],
+    'column': [['L01'], ['L02', COLUMN], ['L03'], ['L04']],
+    'table-after': [['L01', PAGE], ('table', [[[['L02']], [['L03']]]]), ['L04']],
+    'long': [['L01 ' + LONG + ' L02', PAGE], ['L03'], ['L04']],
+    'middle': [['L01', PAGE, 'L02', PAGE], ['L03']],
+}
+# two text columns: the second break ends the page
+COLUMNS = {'columns': [['L01', COLUMN], ['L02', COLUMN], ['L03'], ['L04']]}
+
+def docx(name, body, columns):
+    run = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr>'
+    def paragraph(items):
+        return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>' + ''.join(
+            f'<w:r>{run}<w:br w:type="{i}"/></w:r>' if i in (PAGE, COLUMN) else f'<w:r>{run}<w:t>{i}</w:t></w:r>' for i in items) + '</w:p>'
+    def block(b):
+        if isinstance(b, list): return paragraph(b)
+        return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+                + ''.join('<w:tr>' + ''.join('<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' + ''.join(map(paragraph, cell)) + '</w:tc>' for cell in row) + '</w:tr>' for row in b[1]) + '</w:tbl>')
+    cols = '<w:cols w:num="2" w:space="720"/>' if columns else ''
+    document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                + ''.join(map(block, body)) + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
+                + cols + '</w:sectPr></w:body></w:document>')
+    package(name + '.docx', {
+        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        'word/document.xml': document})
+
+def package(name, parts):
+    with zipfile.ZipFile(os.path.join(here, name), 'w', zipfile.ZIP_DEFLATED) as z:
+        for part, text in parts.items():
+            info = zipfile.ZipInfo(part, (2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED if part == 'mimetype' else zipfile.ZIP_DEFLATED
+            z.writestr(info, text)
+
+def rtf(name, body, columns):
+    word = lambda i: '\\page ' if i == PAGE else '\\column ' if i == COLUMN else i
+    def block(b):
+        if isinstance(b, list): return '\\pard\\plain\\f0\\fs28 ' + ''.join(map(word, b)) + '\\par\n'
+        return ''.join('\\trowd\\cellx4000\\cellx8000\n' + ''.join('\\pard\\plain\\intbl\\f0\\fs28 ' + '\\par '.join(''.join(map(word, p)) for p in cell) + '\\cell\n' for cell in row) + '\\row\n' for row in b[1])
+    with open(os.path.join(here, name + '.rtf'), 'w', newline='\n') as f:
+        f.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\paperw12240\\paperh15840\\margl1440\\margr1440\\margt1440\\margb1440'
+                + ('\\cols2\\colsx720' if columns else '') + '\n' + ''.join(map(block, body)) + '}')
+
+# .odt has no break inside a paragraph: a break belongs to the paragraph, before it or after it (fo:break-after)
+def odt(name, body):
+    styles = ''.join(f'<style:style style:name="After{k}" style:family="paragraph"><style:paragraph-properties fo:break-after="{k}"/><style:text-properties style:font-name="Times New Roman" fo:font-size="14pt"/></style:style>' for k in (PAGE, COLUMN))
+    styles += '<style:style style:name="Text" style:family="paragraph"><style:text-properties style:font-name="Times New Roman" fo:font-size="14pt"/></style:style>'
+    def paragraph(items):
+        breaks = [i for i in items if i in (PAGE, COLUMN)]
+        return f'<text:p text:style-name="{"After" + breaks[0] if breaks else "Text"}">' + ''.join(i for i in items if i not in (PAGE, COLUMN)) + '</text:p>'
+    def block(b):
+        if isinstance(b, list): return paragraph(b)
+        return '<table:table table:name="T"><table:table-column table:number-columns-repeated="2"/>' + ''.join('<table:table-row>' + ''.join('<table:table-cell>' + ''.join(map(paragraph, cell)) + '</table:table-cell>' for cell in row) + '</table:table-row>' for row in b[1]) + '</table:table>'
+    ns = ' '.join(f'xmlns:{p}="urn:oasis:names:tc:opendocument:xmlns:{u}:1.0"' for p, u in (('office', 'office'), ('style', 'style'), ('text', 'text'), ('table', 'table'), ('fo', 'xsl-fo-compatible'), ('svg', 'svg-compatible')))
+    head = '<?xml version="1.0" encoding="UTF-8"?>'
+    fonts = '<office:font-face-decls><style:font-face style:name="Times New Roman" svg:font-family="\'Times New Roman\'"/></office:font-face-decls>'
+    package(name + '.odt', {
+        'mimetype': 'application/vnd.oasis.opendocument.text',
+        'META-INF/manifest.xml': head + '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>',
+        'content.xml': head + f'<office:document-content {ns} office:version="1.3">{fonts}<office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text>' + ''.join(map(block, body)) + '</office:text></office:body></office:document-content>',
+        'styles.xml': head + f'<office:document-styles {ns} office:version="1.3"><office:automatic-styles><style:page-layout style:name="P"><style:page-layout-properties fo:page-width="21.59cm" fo:page-height="27.94cm" fo:margin="2.54cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="P"/></office:master-styles></office:document-styles>'})
+
+for case, body in {**CASES, **COLUMNS}.items():
+    name, columns = f'break-end-{case}-v1', case in COLUMNS
+    docx(name, body, columns)
+    rtf(name, body, columns)
+    if case in ('one', 'alone', 'cell', 'column', 'table-after', 'long'): odt(name, body)
