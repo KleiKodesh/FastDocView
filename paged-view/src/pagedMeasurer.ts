@@ -234,7 +234,9 @@ export class PagedMeasurer {
         const list = footnotes.get(c) ?? []
         const lineBottom = this.lineBottom(reference, rect) - boxTop
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
-        if (c === 0 && lineBottom <= 1) return
+        // (under header rows repeated over a cut row the page's own part begins below them)
+        const rest = c === 0 ? reference.closest('.paged-cut-rest') : null, top = rest ? rest.getClientRects()[0] : undefined
+        if (c === 0 && lineBottom <= (top ? this.unzoomed(top).top - boxTop : 0) + 1) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
         footnotes.set(c, list)
       })
