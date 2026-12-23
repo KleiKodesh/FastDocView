@@ -64,6 +64,7 @@ internal static class DocxExpressionFindTest
         TestReport.Check(Found("ab", "a\u00ADb", marks: [3, 3]) == "0,3" && Found("a.b", "a\u00ADb", marks: [1, 1]) == "0,3", "a mark and a soft hyphen in one text");
         TestReport.Check(Found("^b", "ab", from: 1) == "1,1" && Found("^b", "ab", from: 1, seesLines: true) == "" && Found("a$", "ab", to: 1) == "0,1" && Found("a$", "ab", to: 1, seesLines: true) == "", "a part of a line, alone or in its line");
         TestReport.Check(Found("ab", "ab abc", wholeWord: true) == "0,2" && Found("K", "k\u212A", matchCase: false) == "0,1 1,1", "whole words; the case aside");
+        RunWholeWordChecks();
 
         static DocxEditRefusal? Refusal(Action work) { try { work(); return null; } catch (DocxEditRefusedException refused) { return refused.Reason; } }
         TestReport.Check(new[] { @"\p{L}", @"a\nb", "(a*)*", "\u03C3" }.All(source => Refusal(() => new DocxExpressionFind(source, source != "\u03C3", false)) == DocxEditRefusal.FindNotRead), "what is left to the page is told");
@@ -73,6 +74,31 @@ internal static class DocxExpressionFindTest
         RunEndlessCheck(Path.Combine(folder, "endless.docx"), Path.Combine(folder, "endless-journals"), Refusal);
         RunNoteChecks(Path.Combine(folder, "notes.docx"), Path.Combine(folder, "notes-journals"));
         RunCorpusChecks(folder);
+    }
+
+    /// <summary>
+    /// The whole word rule (LibreOffice's IsDelimiter, a point with its letter), plain and expression, over the random texts of whole-words.txt; the page's
+    /// own find runs over the same file (vsCodeFindWords.test.ts). Its places were made by a third reading of the rule, Python's unicodedata.
+    /// </summary>
+    private static void RunWholeWordChecks([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        static string Places(DocxTextFind find, string text, int[]? marks = null) => string.Join(" ", find.Matches(text.AsSpan(), marks, 0, int.MaxValue, false, null).Starts ?? []);
+        static string Read(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\\u([0-9A-F]{4})", match => ((char)Convert.ToInt32(match.Groups[1].Value, 16)).ToString());
+        int rows = 0;
+        var wrong = new List<string>();
+        foreach (string row in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, "whole-words.txt")))
+        {
+            string[] parts = row.Split('\t');
+            string query = Read(parts[0]), text = Read(parts[1]);
+            string plain = Places(new DocxPlainFind(query, true, true), text), expression = Places(new DocxExpressionFind(query, true, true), text);
+            rows++;
+            if (plain != parts[2] || expression != parts[2]) wrong.Add($"{row} | plain {plain} | expression {expression}");
+        }
+        TestReport.Check(rows > 1000 && wrong.Count == 0, $"whole words: {rows} random texts, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(3))}");
+        foreach (DocxTextFind find in new DocxTextFind[] { new DocxPlainFind("one", true, true), new DocxExpressionFind("on.", true, true) })
+            TestReport.Check(Places(find, "one two", [3, 3]) == "0" && Places(find, "two one", [4, 4]) == "4" && Places(find, "onetwo", [3, 3]) == "0" && Places(find, "twoone", [3, 3]) == "3" && Places(find, "onetwo") == "",
+                "a whole word beside a note, before it and after it");
+        TestReport.Check(Found("one$", "one", marks: [3, 3]) == "" && Found("one.$", "one", marks: [3, 3]) == "0,3", "$ comes after a note that ends the paragraph, as in LibreOffice");
     }
 
     /// <summary>
@@ -127,7 +153,7 @@ internal static class DocxExpressionFindTest
         DocxEditRefusal? replaced = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("X", true, false))));
         DocxEditRefusal? found = refusal(() => document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50));
         TestReport.Check(replaced == DocxEditRefusal.FindTooSlow && found == DocxEditRefusal.FindTooSlow && watch.Elapsed.TotalSeconds < 30, $"an endless expression is given up ({replaced}, {found}, {watch.Elapsed.TotalSeconds:0.0} s)");
-        TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && !document.Undo(), "nothing was changed by it");
+        TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && document.Undo() is null, "nothing was changed by it");
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
     }
 

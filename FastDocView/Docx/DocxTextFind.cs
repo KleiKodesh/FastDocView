@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
@@ -84,12 +85,18 @@ public abstract class DocxTextFind
 
     private protected abstract DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace);
 
-    /// <summary>textModelSearch.ts isValidMatch with the default word separators: [<paramref name="start"/>, <paramref name="end"/>) of the line [<paramref name="from"/>, <paramref name="to"/>).</summary>
+    /// <summary>
+    /// A whole word: at each end the line [<paramref name="from"/>, <paramref name="to"/>) ends too, or a character that parts words stands there.
+    /// LibreOffice's Whole words only (i18npool textsearch.cxx TextSearch::IsDelimiter, cclass_unicode.cxx getCharType): all but letters and digits
+    /// part words, a maqaf, a curly quote and a note's mark too. Unlike there a combining mark, a Hebrew point, goes with its letter; and an expression takes it too.
+    /// </summary>
     private protected static bool IsWholeWord(ReadOnlySpan<char> text, int start, int end, int from, int to) =>
-        (start == from || IsSeparator(text[start - 1]) || (end > start && IsSeparator(text[start])))
-        && (end == to || IsSeparator(text[end]) || (end > start && IsSeparator(text[end - 1])));
+        (start == from || PartsWords(text[start - 1])) && (end == to || PartsWords(text[end]));
 
-    private static bool IsSeparator(char c) => c is ' ' or '\t' or '\n' or '\r' or '\x07' || (c < 0x80 && "`~!@#$%^&*()-=+[{]}\\|;:'\",.<>/?".IndexOf(c) >= 0);
+    /// <summary>The page's own is vsCodeFind.ts partsWords. A character beyond the first plane parts words, its halves being no letters.</summary>
+    internal static bool PartsWords(char c) => char.GetUnicodeCategory(c) is not (UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
+        or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber
+        or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark);
 }
 
 /// <summary>The matches of one block: where each starts, how long it is (null: all as long as the find's <see cref="DocxTextFind.Length"/>), what it becomes (null: the one text of the replace).</summary>

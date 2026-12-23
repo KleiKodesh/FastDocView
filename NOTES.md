@@ -6299,7 +6299,7 @@ undo step, one journal record of places and new texts. .NET's engine, given the 
 | --- | --- | --- | --- |
 | The matches | textModelSearch.ts `Searcher`, a line at a time; an empty match is one | findtxt.cxx `DoSearch`, a paragraph at a time; `RESrchFrwrd` returns an empty match | a paragraph (a cell's, a control's) at a time; empty matches as VS Code |
 | `\w \W \b \B` | JavaScript's: ASCII | ICU's: regexst.cpp `gIsWordPattern`; `\b` by UREGEX_UWORD | letters, marks, Nd, Nl, Pc and the two joiners, in the service and the page alike; `\b` as LibreOffice for Hebrew words |
-| Whole word box | `USUAL_WORD_SEPARATORS` | textsearch.cxx `IsDelimiter`; not used with an expression | VS Code's; works with an expression |
+| Whole word box | `USUAL_WORD_SEPARATORS` (ASCII signs) | textsearch.cxx `TextSearch::IsDelimiter`, cclass_unicode.cxx `getCharType`: all but letters and digits part words; not used with an expression | LibreOffice's; two differences: a combining mark (a Hebrew point) goes with its letter, and it works with an expression |
 | New text | replacePattern.ts, search.ts `buildReplaceStringWithCasePreserved` | `$1`, `&` | VS Code's |
 | A soft hyphen | text | findtxt.cxx `lcl_CleanStr` removes it | passed over, unless the pattern names it |
 | A numbered note's mark | - | one character of the text; ndtxt.cxx `SwTextNode::ReplaceText` deletes the note with the replaced text | the same; one undo brings mark and note back |
@@ -6308,7 +6308,10 @@ undo step, one journal record of places and new texts. .NET's engine, given the 
 
 Differences, named:
 - A note at the very edge of a match stays. A match of nothing but the mark is none. A custom mark is text, and a match of a part of it is passed over.
-- A locked content control (also one bound to a custom XML part, a prompt, a list, a check box) is found, left as it is and counted (`LeftOutMatches`).
+- `one$` finds nothing where a note ends the paragraph, as in LibreOffice: the mark is a character after it.
+- A locked content control (also one bound to a custom XML part, a prompt, a list, a check box) is found, left as it is and counted (`LeftOutMatches`):
+  Word's data, a locked control is not edited. LibreOffice's Replace All asks for no lock (findtxt.cxx `SwFindParaText::DoFind`, `ReplaceImpl`); its single
+  Replace asks `SwPaM::HasReadonlySel` (pam.cxx), which refuses check box, picture and drop-down controls, not the lock.
 - Not searched: notes, headers, footers, text boxes, the text of links and inline content controls, a paragraph with field code or a tracked
   deletion, and a table or control holding such a paragraph.
 - An expression that .NET reads differently, or that takes a line end, is found by the page, and refused by the service (`FindNotRead`).

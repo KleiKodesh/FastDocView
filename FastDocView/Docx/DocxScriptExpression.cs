@@ -16,12 +16,12 @@ internal sealed class DocxScriptExpression
     // ── the words (word.txt; Unicode's WordBreakProperty) ──
     private const string Letter = @"\p{L}\p{Nl}\u00B8\u02C2-\u02C5\u02D2-\u02D7\u02DE\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u055A-\u055C\u055E\u058A\u05F3\u24B6-\u24E9\uA708-\uA716\uA720\uA721\uA789\uA78A\uAB5B";
     private const string Hebrew = @"\u05D0-\u05EA\u05EF-\u05F2\uFB1D\uFB1F-\uFB28\uFB2A-\uFB36\uFB38-\uFB3C\uFB3E\uFB40\uFB41\uFB43\uFB44\uFB46-\uFB4F";
-    /// <summary>Rules 5, 8-10, 13: a letter, a digit or a connector goes on with another.</summary>
     /// <summary>\w as ICU has it (regexst.cpp, the \w set: letters, marks, digits, connectors, the two joiners): .NET's own leaves out
     /// spacing and enclosing marks, letter numbers and the joiners. Not here: the circled letters U+24B6-24E9, alphabetic in ICU.</summary>
     private const string WordCharacters = @"\w\p{M}\p{Nl}\u200C\u200D";
     /// <summary>\W: every category that is not in <see cref="WordCharacters"/>, the format characters one by one (the joiners are two of them).</summary>
     private const string OtherCharacters = @"\p{No}\p{Z}\p{Pd}\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}\p{S}\p{Cc}\p{Cs}\p{Co}\p{Cn}\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890\u0891\u08E2\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB";
+    /// <summary>Rules 5, 8-10, 13: a letter, a digit or a connector goes on with another.</summary>
     private const string InWord = "[" + Letter + @"\p{Nd}\p{Pc}\u202F]";
     /// <summary>Rule 4: a vowel point, an accent or a direction mark belongs to the character before it.</summary>
     private const string Mark = @"[\p{M}\p{Cf}]";
