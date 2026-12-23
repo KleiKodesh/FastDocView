@@ -18,6 +18,7 @@ public static class DocxUndoAcrossSaveTest
         RunRefusals();
         RunMemory();
         RunUntouched();
+        RunSaveAs();
         RunAutosaveCost();
     }
 
@@ -106,6 +107,8 @@ public static class DocxUndoAcrossSaveTest
             {
                 document.ApplyParagraphEdit(1000, new DocxParagraphReplaceRange(0, 9000, 0, [""]));
                 document.SaveEdits();
+                string saved = System.Text.Encoding.UTF8.GetString(BodyOf(path));
+                TestReport.Check(!saved.Contains("<w:r></w:r>") && !saved.Contains("<w:r/>"), $"8,000 deleted paragraphs leave no empty run in the file ({saved.Length} characters)");
                 history = document.TakeEditHistory()!;
             }
             using (DocxWindowedDocument document = Opened(path, policy, journals, history))
@@ -385,6 +388,74 @@ public static class DocxUndoAcrossSaveTest
         TestReport.Check(Median(carry.Skip(saves - 40)) < Median(save.Skip(saves - 40)) / 4, "the history is a small part of a save, after thousands of steps too");
         while (last.CanUndo) last.Undo();
         TestReport.Check(last.ParagraphText(0) == "paragraph 0 of the text" && last.ParagraphText(7919) == "paragraph 7919 of the text", "and undone back past the first save");
+    }
+
+    /// <summary>
+    /// Save As goes on in the new file with its undo (LibreOffice's rule), while the document it was made from keeps its own edits and history:
+    /// each is undone and redone on its own, whichever closes first, over the file and held, its old text in memory and in a file.
+    /// </summary>
+    private static void RunSaveAs()
+    {
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes;
+        DocxCarriedHistory.HeldInMemoryBytes = 32 << 10;
+        try
+        {
+            foreach (bool big in new[] { true, false })
+                foreach (bool sourceStays in new[] { true, false })
+                {
+                    string name = $"{(big ? "big" : "held")}, {(sourceStays ? "the old file still open" : "the old file closed")}";
+                    string path = DocxFormatEditTest.WritePackage("undo-save-as-v1.docx", "", Paragraphs(3000));
+                    string copy = Path.Combine(Path.GetDirectoryName(path)!, "undo-save-as-copy-v1.docx");
+                    File.Delete(copy);
+                    string journals = Fresh("undo-save-as-journals"), index = Fresh("undo-save-as-index");
+                    var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = index };
+                    byte[] original = BodyOf(path);
+                    DocxEditHistory? history;
+                    using (DocxWindowedDocument first = Opened(path, policy, journals, null))
+                    {
+                        first.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(0, 1500, 0, [""]));
+                        first.SaveEdits();
+                        history = first.TakeEditHistory();
+                    }
+                    byte[] saved = BodyOf(path);
+                    DocxWindowedDocument source = Opened(path, policy, journals, history);
+                    source.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 9, "typed"));
+                    source.ApplyParagraphEdit(20, new DocxParagraphInsertNote(4));
+                    source.ApplyParagraphEdit(30, new DocxParagraphReplaceText(0, 9, "undone"));
+                    source.Undo();
+                    source.SaveEditsAsCopy(copy);
+                    byte[] copied = BodyOf(copy);
+                    DocxEditHistory? copyHistory = source.CopyEditHistory(copy);
+                    TestReport.Check(copyHistory is not null, $"Save As ({name}): the new file gets a history");
+                    if (copyHistory is null) { source.Dispose(); continue; }
+                    TestReport.Check(source.HasEdits && source.CanUndo && source.CanRedo, $"Save As ({name}): the old file keeps its edits and its history");
+                    if (!sourceStays) source.Dispose();
+                    using (DocxWindowedDocument target = Opened(copy, policy, journals, copyHistory))
+                    {
+                        TestReport.Check(!target.HasEdits && target.CanUndo && target.CanRedo, $"Save As ({name}): the new file has nothing unsaved, undo and redo");
+                        if (target.CanRedo) target.Redo();
+                        TestReport.Check(target.ParagraphText(30).StartsWith("undone", StringComparison.Ordinal), $"Save As ({name}): the step undone before it is made again");
+                        int steps = 0;
+                        while (target.CanUndo) { target.Undo(); steps++; }
+                        TestReport.Check(steps == 4 && target.HasEdits, $"Save As ({name}): every step is undone, back past the save before ({steps})");
+                        target.SaveEdits();
+                        target.TakeEditHistory()?.Dispose();
+                    }
+                    TestReport.Check(BodyOf(copy).AsSpan().SequenceEqual(original), $"Save As ({name}): all undone and saved, the first document.xml byte for byte");
+                    if (sourceStays)
+                    {
+                        source.Undo();
+                        source.Redo();
+                        source.SaveEdits();
+                        TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(copied), $"Save As ({name}): the old file saves the same text after an undo and a redo of its own");
+                        source.TakeEditHistory()?.Dispose();
+                        source.Dispose();
+                    }
+                    else TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(saved), $"Save As ({name}): the old file is as it was");
+                    TestReport.Check(HistoryFiles(journals) == 0, $"Save As ({name}): no history file is left");
+                }
+        }
+        finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
     }
 
     private static DocxWindowedDocument Opened(string path, WordIndexPolicy policy, string journals, DocxEditHistory? history)

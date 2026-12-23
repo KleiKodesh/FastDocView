@@ -225,19 +225,25 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
-    /// The paragraph without its runs that hold nothing (no content, at most their properties): a custom mark's run once
-    /// its reference and its text went (Word keeps no empty run). Only after a reference was taken out.
+    /// The paragraph without its runs that hold nothing (no content, at most their properties): a run whose text or reference was
+    /// deleted. LibreOffice writes a run for each stretch of text between attribute changes, so an empty one only for an empty paragraph
+    /// (sw wrtw8nds.cxx <c>MSWordExportBase::OutputTextNode</c>, bSingleEmptyRun). <paramref name="keepsOne"/>: a paragraph left with no other run keeps its first, whose
+    /// formatting what is typed next gets.
     /// </summary>
-    internal static string WithoutEmptyRuns(string paragraphXml)
+    internal static string WithoutEmptyRuns(string paragraphXml, bool keepsOne = false)
     {
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
-        for (int i = runs.Count - 1; i >= 0; i--)
+        var empty = runs.FindAll(run => run.text.Length == 0 && EmptyRun.IsMatch(paragraphXml.Substring(run.start, run.end - run.start)));
+        if (keepsOne && empty.Count == runs.Count && empty.Count > 0) empty.RemoveAt(0);
+        if (empty.Count == 0) return paragraphXml;
+        var kept = new StringBuilder(paragraphXml.Length);
+        int copied = 0;
+        foreach ((int start, int end, string _) in empty)
         {
-            (int start, int end, string text) = runs[i];
-            if (text.Length == 0 && EmptyRun.IsMatch(paragraphXml.Substring(start, end - start)))
-                paragraphXml = paragraphXml.Substring(0, start) + paragraphXml.Substring(end);
+            kept.Append(paragraphXml, copied, start - copied);
+            copied = end;
         }
-        return paragraphXml;
+        return kept.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
     }
 
     private static readonly System.Text.RegularExpressions.Regex EmptyRun = new(
@@ -381,7 +387,8 @@ public static class DocxParagraphEditor
         // a paragraph the range runs through loses all its text: what it brings to the join is made once per shape
         // (its note references go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
-        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
+        // its emptied runs go too (8,000 deleted paragraphs left 88 KB of them in the file)
+        var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(WithoutEmptyRuns(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true))), 0));
         string Trimmed(int i)
         {
             int length = Text(paragraphs[i]).Length;
@@ -395,10 +402,12 @@ public static class DocxParagraphEditor
         string firstTrimmed = Trimmed(0);
         var contents = new List<string>(paragraphs.Count);
         for (int i = 1; i < last; i++) contents.Add(middle.Apply(paragraphs[i]).xml);
-        if (last > 0) contents.Add(JoinedContent(Trimmed(last)));
+        if (last > 0) contents.Add(JoinedContent(WithoutEmptyRuns(Trimmed(last))));
         string current = last == 0 ? firstTrimmed : JoinContents(firstTrimmed, contents);
         if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0]);
         var result = new List<string>();
+        // the first paragraph's own emptied runs, once the new text took their formatting
+        if (last > 0 || endOffset > offset) current = WithoutEmptyRuns(current, keepsOne: true);
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
         (string head, string tail) = Split(current, firstRun, firstRunOffset);

@@ -2916,7 +2916,9 @@ public sealed partial class DocxWindowedDocument
             if (_live is not null || _journal is not null || _carried is not null) throw new InvalidOperationException("The document is already being edited.");
             if (history.Live is not { } held || _index is null || _blockReader.Body is not { } body)
             {
-                if (CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                // read before the file was written over (Save As over a file a reader has open): this copy holds the text before it
+                bool readBefore = _index is { } opened && (opened.SourceFileLength, opened.SourceLastWriteTicksUtc) != history.SavedStamp;
+                if (readBefore || CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
                 try { _carried = history.CarriedSteps(); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { throw new DocxEditRefusedException("The undo history's old text could not be written out: " + e.Message); }      // the disk is full
@@ -3110,6 +3112,33 @@ public sealed partial class DocxWindowedDocument
                 DocxPlainTextPackage.Write(copyPath, _live!.Body, _defaultRightToLeft);      // gone while it was read
                 return true;
             }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>
+    /// The history for the document opened on the copy just written (<see cref="SaveEditsAsCopy"/>, no edit since): Save As goes on
+    /// in the new file with its undo, as in LibreOffice, where it only changes the file under the one document
+    /// (sfx2 objstor.cxx <c>SfxObjectShell::DoSaveCompleted</c>: <c>pMedium = pNewMed</c>; the SwDoc with its UndoManager stays). VS Code's target
+    /// is a model of its own and gets the text alone (textFileService.ts <c>doSaveAsTextFile</c>). This document keeps its edits and its own
+    /// history: another window may go on in it. Null: nothing to undo, or its old text could not be kept (a full disk).
+    /// </summary>
+    public DocxEditHistory? CopyEditHistory(string copyPath)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (_live is null && _carried is null && !_edits.CanUndo && !_edits.CanRedo) return null;
+            DocxLiveBody live = LiveLocked();
+            if (!live.CanUndo && !live.CanRedo) return null;
+            try
+            {
+                DocxCarriedHistory carried = live.Carry(OpenHistoryFile, isCopy: true);
+                live.CompleteCopied(carried);
+                var copy = new FileInfo(copyPath);
+                return new DocxEditHistory(null, carried, (copy.Length, copy.LastWriteTimeUtc.Ticks));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
             finally { _releasableFile?.Release(); }
         }
     }
