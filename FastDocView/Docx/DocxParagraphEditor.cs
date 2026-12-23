@@ -353,8 +353,7 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
-    /// <param name="goesOn">More of the text that ends at the place follows (a paste's next line): at the paragraph's end it has this text's look, not the mark's.</param>
-    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset, bool goesOn = false)
+    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
     {
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
@@ -415,10 +414,10 @@ public static class DocxParagraphEditor
         if (runTexts.All(text => text.Length == 0) && before is null && after is null) before = after = DocxParagraphMark.LookOf(properties);
         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
-        // a half without a run gets an empty one: the first with the look of the run after the place, the second with its mark's (Word: at a
-        // paragraph's end what is typed next has the mark's look, whatever the text before it has; a paste's lines all have the place's)
+        // a half without a run gets an empty one with the look of the run beside it (LibreOffice: ndtxt.cxx SwTextNode::CutImpl leaves the attributes that end at the
+        // place, empty, in the second paragraph)
         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, goesOn && boundaryRun > 0 ? before : DocxParagraphMark.LookOf(properties)) + secondContent;
+        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
@@ -438,9 +437,10 @@ public static class DocxParagraphEditor
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
-        // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
+        // typed over a selection inside a paragraph: one replacement, so the new text has the look of the old (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a
+        // replacement, then Insert2 with its hints expanded; Word's too: note-type-over-look), and a link whose text all goes takes it
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
-            && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
+            && endOffset <= Text(paragraphs[0]).Length)
             return [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], (from, to) => Inside(from, to, offset, endOffset))];
         // Each paragraph's part of the range deleted on its own, then all joined in one pass: the same XML as joining
         // first and deleting after (a deletion stays inside its runs), in time linear in the range (a select-all delete).
@@ -468,8 +468,7 @@ public static class DocxParagraphEditor
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
-        bool GoesOn(int line) => line + 1 < lines.Count - 1 || lines[lines.Count - 1].Length > 0;      // text comes after this line, in it or in a later one
-        (string head, string tail) = Split(current, firstRun, firstRunOffset, GoesOn(0));
+        (string head, string tail) = Split(current, firstRun, firstRunOffset);
         result.Add(head);
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split).
@@ -478,14 +477,14 @@ public static class DocxParagraphEditor
         for (int i = 1; i < lines.Count - 1; i++)
         {
             string line = lines[i];
-            if (around is { } filled && IsPlainLine(line) && GoesOn(i))
+            if (around is { } filled && IsPlainLine(line))
             {
                 result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
                 continue;
             }
             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
             (int run, int runOffset) = RunAt(withLine, line.Length);
-            (string first, string second) = Split(withLine, run, runOffset, GoesOn(i));
+            (string first, string second) = Split(withLine, run, runOffset);
             result.Add(first);
             if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); around = Around(template); }
         }
@@ -505,7 +504,7 @@ public static class DocxParagraphEditor
         if (tail.Contains(LineMarker)) return null;
         string probe = ReplaceText(tail, 0, 0, LineMarker);
         (int run, int runOffset) = RunAt(probe, LineMarker.Length);
-        (string first, string second) = Split(probe, run, runOffset, goesOn: true);
+        (string first, string second) = Split(probe, run, runOffset);
         if (!string.Equals(second, tail, StringComparison.Ordinal)) return null;
         int at = first.IndexOf(LineMarker, StringComparison.Ordinal);
         return at >= 0 && first.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) < 0 ? first : null;

@@ -126,7 +126,7 @@ public sealed partial class DocxWindowedDocument
             string NewTable(int width, string paragraphXml)
             {
                 (string properties, bool isRightToLeft) = CellParagraphOf(paragraphXml);
-                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, TableWidthTwips(width > 0 ? width : TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
+                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, width > 0 ? TableWidthTwips(width, isInCell: true) : TableWidthTwips(TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
             }
             int caretBlock = blockIndex, caretOffset = 0;
             if (IsTableLocked(blockIndex))
@@ -155,9 +155,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The columns' widths together, of a table as wide as the text (`table-new*`): in a document of Word 2013's layout and later half a point
-    /// less, in an older one the cells' margins wider: their text is as wide as the page's.
+    /// less, in an older one the cells' margins wider: their text is as wide as the page's. In a cell of an older one three quarters of a point less (`table-in-cell-14`).
     /// </summary>
-    private int TableWidthTwips(int textWidth) => _styles.Compatibility.CompatibilityMode >= 15 ? textWidth - 10 : textWidth + 2 * DocxTableEditor.CellMarginTwips;
+    private int TableWidthTwips(int textWidth, bool isInCell = false) => _styles.Compatibility.CompatibilityMode >= 15 ? textWidth - 10 : isInCell ? textWidth - 15 : textWidth + 2 * DocxTableEditor.CellMarginTwips;
 
     /// <summary>Whether a table stands right before the block (only markup without content between).</summary>
     private bool FollowsTableLocked(int blockIndex)

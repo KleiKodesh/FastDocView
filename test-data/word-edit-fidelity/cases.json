@@ -611,7 +611,8 @@
   ],
   "accept": [
    "styleId=\"DefaultParagraphFont\""
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-all",
@@ -622,7 +623,8 @@
     "at": "|keeps look",
     "to": " tail|"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "case-upper",
@@ -1062,7 +1064,8 @@
     "at": "grid| three",
     "command": "InsertColumnsAfter"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-column-before",
@@ -1073,7 +1076,8 @@
     "at": "grid| three",
     "command": "InsertColumnsBefore"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-row-delete",
@@ -1129,7 +1133,8 @@
     "at": "cell| three",
     "command": "InsertRowsBelow"
    }
-  ]
+  ],
+  "open": "a row under a merged cell goes under its last row, as LibreOffice (swnewtable.cxx lcl_LineIndex); Word puts it into the merge"
  },
  {
   "name": "undo-all",
@@ -1873,7 +1878,8 @@
     "text": "NEXT",
     "down": 1
    }
-  ]
+  ],
+  "open": "Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
  },
  {
   "name": "enter-red-end-type-live",
@@ -1890,7 +1896,8 @@
     "down": 1,
     "live": true
    }
-  ]
+  ],
+  "open": "Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
  },
  {
   "name": "enter-marked-end-type-live",
@@ -2334,7 +2341,8 @@
   ],
   "accept": [
    "styleId=\"DefaultParagraphFont\""
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-looks-all",
@@ -2428,7 +2436,8 @@
   ],
   "accept": [
    "<t>emphasized</t>"
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-looks-caret-all",
@@ -2447,7 +2456,7 @@
     "at": "סדו|רבית"
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "grow-looks",
@@ -3044,7 +3053,7 @@
     "all": true
    }
   ],
-  "open": "a note's mark keeps its own look; a link that shows none gets the Hyperlink style from Word"
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "all-style-edges",
@@ -3105,7 +3114,7 @@
     "all": true
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "all-style-marks",
@@ -3889,7 +3898,7 @@
     "to": "markpart words and more|"
    }
   ],
-  "open": "the writing direction, which Word takes away with the other direct properties, is kept on purpose"
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-across-parts",
@@ -3900,7 +3909,8 @@
     "at": "centered| first words",
     "to": "indented| second words"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-part-middle",
@@ -3911,7 +3921,8 @@
     "at": "centered| first words",
     "to": "centered first| words"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-list-text",
@@ -3922,7 +3933,8 @@
     "at": "|list alone",
     "to": "list alone|"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-list-part",
@@ -3933,7 +3945,8 @@
     "at": "|list alone",
     "to": "list| alone"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-cells-across",
@@ -3944,7 +3957,8 @@
     "at": "|celltwo first",
     "to": "celltwo| second"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-cell-part",
@@ -3955,7 +3969,8 @@
     "at": "|celltwo first",
     "to": "celltwo| first"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "note-new-old",
@@ -4826,7 +4841,8 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "link-note-clear-part",
@@ -4842,7 +4858,8 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "link-note-align",
@@ -6034,7 +6051,8 @@
     "at": "|nonesmall",
     "to": "nonesmall all of it but a word|"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "style-defaults-normal",
@@ -6880,7 +6898,8 @@
     "at": "|nonesmall",
     "to": "nonesmall all of it but a word|"
    }
-  ]
+  ],
+  "open": "clearing goes by LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "chosen-enter-heading-bold",
@@ -6935,7 +6954,7 @@
     ]
    }
   ],
-  "open": "a pasted text's last break at a paragraph's end"
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-bold-mark-end",
@@ -6962,7 +6981,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
  },
  {
   "name": "table-in-centre",
@@ -6986,7 +7006,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
  },
  {
   "name": "table-in-rtl",
@@ -6998,7 +7019,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
  },
  {
   "name": "table-in-bold",
@@ -7010,7 +7032,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
  },
  {
   "name": "table-at-end-bold",
@@ -7022,7 +7045,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
  },
  {
   "name": "table-in-cell",
@@ -7046,7 +7070,8 @@
     "to": "uneven two|",
     "command": "InsertColumnsBefore"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-in-cell-14",
@@ -7070,7 +7095,8 @@
     "to": "uneven two|",
     "command": "InsertColumnsBefore"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-in-text-14",
@@ -7082,7 +7108,8 @@
     "rows": 2,
     "columns": 3
    }
-  ]
+  ],
+  "open": "a table put right after another stays a table of its own; Word makes one of the two"
  },
  {
   "name": "table-column-in-span",
@@ -7093,7 +7120,8 @@
     "at": "uneven| one",
     "command": "InsertColumnsAfter"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-column-of-share",
@@ -7104,7 +7132,8 @@
     "at": "share| two",
     "command": "InsertColumnsAfter"
    }
-  ]
+  ],
+  "open": "a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-columns-of-span",
@@ -7115,7 +7144,8 @@
     "at": "uneven| one",
     "command": "DeleteColumns"
    }
-  ]
+  ],
+  "open": "the cell over deleted columns gives them up, the next ones stay; Word leaves the row shorter"
  },
  {
   "name": "table-rows-two-below",
@@ -7151,7 +7181,8 @@
     "rows": 2,
     "columns": 1
    }
-  ]
+  ],
+  "open": "Word divides the row's drawn height between the two and sets it; ours leaves an automatic height automatic"
  },
  {
   "name": "table-split-three",
@@ -7178,7 +7209,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-break-end",
@@ -7193,7 +7225,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-break-one-line",
@@ -7207,7 +7240,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-break-in-empty",
@@ -7223,7 +7257,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-break-whole",
@@ -7239,7 +7274,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "paste-break-start",
@@ -7254,7 +7290,8 @@
      ""
     ]
    }
-  ]
+  ],
+  "open": "a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
  },
  {
   "name": "replace-one",
@@ -7336,7 +7373,8 @@
     "style": "Heavy A",
     "id": "HeavyA"
    }
-  ]
+  ],
+  "open": "a style based on a deleted one goes on from the deleted one's base, as LibreOffice (format.cxx SwFormat::Destr); Word writes what it gave into it"
  },
  {
   "name": "note-type-middle",
@@ -7350,6 +7388,9 @@
      "well "
     ]
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -7360,11 +7401,14 @@
     "op": "noteType",
     "at": "|noted words",
     "before": "note text",
-    "length": 4,
+    "over": 4,
     "lines": [
      "word"
     ]
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -7378,6 +7422,9 @@
      " and more"
     ]
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -7392,6 +7439,9 @@
      "second line"
     ]
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  },
  {
@@ -7407,6 +7457,9 @@
      ""
     ]
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
  }
 ]

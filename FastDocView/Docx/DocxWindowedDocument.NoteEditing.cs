@@ -40,7 +40,7 @@ public sealed partial class DocxWindowedDocument
                 format.Format.Validate();
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, format.EndBlock);
                 int nested = 0;
-                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format, clearsAll: format.ResetParagraphs);
+                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
                 var fields = new DocxNoteFields();
                 string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) =>
                 {
@@ -49,7 +49,7 @@ public sealed partial class DocxWindowedDocument
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
                     nested += nestedHere;
-                    return format.ResetParagraphs && !(i > 0 && to == 0) && (paragraphs.Count > 1 || from == to || (from == 0 && to == int.MaxValue)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }).ToList()));
                 unformatted += nested;
                 return formatted;

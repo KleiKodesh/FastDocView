@@ -128,7 +128,7 @@ public static class WordEditFidelity
             case "noteType":      // in the first note of `at`'s paragraph, before the words `before` (none: its end)
                 string heldText = document.NoteForEditing(block, 0).Paragraphs[0]!;
                 int typedAt = op.TryGetProperty("before", out _) ? heldText.IndexOf(Text("before"), StringComparison.Ordinal) : heldText.Length;
-                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("length", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("over", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
                     op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray()))]));
                 break;
             case "note":

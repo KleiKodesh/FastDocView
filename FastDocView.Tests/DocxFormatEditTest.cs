@@ -130,8 +130,8 @@ public static class DocxFormatEditTest
         TestReport.Check(!DocxParagraphFormatter.FormatRange(plain, 0, 2, new DocxRunFormat(Clear: true)).Contains("rPr"), "a run left with no properties loses its rPr");
         string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
                            + "<w:rPr><w:b/><w:rtl/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
-                         "clear all formatting: Normal style, direct paragraph formatting and list gone, direction / the mark's direction kept");
+        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
+                         "clear all formatting: Normal style, direct paragraph formatting gone, list / direction / the mark's direction kept");
 
         string path = WritePackage("format-clear-v1.docx", "",
             "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:i/><w:highlight w:val=\"green\"/></w:rPr><w:t>one</w:t></w:r></w:p>"
@@ -144,25 +144,22 @@ public static class DocxFormatEditTest
         document.Undo();
         TestReport.Check(document.ParagraphText(0) == "one", "the typed plain text is one undo step");
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(1, 1, 2, new DocxRunFormat(Clear: true), ResetParagraphs: true));
-        TestReport.Check(!document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
-                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, both paragraphs reset");
+        TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
+                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, a paragraph taken in part keeps its properties");
         document.Undo();
         TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(1).Contains("<w:b/>") && !document.CanUndo, "clear all formatting is one undo step");
-        // measured in Word (docs/EDIT-FIDELITY.md, "Clearing")
-        string Cleared(int from, int to, bool all)
+        string Cleared(int from, int endBlock, int to)
         {
-            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Clear: true), ResetParagraphs: all));
+            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, endBlock, to, new DocxRunFormat(Clear: true), ResetParagraphs: true));
             string xml = document.BlockXml(0);
             document.Undo();
             return xml;
         }
-        TestReport.Check(Cleared(0, 2, true) is var part && part.Contains("jc") && part.Contains("<w:r><w:t>on</w:t></w:r>") && !Cleared(0, 3, true).Contains("jc") && !Cleared(1, 1, true).Contains("jc"),
-                         "clear all over a part of one paragraph leaves its properties, over all of it or at a caret it does not");
-        TestReport.Check(Cleared(0, 3, false) is var characters && characters.Contains("highlight") && !characters.Contains("<w:i/>") && !Cleared(0, 3, true).Contains("highlight"), "the highlight stays with the characters' clearing, goes with clear all");
-        var looks = new DocxParagraphFormatter.RunLooks(new DocxRunFormat(Clear: true), kept: (name, word) => DocxRunFormat.KeptByClearing(name, word, all: false));
-        const string styled = "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/><w:lang w:val=\"fr-FR\"/></w:rPr><w:t>a</w:t></w:r>";
-        TestReport.Check(DocxParagraphFormatter.FormatRange($"<w:p {W}>{styled}<w:hyperlink w:anchor=\"x\">{styled}</w:hyperlink></w:p>", 0, 2, looks, out _)
-                         == $"<w:p {W}><w:r><w:t>a</w:t></w:r><w:hyperlink w:anchor=\"x\"><w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr><w:t>a</w:t></w:r></w:hyperlink></w:p>", "a character style and the language go; a link's style stays");
+        TestReport.Check(Cleared(0, 0, 2).Contains("jc") && Cleared(1, 0, 3).Contains("jc") && Cleared(1, 1, 2).Contains("jc"), "clear all over a part of a paragraph leaves its properties (LibreOffice: SwDoc::ResetAttrs)");
+        const string field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string withField = $"<w:p {W}><w:r><w:t>ab</w:t></w:r>{field}</w:p>";
+        TestReport.Check(!DocxParagraphFormatter.IsResetBy(withField, 0, 2) && DocxParagraphFormatter.IsResetBy(withField, 0, 3), "a field's result counts as its text, its code does not refuse the clearing");
+        TestReport.Check(!Cleared(0, 0, 3).Contains("jc") && !Cleared(1, 0, 1).Contains("jc") && !Cleared(0, 1, 1).Contains("jc"), "over all of its text or at a caret it does not");
     }
 
     /// <summary>A Hebrew Word's styles: built-in names, other ids ("1" for heading 1, "a" for Normal). Found by name, no definition added.</summary>

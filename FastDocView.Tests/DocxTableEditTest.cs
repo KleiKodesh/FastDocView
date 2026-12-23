@@ -336,9 +336,9 @@ public static class DocxTableEditTest
             Check(DocxTableCommand.InsertRowsAbove, 8, 8, "a|b|c/||/d|e|f/g|h|i", 6, true, "a row above the caret's");
             Check(DocxTableCommand.InsertRowsBelow, 8, 8, "a|b|c/d|e|f/||/g|h|i", 12, true, "a row below");
             Check(DocxTableCommand.InsertRowsBelow, 2, 8, "a|b|c/d|e|f/||/||/g|h|i", 12, true, "two rows selected: two rows below");
-            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, false, "a column before the caret's");
-            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, false, "a column after the last");
-            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, false, "two columns selected: two before");
+            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, true, "a column before the caret's");
+            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, true, "a column after the last");
+            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
             Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
             Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
             Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");

@@ -15,13 +15,11 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// A run format's looks in this document: Word's Grow Font moves each size from what the run shows, which its paragraph's, table's and
     /// character's styles give when it has none of its own (<see cref="DocxStyleCascade"/>). <paramref name="tableXml"/>: the table the
-    /// paragraphs are in; its style as a whole counts, not its parts for a first row or column. <paramref name="clearsAll"/>: over a range, what its clearing
-    /// keeps (<see cref="DocxRunFormat.KeptByClearing"/>); null: typed text.
+    /// paragraphs are in; its style as a whole counts, not its parts for a first row or column.
     /// </summary>
-    private DocxParagraphFormatter.RunLooks LooksLocked(DocxRunFormat format, string? tableXml = null, bool? clearsAll = null)
+    private DocxParagraphFormatter.RunLooks LooksLocked(DocxRunFormat format, string? tableXml = null)
     {
-        Func<string, bool, bool>? kept = clearsAll is bool all ? (name, word) => DocxRunFormat.KeptByClearing(name, word, all) : null;
-        if (format.GrowSteps is null) return new DocxParagraphFormatter.RunLooks(format, kept: kept);
+        if (format.GrowSteps is null) return new DocxParagraphFormatter.RunLooks(format);
         string? tableStyle = null;
         if (tableXml is not null)
         {
@@ -34,6 +32,6 @@ public sealed partial class DocxWindowedDocument
             WordRunFormatting shown = _styles.ResolveRun(_styles.ResolveParagraphStyleInTable(tableStyle, paragraphStyle).RunFormatting,
                 characterStyle is null ? null : new XElement(w + "rPr", new XElement(w + "rStyle", new XAttribute(w + "val", characterStyle))));
             return (shown.FontSizeHalfPoints > 0 ? shown.FontSizeHalfPoints : SizeOfNoStyle, shown.ComplexScriptFontSizeHalfPoints > 0 ? shown.ComplexScriptFontSizeHalfPoints : SizeOfNoStyle);
-        }, kept);
+        });
     }
 }

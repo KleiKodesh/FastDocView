@@ -37,10 +37,11 @@ namespace FastDocView.Docx;
 /// </list>
 /// <item><see cref="Clear"/>: Word's "Clear character formatting" (Ctrl+Space, Selection.Font.Reset): every direct run
 /// property is removed first (the fields above, if any, are set after it), the text then looks as its paragraph style and
-/// character style say. Kept: what describes the text rather than its look - <c>w:noProof</c>, writing direction / complex script
-/// (<c>w:rtl</c>, <c>w:cs</c>), <c>w:specVanish</c>, <c>w:oMath</c> and the tracked change (<c>w:rPrChange</c>). In typed and pasted text the character
-/// style and the language too; over a range (<see cref="KeptByClearing"/>) they go, as in Word, where LibreOffice keeps them
-/// (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET, aResetableSetRange): a link's own style stays.</item>
+/// character style say. Kept: the character style (<c>w:rStyle</c>: a style, not direct formatting) and what describes the text
+/// rather than its look - language (<c>w:lang</c>, <c>w:noProof</c>), writing direction / complex script (<c>w:rtl</c>, <c>w:cs</c>),
+/// <c>w:specVanish</c>, <c>w:oMath</c> and the tracked change (<c>w:rPrChange</c>). As LibreOffice's Clear Direct Formatting,
+/// which resets every character attribute but the languages and keeps the writing direction (tdf#40496) and the character
+/// style: sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET, aResetableSetRange.</item>
 /// </list>
 /// Toggling is the caller's choice: it knows what the selection shows and sends true or false.
 /// </summary>
@@ -92,18 +93,11 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
         return (int)Math.Min(Math.Max(points * 2, 2), 3276);
     }
 
-    /// <summary>The direct run properties <see cref="Clear"/> keeps in text typed or pasted (see the type's summary).</summary>
+    /// <summary>The direct run properties <see cref="Clear"/> keeps (see the type's summary).</summary>
     private static readonly HashSet<string> KeptOnClear = new(StringComparer.Ordinal) { "rStyle", "lang", "noProof", "rtl", "cs", "specVanish", "oMath", "rPrChange" };
 
     /// <summary>Whether <see cref="Clear"/> keeps a run property (its local name; another namespace's: never, e.g. w14 effects).</summary>
     internal static bool KeptByClear(string localName, bool wordNamespace) => wordNamespace && KeptOnClear.Contains(localName);
-
-    /// <summary>
-    /// The same where a clearing command runs over text, as Word's (measured: docs/EDIT-FIDELITY.md, "Clearing"): the character style and the language go too; the
-    /// highlight stays with the command for characters and goes with the one for all formatting (<paramref name="all"/>).
-    /// </summary>
-    internal static bool KeptByClearing(string localName, bool wordNamespace, bool all) =>
-        wordNamespace && (localName == "highlight" ? !all : localName is not ("rStyle" or "lang") && KeptOnClear.Contains(localName));
 
     /// <summary>ST_HighlightColor (ECMA-376 Part 1 §17.18.40): the only values <c>w:highlight</c> takes.</summary>
     public static readonly IReadOnlyList<string> HighlightColors =
@@ -144,7 +138,7 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
 /// body's (an end in a table: an offset in its text); body-level markup between is kept as it is. One change of the body: one undo step, one journal record.
 /// </summary>
 /// <paramref name="ResetParagraphs"/>: Word's Home > Font "Clear All Formatting" (the eraser, Selection.ClearFormatting): every
-/// paragraph the range touches (not one of which only a part is selected, as in Word) is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
+/// paragraph the range touches is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
 /// paragraph formatting) - with the run formatting, one undo step.
 /// <paramref name="ToDocumentEnd"/>: the selection goes on to the document's end (Ctrl+A, Ctrl+Shift+End), its last mark included; a drag to
 /// the last text's end has the same place and leaves it.
@@ -221,46 +215,31 @@ public static class DocxParagraphFormatter
 
     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
     /// <param name="sizesOf">The sizes (half-points: w:sz, w:szCs) a paragraph style and a character style give a run, for <see cref="DocxRunFormat.GrowSteps"/>.</param>
-    /// <param name="kept">What <see cref="DocxRunFormat.Clear"/> keeps, its name and whether it is in Word's namespace; null: as in typed text.</param>
-    internal sealed class RunLooks(DocxRunFormat format, Func<string?, string?, (int size, int complexScriptSize)>? sizesOf = null, Func<string, bool, bool>? kept = null)
+    internal sealed class RunLooks(DocxRunFormat format, Func<string?, string?, (int size, int complexScriptSize)>? sizesOf = null)
     {
         private const int MaxLooks = 4096;
         public readonly DocxRunFormat Format = format;
 
         /// <summary>The same without the change of case.</summary>
-        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf, kept);
+        public RunLooks WithoutCase() => Format.ChangeCase is null ? this : new(Format with { ChangeCase = null }, sizesOf);
 
-        /// <summary>Which of the w:hyperlink elements that stand for a note's fields (<see cref="DocxNoteFields"/>) are links, by the field's number.</summary>
-        public Func<int, bool>? IsLinkField { private get; set; }
-
-        private readonly Dictionary<(string? paragraphStyle, bool inLink, string prefix, string look), string> _made = [];
-        private List<(int start, int end)> _links = [];
-        private bool _isInLink;
+        private readonly Dictionary<(string? paragraphStyle, string prefix, string look), string> _made = [];
         private string? _paragraphStyle;
 
-        /// <summary>The paragraph whose looks come next: only a size step and a clearing depend on it.</summary>
-        public void Begin(string paragraphXml, List<DocxEditXmlTag> tags)
-        {
-            _paragraphStyle = sizesOf is null || Format.GrowSteps is null ? null : DocxParagraphStyles.StyleIdOf(paragraphXml);
-            _links = Format.Clear && kept is not null ? DocxLinks.Spans(paragraphXml, tags, IsLinkField) : [];
-            _isInLink = false;
-        }
-
-        /// <summary>The run whose look comes next: a link keeps its character style when it is cleared (Word).</summary>
-        public void At(int runStart) => _isInLink = _links.Count > 0 && _links.Exists(link => link.start <= runStart && runStart < link.end);
+        /// <summary>The paragraph whose looks come next: only a size step depends on it.</summary>
+        public void Begin(string paragraphXml) => _paragraphStyle = sizesOf is null || Format.GrowSteps is null ? null : DocxParagraphStyles.StyleIdOf(paragraphXml);
 
         /// <summary>A run's properties (inner XML) with the format; null for none left.</summary>
         public string? Properties(string prefix, string look) => WithFormat(look, prefix, Format,
-            sizesOf is null || Format.GrowSteps is null ? null : sizesOf(_paragraphStyle, DocxParagraphStyles.CharacterStyleIdOf(look, prefix)),
-            kept is null ? null : _isInLink ? (name, word) => kept(name, word) || (word && name == "rStyle") : kept);
+            sizesOf is null || Format.GrowSteps is null ? null : sizesOf(_paragraphStyle, DocxParagraphStyles.CharacterStyleIdOf(look, prefix)));
 
         /// <summary>The whole w:rPr for a run whose own is <paramref name="look"/> inside; "" for none.</summary>
         public string Formatted(string prefix, string look)
         {
-            if (_made.TryGetValue((_paragraphStyle, _isInLink, prefix, look), out string? made)) return made;
+            if (_made.TryGetValue((_paragraphStyle, prefix, look), out string? made)) return made;
             made = Properties(prefix, look) is { } properties ? $"<{prefix}rPr>{properties}</{prefix}rPr>" : "";
             if (_made.Count >= MaxLooks) _made.Clear();
-            return _made[(_paragraphStyle, _isInLink, prefix, look)] = made;
+            return _made[(_paragraphStyle, prefix, look)] = made;
         }
     }
 
@@ -269,8 +248,8 @@ public static class DocxParagraphFormatter
     {
         DocxRunFormat format = looks.Format;
         format.Validate();
+        looks.Begin(paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        looks.Begin(paragraphXml, tags);
         List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
         nestedRuns = NestedRunCount(tags, runs, from, to);
         int total = 0;
@@ -290,7 +269,6 @@ public static class DocxParagraphFormatter
         // the run's look alone changes: its w:rPr is put in, the rest copied as it is
         void PutLook(DocxRunEditor.RunRead run)
         {
-            looks.At(run.Start);
             if (run.PropertiesStart < 0)
             {
                 string held = paragraphXml.Substring(run.Start, run.End - run.Start);
@@ -332,13 +310,11 @@ public static class DocxParagraphFormatter
             string before = "", after = "";
             if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo, keepsCodes: true);
             if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom, keepsCodes: true);
-            looks.At(start);
             string formatted = DocxRunEditor.SetRunProperties(run, looks.Properties(prefix, RunPropertiesOf(run)));
             result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
             copied = end;
         }
         string made = result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
-        looks.At(-1);
         // the paragraph's properties come before its runs: where they were in the tags read
         return withMark ? DocxParagraphMark.WithFormat(made, tags, looks) : made;
     }
@@ -598,10 +574,10 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>The run properties' inner XML with <paramref name="format"/> set; null when nothing is left. <paramref name="styleSizes"/>: what the run's styles give, null for not known.</summary>
-    private static string? WithFormat(string properties, string prefix, DocxRunFormat format, (int size, int complexScriptSize)? styleSizes, Func<string, bool, bool>? kept)
+    private static string? WithFormat(string properties, string prefix, DocxRunFormat format, (int size, int complexScriptSize)? styleSizes)
     {
         string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
-        if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", kept ?? DocxRunFormat.KeptByClear);
+        if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", DocxRunFormat.KeptByClear);
         if (format.Bold is bool bold)
             properties = Set(Set(properties, prefix, "b", Element("b", bold ? null : "0")), prefix, "bCs", Element("bCs", bold ? null : "0"));
         if (format.Italic is bool italic)
@@ -671,14 +647,21 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>
-    /// The direct paragraph properties "Clear All Formatting" keeps: writing direction
+    /// The direct paragraph properties "Clear All Formatting" keeps: the paragraph's list (<c>w:numPr</c>), writing direction
     /// (<c>w:bidi</c>, <c>w:textDirection</c>), its section (<c>w:sectPr</c>: a section break, structure), frame and table-style
     /// conditional markers (<c>w:framePr</c>, <c>w:cnfStyle</c>, <c>w:divId</c>) and the tracked change (<c>w:pPrChange</c>).
     /// As LibreOffice's Clear Direct Formatting (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET): RES_FRAMEDIR (writing
-    /// direction) excluded from the reset (tdf#40496); Word takes it, and the list, which goes here too (docs/EDIT-FIDELITY.md, "Clearing").
+    /// direction) excluded from the reset (tdf#40496), and the list (RES_PARATR_LIST_*) outside aResetableSetRange.
     /// </summary>
     private static readonly HashSet<string> ParagraphPropertiesKept = new(StringComparer.Ordinal)
-        { "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
+        { "numPr", "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
+
+    /// <summary>
+    /// Whether clearing all formatting over this range takes the paragraph's own properties too: over all of its text or at a caret; one of which only a part is
+    /// selected keeps them, the first and last of several too (LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::ResetAttrs, the nodes lcl_RstAttr goes over).
+    /// </summary>
+    internal static bool IsResetBy(string paragraphXml, int from, int to) =>
+        from == to || (from == 0 && (to == int.MaxValue || to >= DocxRunEditor.ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes: true).Sum(run => run.Text.Length)));
 
     /// <summary>
     /// Word's "Clear All Formatting" on a paragraph: Normal style (<c>w:pStyle</c> removed), every direct paragraph property
@@ -707,7 +690,7 @@ public static class DocxParagraphFormatter
                 {
                     string inner = tag.Kind == DocxEditXmlTagKind.Empty ? "" : paragraphXml.Substring(tag.End, tags[DocxEditXmlTags.CloseOf(tags, property)].Start - tag.End);
                     // the mark's tracked insertion / deletion / move (CT_ParaRPr) is a revision, not formatting: kept
-                    string cleared = KeepChildren(inner, prefix, "rPr", (name, word) => DocxRunFormat.KeptByClearing(name, word, all: true)
+                    string cleared = KeepChildren(inner, prefix, "rPr", (name, word) => DocxRunFormat.KeptByClear(name, word)
                                                   || (word && name is "ins" or "del" or "moveFrom" or "moveTo"));
                     if (cleared.Length > 0) kept.Append($"<{prefix}rPr>").Append(cleared).Append($"</{prefix}rPr>");
                 }

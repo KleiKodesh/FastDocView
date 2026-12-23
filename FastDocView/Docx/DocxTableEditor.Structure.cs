@@ -47,13 +47,13 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
-    /// As many new rows as the range has, over its first or under its last, each like the row it stands beside: see <see cref="InsertRows"/>.
-    /// Under a merged cell's first row the new one is in the merge, as Word's (`table-merged-row-below`); LibreOffice puts it under its last
-    /// (swnewtable.cxx lcl_LineIndex).
+    /// As many new rows as the range has, over its first or under its last (under a merged cell's last row: swnewtable.cxx
+    /// lcl_LineIndex), each like the row it stands beside: see <see cref="InsertRows"/>.
     /// </summary>
     public static (string Xml, int CaretOffset) InsertRowsBeside(DocxTableText table, CellRange range, bool above)
     {
-        int beside = above || range.IsOneCell ? range.FirstRow : range.LastRow;
+        int beside = above ? range.FirstRow : range.LastRow;
+        if (!above && range.IsOneCell && CellAt(range.Table, range.FirstRow, range.FirstColumn) is { } cell) beside = MergeEnd(range.Table, range.FirstRow, cell);
         int count = range.IsOneCell ? 1 : range.LastRow - range.FirstRow + 1;
         return InsertRows(table, range.Table, beside, above, count);
     }
@@ -82,9 +82,8 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
-    /// New columns before the range's first or after its last, as many as the cells its first row has in it. The columns keep
-    /// their widths and the table grows, as Word's (`table-column-after`; LibreOffice takes the room from every column in proportion:
-    /// swnewtable.cxx NewInsertCol); one whose width is a share of the page keeps it, every column gives. A cell over the place grows; new cells are like the one beside
+    /// New columns before the range's first or after its last, as many as the cells its first row has in it. The table keeps its width:
+    /// every column gives in proportion (swnewtable.cxx NewInsertCol). A cell over the place grows; new cells are like the one beside
     /// them (its merge down too) and empty.
     /// </summary>
     public static (string Xml, int CaretOffset) InsertColumns(DocxTableText table, CellRange range, bool before)
@@ -98,9 +97,9 @@ internal static partial class DocxTableEditor
         long added = grid.Skip(range.FirstColumn).Take(range.EndColumn - range.FirstColumn).Sum(width => (long)width);
         var wide = grid.ConvertAll(width => (long)width);
         for (int i = 0; i < count; i++) wide.Insert(at, added * (i + 1) / count - added * i / count);
-        List<int> widths = Scaled(wide, IsShareOfPage(table, inner) ? total : wide.Sum());
+        List<int> widths = Scaled(wide, total);
         var changes = new List<(int start, int end, string xml)>();
-        AddGridChanges(table, inner, widths, changes, grows: true);
+        AddGridChanges(table, inner, widths, changes);
         foreach (DocxTableText.Row row in inner.Rows)
         {
             int gridBefore = row.GridBefore + (at < row.GridBefore ? count : 0);
@@ -209,26 +208,18 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>w:tblGrid written anew (after w:tblPr: CT_Tbl), and a table width in twips as their sum.</summary>
-    private static void AddGridChanges(DocxTableText table, DocxTableText.Table inner, List<int> widths, List<(int start, int end, string xml)> changes, bool grows = false)
+    private static void AddGridChanges(DocxTableText table, DocxTableText.Table inner, List<int> widths, List<(int start, int end, string xml)> changes)
     {
         string p = table.Prefix;
         if (inner.PropertiesStart >= 0)
         {
             string properties = table.Xml.Substring(inner.PropertiesStart, inner.PropertiesEnd - inner.PropertiesStart);
-            string changed = WithWidth(properties, p, "tblW", WidthOf(widths, 0, widths.Count), isAutoSet: grows);
+            string changed = WithWidth(properties, p, "tblW", WidthOf(widths, 0, widths.Count));
             if (changed != properties) changes.Add((inner.PropertiesStart, inner.PropertiesEnd, changed));
         }
         string grid = GridXml(p, widths);
         int at = inner.PropertiesEnd >= 0 ? inner.PropertiesEnd : inner.Rows[0].Start;
         changes.Add(inner.GridStart >= 0 ? (inner.GridStart, inner.GridEnd, grid) : (at, at, grid));
-    }
-
-    /// <summary>The table's width is a share of the page's (w:tblW of type pct).</summary>
-    private static bool IsShareOfPage(DocxTableText table, DocxTableText.Table inner)
-    {
-        if (inner.PropertiesStart < 0) return false;
-        string properties = table.Xml.Substring(inner.PropertiesStart, inner.PropertiesEnd - inner.PropertiesStart);
-        return DocxEditXmlTags.Read(properties).Exists(tag => tag.LocalName == "tblW" && DocxTableText.ValueOf(properties, tag, "type") == "pct");
     }
 
     private static string GridXml(string p, List<int> widths) =>
@@ -268,8 +259,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>A width element of these properties set to <paramref name="twips"/>, unless it is absent or automatic. A share of the table (pct) becomes twips: the shares would no longer come to the whole.</summary>
-    /// <param name="isAutoSet">An automatic width is set too (Word, for a table that grows by a column).</param>
-    private static string WithWidth(string properties, string p, string localName, int twips, bool isAutoSet = false)
+    private static string WithWidth(string properties, string p, string localName, int twips)
     {
         if (properties.Length == 0) return properties;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
@@ -278,7 +268,7 @@ internal static partial class DocxTableEditor
         {
             if (tags[child].LocalName != localName) continue;
             string? type = DocxTableText.ValueOf(properties, tags[child], "type");
-            if (type is "auto" or "nil" && !isAutoSet || type == "pct" && localName == "tblW") return properties;      // the table's own share of the page stays
+            if (type is "auto" or "nil" || type == "pct" && localName == "tblW") return properties;      // the table's own share of the page stays
             int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
             return properties.Substring(0, tags[child].Start) + $"<{p}{localName} {p}w=\"{Number(twips)}\" {p}type=\"dxa\"/>" + properties.Substring(end);
         }

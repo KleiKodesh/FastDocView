@@ -177,7 +177,7 @@ internal sealed class DocxNoteFields
         return $"<{name}>{properties}</{name}>";      // the paragraph's only run: one stays to type in
     }
 
-    internal static int NumberOf(string xml, DocxEditXmlTag tag) => tag.Kind == DocxEditXmlTagKind.Close ? -1 : NumberOf(xml, tag.Start);
+    private static int NumberOf(string xml, DocxEditXmlTag tag) => tag.Kind == DocxEditXmlTagKind.Close ? -1 : NumberOf(xml, tag.Start);
     /// <summary>The number of the field the element opened at <paramref name="tagStart"/> stands for; -1: it is the document's own.</summary>
     private static int NumberOf(string xml, int tagStart)
     {
@@ -591,7 +591,6 @@ internal sealed class DocxNoteFields
         for (int i = 0; i < _fields.Count; i++) if (_fields[i].Shape == FieldShape.Hidden) counted = Regex.Replace(counted, $"<[^<>\\s]*hyperlink {Mark}=\"{i}\">.*?</[^<>\\s]*hyperlink>", "", RegexOptions.CultureInvariant | RegexOptions.Singleline);
         nestedRuns = DocxParagraphFormatter.NestedRunCount(counted, from, to);
         if (from == to) return xml;
-        looks.IsLinkField = number => _fields[number].IsLink;
         DocxParagraphFormatter.RunLooks look = looks.WithoutCase();      // a case is of typed letters
         if (xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
         {

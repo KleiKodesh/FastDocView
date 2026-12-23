@@ -37,10 +37,10 @@ public static class DocxParagraphMarkTest
         Is(split[0], P(R("ab")), "Enter: a mark's revision is not copied to the new one");
         Is(split[1], P($"<w:r>{Bold}</w:r>", $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), "Enter at the end: the empty line has its mark's look");
         split = Enter(P(R("ab", Red)), 2);
-        Is(split[0] + split[1], P(R("ab", Red), Red) + P("<w:r></w:r>"), "Enter after coloured text whose paragraph's mark is plain: the next line is plain");
+        Is(split[0] + split[1], P(R("ab", Red), Red) + P($"<w:r>{Red}</w:r>"), "Enter after coloured text whose paragraph's mark is plain: the text's look goes on (LibreOffice)");
         List<string> Pasted(params string[] lines) => DocxParagraphEditor.ReplaceRange([P(R("ab", Red))], 2, 2, lines);
         Is(string.Concat(Pasted("1", "2", "3", "4")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P(R("3", Red), Red) + P(R("4", Red)), "lines pasted there all have its look, the last one's mark is the paragraph's own");
-        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P("<w:r></w:r>"), "an empty last line has its mark's look");
+        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P($"<w:r>{Red}</w:r>"), "an empty last line has it too");
         Is(string.Concat(Pasted("1", "", "3")), P(R("ab1", Red), Red) + P($"<w:r>{Red}</w:r>", Red) + P(R("3", Red)), "an empty line between them has the text's");
 
         const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";

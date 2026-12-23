@@ -52,16 +52,6 @@ internal static class DocxLinks
         }
     }
 
-    /// <summary>Where the paragraph's links of any kind are in its XML.</summary>
-    public static List<(int start, int end)> Spans(string xml, List<DocxEditXmlTag> tags, Func<int, bool>? isLinkField = null)
-    {
-        var spans = new List<(int, int)>();
-        if (!MayHold(xml)) return spans;
-        for (int i = 1; i < tags.Count; i++)
-            if (IsLinkElement(xml, tags, i) && (isLinkField is null || DocxNoteFields.NumberOf(xml, tags[i]) is not (>= 0 and var number) || isLinkField(number))) spans.Add((tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End));
-        return spans;
-    }
-
     /// <summary>The paragraph's links, an outer one before those in it; <paramref name="runs"/> as <see cref="DocxRunEditor.Runs"/> reads them.</summary>
     public static List<Link> Of(string xml, List<(int start, int end, string text)> runs)
     {

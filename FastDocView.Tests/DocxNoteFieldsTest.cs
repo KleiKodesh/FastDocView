@@ -160,13 +160,6 @@ public static class DocxNoteFieldsTest
         Check(Count(come.Xml, MarkBold) == 1 && come.Xml.Contains(Run("ef")), "a format up to the second paragraph's start leaves its text", come);
         var toEnd = Edited("bold to the note's end", note, enter, new DocxNoteStep(0, new DocxParagraphFormatRange(0, 1, 5, new DocxRunFormat(Bold: true), ToDocumentEnd: true)));
         Check(Count(toEnd.Xml, MarkBold) == 2, "a format on to the note's end takes both marks", toEnd);
-        // clearing takes a character style off a field's text, not off a link's
-        const string style = "<w:rPr><w:rStyle w:val=\"Strong\"/></w:rPr>";
-        foreach ((string code, bool stays) in new[] { ("ADDIN Cited 1", false), ("HYPERLINK \"http://a.example/\"", true) })
-        {
-            var cleared = Edited($"{code} cleared", Paragraph(Run("aa ") + Begin(code) + Run("cdef").Replace("<w:r>", "<w:r>" + style.Replace("</w:rPr>", "<w:b/></w:rPr>")) + End), new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 7, new DocxRunFormat(Clear: true))));
-            Check(cleared.Xml.Contains(style) == stays, $"{code}: its text's character style {(stays ? "stays" : "goes")} with a clearing", cleared);
-        }
         // a size step starts from the paragraph style's size on the field's own runs too: one size in all of them
         var grown = Edited("a field grown", note, new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 10, new DocxRunFormat { GrowSteps = 1 })));
         Check(System.Text.RegularExpressions.Regex.Matches(grown.Xml, "<w:sz w:val=\"(\\d+)\"").Select(size => size.Groups[1].Value).Distinct().Count() == 1 && Count(grown.Xml, "<w:sz ") == Count(grown.Xml, "<w:r>"), "a size step on a field's runs", grown);

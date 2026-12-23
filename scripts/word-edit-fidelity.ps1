@@ -118,9 +118,9 @@ function Invoke-Op($word, $doc, $op) {
     }
     'renameStyle' { $doc.Styles.Item($op.style).NameLocal = $op.text }
     'deleteStyle' { $doc.Styles.Item($op.style).Delete() }
-    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `length` letters replaced
+    'noteType' {      # typed in the first note, before the words `before` (none: at its end), `over` letters replaced
       $n = $doc.Footnotes.Item(1).Range
-      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.length) } else { $n.SetRange($n.End, $n.End) }
+      if ($op.before) { if (-not $n.Find.Execute($op.before)) { throw "'$($op.before)' is not in the note" }; $n.SetRange($n.Start, $n.Start + [int]$op.over) } else { $n.SetRange($n.End, $n.End) }
       $n.Select(); if ($op.lines) { for ($i = 0; $i -lt $op.lines.Count; $i++) { if ($i) { $word.Selection.TypeParagraph() }; if ($op.lines[$i]) { $word.Selection.TypeText($op.lines[$i]) } } }
     }
     'note' { if ($op.kind -eq 'endnote') { $null = $doc.Endnotes.Add($s.Range, [Type]::Missing, $op.text) } else { $null = $doc.Footnotes.Add($s.Range, [Type]::Missing, $op.text) } }
