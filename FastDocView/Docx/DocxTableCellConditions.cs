@@ -103,10 +103,11 @@ internal sealed class DocxTableCellConditions
             DocxTableConditions inUnits = PartsInUnits(StyleOf(text, table.Key), styles);
             if (inUnits == DocxTableConditions.None) continue;
             var conditions = new DocxTableCellConditions(text, table.Key, styles) { InUnits = inUnits };
-            foreach (IGrouping<DocxTableText.Row, DocxTableText.Cell> row in table.GroupBy(cell => cell.Row))
+            var rows = new HashSet<DocxTableText.Row>();
+            foreach (DocxTableText.Cell cell in table)
             {
-                conditions.Mark(changes, row.Key, needed: true);
-                foreach (DocxTableText.Cell cell in row) conditions.Mark(changes, cell, needed: true);
+                if (rows.Add(cell.Row)) conditions.Mark(changes, cell.Row, needed: true);
+                conditions.Mark(changes, cell, needed: true);
             }
         }
         return changes;
@@ -155,10 +156,12 @@ internal sealed class DocxTableCellConditions
     private void Mark(List<(int Start, int End, string Xml)> changes, int start, int end, string properties, Func<int> place, DocxTableConditions parts, bool needed)
     {
         needed &= (parts & InUnits) != 0;
+        // nothing to write and nothing written: nearly every row and cell
+        if (!needed && (start < 0 || _text.Xml.IndexOf("cnfStyle", start, end - start, StringComparison.Ordinal) < 0)) return;
         string p = _text.Prefix, value = Convert.ToString((int)parts, 2).PadLeft(12, '0'), element = $"<{p}cnfStyle {p}val=\"{value}\"/>";
         if (start < 0)
         {
-            if (needed) changes.Add((place(), place(), $"<{p}{properties}>{element}</{p}{properties}>"));
+            changes.Add((place(), place(), $"<{p}{properties}>{element}</{p}{properties}>"));
             return;
         }
         string held = _text.Xml.Substring(start, end - start);

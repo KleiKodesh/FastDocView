@@ -38,7 +38,8 @@ public sealed partial class DocxWindowedDocument
         public IReadOnlyList<XElement> IndentsElsewhere { get; private set; } = [];
         private DocxTableText.Table? _table;
         private DocxTableCellConditions? _conditions;
-        private bool _hasIndentedParts;
+        /// <summary>The parts of the table's style that indent.</summary>
+        private DocxTableConditions _indentingParts;
         private DocxTableText.Cell? _cell;
         /// <summary>
         /// The table style of the cell the next paragraph is in and the style's parts that apply there ("" in the body): their w:ind is under
@@ -54,11 +55,16 @@ public sealed partial class DocxWindowedDocument
             {
                 _table = cell?.Row.Table;
                 _conditions = cell is null ? null : new DocxTableCellConditions(text!, cell.Row.Table, document._styles);
-                _hasIndentedParts = _conditions?.StyleId is { } tableStyle
-                    && document._styles.ChainOf(tableStyle).Any(held => held.Style.Elements(DocxStyleCascade.W + "tblStylePr").Any(part => IndentOf(part) is not null));
+                _indentingParts = DocxTableConditions.None;
+                if (_conditions?.StyleId is { } tableStyle)
+                    foreach ((string _, XElement held) in document._styles.ChainOf(tableStyle))
+                        foreach (XElement part in held.Elements(DocxStyleCascade.W + "tblStylePr"))
+                            if (IndentOf(part) is not null)
+                                foreach ((DocxTableConditions condition, string type) in DocxTableConditionOrder.Layers)
+                                    if (type == (string?)part.Attribute(DocxStyleCascade.W + "type")) _indentingParts |= condition;
             }
-            // a style whose parts indent nothing (Table Grid): every cell is alike
-            DocxTableConditions conditions = _hasIndentedParts ? _conditions!.Of(cell!) : DocxTableConditions.None;
+            // cells that differ in parts that indent nothing are alike (Table Grid: every cell)
+            DocxTableConditions conditions = _indentingParts == DocxTableConditions.None ? DocxTableConditions.None : _conditions!.Of(cell!) & _indentingParts;
             string style = _conditions?.StyleId is { } id ? id + "\u0001" + ((int)conditions).ToString(CultureInfo.InvariantCulture) + "\u0001" : "";
             if (style == TableStyle) return;
             TableStyle = style;
