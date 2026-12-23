@@ -644,8 +644,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             LeftIndentTwips = state.Has(RtfStateFlags.HasStartIndent) ? state.StartIndent : rtl ? state.RightIndent : state.LeftIndent,
             RightIndentTwips = state.Has(RtfStateFlags.HasEndIndent) ? state.EndIndent : rtl ? state.LeftIndent : state.RightIndent,
             FirstLineIndentTwips = state.FirstLineIndent,
-            SpaceBeforeTwips = state.SpaceBefore,
-            SpaceAfterTwips = state.SpaceAfter,
+            SpaceBeforeTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceBefore),
+            SpaceAfterTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceAfter),
             // \cbpat fill + \cfpat pattern colour at \shading hundredths of a percent, mixed as the .docx pPr w:shd
             ShadingHex = WordShadingColor.Mix(_tables.ColorHex(state.ParagraphPatternColor), _tables.ColorHex(state.ParagraphBackgroundColor), state.ParagraphShading / 10),
             // \brdrl / \brdrr -> w:pBdr left / right (LibreOffice rtfdispatchflag.cxx:762-795), the physical sides (Word), as .docx and .doc

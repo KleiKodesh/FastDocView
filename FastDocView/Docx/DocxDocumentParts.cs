@@ -330,10 +330,7 @@ public sealed class DocxDocumentParts
         return new DocxNumberingDefinitions(bytes, styleId => Styles.NumberingOf(styleId).numId);
     }
 
-    /// <summary>The scanner's hook: paragraph style / direct numPr → the next label of that list.</summary>
-    public DocxListLabelResolver CreateListLabelResolver() => CreateListLabeller().Resolve;
-
-    /// <summary>The list numbering of one pass: the resolver plus its counter state (stored per checkpoint by the compact index).</summary>
+    /// <summary>The list numbering of one pass: it counts the list paragraphs, makes their labels, and exports its counter state (stored per checkpoint by the compact index).</summary>
     public DocxListLabeller CreateListLabeller() => new(Numbering, Styles, PartNames.Numbering, IsShowableNumberingPicture);
 
     private Dictionary<string, (string Type, string PartName)>? _numberingRelationships;
@@ -374,8 +371,8 @@ public sealed class DocxDocumentParts
     }
 
     /// <summary>
-    /// Counts list labels along one pass over body-level paragraphs (<see cref="Resolve"/> is the scanner's hook), and
-    /// exports / restores the counter state so a later pass can start counting from a checkpoint instead of block 0.
+    /// Counts list paragraphs along one pass over the body (<see cref="Count"/> is the scanner's hook; <see cref="LabelOf"/>
+    /// makes a label from the counters it gave, when one is asked for), and exports / restores the counter state so a later pass can start counting from a checkpoint instead of block 0.
     /// </summary>
     public sealed class DocxListLabeller
     {
@@ -409,12 +406,26 @@ public sealed class DocxDocumentParts
 
         private DocxListCounter? Counter => _counter ??= _numbering.IsEmpty ? null : new DocxListCounter(_numbering);
 
+        /// <summary>The next label of the paragraph's list (its style and direct numPr, numId -1 when absent), or null when it is not a list item.</summary>
         public DocxListLabel? Resolve(string? styleId, int numId, int level)
+            => Count(styleId, ref numId, ref level) is { } counters ? LabelOf(numId, level, counters) : null;
+
+        /// <summary>
+        /// Counts a paragraph without making its label: its list's counters (null: not a list item; the array changes with the next
+        /// call), and the list and level its style gave when it names none itself.
+        /// </summary>
+        public int[]? Count(string? styleId, ref int numId, ref int level)
         {
-            if (Counter is null) return null;
+            if (Counter is not { } counter) return null;
             if (numId < 0 && styleId is not null)
                 (numId, level) = _styles.NumberingOf(styleId);
-            if (numId <= 0 || _counter!.NextWithDefinition(numId, level) is not { } next) return null;
+            return counter.Count(numId, level);
+        }
+
+        /// <summary>The label of a list paragraph <see cref="Count"/> counted, from the counters it returned then.</summary>
+        public DocxListLabel LabelOf(int numId, int level, int[] counters)
+        {
+            (string label, DocxNumberingDefinitions.LevelDefinition? definition) next = _counter!.LabelOf(numId, level, counters);
             DocxNumberingDefinitions.LevelDefinition? definition = next.definition;
             string label = next.label, counted = next.label;
             bool isBulletMapped = false;
@@ -424,7 +435,7 @@ public sealed class DocxDocumentParts
                 && _numbering.PictureBulletOf(pictureBulletId) is { } picture && _isShowablePicture?.Invoke(picture.RelationshipId) == true)
                 label = WordListLabelHtml.PictureLabel("x:" + _numberingPartName + "#" + picture.RelationshipId,
                                                        picture.WidthPt > 0 ? picture.WidthPt : 1, picture.HeightPt > 0 ? picture.HeightPt : 1);
-            else if (definition is { Format: "bullet" })
+            else if (definition is { Format: "bullet" } && label.Length > 0)        // no w:lvlText: no bullet (DocxNumberingDefinitions.ReadLevel)
             {
                 (label, bool keepsFont) = WordSymbolFontBullet.Resolve(label, DocxNumberingDefinitions.FontOf(definition.RunProperties));
                 isBulletMapped = !keepsFont;
@@ -436,7 +447,7 @@ public sealed class DocxDocumentParts
             if (definition is not null && !_levelParagraphXml.TryGetValue(definition, out paragraphXml!))
                 _levelParagraphXml[definition] = paragraphXml = definition.ParagraphProperties?.ToString(SaveOptions.DisableFormatting) ?? "";
             return new DocxListLabel(label, DocxListLabel.SuffixOf(definition?.Suffix), css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
-                                     _counter.ContextStringOf(numId, level, counted), definition?.Legacy);
+                                     _counter.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
         }
 
         /// <summary>The counter state now (empty when the document has no numbering).</summary>

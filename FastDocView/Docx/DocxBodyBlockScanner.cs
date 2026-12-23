@@ -26,7 +26,7 @@ internal sealed class DocxBodyBlockScanner
     private const int MaxTagNameBytes = 64;
 
 
-    private readonly DocxListLabelResolver? _listLabelResolver;
+    private readonly DocxDocumentParts.DocxListLabeller? _listLabeller;
     private readonly Func<string, int>? _headingLevelOfStyle;
 
     // heading text of the current body-level paragraph, when its style is a heading
@@ -136,8 +136,8 @@ internal sealed class DocxBodyBlockScanner
     public List<int> BlockTextLengths { get; } = new();
     public List<short> BlockStyleIds { get; } = new();           // index into StyleIdTable, -1 = none
     public List<string> StyleIdTable { get; } = new();
-    public List<int> BlockListLabelIds { get; } = new();         // index into ListLabels, -1 = not a list item
-    public List<DocxListLabel> ListLabels { get; } = new();
+    public List<int> BlockListLabelIds { get; } = new();         // the label's id in ListLabels, -1 = not a list item
+    public DocxListLabelTable ListLabels { get; }
     public List<WordDocumentHeading> Headings { get; } = new();
     public List<DocxNoteReference> NoteReferences { get; } = new();
     /// <summary>Bookmarks (w:bookmarkStart w:name) and the block each one is in - links, TOC entries and REF fields jump by them.</summary>
@@ -152,14 +152,15 @@ internal sealed class DocxBodyBlockScanner
     /// w:noColumnBalance and the compatibility mode (section break types).</param>
     /// <param name="headerFooterPartOf">document.xml.rels: a w:headerReference / w:footerReference r:id → its package part (null when the id
     /// names none). Without it a story is keyed by its r:id.</param>
-    public DocxBodyBlockScanner(DocxListLabelResolver? listLabelResolver = null, Func<string, int>? headingLevelOfStyle = null, DocxHtml.DocxCompatibilitySettings? compatibility = null,
+    public DocxBodyBlockScanner(DocxDocumentParts.DocxListLabeller? listLabeller = null, Func<string, int>? headingLevelOfStyle = null, DocxHtml.DocxCompatibilitySettings? compatibility = null,
                                 Func<string, string?>? headerFooterPartOf = null)
     {
         _headerFooterPartOf = headerFooterPartOf;
         _isGutterAtTop = compatibility?.IsGutterAtTop ?? false;
         _isColumnBalanceOff = compatibility?.IsColumnBalanceOff ?? false;
         _compatibilityMode = compatibility?.CompatibilityMode ?? 12;
-        _listLabelResolver = listLabelResolver;
+        _listLabeller = listLabeller;
+        ListLabels = new DocxListLabelTable(listLabeller);
         _headingLevelOfStyle = headingLevelOfStyle;
     }
 
@@ -989,47 +990,16 @@ internal sealed class DocxBodyBlockScanner
 
     private void OnParagraphPropertiesClosed()
     {
-        if (_listLabelResolver is null || BlockListLabelIds.Count == 0) return;
+        if (_listLabeller is null || BlockListLabelIds.Count == 0) return;
 #if !NETFRAMEWORK
         long allocatedBefore = MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;
 #endif
-        DocxListLabel? label = _listLabelResolver(_currentStyleId, _currentNumId, _currentLevel);
+        int numId = _currentNumId, level = _currentLevel;
+        if (_listLabeller.Count(_currentStyleId, ref numId, ref level) is { } counters)
+            BlockListLabelIds[BlockListLabelIds.Count - 1] = ListLabels.Add(numId, level, counters);
 #if !NETFRAMEWORK
-        if (MeasuresAllocationForTest) ResolveAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+        if (MeasuresAllocationForTest) CountAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
 #endif
-        if (label is not { } found) return;
-        // Interned by the full tuple: a 100k-item document has ~3k distinct (text, suffix, css, pPr, alignment) labels.
-        if (!_listLabelLookup.TryGetValue(found, out int labelId))
-        {
-            labelId = ListLabels.Count;
-            ListLabels.Add(found);
-            _listLabelLookup[found] = labelId;
-        }
-        BlockListLabelIds[BlockListLabelIds.Count - 1] = labelId;
-#if !NETFRAMEWORK
-        if (MeasuresAllocationForTest) InternAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-#endif
-    }
-    private Dictionary<DocxListLabel, int> _listLabelLookup = new();
-
-    /// <summary>
-    /// Hands the label lookup (only used while feeding) to the caller and leaves an empty one: a finished span's lookup is
-    /// reused for the next span (<see cref="UseListLabelLookup"/>) instead of growing a new one per span - in a numbered
-    /// list every label differs, so the lookup was rebuilt entry by entry for every span scanned.
-    /// </summary>
-    internal Dictionary<DocxListLabel, int> ReleaseListLabelLookup()
-    {
-        Dictionary<DocxListLabel, int> released = _listLabelLookup;
-        _listLabelLookup = new();
-        return released;
-    }
-
-    /// <summary>Starts with <paramref name="lookup"/> (emptied) as the label lookup; before the first Feed only.</summary>
-    internal void UseListLabelLookup(Dictionary<DocxListLabel, int> lookup)
-    {
-        if (BlockStartOffsets.Count > 0) throw new InvalidOperationException("Give the label lookup before feeding the scanner.");
-        lookup.Clear();
-        _listLabelLookup = lookup;
     }
 
     /// <summary>Sizes the per-block lists for <paramref name="blocks"/> blocks (a span's count is known): no growth copies.</summary>
@@ -1047,9 +1017,9 @@ internal sealed class DocxBodyBlockScanner
         BlockOpenFieldIds.Capacity = Math.Max(BlockOpenFieldIds.Capacity, blocks);
     }
 
-    /// <summary>For tests: when set, bytes allocated by the list-label resolver (net only) are summed in <see cref="ResolveAllocatedForTest"/>.</summary>
+    /// <summary>For tests: when set, bytes allocated by counting the list paragraphs (net only) are summed in <see cref="CountAllocatedForTest"/>.</summary>
     internal static bool MeasuresAllocationForTest;
-    internal static long ResolveAllocatedForTest, InternAllocatedForTest;
+    internal static long CountAllocatedForTest;
 
     /// <summary>
     /// A section ends at the paragraph whose pPr holds the w:sectPr, or - for the body's own w:sectPr -

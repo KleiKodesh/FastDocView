@@ -79,7 +79,7 @@ public sealed partial class DocxWindowedDocument
         foreach (EditedBlockShape block in edited)
         {
             DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-            var scanner = new DocxBodyBlockScanner(labeller.Resolve, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+            var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
             scanner.SeedAtBodyLevel(0);
             scanner.Feed(block.NewBytes, block.NewBytes.Length);
             scanner.Finish();
