@@ -36,6 +36,12 @@ public static class DocxParagraphMarkTest
         split = Enter(P(R("ab"), $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), 2);
         Is(split[0], P(R("ab")), "Enter: a mark's revision is not copied to the new one");
         Is(split[1], P($"<w:r>{Bold}</w:r>", $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), "Enter at the end: the empty line has its mark's look");
+        split = Enter(P(R("ab", Red)), 2);
+        Is(split[0] + split[1], P(R("ab", Red), Red) + P("<w:r></w:r>"), "Enter after coloured text whose paragraph's mark is plain: the next line is plain");
+        List<string> Pasted(params string[] lines) => DocxParagraphEditor.ReplaceRange([P(R("ab", Red))], 2, 2, lines);
+        Is(string.Concat(Pasted("1", "2", "3", "4")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P(R("3", Red), Red) + P(R("4", Red)), "lines pasted there all have its look, the last one's mark is the paragraph's own");
+        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P("<w:r></w:r>"), "an empty last line has its mark's look");
+        Is(string.Concat(Pasted("1", "", "3")), P(R("ab1", Red), Red) + P($"<w:r>{Red}</w:r>", Red) + P(R("3", Red)), "an empty line between them has the text's");
 
         const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
         Is(DocxParagraphFormatter.FormatRange(P(NoteMark), 0, int.MaxValue, new DocxRunFormat(Clear: true)), P(NoteMark), "a note's mark alone in its line keeps its look");
@@ -94,6 +100,27 @@ public static class DocxParagraphMarkTest
         (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 5);
         document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
         TestReport.Check(document.BlockXml(1) == "<w:p><w:pPr><w:bidi/></w:pPr><w:r></w:r></w:p>", "the page's Enter, a split, does the same: " + document.BlockXml(1));
+        document.Undo();
+        string Typed(int block, int at, DocxParagraphEdit edit, string look, int into, string text)
+        {
+            string before = document.BlockXml(block);
+            document.ApplyParagraphEdit(block, edit);
+            if (text.Length > 0) document.ApplyParagraphEdit(into, new DocxParagraphReplaceText(at, 0, text));
+            string made = string.Concat(Enumerable.Range(block, document.BlockCount - block).Select(document.BlockXml).Where(xml => xml.StartsWith("<w:p", StringComparison.Ordinal)));
+            while (document.CanUndo) document.Undo();
+            TestReport.Check(document.BlockXml(block) == before, look + ": undone");
+            return made;
+        }
+        var chosen = new DocxRunFormat(Bold: true);
+        string entered = Typed(2, 0, new DocxParagraphEnter(4, chosen), "a look chosen before Enter at the end", 3, "x");
+        TestReport.Check(entered == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last")}</w:p><w:p><w:pPr>{Bold}</w:pPr>{R("x", Bold)}</w:p>", "a look chosen before Enter at a paragraph's end: both marks and what is typed next: " + entered);
+        entered = Typed(2, 0, new DocxParagraphEnter(2, chosen), "a look chosen before Enter inside", 3, "x");
+        TestReport.Check(entered == $"<w:p><w:pPr>{Bold}</w:pPr>{R("la")}</w:p><w:p>{R("xst")}</w:p>", "inside one: the new mark alone: " + entered);
+        entered = Typed(2, 0, new DocxParagraphReplaceText(4, 0, "x", Format: chosen), "a look chosen before a letter at the end", 2, "");
+        TestReport.Check(entered.StartsWith($"<w:p><w:pPr>{Bold}</w:pPr>{R("last")}{R("x", Bold)}</w:p>", StringComparison.Ordinal), "typed with a look chosen at the end: the mark has it too: " + entered);
+        entered = Typed(2, 0, new DocxParagraphReplaceText(2, 0, "x", Format: chosen), "a look chosen before a letter inside", 2, "");
+        TestReport.Check(!entered.Contains("<w:pPr>"), "typed inside: the mark is left: " + entered);
+        document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
         Enter(2, 3);
         TestReport.Check(document.BlockXml(3).Contains("<w:pStyle w:val=\"H\"/>"), "a next style that is not the default one");
         Enter(0, 2);
@@ -141,6 +168,9 @@ public static class DocxParagraphMarkTest
         Is(Put(P(R("abcd", "<w:rPr><w:rFonts w:ascii=\"A\" w:cs=\"B\"/></w:rPr>") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\" w:cs=\"B\"/></w:rPr>"))), P(R("abcd") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\"/></w:rPr>"), Styled), "each face of a font on its own");
         Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef")}</w:ins>", Styled), "tracked insertions counted and cleaned");
         Is(new DocxStylePut("N", (style, name) => name is "b" or "bCs" && style == "HB" ? "1" : "0").Apply(P(R("ab") + R("cd", Bold), "<w:pStyle w:val=\"HB\"/>")), P(R("ab") + R("cd"), "<w:pStyle w:val=\"N\"/>"), "bold said again in a bold style goes with it");
+        const string NotBold = "<w:rPr><w:b w:val=\"0\"/></w:rPr>";
+        Is(new DocxStylePut("H", Gives, name => name == "b").Apply(P(R("ab", NotBold))), P(R("ab", NotBold), Styled), "a bold turned off stays where the document's defaults are bold");
+        Is(Put(P(R("ab", NotBold))), P(R("ab"), Styled), "and goes where they are not");
     }
 
     /// <summary>An edit of whole paragraphs leaves the one its range only comes to the start of (a browser's triple click), and takes an empty last one when told the end is the document's.</summary>
@@ -254,6 +284,9 @@ public static class DocxParagraphMarkTest
             (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 12);
             document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
             document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 4, 4, grow, ToDocumentEnd: true));
+            string cell = document.BlockXml(2);
+            document.ApplyParagraphEdit(2, new DocxParagraphEnter(2, bold));
+            TestReport.Check(Regex.Matches(document.BlockXml(2), "<w:p[ >]").Count == Regex.Matches(cell, "<w:p[ >]").Count + 1, "Enter with a look chosen, in a cell: " + document.BlockXml(2));
             split = string.Concat(Enumerable.Range(0, 5).Select(document.BlockXml));
             TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"H\"/>") && !document.BlockXml(1).Contains("pStyle"), "Enter at the heading's end: " + document.BlockXml(1));
             document.FlushJournalToDisk();

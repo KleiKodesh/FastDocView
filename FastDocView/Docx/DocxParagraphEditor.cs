@@ -13,6 +13,12 @@ public abstract record DocxParagraphEdit;
 public sealed record DocxParagraphSplit(int RunIndex, int Offset) : DocxParagraphEdit;
 
 /// <summary>
+/// Enter with a look chosen at the caret and nothing typed with it yet (Word): the paragraph, a table's cell's too, is split at <paramref name="Offset"/>
+/// of the block's text; the new mark has the look, at the paragraph's end the next line's too, so what is typed there has it.
+/// </summary>
+public sealed record DocxParagraphEnter(int Offset, DocxRunFormat Format) : DocxParagraphEdit;
+
+/// <summary>
 /// Typing: <paramref name="Length"/> characters of the paragraph's text from <paramref name="Offset"/> replaced by
 /// <paramref name="Text"/>. The text is the paragraph's runs' texts one after another (see <see cref="DocxRunEditor.RunTexts"/>);
 /// new text joins the run before the place (it takes that run's formatting), at the paragraph's start the first run.
@@ -347,7 +353,8 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
-    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
+    /// <param name="goesOn">More of the text that ends at the place follows (a paste's next line): at the paragraph's end it has this text's look, not the mark's.</param>
+    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset, bool goesOn = false)
     {
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
@@ -409,9 +416,9 @@ public static class DocxParagraphEditor
         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
         // a half without a run gets an empty one: the first with the look of the run after the place, the second with its mark's (Word: at a
-        // paragraph's end what is typed next has the mark's look, whatever the text before it has)
+        // paragraph's end what is typed next has the mark's look, whatever the text before it has; a paste's lines all have the place's)
         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, DocxParagraphMark.LookOf(properties)) + secondContent;
+        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, goesOn && boundaryRun > 0 ? before : DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
@@ -461,7 +468,8 @@ public static class DocxParagraphEditor
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
-        (string head, string tail) = Split(current, firstRun, firstRunOffset);
+        bool GoesOn(int line) => line + 1 < lines.Count - 1 || lines[lines.Count - 1].Length > 0;      // text comes after this line, in it or in a later one
+        (string head, string tail) = Split(current, firstRun, firstRunOffset, GoesOn(0));
         result.Add(head);
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split).
@@ -470,14 +478,14 @@ public static class DocxParagraphEditor
         for (int i = 1; i < lines.Count - 1; i++)
         {
             string line = lines[i];
-            if (around is { } filled && IsPlainLine(line))
+            if (around is { } filled && IsPlainLine(line) && GoesOn(i))
             {
                 result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
                 continue;
             }
             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
             (int run, int runOffset) = RunAt(withLine, line.Length);
-            (string first, string second) = Split(withLine, run, runOffset);
+            (string first, string second) = Split(withLine, run, runOffset, GoesOn(i));
             result.Add(first);
             if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); around = Around(template); }
         }
@@ -497,7 +505,7 @@ public static class DocxParagraphEditor
         if (tail.Contains(LineMarker)) return null;
         string probe = ReplaceText(tail, 0, 0, LineMarker);
         (int run, int runOffset) = RunAt(probe, LineMarker.Length);
-        (string first, string second) = Split(probe, run, runOffset);
+        (string first, string second) = Split(probe, run, runOffset, goesOn: true);
         if (!string.Equals(second, tail, StringComparison.Ordinal)) return null;
         int at = first.IndexOf(LineMarker, StringComparison.Ordinal);
         return at >= 0 && first.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) < 0 ? first : null;

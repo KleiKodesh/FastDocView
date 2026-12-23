@@ -84,31 +84,11 @@
   "bold-over-tracked-word": [
     "2 lines, 967A0EFC0A726750, pages 2 / 2"
   ],
-  "caret-bold-empty-enter-type": [
-    "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><jc val=\"right\" /><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><pPr><jc val=\"right\" /></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>"
-  ],
-  "caret-bold-empty-enter-type-live": [
-    "2 lines, 4C259D5249F2B4A1, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><jc val=\"right\" /><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><pPr><jc val=\"right\" /></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>"
-  ],
   "caret-bold-empty-enter-type-live-word": [
     "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
   ],
   "caret-bold-empty-enter-type-word": [
     "2 lines, 4C259D5249F2B4A1, pages 1 / 1"
-  ],
-  "caret-bold-enter-type": [
-    "2 lines, B29A77BD944C9A96, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>"
-  ],
-  "caret-bold-enter-type-live": [
-    "2 lines, B29A77BD944C9A96, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><b /><bCs /></rPr><t>NEXT</t></r></p>"
   ],
   "caret-bold-enter-type-live-word": [
     "2 lines, B29A77BD944C9A96, pages 1 / 1"
@@ -183,16 +163,6 @@
   ],
   "edge-lone-mark-clear-word": [
     "4 lines, 3475B5B6662773B6, pages 1 / 1"
-  ],
-  "enter-red-end-type": [
-    "2 lines, 39481329B1F84517, pages 1 / 1",
-    "word/document.xml Word:   <p><r><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><color val=\"C00000\" /></rPr><t>NEXT</t></r></p>"
-  ],
-  "enter-red-end-type-live": [
-    "2 lines, 39481329B1F84517, pages 1 / 1",
-    "word/document.xml Word:   <p><r><t>NEXT</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><color val=\"C00000\" /></rPr><t>NEXT</t></r></p>"
   ],
   "enter-red-end-type-live-word": [
     "2 lines, 39481329B1F84517, pages 1 / 1"

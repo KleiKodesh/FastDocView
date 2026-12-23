@@ -60,6 +60,12 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - Ctrl+Shift+End inside the last paragraph takes its mark (`to-end-bold-part`).
 - Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
 - Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
+- At a paragraph's end the next line has the mark's look, whatever the text before it has (`enter-red-end-type`). Lines pasted there all have the
+  place's look, and their marks; the last one keeps the paragraph's mark (`paste-red-end`). LibreOffice has no mark's look apart: the text's goes on
+  (`ndtxt.cxx SwTextNode::SplitContentNode`, `CutImpl` leaves the attributes that end at the place, empty, in the second paragraph).
+- A look chosen at the caret: typed at a paragraph's end it is put on the mark too, so Enter goes on with it (`caret-bold-*`). Enter pressed first
+  (`chosen-enter-*`, `DocxParagraphEnter`): the new mark has it, at the end both marks and what is typed next; inside or at the start the text after the place is left.
+  LibreOffice carries a look chosen at the caret over too (an empty attribute, `CutImpl` with no length: `CopyAttr`).
 - Enter at the end of a paragraph whose style has a `w:next`: that style, no direct properties but the
   writing direction (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`); an empty heading too (`edge-enter-empty-heading`).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
@@ -76,7 +82,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   none (`style-count-tie`, `style-count-values`, `style-looks`). Of two values as long, the one that comes first in the text. The mark counts as one character, a field's code and marks, a tracked
   change's and a content control's text too; a link counts its field code, plain (`style-count-runs`; the code's length for an outside address is not counted: not measured).
 - What the new style gives itself goes as well (`threesizes`, `boldoff`), and what the old one gave: Word does not even read a direct value that says what the paragraph's
-  style says, so bold text in a bold style is plain in Normal (`style-bold-to-normal`; Word's own files hold no such value). A bold or the like turned off goes always (`style-bold-again`).
+  style says, so bold text in a bold style is plain in Normal (`style-bold-to-normal`; Word's own files hold no such value). A bold or the like turned off goes always (`style-bold-again`), but where the document's defaults are bold: there it stays, however much text has it (`style-defaults-*`; italic is taken to be the same, the other toggles are not compared).
 - A selection that ends at a paragraph's start does not take that paragraph (`select-end-*`; a browser's triple click gives one): so with every edit of whole paragraphs, in a
   cell too (`TakenTo`). An empty cell too, by a format of characters as well (`select-end-empty-cell-*`); a style made or updated takes no look from it (`select-end-create-style*`). LibreOffice does take it (`docfmt.cxx SwDoc::SetTextFormatColl`). The document's end is given as an end of int.MaxValue.
 - Kept: text with a character style whole, highlight, shading, a border, superscript, text width, text effects, language (`style-looks`, `style-count-kinds`).
@@ -112,8 +118,6 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 
 ## Open (the cases marked "open"; full runs 51201347420 and 51202452789)
 
-- `enter-red-end-type*`, `caret-bold-*`: Bold chosen at the caret at a paragraph's end and typed: Word puts it on the paragraph's mark too, so Enter goes on bold.
-  A coloured run ends the paragraph and its mark is plain: Word types plain on the next line. Ours takes the last run's look in both.
 - `bold-over-tracked`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a content control are not formatted;
   Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside

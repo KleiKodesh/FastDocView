@@ -21,4 +21,29 @@ public sealed partial class DocxWindowedDocument
         if (next is null || next == styleId || _styles.StyleTypeOf(next) != "paragraph") return;
         made[1] = DocxParagraphStyles.AsNewWithStyle(made[1], next == _styles.DefaultParagraphStyleId ? null : next);
     }
+
+    /// <summary>Enter with a look chosen at the caret, in a paragraph or a cell.</summary>
+    private DocxEditOutcome EnterLocked(DocxLiveBody live, int blockIndex, DocxParagraphEnter enter)
+    {
+        enter.Format.Validate();
+        string[] lines = ["", ""];
+        string current = CurrentBlockXmlLocked(blockIndex);
+        DocxParagraphFormatter.RunLooks looks = LooksLocked(enter.Format, IsTableLocked(blockIndex) ? current : null);
+        void Look(List<string> made)
+        {
+            made[0] = DocxParagraphFormatter.FormatRange(made[0], DocxParagraphEditor.Text(made[0]).Length, int.MaxValue, looks, out _);
+            if (DocxParagraphEditor.Text(made[1]).Length == 0) made[1] = DocxParagraphFormatter.FormatRange(made[1], 0, int.MaxValue, looks, out _);
+            PutNextStyleLocked(made, lines);
+        }
+        string edited;
+        if (IsTableLocked(blockIndex)) edited = DocxTableEditor.ReplaceRange(current, enter.Offset, enter.Offset, lines, (made, _) => Look(made));
+        else
+        {
+            List<string> halves = DocxParagraphEditor.ReplaceRange([current], enter.Offset, enter.Offset, lines);
+            Look(halves);
+            edited = string.Concat(halves);
+        }
+        SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
+        return new DocxEditOutcome(true);
+    }
 }

@@ -857,6 +857,7 @@ public sealed partial class DocxWindowedDocument
             case DocxTableEdit tableEdit: return EditTableLocked(live, blockIndex, tableEdit);
             case DocxSplitCell split: return SplitCellLocked(live, blockIndex, split);
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
+            case DocxParagraphEnter enter: return EnterLocked(live, blockIndex, enter);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
                 List<string> halves = [first, second];
@@ -950,7 +951,7 @@ public sealed partial class DocxWindowedDocument
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
                 var values = new Dictionary<(string?, string), string?>();
-                var put = new DocxStylePut(styleId, (of, name) => values.TryGetValue((of, name), out string? value) ? value : values[(of, name)] = DocxStylePut.ValueIn(_styles, of, name));
+                var put = new DocxStylePut(styleId, (of, name) => values.TryGetValue((of, name), out string? value) ? value : values[(of, name)] = DocxStylePut.ValueIn(_styles, of, name), name => DocxStylePut.IsOnByDefault(_styles, name));
                 return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => put.Apply(xml));
             }
             case DocxParagraphCreateStyle create:

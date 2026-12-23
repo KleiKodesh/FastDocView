@@ -95,7 +95,8 @@ public static class WordEditFidelity
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]));
                 break;
             case "enter":      // as the page sends it (useFastDocViewEditor.ts): "split", in a table a "replace"; the replace, which closing and pasting send, must do the same
-                if (entersByReplace || document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal))
+                if (op.TryGetProperty("format", out JsonElement chosen)) document.ApplyParagraphEdit(block, new DocxParagraphEnter(offset, RunFormat(chosen)));
+                else if (entersByReplace || document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal))
                     document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, block, offset, ["", ""]));
                 else
                 {

@@ -1878,8 +1878,7 @@
     "text": "NEXT",
     "down": 1
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "enter-red-end-type-live",
@@ -1896,8 +1895,7 @@
     "down": 1,
     "live": true
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "enter-marked-end-type-live",
@@ -2557,8 +2555,7 @@
     "text": "NEXT",
     "down": 1
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-middle-enter-type",
@@ -2607,8 +2604,7 @@
     "text": "NEXT",
     "down": 1
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-enter-type-live",
@@ -2634,8 +2630,7 @@
     "down": 1,
     "live": true
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-middle-enter-type-live",
@@ -2688,8 +2683,7 @@
     "down": 1,
     "live": true
    }
-  ],
-  "open": "typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "edge-enter-inserted-heading",
@@ -6890,6 +6884,75 @@
     "op": "clearAll",
     "at": "|nonesmall",
     "to": "nonesmall all of it but a word|"
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading-bold",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading-bold-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "paste-red-end-break",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red end|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-bold-mark-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "unlike its mark|",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
    }
   ]
  }

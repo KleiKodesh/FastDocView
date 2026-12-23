@@ -11,7 +11,7 @@ namespace FastDocView.Docx;
 /// go but the writing direction (which Word drops too; LibreOffice keeps it as an aspect of the language, sw/source/core/doc/docfmt.cxx
 /// lcl_RstAttr, tdf#151857), and of the text's direct look what covers most of the first paragraph, each property on its own.
 /// </summary>
-internal sealed class DocxStylePut(string? styleId, Func<string?, string, string?> styleValue)
+internal sealed class DocxStylePut(string? styleId, Func<string?, string, string?> styleValue, Func<string, bool>? isOnByDefault = null)
 {
     /// <summary>The run properties a style takes the place of. Word leaves the others: highlight, shading, border, superscript, text width, text effects, language, direction.</summary>
     private static readonly HashSet<string> Taken = new(StringComparer.Ordinal)
@@ -210,11 +210,18 @@ internal sealed class DocxStylePut(string? styleId, Func<string?, string, string
 
     /// <summary>
     /// What most of the first paragraph had; what the new style gives itself; what the old one gave (Word does not even read a value that says what the
-    /// paragraph's style says); a toggle turned off (style-bold-again).
+    /// paragraph's style says); a toggle turned off (style-bold-again), unless the document's defaults turn it on: then it stays, however much text has it (style-defaults-*).
     /// </summary>
     private bool IsGone((string name, string value) held) =>
+        !(held.value == "0" && isOnByDefault?.Invoke(held.name) == true) && IsReplaced(held);
+
+    private bool IsReplaced((string name, string value) held) =>
         _most!.TryGetValue(held.name, out string? most) && most == held.value || held.value == "0"
         || styleValue(styleId, held.name) == held.value || styleValue(_before, held.name) == held.value;
+
+    /// <summary>Whether the document's defaults make text bold or italic (the other toggles there: not compared with Word).</summary>
+    public static bool IsOnByDefault(DocxStyleCascade styles, string name) =>
+        name is "b" or "bCs" ? styles.DocumentDefaults.RunFormatting.IsBold : name is "i" or "iCs" && styles.DocumentDefaults.RunFormatting.IsItalic;
 
     /// <summary>What a style's chain and the document's defaults give a run, written as <see cref="Values"/> writes it; "0" for a toggle nothing sets.</summary>
     public static string? ValueIn(DocxStyleCascade styles, string? styleId, string name)
