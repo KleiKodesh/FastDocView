@@ -442,7 +442,6 @@ public static class DocxEditJournalTest
             document.DiscardJournal();
             TestReport.Check(!File.Exists(partial) && Kept() == 0, $"{kind}: a discard deletes a partial copy a crash left");
         }
-        KeptWhileTheDiskWaits(source, folder, policy, kind);
         using (DocxWindowedDocument document = Open(path, policy))
         {
             document.AttachJournal(journals);
@@ -754,6 +753,17 @@ public static class DocxEditJournalTest
     /// Each file step of keeping the original held up (a slow disk, a virus scanner), and meanwhile whatever else the document can be asked for: it is
     /// answered at once, and what is kept in the end is the original of the edits that are still unsaved, or nothing.
     /// </summary>
+    public static void RunKeepOriginal()
+    {
+        TestReport.Step("Keeping an edited file's original while the disk waits");
+        string source = DocxFormatEditTest.WritePackage("keep-original-v1.docx", "", string.Concat(Enumerable.Range(0, 300).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>")));
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save", "keep-original");
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(folder);
+        foreach (bool big in new[] { false, true })
+            KeptWhileTheDiskWaits(source, folder, new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, CacheDirectory = Path.Combine(folder, "index") }, big ? "big" : "small");
+    }
+
     private static void KeptWhileTheDiskWaits(string source, string folder, WordIndexPolicy policy, string kind)
     {
         string path = Path.Combine(folder, $"keep-waits-{kind}.docx"), journals = Path.Combine(folder, "journals-keep-waits-" + kind);
