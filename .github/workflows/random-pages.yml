@@ -10,8 +10,8 @@ on:
         description: 'Documents of each kind (empty = 100; nested 40, mixed 20: a page of a table in a table takes a pass over the whole table)'
         default: ''
       seed:
-        description: "First seed, or 'new' (random-known.json is of seed 7000 on)"
-        default: '7000'
+        description: "First seed, or 'new' (empty = 7000: random-known.json is of seed 7000 on)"
+        default: ''
       base:
         description: A commit to lay the failing documents out with too, to see which of them only fail here (empty = none)
         default: ''
@@ -32,10 +32,13 @@ jobs:
     name: ${{ matrix.kinds }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # kinds, count, first seed; "mixed +20" = the twenty after those of "mixed" (one job of forty is too slow)
+      PART: ${{ matrix.kinds == 'mixed +20' && 'mixed' || matrix.kinds }} ${{ inputs.count || startsWith(matrix.kinds, 'mixed') && '20' || matrix.kinds == 'nested' && '40' || '100' }} ${{ matrix.kinds == 'mixed +20' && !inputs.seed && '7020' || inputs.seed || '7000' }}
     strategy:
       fail-fast: false
       matrix:
-        kinds: ['written,tables,merged', headers, nested, mixed, 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences]
+        kinds: ['written,tables,merged', headers, nested, mixed, 'mixed +20', 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,7 +54,7 @@ jobs:
           RANDOM_PAGES_RESULTS: ${{ runner.temp }}/results.txt
           # (a base without paper changes)
           RANDOM_PAGES_NO_PAPER: ${{ env.BASE != '' && '1' || '' }}
-        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || matrix.kinds == 'mixed' && '20' || matrix.kinds == 'nested' && '40' || '100' }}" "${{ inputs.seed || '7000' }}"
+        run: node playwright/randomPagesCheck.mjs $PART
       - name: The failing ones with the base's layout
         if: ${{ !cancelled() && env.BASE != '' }}
         env:
@@ -64,7 +67,7 @@ jobs:
           cp paged-view/playwright/random* ../base/paged-view/playwright/
           ln -s "$PWD/paged-view/node_modules" ../base/paged-view/node_modules
           cd ../base/paged-view
-          node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || matrix.kinds == 'mixed' && '20' || matrix.kinds == 'nested' && '40' || '100' }}" "${{ inputs.seed || '7000' }}"
+          node playwright/randomPagesCheck.mjs $PART
       - name: Failing documents
         if: failure()
         uses: actions/upload-artifact@v4

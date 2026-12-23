@@ -1,7 +1,8 @@
 // Random documents and random edits in the Pages view (demo/randomPages.ts): every word whole on exactly one page, the one the layout put it
 // on, whatever the size of a pass, every footnote's too; after edits, undo, paper changes and jumps the pages of a fresh layout.
 // What is still being laid out at the time limit is counted on its own, TIME-OUT: not wrong, and not right either (exit code 2 when nothing is
-// wrong). A failure listed in random-known.json is counted as KNOWN; one that is right now, or wrong in another way, fails the check.
+// wrong). A failure listed in random-known.json is counted as KNOWN; one that is right now, or wrong in another way, fails the
+// check, and so does every other failure, also when the base has it too: the list holds what this tree is known to do wrong.
 //   node playwright/randomPagesCheck.mjs <kind,... | all | sequences | written> <count of each> [<first seed> | new] [<pages at once>]
 // RANDOM_PAGES_RESULTS: a file each document's result is written to. RANDOM_PAGES_BESIDE: such a file of another tree (random-pages.yml's base):
 // only its documents that are not right are laid out here, nothing is judged, and the two trees' results are printed side by side.
@@ -26,7 +27,10 @@ const WRITTEN = [
   // cells cut on one page, each at a line of its own; a table in a cell beside merged cells
   'p10 T{60/3 3/60 45/45}', 'p5 T{rs3*70/2 1 50 1/1}', 'p5 T{T{30 K20 30}/rs2*50 4 1/1}', 'p5 T{H1/1 rs2*T{H2 40/3 W20/1}/60 5}',
 ]
-/** Kind -> seed (or written document and mode) -> the first problem it is known to have. Empty when all is right. */
+/**
+ * Kind -> seed (or written document and mode) -> { problem: the first one it is known to have, cause }. Empty when all is right.
+ * The random edits without paper changes are other edits: "sequences without paper changes".
+ */
 const known = JSON.parse(fs.readFileSync(new URL('./random-known.json', import.meta.url), 'utf8'))
 const [kindsText = 'all', countText = '100', seedText = '1', workersText = '4'] = process.argv.slice(2)
 const isFile = kindsText.endsWith('.json'), folder = process.env.RANDOM_PAGES_FOLDER
@@ -76,6 +80,7 @@ async function smaller(slot, kind, seed, document, until) {
   }
   return blocks
 }
+const knownOf = (kind, name) => known[kind === 'sequences' && !hasPaperChanges ? 'sequences without paper changes' : kind]?.[name]
 let failures = 0, late = 0
 if (isFile) {
   const { problems, starts } = await run({ page: null }, 'checkDocument', 'tables', 1, JSON.parse(fs.readFileSync(kindsText, 'utf8')))
@@ -91,7 +96,7 @@ for (const kind of kinds) {
       const place = next++, seed = isWritten ? 0 : first + place, mode = place % 2 ? 11 : 15, name = isWritten ? `${WRITTEN[place >> 1]} mode ${mode}` : `${seed}`
       if (beside && !(beside[kind]?.[name]?.state !== 'right')) continue
       const result = await run(slot, ...isWritten ? ['checkWritten', WRITTEN[place >> 1], mode] : isSequence ? ['checkSequence', seed * 7919 + 13, hasPaperChanges] : ['checkDocument', kind, seed * 7919 + 13])
-      const { problems } = result, expected = isSequence && !hasPaperChanges ? undefined : known[kind]?.[name]
+      const { problems } = result, expected = knownOf(kind, name)?.problem
       pages += result.pages;
       (results[kind] ??= {})[name] = { state: problems.length > 0 ? 'wrong' : result.timedOut.length > 0 ? 'timed out' : 'right', first: problems[0] ?? result.timedOut[0] ?? '' }
       if (beside) continue
@@ -113,7 +118,7 @@ for (const kind of kinds) {
   console.log(`${wrong > 0 ? 'FAIL' : timedOut > 0 ? 'TIME-OUT' : asKnown > 0 ? 'ONLY KNOWN FAILURES' : 'PASS'} ${kind}${isWritten ? '' : `, seeds ${first} to ${first + count - 1}`}: ${total - wrong - asKnown - timedOut} right, ${wrong} wrong, ${asKnown} known wrong, ${timedOut} timed out, of ${total} (${pages} pages, ${Math.round((Date.now() - began) / 1000)} s)`)
 }
 if (resultsFile) fs.writeFileSync(resultsFile, JSON.stringify(results))
-if (beside) { compare(beside, results); failures = late = 0 }
+if (beside) { compare(beside, results, (kind, name) => knownOf(kind, name) !== undefined); failures = late = 0 }
 await browser.close()
 await vite.close()
 process.exit(failures > 0 ? 1 : late > 0 ? 2 : 0)
