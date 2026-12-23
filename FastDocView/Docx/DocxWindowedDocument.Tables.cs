@@ -119,14 +119,14 @@ public sealed partial class DocxWindowedDocument
         if (insert.Rows < 1 || insert.Rows > DocxInsertTable.MaxRows || insert.Columns < 1 || insert.Columns > DocxInsertTable.MaxColumns)
             throw new ArgumentException($"A table of {insert.Rows} x {insert.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
         string current = CurrentBlockXmlLocked(blockIndex);
-        (string? styleId, XElement? added) = ResolveGridStyleLocked();
-        if (added is not null) _styles.AddStyle(added);        // known while the table is drawn and indexed
+        (string? styleId, XElement[] added) = ResolveGridStyleLocked();
+        foreach (XElement style in added) _styles.AddStyle(style);        // known while the table is drawn and indexed
         try
         {
             string NewTable(int width, string paragraphXml)
             {
                 (string properties, bool isRightToLeft) = CellParagraphOf(paragraphXml);
-                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, width > 0 ? width : TextWidthTwipsLocked(blockIndex), styleId, isRightToLeft, properties);
+                return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, TableWidthTwips(width > 0 ? width : TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
             }
             int caretBlock = blockIndex, caretOffset = 0;
             if (IsTableLocked(blockIndex))
@@ -141,17 +141,23 @@ public sealed partial class DocxWindowedDocument
                 SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current), followsTable, out _));
                 if (insert.Offset > 0 || followsTable) caretBlock++;
             }
-            if (added is not null) _addedStyles.Add(added);
+            _addedStyles.AddRange(added);
             return new DocxEditOutcome(true) { CaretBlock = caretBlock, CaretOffset = caretOffset };
         }
         catch
         {
-            if (added is not null) _styles.RemoveStyle(styleId!);
+            foreach (XElement style in added) _styles.RemoveStyle((string)style.Attribute(DocxStyleCascade.W + "styleId")!);
             throw;
         }
     }
 
     private int TextWidthTwipsLocked(int blockIndex) => (int)Math.Round(WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex) * 20);
+
+    /// <summary>
+    /// The columns' widths together, of a table as wide as the text (`table-new*`): in a document of Word 2013's layout and later half a point
+    /// less, in an older one the cells' margins wider: their text is as wide as the page's.
+    /// </summary>
+    private int TableWidthTwips(int textWidth) => _styles.Compatibility.CompatibilityMode >= 15 ? textWidth - 10 : textWidth + 2 * DocxTableEditor.CellMarginTwips;
 
     /// <summary>Whether a table stands right before the block (only markup without content between).</summary>
     private bool FollowsTableLocked(int blockIndex)
@@ -183,14 +189,21 @@ public sealed partial class DocxWindowedDocument
         return (properties.Length == 0 ? "" : $"<w:pPr>{properties}</w:pPr>", isRightToLeft);
     }
 
-    /// <summary>The document's "Table Grid" style by its Word name, or the one to add; no id when there is no styles part to add it to.</summary>
-    private (string? StyleId, XElement? Added) ResolveGridStyleLocked()
+    /// <summary>The document's "Table Grid" style by its Word name, or the one to add (with its "Normal Table" when there is none); no id when there is no styles part to add it to.</summary>
+    private (string? StyleId, XElement[] Added) ResolveGridStyleLocked()
     {
-        if (_styles.StyleIdByName(DocxTableEditor.GridStyleName, "table") is { } found) return (found, null);
-        if (_parts.PartNames.Styles is not { } stylesPart || !_parts.HasPart(stylesPart)) return (null, null);
-        string id = "TableGrid";
-        for (int number = 1; _styles.StyleTypeOf(id) is not null; number++) id = "TableGrid" + number;      // the id is another style's: a free one
-        return (id, XElement.Parse(DocxTableEditor.GridStyle(id, _styles.StyleIdByName("Normal Table", "table"))));
+        if (_styles.StyleIdByName(DocxTableEditor.GridStyleName, "table") is { } found) return (found, []);
+        if (_parts.PartNames.Styles is not { } stylesPart || !_parts.HasPart(stylesPart)) return (null, []);
+        string Free(string name)      // the id is another style's: a free one
+        {
+            string id = name;
+            for (int number = 1; _styles.StyleTypeOf(id) is not null; number++) id = name + number;
+            return id;
+        }
+        string grid = Free("TableGrid");
+        if (_styles.StyleIdByName(DocxTableEditor.NormalTableStyleName, "table") is { } normal) return (grid, [XElement.Parse(DocxTableEditor.GridStyle(grid, normal))]);
+        normal = Free("TableNormal");
+        return (grid, [XElement.Parse(DocxTableEditor.NormalTableStyle(normal)), XElement.Parse(DocxTableEditor.GridStyle(grid, normal))]);
     }
 
     private DocxEditOutcome EditTableLocked(DocxLiveBody live, int blockIndex, DocxTableEdit edit)

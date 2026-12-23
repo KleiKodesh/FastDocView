@@ -114,6 +114,7 @@ function Invoke-Op($word, $doc, $op) {
     'deleteNote' { $doc.Range($from, $from + 1).Delete() | Out-Null }
     'sort' { $s.Sort($false, 1, 0, 0) }
     'table' { $null = $doc.Tables.Add($s.Range, $op.rows, $op.columns, 1, 0) }                   # wdWord9TableBehavior, wdAutoFitFixed
+    'splitCell' { $s.Cells.Split($op.rows, $op.columns, $false) }
     'tableEdit' {
       switch ($op.command) {
         'InsertRowsBelow' { $s.InsertRowsBelow() } 'InsertRowsAbove' { $s.InsertRowsAbove() }

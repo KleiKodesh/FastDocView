@@ -45,7 +45,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
 | Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | as Word but `note-new-styled` |
 | Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
-| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | rows, delete, merge as Word; open: below; `SplitCell` no case |
+| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | as Word: see Tables |
 | Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
 
 ## Paragraph marks (measured in Word 16, the cases named)
@@ -109,6 +109,15 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   document's defaults (`grow-looks-heading`: 16 pt to 18; `cell-grow-styles`). A table style's part for a first row or column is not counted.
   LibreOffice too starts from the shown size, but adds 2 pt and gives one size to every script (`sw/source/uibase/shells/txtattr.cxx`, FN_GROW_FONT_SIZE).
 
+## Tables
+
+- A new table's columns together: the text's width less half a point in a document of Word 2013's layout (compatibility mode 15), wider by the cells'
+  margins in an older one (`table-new`, `table-new-minimal`). Its Table Grid is based on Normal Table, added too when the document has none.
+- A new column takes no room from the others: the table grows and its width is set in twips (`table-column-*`). LibreOffice keeps the table's
+  width (`swnewtable.cxx SwTable::NewInsertCol`); ours only where that width is a share of the page (`table-column-of-share`).
+- A row below in a merged cell is in the merge, right under the cell's first row (`table-merged-row-below`). LibreOffice puts it under the
+  cell's last row (`swnewtable.cxx lcl_LineIndex`).
+
 ## Where ours differs, and why
 
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
@@ -132,6 +141,4 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
-- `table-new-minimal` (indent, width, no `w:basedOn` in the new Table Grid), `table-new` (cell widths up to 4 twips), `table-column-*` (Word
-  keeps the columns' widths, the table grows), `table-merged-row-below` (Word puts the row in the merged cell, ours below it).
 - Not covered: change tracking switched on, Strict documents, and the gaps in the table above.

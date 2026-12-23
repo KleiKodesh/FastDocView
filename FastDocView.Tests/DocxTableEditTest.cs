@@ -82,7 +82,7 @@ public static class DocxTableEditTest
             int[] grid = table.Element(W + "tblGrid")!.Elements().Select(c => (int)c.Attribute(W + "w")!).ToArray();
             TestReport.Check(table.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblPr", "tblGrid", "tr", "tr"])
                              && table.Element(W + "tblPr")!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblStyle", "bidiVisual", "tblW", "tblLook"])
-                             && grid.Length == 3 && grid.Sum() == 9360, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width: " + string.Join("+", grid));
+                             && grid.Length == 3 && grid.Sum() == 9360 + 2 * 108, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width and, before Word 2013's layout, the cells' margins: " + string.Join("+", grid));
             string html = document.RenderBlocks(1, 1)[0].Html;
             TestReport.Check(html.Contains("dir=\"rtl\"") && Regex.Matches(html, "<td").Count == 6 && html.Contains("border"), "drawn at once: six cells with lines, right-to-left: " + html.Substring(0, Math.Min(300, html.Length)));
             CheckIndex(document, "insert table");
@@ -142,6 +142,12 @@ public static class DocxTableEditTest
             using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
             using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
                 TestReport.Check(Regex.Matches(reader.ReadToEnd(), "w:val=\"Table Grid\"").Count == 1, "one Table Grid style written");
+            using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
+            {
+                string styles = reader.ReadToEnd();
+                TestReport.Check(Regex.Matches(styles, "w:val=\"Normal Table\"").Count == 1 && Regex.IsMatch(styles, "<w:basedOn w:val=\"TableNormal\" ?/>"), "with the Normal Table it is based on, which the document lacked");
+            }
             saved.ApplyParagraphEdit(3, new DocxInsertTable(0, 1, 1));
             TestReport.Check(!Body(saved).Contains("TableGrid1"), "a second table uses the style the file has");
         }
@@ -330,9 +336,9 @@ public static class DocxTableEditTest
             Check(DocxTableCommand.InsertRowsAbove, 8, 8, "a|b|c/||/d|e|f/g|h|i", 6, true, "a row above the caret's");
             Check(DocxTableCommand.InsertRowsBelow, 8, 8, "a|b|c/d|e|f/||/g|h|i", 12, true, "a row below");
             Check(DocxTableCommand.InsertRowsBelow, 2, 8, "a|b|c/d|e|f/||/||/g|h|i", 12, true, "two rows selected: two rows below");
-            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, true, "a column before the caret's");
-            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, true, "a column after the last");
-            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
+            Check(DocxTableCommand.InsertColumnsBefore, 8, 8, "a||b|c/d||e|f/g||h|i", 9, false, "a column before the caret's");
+            Check(DocxTableCommand.InsertColumnsAfter, 10, 10, "a|b|c|/d|e|f|/g|h|i|", 13, false, "a column after the last");
+            Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, false, "two columns selected: two before");
             Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
             Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
             Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");

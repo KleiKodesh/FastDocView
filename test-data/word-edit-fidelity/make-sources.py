@@ -10,6 +10,7 @@ edges-v1.docx     : tracked marks and properties, content the edit offsets do no
 bold-v1.docx      : a bold style, on and off text that is bold or not.
 ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
 based-v1.docx     : styles bold, italic and in capitals, one through the style it is based on; defaults-v1.docx: the same with bold as the document's default.
+tables-v1.docx    : paragraphs of several looks a table is put in, a table of uneven columns, one as a share of the page; tables14-v1.docx: the same in Word 2010's layout.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
@@ -304,6 +305,22 @@ def based_body():      # a paragraph per look a style gives through another one,
     return ''.join(rows) + p(r('last of based')) + f'<w:sectPr>{PAGE}</w:sectPr>'
 
 
+def tables_body():
+    q = chr(34)
+    uneven = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tblGrid>')]
+    share = lambda text: f'<w:tc><w:tcPr><w:tcW w:w="1667" w:type="pct"/></w:tcPr>{p(r(text))}</w:tc>'
+    return ''.join([
+        p(r('headed words here'), f'<w:pStyle w:val={q}Heading1{q}/>'), p(r('centred words here'), '<w:jc w:val="center"/>'),
+        p(r('indented words here'), '<w:spacing w:before="120" w:after="200"/><w:ind w:left="720" w:firstLine="200"/>'),
+        p(r('turned words here'), '<w:bidi/>'), p(r('heavy words here', '<w:b/><w:bCs/>'), '<w:rPr><w:b/><w:bCs/></w:rPr>'),
+        uneven + '<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+        f'<w:tr>{cell("uneven one", 2000)}{cell("uneven two", 3000)}{cell("uneven three", 4000)}</w:tr>'
+        f'<w:tr>{cell("spanned cell", 5000, "<w:gridSpan w:val=" + q + "2" + q + "/>")}{cell("uneven last", 4000)}</w:tr></w:tbl>',
+        p(r('between the tables')),
+        uneven.replace('<w:tblW w:w="0" w:type="auto"/>', '<w:tblW w:w="5000" w:type="pct"/>') + '<w:tblGrid><w:gridCol w:w="3116"/><w:gridCol w:w="3117"/><w:gridCol w:w="3117"/></w:tblGrid>'
+        f'<w:tr>{share("share one")}{share("share two")}{share("share three")}</w:tr></w:tbl>',
+        p(r('last of tables')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -420,6 +437,14 @@ for number, name in enumerate(('based-v1.docx', 'defaults-v1.docx')):
     package(name, f'<w:document {NS}><w:body>{based_body()}</w:body></w:document>', {
         'word/styles.xml': (styles, CT + 'styles+xml', 'styles', 'rId1'),
         'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    })
+for number, name in enumerate(('tables-v1.docx', 'tables14-v1.docx')):
+    _para[0] = 0x75000000 + number * 0x1000000
+    settings = SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', '')
+    if number: settings = re.sub(r'(w:name="compatibilityMode"[^>]*w:val=")15', r'\g<1>14', settings)
+    package(name, f'<w:document {NS}><w:body>{tables_body()}</w:body></w:document>', {
+        'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (settings, CT + 'settings+xml', 'settings', 'rId5'),
     })
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {

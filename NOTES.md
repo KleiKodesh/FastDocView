@@ -6021,13 +6021,14 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   side are one table to Word).
 - Tab: LibreOffice GoNextCell, a row appended from the last cell (edtwin.cxx:2798-2806, trvltbl.cxx:39-98), not over a selection of
   several cells; Shift+Tab GoPrevCell (trvltbl.cxx:101).
-- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns keep
-  the table's width, every column giving in proportion (NewInsertCol, 655); a cell over the place of a new column grows, a new cell is
-  like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
+- Rows and columns (`DocxTableEditor.Structure.cs`; LibreOffice core f269e6c1, sw/source/core/table/swnewtable.cxx): new columns leave
+  the others' widths and the table grows, as measured in Word (docs/EDIT-FIDELITY.md "Tables"; NewInsertCol, 655, keeps the table's width, as ours
+  does where it is a share of the page); a cell over the place of a new column grows, a new cell is
+  like the one beside it, its merge down too; a new row under a merged cell is in the merge, as in Word (lcl_LineIndex, 1391: under that cell's last row); a
   selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
   row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
   as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
-  rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
+  rows, cell properties, the grid and `w:tblW` are written. A width of `auto` (but a table's that gets a column: twips then, as Word), `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes

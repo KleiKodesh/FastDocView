@@ -72,7 +72,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
     /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited.
-    /// 6: a paragraph's end goes on with its mark's look, Clear All as Word's, Enter with a look chosen at the caret.
+    /// 6: a paragraph's end goes on with its mark's look, Clear All as Word's, Enter with a look chosen at the caret, a new table's widths, a new column's and a new row's place in a merge.
     /// </summary>
     private const ushort FormatVersion = 6;
     private const string FileExtension = ".journal";

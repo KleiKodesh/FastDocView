@@ -213,17 +213,24 @@ internal static partial class DocxTableEditor
     public const string GridStyleName = "Table Grid";
 
     /// <summary>
-    /// Word's built-in "Table Grid" (as Word 16 writes it: NOTES.md "Editing tables"): single lines, no space after a paragraph, single line spacing. Based on the
-    /// document's "Normal Table" when it has one; else it carries that style's cell margins itself.
+    /// Word's built-in "Table Grid" (as Word 16 writes it: NOTES.md "Editing tables"): single lines, no space after a paragraph, single line spacing. Based on
+    /// "Normal Table" (<see cref="NormalTableStyle"/> when the document has none).
     /// </summary>
-    public static string GridStyle(string styleId, string? normalTableId)
+    public static string GridStyle(string styleId, string normalTableId)
     {
         const string p = "w:";
         return $"<w:style xmlns:w=\"{DocxHtml.DocxStyleCascade.W.NamespaceName}\" w:type=\"table\" w:styleId=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"><w:name w:val=\"{GridStyleName}\"/>"
-               + (normalTableId is null ? "" : $"<w:basedOn w:val=\"{DocxEditXmlText.EscapeAttribute(normalTableId)}\"/>")
+               + $"<w:basedOn w:val=\"{DocxEditXmlText.EscapeAttribute(normalTableId)}\"/>"
                + "<w:uiPriority w:val=\"39\"/><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr><w:tblPr>"
-               + GridBorders(p) + (normalTableId is null ? CellMargins(p) : "") + "</w:tblPr></w:style>";
+               + GridBorders(p) + "</w:tblPr></w:style>";
     }
+
+    public const string NormalTableStyleName = "Normal Table";
+
+    /// <summary>Word's built-in "Normal Table", every table's default (as Word 16 writes it into a document without one: `table-new-minimal`).</summary>
+    public static string NormalTableStyle(string styleId) =>
+        $"<w:style xmlns:w=\"{DocxHtml.DocxStyleCascade.W.NamespaceName}\" w:type=\"table\" w:default=\"1\" w:styleId=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"><w:name w:val=\"{NormalTableStyleName}\"/>"
+        + "<w:uiPriority w:val=\"99\"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/>" + CellMargins("w:") + "</w:tblPr></w:style>";
 
     /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML and where its first cell's text starts.</summary>
     /// <param name="newTable">The table's XML for the width its cell leaves (twips; 0 when the cell's width is not known) and the paragraph it goes into.</param>

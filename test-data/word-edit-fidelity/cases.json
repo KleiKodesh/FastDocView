@@ -1017,8 +1017,7 @@
     "rows": 2,
     "columns": 3
    }
-  ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-new-minimal",
@@ -1030,8 +1029,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-row-below",
@@ -1064,8 +1062,7 @@
     "at": "grid| three",
     "command": "InsertColumnsAfter"
    }
-  ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-column-before",
@@ -1076,8 +1073,7 @@
     "at": "grid| three",
     "command": "InsertColumnsBefore"
    }
-  ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-row-delete",
@@ -1133,8 +1129,7 @@
     "at": "cell| three",
     "command": "InsertRowsBelow"
    }
-  ],
-  "open": "a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "undo-all",
@@ -6953,6 +6948,219 @@
      "two",
      "three"
     ]
+   }
+  ]
+ },
+ {
+  "name": "table-in-heading",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|headed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-centre",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|centred words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-indent",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|indented words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-rtl",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|turned words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-bold",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|heavy words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-at-end-bold",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "heavy words here|",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-cell",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|uneven three",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-columns-two-before",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "uneven two|",
+    "command": "InsertColumnsBefore"
+   }
+  ]
+ },
+ {
+  "name": "table-in-cell-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|uneven three",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-columns-two-before-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "uneven two|",
+    "command": "InsertColumnsBefore"
+   }
+  ]
+ },
+ {
+  "name": "table-in-text-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|between the tables",
+    "rows": 2,
+    "columns": 3
+   }
+  ]
+ },
+ {
+  "name": "table-column-in-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| one",
+    "command": "InsertColumnsAfter"
+   }
+  ]
+ },
+ {
+  "name": "table-column-of-share",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| two",
+    "command": "InsertColumnsAfter"
+   }
+  ]
+ },
+ {
+  "name": "table-columns-of-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| one",
+    "command": "DeleteColumns"
+   }
+  ]
+ },
+ {
+  "name": "table-rows-two-below",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "spanned cell|",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "table-split-columns",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| three",
+    "rows": 1,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-split-rows",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| three",
+    "rows": 2,
+    "columns": 1
+   }
+  ]
+ },
+ {
+  "name": "table-split-three",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| two",
+    "rows": 1,
+    "columns": 3
    }
   ]
  }
