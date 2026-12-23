@@ -5995,6 +5995,11 @@ A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in b
 Joined paragraphs keep the last one's w:ins / w:del / move mark (`DocxParagraphMark.WithRevisionsOf`), the first one's own is of the mark that went; a new
 row, column or split cell repeats a paragraph's look, never its revisions (`WithoutRevisions`): nobody made that change.
 
+An enforced w:documentProtection (`DocxWindowedDocument.EditProtection`): what it allows is the file's own meaning, so Word decides, not LibreOffice. None of
+its four values allows a change that is not marked, so an editor shows all four read only. LibreOffice's import is looser: readOnly opens read only, forms locks the form
+sections, trackedChanges keeps the recording on, comments does nothing (writerfilter/dmapper/DocumentProtection.cxx, SettingsTable.cxx:558-569, 701-709).
+w:writeProtection (Word's "read-only recommended") is not read yet.
+
 | | Word (measured) | LibreOffice | Ours |
 |---|---|---|---|
 | Enter at a heading's end | the style's w:next, direct properties gone | next style; direct ones kept but page break, page style, keep with next, no split, an outline paragraph's numbering (ndtxt.cxx MakeNewTextNode, called with bNext false) | Word's; the writing direction stays |
