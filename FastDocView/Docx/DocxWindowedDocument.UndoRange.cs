@@ -40,7 +40,7 @@ public sealed partial class DocxWindowedDocument
             : new DocxBlocksChange(first, oldLast, newLast)
             {
                 RenumbersFrom = renumbers || !string.Equals(fieldsBefore, OpenFieldsAfter(newLast), StringComparison.Ordinal) ? newLast + 1 : null,
-                ChangedBlocks = newLast == oldLast ? _undoRedoChangedBlocks : null,
+                ChangedBlocks = newLast == oldLast && !reachesBefore && !reachesAfter ? _undoRedoChangedBlocks : null,
             };
         return result;
 

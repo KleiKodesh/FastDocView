@@ -6320,7 +6320,16 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
+  Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
 - A style the step itself made, or a rename: no other block; the step's own range.
+- The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
+  differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
+  LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
+  alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
+Known gaps, the same after an ordinary edit:
+- An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
+- REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
+  drawn again. LibreOffice does: works all reference fields out again when idle (`SwDocUpdateField`, not read here); Word on F9 or printing.
 Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
 - Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
   the told blocks again) and its page layout; VS Code's event finds the lines in the same process.

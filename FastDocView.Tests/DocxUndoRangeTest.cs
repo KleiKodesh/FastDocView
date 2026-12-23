@@ -44,7 +44,7 @@ public static class DocxUndoRangeTest
             Told("Enter", Plain, new DocxParagraphSplit(0, 2), new(Plain, Plain + 1, Plain), new(Plain, Plain, Plain + 1));
             Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { RenumbersFrom = Item + 1 }, new(Item, Item, Item + 1) { RenumbersFrom = Item + 2 });
             Told("a join", Plain, new DocxParagraphJoinNext(), new(Plain, Plain, Plain + 1), new(Plain, Plain + 1, Plain));
-            Told("lines pasted over paragraphs", 20, new DocxParagraphReplaceRange(1, 22, 1, ["a", "b", "c", "d", "e"]), new(20, 24, 22), new(20, 22, 24));
+            Told("lines pasted over paragraphs", 20, new DocxParagraphReplaceRange(1, 22, 1, ["a", "b", "c", "d", "e"]), new(20, 25, 23), new(20, 23, 25));      // the last one takes the first one's style, so the one after it too
             Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
             Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { RenumbersFrom = 23 }, new(19, 22, 22) { RenumbersFrom = 23 });
             Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, renumbers: true), One(Plain, renumbers: true));
@@ -159,6 +159,8 @@ public static class DocxUndoRangeTest
         }
         finally { document.Dispose(); }
         Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
+        // told whole only where a style others are in or a section's note settings were undone too
+        TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other")), $"no other step is told whole for a few blocks (seed {seed})");
         TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block outside the told ranges draws as before (seed {seed}) {wrong}");
     }
 
