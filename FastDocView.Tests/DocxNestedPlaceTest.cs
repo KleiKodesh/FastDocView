@@ -58,6 +58,7 @@ internal static class DocxNestedPlaceTest
         RunLinkEdges();
         RunRandomRanges();
         RunTableEnd();
+        RunLinkRuns();
         RunDocument();
     }
 
@@ -221,6 +222,22 @@ internal static class DocxNestedPlaceTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 1, end, [""]));
             string all = string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
             TestReport.Check(all.Contains("<w:tbl>") != goes && all.Contains("PAGEREF") != goes, $"a range to a table's end {what}: the table {(goes ? "goes" : "and the link stay")}");
+        }
+    }
+
+    /// <summary>A link is an &lt;a&gt; for each of its runs, those after the first marked: also a HYPERLINK field's, and a run split at a justified paragraph's last manual break.</summary>
+    private static void RunLinkRuns()
+    {
+        string field = "<w:fldSimple w:instr=\" HYPERLINK \\l x \">" + T("one ") + T("two") + "</w:fldSimple>";
+        string broken = "<w:pPr><w:jc w:val=\"both\"/></w:pPr><w:hyperlink w:anchor=\"x\"><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:hyperlink>";
+        string path = DocxFormatEditTest.WritePackage("link-runs-source-v1.docx", LinkStyle, "<w:p>" + T("ab") + field + field + "</w:p><w:p>" + broken + Link("other") + "</w:p>");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        static string Links(string html) => string.Concat(Regex.Matches(html, "<a [^>]*>").Cast<Match>().Select(a => a.Value.Contains("data-link-goes-on") ? "+" : "a"));
+        foreach ((int block, string expected, string what) in new[] { (0, "a+a+", "two HYPERLINK fields of two runs each"), (1, "a+a", "a link over a justified paragraph's last manual break, and another") })
+        {
+            string html = document.RenderBlocks(block, 1)[0].Html;
+            Same(Links(html), expected, what + " " + html);
         }
     }
 

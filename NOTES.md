@@ -6207,7 +6207,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     A drawn place inside such a link is no place of the text: refused, told. LibreOffice and Word type there; ours has no such field in the body yet. Text composed with an input method goes to the caret's side as typed text does.
   - At the edge of a link whose text counts (`[text PAGE]`), the place past the simple field is the link's edge, so outside it (`DocxNestedPlaces.Marked`; the same LibreOffice rule, SwTextAttrNesting). Between the text and the field: in the link.
   - A range from before a table to its last cell's end takes the table when its end is past what stands there (`DocxNestedPlaces.IsEndOfTable`); an end before such a link leaves the table and the link.
-  - The renderer draws a `w:hyperlink` as an `<a>` in each of its runs. Those after the first have `data-link-goes-on`, so the page knows one link from two side by side; without it a link with its page number was counted as two,
+  - The renderer draws a link (`w:hyperlink`, or a HYPERLINK field) as an `<a>` in each of its runs, and one more after a justified paragraph's last manual break. Those after the first have `data-link-goes-on`, so the page knows one link from two side by side; without it a link with its page number was counted as two,
     and Backspace after it took neither.
   - VS Code's text a line shows but does not hold (injected text) has one model place for both sides, told apart only in the view (`modelLineProjectionData.ts` translateToInputOffset,
     translateToOutputPosition with PositionAffinity), so what is typed there has no side; here the file has two places.

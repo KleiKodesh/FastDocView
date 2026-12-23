@@ -179,10 +179,16 @@ public sealed class WordFieldStack
     /// <summary>The innermost link whose result shows here (HYPERLINK, REF \h ...).</summary>
     public string? ActiveLink
     {
+        get => ActiveLinkField?.LinkTag;
+        set { if (ActiveLinkField is { } field) field.LinkTag = value; }
+    }
+
+    private Field? ActiveLinkField
+    {
         get
         {
             for (int i = _fields.Count - 1; i >= 0; i--)
-                if (_fields[i].IsSeparated && !_fields[i].IsInsideInstruction && _fields[i].LinkTag is { } tag) return tag;
+                if (_fields[i].IsSeparated && !_fields[i].IsInsideInstruction && _fields[i].LinkTag is not null) return _fields[i];
             return null;
         }
     }

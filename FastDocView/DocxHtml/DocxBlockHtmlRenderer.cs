@@ -41,8 +41,9 @@ public sealed class DocxBlockHtmlRenderer
     private readonly IReadOnlyDictionary<string, string>? _footnoteHyperlinkTargets;   // footnotes.xml.rels (a note's r:ids point there)
     private readonly IReadOnlyDictionary<string, string>? _endnoteHyperlinkTargets;    // endnotes.xml.rels
     private IReadOnlyDictionary<string, string>? _currentHyperlinkTargets;      // the relationships of the part being rendered
-    /// <summary>The end of the &lt;a&gt; tag of a w:hyperlink's second run and on.</summary>
+    /// <summary>The end of the &lt;a&gt; tag of a link's second run and on.</summary>
     private const string LinkGoesOn = " data-link-goes-on=\"\">";
+    private static string GoingOn(string linkTag) => linkTag.EndsWith(LinkGoesOn, StringComparison.Ordinal) ? linkTag : linkTag.Substring(0, linkTag.Length - 1) + LinkGoesOn;
     private string? _activeLinkOpenTag;                                         // inside a w:hyperlink or a HYPERLINK field result: its <a> tag
     private Fields.WordFieldStack _fields;                                      // complex fields open here (w:fldChar begin … end, w:fldSimple)
 
@@ -494,7 +495,8 @@ public sealed class DocxBlockHtmlRenderer
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
         // the editor has to know which of them are one link: a place between two links is outside both, between two runs of one inside it
-        if (_activeLinkOpenTag is not null && !_activeLinkOpenTag.EndsWith(LinkGoesOn, StringComparison.Ordinal)) _activeLinkOpenTag = _activeLinkOpenTag.Substring(0, _activeLinkOpenTag.Length - 1) + LinkGoesOn;
+        if (_activeLinkOpenTag is not null) _activeLinkOpenTag = GoingOn(_activeLinkOpenTag);
+        else if (linkTag is not null) _fields.ActiveLink = GoingOn(linkTag);
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
@@ -925,7 +927,7 @@ public sealed class DocxBlockHtmlRenderer
                     for (int i = _openInline.Count - 1; i >= 0; i--) html.Append(_openInline[i].close);
                     // the rest is an ordinary last line; its own block keeps it from taking the paragraph's first-line indent again
                     html.Append("</span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">");
-                    foreach ((string openTag, _) in _openInline) html.Append(openTag);
+                    foreach ((string openTag, string close) in _openInline) html.Append(close == "</a>" ? GoingOn(openTag) : openTag);
                     _justifiedBreak = JustifiedBreakReached;               // reached: the paragraph's closing </span> ends after-justified-lines
                     break;
                 case "br":
