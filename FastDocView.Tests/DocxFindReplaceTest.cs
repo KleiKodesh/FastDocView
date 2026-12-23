@@ -108,6 +108,15 @@ public static class DocxFindReplaceTest
         TestReport.Check(whole.Length == 10_000 && steps > 1 && places.SequenceEqual(whole), $"a find that gives way after each batch finds the same places ({steps} steps)");
     }
 
+    private static int _copies;
+
+    /// <summary>The next document put in a copy's place, with a time of its own: an index is known by its file's length and time, and two test documents may share both.</summary>
+    private static void CopyWithOwnTime(string file, string copy)
+    {
+        File.Copy(file, copy, true);
+        File.SetLastWriteTimeUtc(copy, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(++_copies));
+    }
+
     /// <summary>
     /// A Replace All brings the index along without reading the body: after it, its undo and redo, with small edits before and between,
     /// the index is the one a fresh scan makes. Over the test data's documents, held whole and read from the file.
@@ -127,7 +136,7 @@ public static class DocxFindReplaceTest
             WordIndexMode mode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory;
             try
             {
-                File.Copy(file, copy, true);
+                CopyWithOwnTime(file, copy);
                 using DocxWindowedDocument document = DocxWindowedDocument.Open(copy, new WordIndexPolicy { ForcedMode = mode });
                 document.ScanAhead(int.MaxValue);
                 if (document.BlockCount is < 3 or > 3000) continue;
@@ -696,7 +705,7 @@ public static class DocxFindReplaceTest
             var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
             try
             {
-                File.Copy(file, copy, true);
+                CopyWithOwnTime(file, copy);
                 if (Directory.Exists(journals)) Directory.Delete(journals, true);
                 string expected, query;
                 string[] before;
