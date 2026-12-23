@@ -86,7 +86,7 @@ jobs:
         run: |
           cd paged-view
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
-          args=("$corpus" --shard ${{ matrix.shard }}/${{ strategy.job-total / 4 }} --record "$RUNNER_TEMP/starts.txt")
+          args=("$corpus" --shard ${{ matrix.shard }}/$(( ${{ strategy.job-total }} / 4 )) --record "$RUNNER_TEMP/starts.txt")
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
           elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
