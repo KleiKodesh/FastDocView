@@ -303,9 +303,12 @@ export interface FlowItem { index: number; html: string; slice?: { table: HTMLTa
  * `columns`: of the table a page starts in under repeated header rows (PagedMeasurer.columnsUnderHeader). The rows between are not in the layout there,
  * nor any but the header rows in the copy over a cut row, and the columns are the whole table's on every page: LibreOffice's follow table takes the
  * table's width and format (SwTabFrame::Split, tabfrm.cxx: new SwTabFrame(*this)), its cells their widths from their own formats.
+ *
+ * `nextHtml`: the block after the last item, where the page after this one starts with it (a drawn page holds nothing of that page). One across
+ * all the columns ends the columns before it, so they are balanced as in the measurer's flow, which holds it.
  */
 export function buildFlow(container: HTMLElement, items: FlowItem[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, end?: PageStart | null, columns: TableColumns | null = null): void {
+                          previousHtml?: string, end?: PageStart | null, columns: TableColumns | null = null, nextHtml?: string): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
@@ -467,8 +470,12 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
       ;(paragraph ?? container).appendChild(block)
     }
   }
+  if (nextHtml && columnsWrapper && !isPageDue && isSpanningBlock(nextHtml)) columnsWrapper.classList.remove('paged-columns-unbalanced')
   if (end) endPageAt(container, end)
 }
+
+/** Whether a block stands across all the columns, not after a page break of its own (that one leaves the columns above it full). */
+const isSpanningBlock = (html: string) => /^\s*<[^>]*\sdata-column-span(?=[\s>=/])/.test(html) && !/^\s*<[^>]*\sdata-page-break-before(?=[\s>=/])/.test(html)
 
 /**
  * The page drawn in `container` ends at `end`, the start of the next page, as the measurer found it: what is above that place stays on

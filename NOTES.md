@@ -6530,3 +6530,5 @@ Only what the layout did not have yet is taken from the first version (branch wi
 | the shown pages' text | the viewport's lines in one step, first to last (viewLayer.ts) | their blocks in one request (`planBlocksChanged`), not one after each pass |
 | past the shown pages | later actions (`IsShortCut`) | a pass aims at one page there, and its time does not change the aim of the others |
 | gaps | - (every frame exists) | a gap keeps only what no region before it covers; before, every Replace All added one over the whole document |
+| no block at all | an empty text has a paragraph, so a page | one empty page (`planEmpty`) |
+| columns that end at a heading across them, which starts the next page | - | balanced on the drawn page too, as in the measurer's flow, which holds the heading (`buildFlow` `nextHtml`, columnsCheck.mjs) |

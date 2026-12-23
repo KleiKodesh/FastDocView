@@ -2580,7 +2580,8 @@ export class PagedView {
       while (drawnEnd < end && isInlineBlock(this.cache.peek(drawnEnd)?.html ?? '')) drawnEnd++
       for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, next,
-        this.measurer.columnsUnderHeader(page.start, this.cache.peek(first)?.html ?? '', this.layout.sections, page.geometry))
+        this.measurer.columnsUnderHeader(page.start, this.cache.peek(first)?.html ?? '', this.layout.sections, page.geometry),
+        next !== null && next.offset === 0 && drawnEnd === next.block && drawnEnd < end ? this.cache.peek(next.block)?.html : undefined)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
