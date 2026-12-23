@@ -104,6 +104,7 @@ public sealed partial class DocxWindowedDocument
         public XElement? LevelIndent(string? styleId, int numId, int level)
         {
             (bool isList, _, int listNumId, int listLevel) = document.ListOfLocked(styleId, numId, level);
+            if (numId < 0 && document._styles.TurnsListOff(styleId)) return DocxStyleCascade.NoLevel.Element(DocxStyleCascade.W + "ind");
             DocxNumberingDefinitions numbering = document._parts.Numbering;
             return isList && numbering.AbstractIdOf(listNumId) is { } abstractId
                 ? numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8))?.ParagraphProperties?.Element(DocxStyleCascade.W + "ind") : null;
@@ -333,23 +334,22 @@ public sealed partial class DocxWindowedDocument
             {
                 ThrowUnlessParagraphOrTable(blockIndex);
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
-                if (IsTableLocked(blockIndex))
-                {
-                    DocxTableText table = DocxTableText.Read(xml);
-                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
-                }
-                return ParagraphLooksLocked(xml);
+                if (!IsTableLocked(blockIndex)) return ParagraphLooksLocked(xml);
+                DocxTableText table = DocxTableText.Read(xml);
+                DocxTableText.Paragraph held = table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))];
+                var conditions = new DocxTableCellConditions(table, held.Cell.Row.Table, _styles);
+                return ParagraphLooksLocked(table.XmlOf(held), conditions.StyleId, conditions.StyleId is null ? DocxTableConditions.None : conditions.Of(held.Cell));
             }
             finally { _releasableFile?.Release(); }
         }
     }
 
-    /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph).</summary>
-    private DocxParagraphLooks ParagraphLooksLocked(string xml)
+    /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph), its list level's indents and its cell's table style included.</summary>
+    private DocxParagraphLooks ParagraphLooksLocked(string xml, string? tableStyleId = null, DocxTableConditions conditions = DocxTableConditions.None)
     {
         string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
         string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val");
-        WordParagraphFormatting formatting = _styles.ResolveParagraphStyle(styleId).Clone();
+        XElement? own = null;
         if (DocxParagraphPropertyXml.Head(xml) is { } split && split.Head.Length > 0)
         {
             // the w:pPr alone, its prefix declared (a block's XML has no namespace declarations of its own)
@@ -360,7 +360,7 @@ public sealed partial class DocxWindowedDocument
                 try
                 {
                     string declared = pPr.Insert(6, $" xmlns:w=\"{DocxStyleCascade.W.NamespaceName}\"");
-                    DocxStyleCascade.ApplyParagraphProperties(formatting, XElement.Parse(declared));
+                    own = XElement.Parse(declared);
                 }
                 catch (System.Xml.XmlException) { }        // another prefix inside: the style's look stands
             }
@@ -368,9 +368,11 @@ public sealed partial class DocxWindowedDocument
         (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
         (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
         string? listFormat = null, listText = null;
+        XElement? ofLevel = null;
         if (isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
             && _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8)) is { } definition)
-            (listFormat, listText) = (definition.Format, definition.Text);
+            (listFormat, listText, ofLevel) = (definition.Format, definition.Text, definition.ParagraphProperties);
+        WordParagraphFormatting formatting = _styles.ResolveParagraph(styleId, own, tableStyleId, conditions, ofLevel);
         var borders = new List<string>();
         if (formatting.BorderTopCss is not (null or "none")) borders.Add("top");
         if (formatting.BorderBottomCss is not (null or "none")) borders.Add("bottom");

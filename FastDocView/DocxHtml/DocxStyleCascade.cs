@@ -325,6 +325,7 @@ public sealed class DocxStyleCascade
     {
         WordParagraphFormatting formatting = ResolveParagraphStyleInTable(tableStyleId, styleId, tableConditions).Clone();
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
+        else if (TurnsListOff(styleId) && directParagraphProperties?.Element(W + "numPr")?.Element(W + "numId") is null) ApplyNumberingLevel(formatting, styleId, NoLevel, null);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
         formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
@@ -389,11 +390,30 @@ public sealed class DocxStyleCascade
         foreach (XElement part in TableConditionalParts(chain, conditions)) if (part.Element(W + "trPr") is { } trPr) yield return trPr;
     }
 
+    internal static readonly XElement NoLevel = new(W + "pPr", new XElement(W + "ind", new XAttribute(W + "left", "0"), new XAttribute(W + "firstLine", "0")));
+    private readonly Dictionary<string, bool> _turnsListOff = new();
+
+    /// <summary>
+    /// Whether the style takes the list of a style under it away (w:numId 0 over one that names a list): the start and first-line indents of
+    /// the styles under it go too (Word: 0; LibreOffice's finishParagraph does this for a paragraph's own numId 0, "not from styles with listid").
+    /// </summary>
+    public bool TurnsListOff(string? styleId)
+    {
+        styleId ??= _defaultParagraphStyleId;
+        if (styleId is null) return false;
+        if (_turnsListOff.TryGetValue(styleId, out bool known)) return known;
+        List<string> lists = StyleChain(styleId).Select(style => (string?)style.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")?.Attribute(W + "val")).OfType<string>().ToList();
+        return _turnsListOff[styleId] = lists.Count > 1 && lists[lists.Count - 1] == "0" && lists.Any(list => list != "0");
+    }
+
     /// <summary>
     /// A list paragraph's numbering level pPr (17.9.23: indents, tab stops) between the style and the direct pPr. Numbering
     /// that comes from the paragraph style leaves the style's own indents in charge (LibreOffice DomainMapper_Impl
     /// finishParagraph: "when numbering is defined by the paragraph style, then the para-style indents have priority");
-    /// direct numbering (numPr in the paragraph) overrides them, and direct w:ind overrides both.
+    /// direct numbering (numPr in the paragraph) overrides them, and direct w:ind overrides both. The style's own are those of the
+    /// style that names the list and of the styles based on it: the level goes over the indents of the styles under that one
+    /// (Word: scripts/word-indent-probe.ps1 -Part order; LibreOffice DomainMapper_Impl::finishParagraph: "Stop on the para style that
+    /// defines the listId. It is the last one with priority").
     /// </summary>
     private void ApplyNumberingLevel(WordParagraphFormatting formatting, string? styleId, XElement levelProperties, XElement? directProperties)
     {
@@ -401,7 +421,9 @@ public sealed class DocxStyleCascade
         int left = formatting.LeftIndentTwips, firstLine = formatting.FirstLineIndentTwips;
         ApplyParagraphProperties(formatting, levelProperties, _theme);
         if (!isFromStyle) return;
-        foreach (XElement style in StyleChain(styleId ?? _defaultParagraphStyleId))
+        List<XElement> chain = StyleChain(styleId ?? _defaultParagraphStyleId);
+        int naming = chain.FindLastIndex(style => style.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId") is not null);
+        foreach (XElement style in chain.Skip(Math.Max(naming, 0)))
         {
             if (style.Element(W + "pPr")?.Element(W + "ind") is not { } ind) continue;
             if (ind.Attribute(W + "start") is not null || ind.Attribute(W + "left") is not null) formatting.LeftIndentTwips = left;

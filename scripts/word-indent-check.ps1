@@ -1,7 +1,7 @@
 # Real Word on the harness's indent-chars-*.docx (DocxParagraphFormatEditTest.RunCharacterUnitIndentChecks): each paragraph's text names
 # the indents our edit set, in twips; Word must open the file without repair and give the same ones, in points.
 # Each file must hold as many such paragraphs as the harness has cases: one Word dropped, or a file not written, fails.
-param([hashtable]$Files = @{ 'indent-chars-v1.docx' = 59; 'indent-chars-rows-v1.docx' = 26; 'paragraph-level-indents-v1.docx' = 9; 'paragraph-level-units-v1.docx' = 6; 'indent-chars-default-v1.docx' = 6; 'indent-chars-table-TL-v1.docx' = 6; 'indent-chars-table-TR-v1.docx' = 6 }, [string]$Folder = 'TestOutput\package-save')
+param([hashtable]$Files = @{ 'indent-chars-v1.docx' = 59; 'indent-chars-rows-v1.docx' = 26; 'paragraph-level-indents-v1.docx' = 9; 'paragraph-level-units-v1.docx' = 6; 'indent-chars-default-v1.docx' = 6; 'indent-chars-table-TL-v1.docx' = 6; 'indent-chars-table-TR-v1.docx' = 6; 'list-level-styles-v1.docx' = 33; 'list-level-normal-v1.docx' = 2; 'list-level-bands-0-v1.docx' = 18; 'list-level-bands-1-v1.docx' = 18; 'list-level-bands-2-v1.docx' = 18; 'list-level-bands-3-v1.docx' = 18; 'list-level-bands-4-v1.docx' = 18; 'list-level-bands-5-v1.docx' = 18; 'list-level-bands-6-v1.docx' = 18; 'list-level-bands-7-v1.docx' = 18; 'list-level-bands-8-v1.docx' = 18 }, [string]$Folder = 'TestOutput\package-save')
 $ErrorActionPreference = 'Stop'
 $word = New-Object -ComObject Word.Application
 try {
