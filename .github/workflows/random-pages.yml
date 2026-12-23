@@ -1,0 +1,51 @@
+# Pages view over random documents (paged-view/playwright/randomPagesCheck.mjs): every word on exactly one page, the pages in order and the
+# same in passes of any size, and after edits the pages of a fresh layout. Fixed seeds; each part takes a few minutes. The documents need no
+# .NET and no fonts of Windows (every line has a fixed height), so it runs on Linux, in the runner's Chrome.
+name: Pages view random documents
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Documents of each kind
+        default: '40'
+      seed:
+        description: First seed, or 'new' (random-known.json is of seed 7000 on)
+        default: '7000'
+  push:
+    branches: [master, pages-layout-rebased, 'wip/random-check*']
+    paths: ['paged-view/**', '.github/workflows/random-pages.yml']
+
+concurrency:
+  group: random-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  random:
+    name: ${{ matrix.kinds }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kinds: ['written,tables,merged', headers, nested, mixed, 'breaks,breaks-mark-line', columns, 'doc,rtf,odt', notes, cell-notes, 'pictures,first-page', sequences]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: paged-view
+      - name: Random documents
+        working-directory: paged-view
+        env:
+          PAGED_VIEW_BROWSER: chrome
+          RANDOM_PAGES_FOLDER: ${{ runner.temp }}
+        run: node playwright/randomPagesCheck.mjs "${{ matrix.kinds }}" "${{ inputs.count || '40' }}" "${{ inputs.seed || '7000' }}"
+      - name: Failing documents
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failing-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/*-*.json
+          if-no-files-found: ignore
