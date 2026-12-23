@@ -1,8 +1,10 @@
 # Page and column breaks at the end of a paragraph, alone in it, two in a row and in a table cell, for
 # paged-view/playwright/breakEndCheck.mjs: every line is one word, "L01", "L02", ..., that must be drawn on exactly one page.
 #   python make-break-end-fixtures.py        (writes break-end-<case>-v1.docx / .rtf / .odt beside it)
+# A4 on purpose: its text width is no whole number of 1/64 px, where Chromium places the later pages a hair to the left of
+# their computed place (pagedMeasurer.ts COLUMN_SLACK); Letter paper hides that.
 # The .doc files are the .docx ones saved by Word (.github/workflows/word-pdf.yml, saveAs doc).
-import os, zipfile
+import base64, os, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
 PAGE, COLUMN = 'page', 'column'
 # a paragraph: a list of words and breaks; a table: ('table', rows of cells of paragraphs); 'long': a paragraph over several pages
@@ -20,23 +22,39 @@ CASES = {
 # two text columns: the second break ends the page
 COLUMNS = {'columns': [['L01', COLUMN], ['L02', COLUMN], ['L03'], ['L04']]}
 
-def docx(name, body, columns):
-    run = '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr>'
+# the same text without any formatting of its own (Word's Normal style as it is): the HTML has no span around it
+UNSTYLED = {'unstyled': [['L01'], ['L02', PAGE], ['L03'], ['L04', COLUMN], ['L05']]}
+# a picture before the break, alone in the paragraph: P is a 60 px picture
+PICTURE = 'picture'
+PICTURES = {'picture': [['L01'], [PICTURE, PAGE], ['L02'], [PICTURE, PAGE, PICTURE], ['L03'], ['L04', PICTURE, PAGE], ['L05']]}
+
+def docx(name, body, columns, is_styled=True):
+    run = '' if not is_styled else '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr>'
     def paragraph(items):
         return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>' + ''.join(
-            f'<w:r>{run}<w:br w:type="{i}"/></w:r>' if i in (PAGE, COLUMN) else f'<w:r>{run}<w:t>{i}</w:t></w:r>' for i in items) + '</w:p>'
+            f'<w:r>{run}<w:br w:type="{i}"/></w:r>' if i in (PAGE, COLUMN) else f'<w:r>{run}{DRAWING}</w:r>' if i == PICTURE else f'<w:r>{run}<w:t>{i}</w:t></w:r>' for i in items) + '</w:p>'
     def block(b):
         if isinstance(b, list): return paragraph(b)
         return ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>'
                 + ''.join('<w:tr>' + ''.join('<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' + ''.join(map(paragraph, cell)) + '</w:tc>' for cell in row) + '</w:tr>' for row in b[1]) + '</w:tbl>')
     cols = '<w:cols w:num="2" w:space="720"/>' if columns else ''
     document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
-                + ''.join(map(block, body)) + '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
+                + ''.join(map(block, body)) + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
                 + cols + '</w:sectPr></w:body></w:document>')
+    has_pictures = '<w:drawing>' in document
+    pictures = {'word/_rels/document.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/dot.png"/></Relationships>',
+                'word/media/dot.png': DOT} if has_pictures else {}
     package(name + '.docx', {
-        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ('<Default Extension="png" ContentType="image/png"/>' if has_pictures else '') + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
         '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
-        'word/document.xml': document})
+        'word/document.xml': document, **pictures})
+
+DRAWING = ('<w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="571500" cy="571500"/><wp:docPr id="1" name="Picture"/>'
+           '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+           '<pic:nvPicPr><pic:cNvPr id="1" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+           '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="571500" cy="571500"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>')
+# a grey pixel
+DOT = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==')
 
 def package(name, parts):
     with zipfile.ZipFile(os.path.join(here, name), 'w', zipfile.ZIP_DEFLATED) as z:
@@ -51,7 +69,7 @@ def rtf(name, body, columns):
         if isinstance(b, list): return '\\pard\\plain\\f0\\fs28 ' + ''.join(map(word, b)) + '\\par\n'
         return ''.join('\\trowd\\cellx4000\\cellx8000\n' + ''.join('\\pard\\plain\\intbl\\f0\\fs28 ' + '\\par '.join(''.join(map(word, p)) for p in cell) + '\\cell\n' for cell in row) + '\\row\n' for row in b[1])
     with open(os.path.join(here, name + '.rtf'), 'w', newline='\n') as f:
-        f.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\paperw12240\\paperh15840\\margl1440\\margr1440\\margt1440\\margb1440'
+        f.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\paperw11906\\paperh16838\\margl1440\\margr1440\\margt1440\\margb1440'
                 + ('\\cols2\\colsx720' if columns else '') + '\n' + ''.join(map(block, body)) + '}')
 
 # .odt has no break inside a paragraph: a break belongs to the paragraph, before it or after it (fo:break-after)
@@ -71,10 +89,11 @@ def odt(name, body):
         'mimetype': 'application/vnd.oasis.opendocument.text',
         'META-INF/manifest.xml': head + '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>',
         'content.xml': head + f'<office:document-content {ns} office:version="1.3">{fonts}<office:automatic-styles>{styles}</office:automatic-styles><office:body><office:text>' + ''.join(map(block, body)) + '</office:text></office:body></office:document-content>',
-        'styles.xml': head + f'<office:document-styles {ns} office:version="1.3"><office:automatic-styles><style:page-layout style:name="P"><style:page-layout-properties fo:page-width="21.59cm" fo:page-height="27.94cm" fo:margin="2.54cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="P"/></office:master-styles></office:document-styles>'})
+        'styles.xml': head + f'<office:document-styles {ns} office:version="1.3"><office:automatic-styles><style:page-layout style:name="P"><style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin="2.54cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="P"/></office:master-styles></office:document-styles>'})
 
 for case, body in {**CASES, **COLUMNS}.items():
     name, columns = f'break-end-{case}-v1', case in COLUMNS
     docx(name, body, columns)
     rtf(name, body, columns)
     if case in ('one', 'alone', 'cell', 'column', 'table-after', 'long'): odt(name, body)
+for case, body in {**UNSTYLED, **PICTURES}.items(): docx(f'break-end-{case}-v1', body, False, case != 'unstyled')
