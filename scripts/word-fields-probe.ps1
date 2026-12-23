@@ -1,6 +1,6 @@
 # What real Word writes for captions, own counters, cross-references and dates (the Hebrew calendar among them), and what it computes for them:
 # NOTES "Putting fields in". Each case is made by Word itself and saved; its body, the bookmarks and the styles used are printed. Asserts nothing.
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-fields-probe.ps1 [-Part captions|references|dates].
+# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-fields-probe.ps1 [-Part names|references|dates] (no quotes): parts captions, names, references, dates.
 param([string]$Part = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -26,7 +26,7 @@ try {
   $word.Visible = $true; $word.DisplayAlerts = 0
   "Word $($word.Version) build $($word.Build), system culture $((Get-Culture).Name), time zone $((Get-TimeZone).Id)"
   function Case([string]$part, [string]$name, [scriptblock]$make) {
-    if ($script:Part -and $part -ne $script:Part) { return }
+    if ($script:Part -and $part -notmatch "^($script:Part)$") { return }
     "================ CASE $name"
     $path = Join-Path $folder "$name.docx"
     $doc = $word.Documents.Add()
@@ -52,6 +52,13 @@ try {
   Case 'captions' 'counters' { param($d, $s) $s.TypeText('H'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph()
     foreach ($code in 'SEQ A', 'SEQ A \n', 'SEQ A \c', 'SEQ A \r 7', 'SEQ A', 'SEQ A \h', 'SEQ A \* hebrew1', 'SEQ A \r 0', 'SEQ a', 'SEQ B \c', 'SEQ A \s 1', 'SEQ A \r 3 \c', 'SEQ "A B"', 'SEQ A_B', 'SEQ', 'SEQ A Mark', 'SEQ A \* MERGEFORMAT') {
       $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
+  # counter names: which name Word reads from each way of writing it (a name met before goes on counting), and what Word itself writes for such a label
+  Case 'names' 'counter-names' { param($d, $s) $g = [char]0x05F4; $open = [char]0x201C; $close = [char]0x201D
+    foreach ($code in 'SEQ "My Label"', 'SEQ My_Label', 'SEQ "My Label" \* ARABIC', "SEQ ${open}My Label${close}", 'SEQ My', "SEQ A${g}B", "SEQ `"A${g}B`"", 'SEQ "A\"B"', 'SEQ "A\"B"', 'SEQ "A\\B"', 'SEQ "A\\B"', 'SEQ "AB"', 'SEQ "A"', 'SEQ "A=B"', 'SEQ A=B') {
+      try { $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)' code '$($f.Code.Text)'" } catch { "[$code]: $($_.Exception.Message)" }; $s.TypeText(' ') }
+    $hebrew = "$([char]0x05D0)$([char]0x05D9)$([char]0x05D5)$([char]0x05E8)"
+    foreach ($name in 'My Label', "$hebrew $hebrew", "$([char]0x05E8)$([char]0x05E9)$g$([char]0x05D9)", 'Q"R', 'Q\R') {
+      try { $l = $word.CaptionLabels.Add($name); $s.InsertCaption($name, ' t', '', 1, 0); $s.InsertCaption($name, ' u', '', 1, 0); $f = $d.Fields.Item($d.Fields.Count); [void]$f.Update(); "label [$name] -> code '$($f.Code.Text)' result '$($f.Result.Text)'"; $l.Delete() } catch { "label [$name]: $($_.Exception.Message)" } } }
   # ---- cross-references: Selection.InsertCrossReference(Type, Kind, Item, InsertAsHyperlink, IncludePosition, SeparateNumbers, SeparatorString)
   function Sources($d, $s) {
     $s.TypeText('First heading'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph(); $s.Style = 'Normal'
@@ -77,7 +84,7 @@ try {
   Case 'dates' 'info-fields' { param($d, $s) $s.TypeText('Head'); $d.Paragraphs.Item(1).Style = 'Heading 1'; $s.TypeParagraph()
     foreach ($code in 'TITLE', 'SUBJECT', 'AUTHOR', 'FILENAME', 'FILENAME \p', 'NUMWORDS', 'PAGE', 'NUMPAGES', 'SECTIONPAGES', 'STYLEREF "Heading 1"', 'STYLEREF 1', 'DOCPROPERTY Title', 'DATE', 'TIME', 'CREATEDATE', 'SAVEDATE', 'PRINTDATE', 'DATE \@ "d MMMM yyyy" \h') {
       $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
-  if (-not $Part -or $Part -eq 'dates') {
+  if (-not $Part -or 'dates' -match "^($Part)$") {
     # what Word shows for a date in the Hebrew calendar: the file's creation date set to each day, its CREATEDATE fields updated
     '================ HEBREW DATES'
     $base = Join-Path $folder 'hebrew-dates.docx'
