@@ -33,8 +33,9 @@ public static class DocxEditJournalTest
             Volatile.Write(ref stops, true);
         }
         bool failed = false;
-        try { flushing.Wait(); } catch (AggregateException) { failed = true; }
-        TestReport.Check(!failed && flushes > 0, "the journal is flushed beside edits, and up to the close, without an error");
+        // one begun just before the close may come after it: it says so (FlushToDisk) and the host takes it as a closed document
+        try { flushing.Wait(); } catch (AggregateException error) { failed = error.InnerExceptions.Any(one => one is not ObjectDisposedException); }
+        TestReport.Check(!failed && flushes > 0, "the journal is flushed beside edits, and up to the close, without an error but that it is closed");
         using (DocxWindowedDocument document = Open(path, policy))
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.BlockXml(block) == after,
                              "every edit made beside the flushes is replayed");

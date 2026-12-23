@@ -19,6 +19,9 @@ public static class DocxParagraphMarkTest
         Is(DocxParagraphFormatter.FormatRange(P(R("ab")), 0, int.MaxValue, bold), P(R("ab", Bold), Bold), "a range past the paragraph formats its mark");
         Is(DocxParagraphFormatter.FormatRange(P(R("ab")), 2, int.MaxValue, bold), P(R("ab"), Bold), "a range from the paragraph's end on formats the mark alone");
         Is(DocxParagraphFormatter.FormatRange(P(R("ab")), 0, 2, bold), P(R("ab", Bold)), "a range to the text's end leaves the mark");
+        string entry = $"<w:hyperlink w:anchor=\"a\">{R("cd")}<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGEREF a</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>{R("7")}<w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:hyperlink>";
+        string coded = P(R("ab") + entry + R("efgh"), "<w:bidi/>");
+        Is(DocxParagraphFormatter.FormatRange(coded, DocxParagraphEditor.Text(coded).Length - 2, int.MaxValue, bold), P(R("ab") + entry + R("ef") + R("gh", Bold), "<w:bidi/>" + Bold), "from inside a word after a link with a page number: that word's end and the mark, nothing before");
         Is(DocxParagraphFormatter.FormatRange($"<w:p {W}/>", 0, int.MaxValue, bold), P("", Bold), "an empty paragraph's mark");
         Is(DocxParagraphFormatter.FormatRange(P("<w:r></w:r>"), 0, int.MaxValue, bold), P($"<w:r>{Bold}</w:r>", Bold), "an empty line's empty run too");
         const string Section = "<w:sectPr/>", Change = "<w:rPrChange w:id=\"2\"><w:rPr/></w:rPrChange>", Inserted = "<w:ins w:id=\"1\"/>";

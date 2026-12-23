@@ -1679,7 +1679,7 @@ public sealed partial class DocxWindowedDocument
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
-            if (!scanned.NoteReferences.SequenceEqual(_index.NoteReferences)) { problem = "note references (blocks, numbers) differ from a fresh scan's"; return false; }
+            if (!scanned.NoteReferences.SequenceEqual(_index.NoteReferences)) { problem = $"note references {string.Join(",", _index.NoteReferences.Take(20))}, a fresh scan's {string.Join(",", scanned.NoteReferences.Take(20))}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 89)
                 if (!scanned.NoteReferencesInBlocks(block, block + 40).SequenceEqual(_blocks.NoteReferencesInBlocks(block, block + 40).ToArray()))
                 { problem = $"note references in blocks {block}..{block + 40} differ from a fresh scan's"; return false; }

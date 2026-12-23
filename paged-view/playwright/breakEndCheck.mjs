@@ -24,9 +24,10 @@ const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const WORD = {
   one: 'L01 L02|L03 L04', alone: 'L01|L02 L03', two: 'L01 L02||L03 L04||L05||L06', cell: 'L01 L02 L03 L04 L05 L06|L07',
   column: 'L01 L02|L03 L04', columns: 'L01 L02|L03 L04', unstyled: 'L01 L02|L03 L04|L05', 'picture-first': '|L01 L02|L03', picture: 'L01|L02|L03 L04|L05', 'table-after': 'L01|L02 L03 L04', long: null, middle: 'L01|L02|L03',
+  space: 'L01|L02|L03 L04|L05 L06', nikud: 'L01|L02 L03|L04 L05', tab: 'L01|L02|L03 L04', indent: 'L01|L02 L03|L04 L05',
 }
 // an .odt column break where the page has one column: nothing (LibreOffice SwFlowFrame::IsColBreak, and its own PDF)
-const EXCEPTIONS = { 'break-end-column-v1.odt': 'L01 L02 L03 L04' }
+const EXCEPTIONS = { 'break-end-column-v1.odt': 'L01 L02 L03 L04', 'break-end-space-v1.odt': 'L01|L02|L03 L04 L05 L06' }
 
 const folder = path.join(repository, 'test-data/paged-breaks')
 const files = fs.readdirSync(folder).filter(file => /^break-end-.*-v1\.(docx?|rtf|odt)$/.test(file) && file.includes(filter)).sort()
@@ -45,13 +46,13 @@ const browser = await chromium.launch(process.env.PAGED_CHROMIUM ? { executableP
 
 /** The pages drawn now, top to bottom: the "Lnn" lines seen on each (inside its body's box). */
 const drawnPages = () => [...document.querySelectorAll('.paged-page')].map(page => ({ page, top: page.getBoundingClientRect().top })).sort((a, b) => a.top - b.top).map(({ page, top }) => {
-  const body = page.querySelector('.paged-page-body'), clip = body?.getBoundingClientRect(), lines = []
+  const body = page.querySelector('.paged-page-body'), clip = body?.getBoundingClientRect(), paper = page.getBoundingClientRect(), lines = []
   if (body) {
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
     for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/L\d\d/g)) {
       range.setStart(node, match.index); range.setEnd(node, match.index + 3)
       const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-      if (box.width > 0 && x > clip.left && x < clip.right && y > clip.top && y < clip.bottom) lines.push(match[0])
+      if (box.width > 0 && x > paper.left && x < paper.right && y > clip.top && y < clip.bottom) lines.push(match[0])
     }
   }
   return { top, lines: lines.sort().join(' ') }

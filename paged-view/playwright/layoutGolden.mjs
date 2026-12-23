@@ -119,6 +119,12 @@ try {
       status = error?.isTimeout ? 'timeout' : 'error'
       reason = String(error?.message ?? error)
     }
+    // PAGED_GOLDEN_MEMORY=1 (Linux): what the browser's page process holds after the layout, and the script heap of it
+    if (process.env.PAGED_GOLDEN_MEMORY && !isWarmup) {
+      const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo')
+      const resident = processInfo.filter(one => one.type === 'renderer').map(one => Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${one.id}/status`, 'utf8'))?.[1] ?? 0))
+      console.log(`MEMORY ${i} rendererMB=${Math.round(Math.max(...resident) / 1024)} heapMB=${Math.round(await page.evaluate(() => performance.memory.usedJSHeapSize) / 1048576)}`)
+    }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
     if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }

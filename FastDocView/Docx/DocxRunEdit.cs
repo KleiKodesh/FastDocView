@@ -45,6 +45,8 @@ public enum DocxEditRefusal
     NotRectangle,
     /// <summary>More columns than the cell's width, or a table (63), takes.</summary>
     TooManyColumns,
+    /// <summary>A new list in a document whose list definitions (numbering.xml) are too damaged to take one, or in the Strict namespace.</summary>
+    Lists,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>
