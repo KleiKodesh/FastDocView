@@ -6,7 +6,7 @@
 #   -Part deleted: numbers with a tracked deletion shown and hidden
 #   -Part edit  : note-sections-v1.docx changed by Word's own FootnoteOptions / EndnoteOptions, one change a file, and what it writes
 # Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-note-sections.ps1".
-param([string]$Part = 'all')
+param([string]$Part = 'all', [string]$Only = 'note-*-v1.docx')      # -Part print -Only: the fixtures printed
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $sources = (Resolve-Path (Join-Path $PSScriptRoot '../test-data/word-notes')).Path
@@ -45,7 +45,7 @@ $word.Visible = $false; $word.DisplayAlerts = 0
 $failed = 0
 try {
     if ($Part -in 'all', 'more', 'print') {
-        foreach ($file in Get-ChildItem $sources -Filter $(if ($Part -eq 'more') { 'note-labels-v1.docx' } else { 'note-*-v1.docx' })) {
+        foreach ($file in Get-ChildItem $sources -Filter $(if ($Part -eq 'more') { 'note-labels-v1.docx' } else { $Only })) {
             "$($file.BaseName)"
             try {
                 $doc = $word.Documents.Open($file.FullName, $false, $true)

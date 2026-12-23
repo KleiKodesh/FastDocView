@@ -47,6 +47,7 @@ internal static class NoteNumberingFidelityTest
                 }
             }
         }
+        RunWordNumbers();
         RunOdtChapterRestart();
         RunDocxFirstOpenBeforeSectionEnd();
         RunDocxRestartInContinuousSection();
@@ -65,6 +66,23 @@ internal static class NoteNumberingFidelityTest
         WordDocumentNoteRestart? second = sections.Count == 2 ? (document as IWordDocumentWithNoteNumbering)?.FootnoteRuleAt(sections[1].FirstBlockIndex).Restart : null;
         TestReport.Check(sections.Count == 2 && sections[1].FirstBlockIndex == 4 && second == WordDocumentNoteRestart.EachPage,
             $".docx: a continuous section of the same layout with its own footnote rule stays a section (got {sections.Count} sections, second at {(sections.Count > 1 ? sections[1].FirstBlockIndex : -1)}, rule {second})");
+    }
+
+    /// <summary>Every note number of the "settings per section" fixtures against the list real Word gave (note-sections-word-numbers.txt).</summary>
+    private static void RunWordNumbers()
+    {
+        string folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-notes"));
+        foreach (string[] row in File.ReadLines(Path.Combine(folder, "note-sections-word-numbers.txt")).Where(line => !line.StartsWith('#')).Select(line => line.Split('\t')))
+        {
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(folder, row[0] + ".docx"), new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            while (!document.IsIndexComplete) document.ScanAhead(1000);
+            WordDocumentNoteKind kind = row[1] == "footnotes" ? WordDocumentNoteKind.Footnote : WordDocumentNoteKind.Endnote;
+            string[] word = row[2].Split(" | "), ours = document.RenderNotes(0, document.NoteReferences.Count).Where(note => note.Kind == kind).Select(note => note.Label).ToArray();
+            string differing = string.Join(", ", Enumerable.Range(0, Math.Max(word.Length, ours.Length))
+                .Where(i => word.ElementAtOrDefault(i) != ours.ElementAtOrDefault(i))
+                .Take(8).Select(i => $"{i + 1}: Word {word.ElementAtOrDefault(i) ?? "none"}, ours {ours.ElementAtOrDefault(i) ?? "none"}"));
+            TestReport.Check(differing.Length == 0, $"{row[0]}: {word.Length} {row[1]} numbered as Word (differing: {differing})");
+        }
     }
 
     private static void RunOdtChapterRestart()

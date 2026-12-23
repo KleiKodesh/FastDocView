@@ -4,6 +4,7 @@
 #   note-rules-v1.docx         sections that mix start, restart and bare w:sectPr, settings.xml silent
 #   note-settings-only-v1.docx three bare sections, everything in settings.xml
 #   note-place-*-v1.docx       endnotes at the section's end said in settings.xml only, in the w:sectPr only, in both
+#   note-end-*-v1.docx         endnotes at the section's end: breaks on the same page, two columns, a section without endnotes, more than a page holds
 #   note-sections-v1.docx      four sections, two notes of each kind in each: the source of the edits
 # Run: python make-note-sections-docx.py
 import os, re, zipfile
@@ -37,9 +38,9 @@ class Document:
         self.body.append(f'<w:p>{properties}{page_break}<w:r><w:t>{text}</w:t></w:r>{marks}</w:p>')
 
     @staticmethod
-    def section(inner='', kind='nextPage'):
+    def section(inner='', kind='nextPage', columns=1):
         return (f'<w:sectPr>{inner}<w:type w:val="{kind}"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"'
-                ' w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>')
+                ' w:header="720" w:footer="720" w:gutter="0"/>' + (f'<w:cols w:num="{columns}" w:space="720"/>' if columns > 1 else '') + '</w:sectPr>')
 
     def write(self, name, last, settings=None):
         def special(kind):
@@ -105,6 +106,19 @@ for name, in_settings, in_section in (('settings', True, False), ('section', Fal
     for i in range(3):
         d.paragraph(f'section {i + 1}', 1, 2, section=Document.section(place) if i < 2 else None)
     d.write(f'note-place-{name}-v1.docx', Document.section(place), ({}, {'position': 'sectEnd'} if in_settings else {}))
+
+for name, breaks in (('nextpage', 'nextPage'), ('continuous', 'continuous')):
+    d = Document()
+    d.paragraph('one, first', 1, 2)
+    d.paragraph('one, last', 0, 1, section=Document.section())
+    d.paragraph('two, no endnotes', 1, section=Document.section(kind=breaks))
+    for i in range(6):
+        d.paragraph(f'three, in columns {i + 1}', 0, 1)
+    d.paragraph('three, last', 1, section=Document.section(kind=breaks, columns=2))
+    d.paragraph('four, sixty endnotes', 1, 60)
+    d.paragraph('four, last', section=Document.section(kind=breaks))
+    d.paragraph('five', 1, 1)
+    d.write(f'note-end-{name}-v1.docx', Document.section(kind=breaks), ({}, {'position': 'sectEnd'}))
 
 d = Document()
 for i in range(4):
