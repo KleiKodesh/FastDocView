@@ -283,10 +283,12 @@ internal static partial class DocxTableEditor
             bool hasRun = false;
             foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
             {
-                bool isRun = tags[child].LocalName == "r";
-                if (tags[child].LocalName != "pPr" && (!isRun || hasRun)) continue;
+                bool isRun = tags[child].LocalName == "r", isProperties = tags[child].LocalName == "pPr" && tags[child].Prefix == tags[0].Prefix;
+                if (!isProperties && (!isRun || hasRun)) continue;
                 hasRun |= isRun;
-                kept.Append(empty, tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                string held = empty.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                // the paragraph is new: not inserted, deleted or moved by the other's author
+                kept.Append(isProperties ? DocxParagraphMark.WithoutRevisions(held, tags[0].Prefix) : held);
             }
             empty = kept.Append("</").Append(tags[0].Name).Append('>').ToString();
             foreach (string property in new[] { "sectPr", "cnfStyle", "pPrChange" }) empty = DocxParagraphPropertyXml.SetChild(empty, property, null);

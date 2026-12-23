@@ -78,10 +78,44 @@ public static class DocxParagraphMarkTest
         over = DocxParagraphEditor.ReplaceRange([centered, indented], 1, 1, ["X"])[0];
         TestReport.Check(over.Contains("<w:jc ") && !over.Contains("<w:ind ") && DocxParagraphEditor.Text(over) == "oXwo", "one from inside it keeps the first one's: " + over);
 
+        RunRevisionChecks();
         RunDocumentChecks();
         RunCellsAndSizesChecks();
         RunStyleChecks();
         RunSelectionEndChecks();
+    }
+
+    /// <summary>Another author's tracked changes of paragraph marks at a join and in new rows and columns.</summary>
+    private static void RunRevisionChecks()
+    {
+        static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}"));
+        static string Mark(string name, int id, string author) => $"<w:{name} w:id=\"{id}\" w:author=\"{author}\" w:date=\"2026-01-02T03:04:00Z\"/>";
+        string inserted = Mark("ins", 1, "Reviewer A"), deleted = Mark("del", 2, "Reviewer B"), moved = Mark("moveTo", 3, "Reviewer B");
+        string Of(string text, string revisions, string look = "") => P(R(text), revisions.Length + look.Length == 0 ? "" : $"<w:rPr>{revisions}{look}</w:rPr>");
+        const string Italic = "<w:i/>";
+        foreach ((string first, string last, string what) in new[]
+                 {
+                     ("", inserted, "a plain mark goes, an inserted one stays"), ("", deleted, "a plain mark goes, a deleted one stays"), (inserted, "", "an inserted mark goes, a plain one stays"),
+                     (deleted, "", "a deleted mark goes, a plain one stays"), (inserted, deleted, "an inserted mark goes, another author's deleted one stays"), (deleted, moved, "a deleted mark goes, a moved one stays"),
+                 })
+        {
+            Is(DocxParagraphEditor.Join(Of("ab", first), Of("cd", last)), P(R("ab") + R("cd"), last.Length == 0 ? "" : $"<w:rPr>{last}</w:rPr>"), "join: " + what);
+            Is(DocxParagraphEditor.Join(Of("ab", first, Italic), Of("cd", last)), P(R("ab") + R("cd"), $"<w:rPr>{last}{Italic}</w:rPr>"), "join with a look: " + what);
+            string over = DocxParagraphEditor.ReplaceRange([Of("ab", first), Of("xy", deleted), Of("cd", last)], 1, 1, ["-"])[0];
+            Is(string.Concat(Regex.Matches(over, "<w:(ins|del|moveTo) [^>]*>").Select(match => match.Value)), last, "typed over three paragraphs: " + what);
+        }
+        Is(DocxParagraphEditor.Join(P(R("ab"), "<w:jc w:val=\"center\"/>"), Of("cd", inserted)), P(R("ab") + R("cd"), $"<w:jc w:val=\"center\"/><w:rPr>{inserted}</w:rPr>"), "join: the first one's properties, the last one's inserted mark");
+
+        string[] holders = [inserted, deleted.Replace("del", "ins"), moved];
+        foreach (string revisions in holders)
+        {
+            string table = $"<w:tbl {W}><w:tblGrid><w:gridCol w:w=\"900\"/></w:tblGrid><w:tr><w:tc>{P(R("ab"), $"<w:rPr>{revisions}{Italic}</w:rPr>")}</w:tc></w:tr></w:tbl>";
+            string empty = DocxTableEditor.EmptyParagraphLike(P(R("ab"), $"<w:jc w:val=\"center\"/><w:rPr>{revisions}{Italic}</w:rPr>"));
+            TestReport.Check(!empty.Contains("w:author") && empty.Contains("<w:jc ") && empty.Contains(Italic), "a new cell's paragraph has the neighbour's look, not its author's change: " + empty);
+            DocxTableText held = DocxTableText.Read(table);
+            string more = DocxTableEditor.InsertRowBelow(held, held.Paragraphs[0].Cell.Row.Table, 0).Xml;
+            TestReport.Check(Regex.Matches(more, "w:author").Count == 1, "a new row claims no other author's change");
+        }
     }
 
     private static void RunDocumentChecks()

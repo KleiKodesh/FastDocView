@@ -104,6 +104,30 @@ internal static class DocxParagraphMark
         return !hasOthers && look.Length == 0 ? "" : Put(properties, tags, 0, look);
     }
 
+    /// <summary>The <paramref name="properties"/> (a whole w:pPr, "" for none) without the mark's revisions: a new paragraph made like another is nobody's change.</summary>
+    public static string WithoutRevisions(string properties, string prefix) => SetLook(properties, prefix, LookOf(properties));
+
+    /// <summary>
+    /// The paragraph <paramref name="xml"/> with the mark's inserted / deleted / moved of <paramref name="lastXml"/>, the last paragraph joined into it, in
+    /// place of its own: the mark between them is the one that goes, with its author's change; the last one's stays.
+    /// </summary>
+    public static string WithRevisionsOf(string xml, string lastXml)
+    {
+        if (!MayHoldRevisions(xml) && !MayHoldRevisions(lastXml)) return xml;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml), lastTags = DocxEditXmlTags.Read(lastXml);
+        int pPr = PropertiesOf(tags), lastPPr = PropertiesOf(lastTags);
+        (string own, string look, string change, bool hasOthers, _) = pPr < 0 ? ("", "", "", false, false) : Parts(xml, tags, pPr);
+        string revisions = lastPPr < 0 ? "" : Parts(lastXml, lastTags, lastPPr).before;
+        if (string.Equals(own, revisions, StringComparison.Ordinal)) return xml;
+        string inner = revisions + look + change;
+        if (pPr >= 0) return inner.Length > 0 || hasOthers ? Put(xml, tags, pPr, inner) : xml.Remove(tags[pPr].Start, tags[DocxEditXmlTags.CloseOf(tags, pPr)].End - tags[pPr].Start);
+        string prefix = tags[0].Prefix, properties = $"<{prefix}pPr><{prefix}rPr>{revisions}</{prefix}rPr></{prefix}pPr>";
+        return tags[0].Kind != DocxEditXmlTagKind.Empty ? xml.Insert(tags[0].End, properties)
+            : xml.Substring(0, xml.LastIndexOf('/', tags[0].End - 1)).TrimEnd() + ">" + properties + $"</{tags[0].Name}>" + xml.Substring(tags[0].End);
+    }
+
+    private static bool MayHoldRevisions(string xml) => xml.Contains("ins ", StringComparison.Ordinal) || xml.Contains("del ", StringComparison.Ordinal) || xml.Contains("move", StringComparison.Ordinal);
+
     /// <summary>The <paramref name="properties"/> (a whole w:pPr) without the tracked change of them; "" when nothing is left.</summary>
     public static string WithoutChange(string properties)
     {
