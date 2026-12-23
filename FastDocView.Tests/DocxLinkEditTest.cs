@@ -237,6 +237,12 @@ internal static class DocxLinkEditTest
         TestReport.Check(!At(emptyStart, 1)[0].Contains("hyperlink", StringComparison.Ordinal), "Enter before a link whose first run was emptied: none left behind");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link, P(T("next"))], 4, 2, [""]).Select(Shown)), "ab[LI_]xt", "deleted from inside a link into the next paragraph");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link, P(T("next"))], 4, 2, ["Z"]).Select(Shown)), "ab[LIZ_]xt", "typed over that selection: the link goes on");
+        string TypedOver(string first, int from, int to, string text) => string.Join("|", DocxParagraphEditor.ReplaceRange([first, P(T("mid")), link], from, to, [text]).Select(Shown));
+        Same(TypedOver(P(T("one")), 1, 6, "Z"), "o[Z_]cd", "typed over a selection from another paragraph to a link's end: into the link");
+        Same(TypedOver(P(T("one")), 1, 5, "Z"), "oZ[K_]cd", "to before the link's end: outside it");
+        Same(TypedOver(P(T("one")), 1, 7, "Z"), "oZd", "past it: the link goes");
+        Same(TypedOver(P(T("one")), 1, 6, ""), "ocd", "deleted: the link goes");
+        Same(TypedOver(link, 4, 6, "Z"), "ab[LIZ_]cd", "from inside a link to another's end: into the first");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link], 4, 4, ["one", "two", "three"]).Select(Shown)), "ab[LIone_]|two|three[NK_]cd", "lines pasted inside a link: the first goes on in it, the later ones start their paragraphs before it");
     }
 

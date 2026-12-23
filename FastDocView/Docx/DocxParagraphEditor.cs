@@ -429,7 +429,7 @@ public static class DocxParagraphEditor
         // (its note references and links left whole go with it: a reference has no length, so the range's edges decide - the first paragraph
         // loses those after the range's start, the last those before its end, the ones between all)
         var middle = new DocxParagraphShapeMemo(xml => (JoinedContent(ReplaceText(xml, 0, Text(xml).Length, "", (_, _) => true)), 0));
-        string Trimmed(int i)
+        string Trimmed(int i, string text = "")
         {
             int length = Text(paragraphs[i]).Length;
             int from = i == 0 ? offset : 0, to = i == last ? endOffset : length;
@@ -437,14 +437,19 @@ public static class DocxParagraphEditor
                 throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"Range {from}..{to} is outside paragraph {i}'s {length} characters.", paragraph: i);
             int edgeFrom = i == 0 && !runsIn ? from : int.MinValue, edgeTo = i == last && !runsOut ? to : int.MaxValue;
             Func<int, int, bool> inside = (start, end) => Inside(start, end, edgeFrom, edgeTo);
-            return from == to && last == 0 && !runsIn && !runsOut ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, "", inside);
+            return from == to && last == 0 && !runsIn && !runsOut ? paragraphs[i] : ReplaceText(paragraphs[i], from, to - from, text, inside);
         }
         string firstTrimmed = Trimmed(0);
+        // typed over: a link of the last paragraph that ends with the range goes on over the text, as inside one paragraph; one the range starts in
+        // or right after comes first (LibreOffice: ndtxt.cxx EraseText keeps an attribute that ends where the deletion does, in the end's paragraph
+        // too, DocumentContentOperationsManager.cxx DeleteRangeImplImpl; then editsh.cxx Insert2 FORCEHINTEXPAND)
+        static bool HasLinkTo(string xml, int end) => DocxLinks.MayHold(xml) && DocxLinks.Of(xml, DocxRunEditor.Runs(xml)).Any(link => link.TextEnd == end && link.TextStart < end);
+        bool inLastLink = last > 0 && lines.Count == 1 && lines[0].Length > 0 && !runsOut && HasLinkTo(paragraphs[last], endOffset) && !HasLinkTo(firstTrimmed, offset);
         var contents = new List<string>(paragraphs.Count);
         for (int i = 1; i < last; i++) contents.Add(middle.Apply(paragraphs[i]).xml);
-        if (last > 0) contents.Add(JoinedContent(Trimmed(last)));
+        if (last > 0) contents.Add(JoinedContent(Trimmed(last, inLastLink ? lines[0] : "")));
         string current = last == 0 ? firstTrimmed : JoinContents(firstTrimmed, contents);
-        if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
+        if (lines[0].Length > 0 && !inLastLink) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);

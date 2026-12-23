@@ -5,7 +5,8 @@ namespace FastDocView.Docx;
 /// place is, as these have no length in a paragraph's text (<see cref="DocxLinks.LeftWhole"/>). <see cref="Of"/> makes one number of the offset and of how many of them
 /// at that offset are before the place; <see cref="DocxParagraphReplaceText.Offset"/>, <see cref="DocxParagraphInsertNote"/>'s and <see cref="DocxInsertTable"/>'s, and both ends of a
 /// <see cref="DocxParagraphReplaceRange"/> / <see cref="DocxParagraphReplaceRangeFormatted"/> take it instead of an offset, as they take <see cref="DocxParagraphReplaceRange.DocumentEdge"/>.
-/// A number like any other to the journal, so an edit made again goes to the same side.
+/// A number like any other to the journal, so an edit made again goes to the same side; an older version would not know it, and what is typed over a selection
+/// to a link's end changed with it (<see cref="DocxParagraphEditor.ReplaceRange"/>): the journal's format version has to rise when this lands.
 /// In LibreOffice the two sides are two places, as a field is one character of the text (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText).
 /// </summary>
 public static class DocxNestedPlace
