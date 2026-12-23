@@ -195,6 +195,10 @@ public sealed partial class DocxWindowedDocument
         return numId;
     }
 
+    /// <summary>The lists an undo history brought that the file does not have, and whether the journal holds them.</summary>
+    private readonly List<(XElement? AbstractNum, XElement Num)> _listsNotInFile = [];
+    private bool _areListsJournaled;
+
     /// <summary>The lists added before the save (<see cref="DocxEditHistory"/>): still ours, those the file did not get known again.</summary>
     private void AdoptAddedListsLocked(IReadOnlyList<(XElement? AbstractNum, XElement Num)> lists)
     {
@@ -202,7 +206,11 @@ public sealed partial class DocxWindowedDocument
         DocxNumberingDefinitions numbering = _parts.Numbering;
         foreach ((XElement? abstractNum, XElement num) in lists)
         {
-            if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId && numbering.NumOf(numId) is null) numbering.Add(abstractNum, num);
+            if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId && numbering.NumOf(numId) is null)
+            {
+                numbering.Add(abstractNum, num);
+                _listsNotInFile.Add((abstractNum, num));
+            }
             _addedLists.Add((abstractNum, num));
         }
     }

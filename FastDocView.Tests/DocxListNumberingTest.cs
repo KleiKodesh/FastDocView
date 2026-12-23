@@ -419,5 +419,54 @@ internal static class DocxListNumberingTest
         using DocxWindowedDocument recovered = Open(path);
         TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Lists(recovered, 5) == made && made.StartsWith("1.4 3.42", StringComparison.Ordinal), "recovered from the journal: " + Lists(recovered, 5) + " (was " + made + ")");
         recovered.SaveEdits();
+        RunJournalAcrossSave(isBig: false);
+        RunJournalAcrossSave(isBig: true);
+    }
+
+    /// <summary>
+    /// A list the save left out, brought back by an undo after it, then the app killed: the journal has the list, and one made after it its number.
+    /// </summary>
+    private static void RunJournalAcrossSave(bool isBig)
+    {
+        string path = Write(Body("4 4 4 4") + (isBig ? string.Concat(Enumerable.Range(0, 12000).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>")) : ""), $"list-numbers-killed-{(isBig ? "big" : "small")}-v1.docx");
+        string journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        DocxEditHistory history;
+        using (DocxWindowedDocument document = Open(path))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            for (int i = 0; i < 3; i++) Set(document, 1, 1, "restart");
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        // twice: the second document's journal starts afresh after a save that wrote one of the lists (43) and left another out (42)
+        foreach ((string wanted, string lists, string file) in new[] { ("1.4 1.43 2.43 5.45", "42 43", "4 5 6 41 44 43 45"), ("1.4 1.44 2.44 5.46", "42", "4 5 6 41 44 43 45 46") })
+        {
+            using (DocxWindowedDocument document = Open(path))
+            {
+                document.AdoptEditHistory(history);
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                document.Undo();
+                if (wanted.Contains(".44")) document.Undo();        // the item set to 5 first, then the undo the journal replayed
+                Set(document, 3, 3, "restart=5");
+                TestReport.Check(Lists(document, 4) == wanted, $"undone past the save and set to 5: {Lists(document, 4)}");
+                document.FlushJournalToDisk();
+            }
+            using (DocxWindowedDocument recovered = Open(path))
+            {
+                recovered.ScanAhead(int.MaxValue);
+                bool isRecovered = recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable;
+                string journaled = recovered.JournalForTest!.FoundRecords.First() is DocxEditJournalLists first ? string.Join(" ", first.Lists.Select(list => Regex.Match(list.Num, "w:numId=\"(\\d+)\"").Groups[1].Value)) : "none";
+                TestReport.Check(isRecovered && Lists(recovered, 4) == wanted, $"killed after it: {Lists(recovered, 4)}");
+                TestReport.Check(journaled == lists, $"the journal starts with the lists the file lacks: {journaled}");
+                // saved from the copy the journal made; its own steps go on over the save
+                recovered.SaveEdits();
+                history = recovered.TakeEditHistory()!;
+            }
+            using DocxWindowedDocument reopened = Open(path);
+            TestReport.Check(Lists(reopened, 4) == wanted && Nums(path) == file, $"recovered, saved, reopened: {Lists(reopened, 4)}, lists {Nums(path)}");
+        }
     }
 }
