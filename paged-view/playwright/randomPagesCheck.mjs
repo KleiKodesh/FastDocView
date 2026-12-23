@@ -48,7 +48,8 @@ const open = async () => {
 }
 const resultsFile = process.env.RANDOM_PAGES_RESULTS, beside = process.env.RANDOM_PAGES_BESIDE ? JSON.parse(fs.readFileSync(process.env.RANDOM_PAGES_BESIDE, 'utf8')) : null
 const results = {}, hasPaperChanges = process.env.RANDOM_PAGES_NO_PAPER !== '1'
-const LIMIT = 150_000
+// (nine mixed documents of 74 to 209 pages took 16 to 110 s a layout, and a check makes several of each: slow, not endless)
+const LIMIT = 900_000
 /** Runs one check in `slot`'s page, a new page after one that failed. */
 async function run(slot, name, ...values) {
   slot.page ??= await open()

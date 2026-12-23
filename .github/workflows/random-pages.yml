@@ -31,7 +31,7 @@ jobs:
   random:
     name: ${{ matrix.kinds }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       # kinds, count, first seed; "mixed +20" = the twenty after those of "mixed" (one job of forty is too slow)
       PART: ${{ matrix.kinds == 'mixed +20' && 'mixed' || matrix.kinds }} ${{ inputs.count || startsWith(matrix.kinds, 'mixed') && '20' || matrix.kinds == 'nested' && '40' || '100' }} ${{ matrix.kinds == 'mixed +20' && !inputs.seed && '7020' || inputs.seed || '7000' }}

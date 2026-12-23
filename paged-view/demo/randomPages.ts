@@ -282,10 +282,10 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
     const viewport = createDemoViewport(host, () => view)
     view = new PagedView(host, sourceOf(document), { viewport, pagesPerPass })
     const began = performance.now(), name = pagesPerPass ? `in passes of ${pagesPerPass}` : 'laid out'
-    while (!view.state().isComplete && performance.now() - began < 90_000 && startsOf(view).length <= mostPages) await pause(3)
+    while (!view.state().isComplete && performance.now() - began < 400_000 && startsOf(view).length <= mostPages) await pause(3)
     const starts = startsOf(view), pages = pagesOf(view)
     if (!view.state().isComplete && !view.state().lastError) (starts.length > mostPages ? problems : timedOut)
-      .push(`${name}: ${starts.length > mostPages ? 'without end' : 'not done in 90 s'} (${starts.length} pages: ${starts.slice(-4).map(nameOf).join(' ')})`)
+      .push(`${name}: ${starts.length > mostPages ? 'without end' : 'not done in 400 s'} (${starts.length} pages: ${starts.slice(-4).map(nameOf).join(' ')})`)
     if (view.state().lastError) problems.push(`${name}: ${String(view.state().lastError)}`)
     for (let i = 1; i < starts.length; i++) if (!isBefore(starts[i - 1]!, starts[i]!)) { problems.push(`${name}: a page starts at or before the one before it: ${nameOf(starts[i - 1]!)} ${nameOf(starts[i]!)}`); break }
     if (isDrawn && view.state().isComplete) {

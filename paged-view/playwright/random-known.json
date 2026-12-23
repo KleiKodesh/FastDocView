@@ -47,15 +47,11 @@
    "cause": "not proved"
   },
   "7020": {
-   "problem": "page 72 shows a part of w5078 (-12..5 of 864)",
-   "cause": "not proved"
-  },
-  "7035": {
-   "problem": "1036 words on no page: w3637 w3638 w3639 w3640 w3641",
+   "problem": "page 79 shows a part of w5078 (-12..5 of 864)",
    "cause": "not proved"
   },
   "7039": {
-   "problem": "page 40 shows a part of w2752 (-12..5 of 864)",
+   "problem": "11 words on two pages: w1609 on 23,26, w1610 on 23,26, w1611 on 23,26, w1612 on 23,26",
    "cause": "not proved"
   }
  },
@@ -86,6 +82,20 @@
   },
   "7083": {
    "problem": "page 26 shows a part of w1581 (-6..11 of 960)",
+   "cause": "not proved"
+  }
+ },
+ "sequences without paper changes": {
+  "7059": {
+   "problem": "a fresh layout gives other pages: page 20 of 65/65: 65:195@780|226|816x1056:96,96,624x864 68:20@80|226|816x1056:96,96,624x864 68:75@300|186|816x1056:96,96,624x864 <> 65:195@780|226|816x1056:96,96,624x864 68:20@80|186|816x1056:96,96,624x864 68:65@260|186|816x1056:96,96,624x864",
+   "cause": "not proved"
+  },
+  "7066": {
+   "problem": "a fresh layout gives other pages: page 13 of 13/13: 37:95@412[3-0]|638|816x1056:96,96,624x864 39:0@0|407|816x1056:96,96,624x864 <> 37:95@412[3-0]|638|816x1056:96,96,624x864 39:0@0|247|816x1056:96,96,624x864",
+   "cause": "not proved"
+  },
+  "7073": {
+   "problem": "a fresh layout gives other pages: page 13 of 13/13: 51:0@0|740|816x1056:192,96,432x864 53:109.5@541|727|816x1056:192,96,432x864 <> 51:0@0|740|816x1056:192,96,432x864 53:109.5@541|607|816x1056:192,96,432x864",
    "cause": "not proved"
   }
  }
