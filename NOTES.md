@@ -6351,10 +6351,26 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 - A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
 - An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
   an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+- A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
+  element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
+  131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files; the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
+  (the app sets no version). The lift moves no letter in 159 (`breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
+  first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
+- A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
   known, and more than that fails. Still open, as on the commit before: forcepoint-3.rtf (858), forcepoint75-1.rtf (38), forcepoint-swfootnoteframe-1.rtf (11).
+
+| | LibreOffice | Ours | Difference |
+|---|---|---|---|
+| What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
+| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | each mark breaks | two breaks in a paragraph leave an empty page here, as real Word prints them (run 51216408329): how many the file has is data. LibreOffice's import keeps one; its layout has the empty page when two paragraphs hold one each |
+| In a table | ignored (`deferBreak`: `nTableDepth`; `IsPageBreak`: `IsInTab`) | ignored | none |
+| In a note | a page break is dropped on import (`DomainMapper.cxx`: `IsInFootOrEndnote`) | not checked | - |
+| Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
+| Page break, several columns | the next page | the next column only | open |
+
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
   `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).

@@ -170,6 +170,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // column; after the break, or with no such element, the next block starts the next column); it shows nothing, so it moves
     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
     for (const mark of block.querySelectorAll('.page-break, .column-break')) {
+      liftBreak(mark, root)
       const moved: Node[] = []
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
@@ -450,13 +451,43 @@ function spacePoints(value: string, pagePoints: number): number | null {
   return Math.min(Number(match[3]), pagePoints) * (match[2] ? -1 : 1)
 }
 
+/**
+ * Takes a break out of the inline elements around it (its run's span), up to the paragraph's own box: Chromium 131 breaks before
+ * the line the outermost inline element begins on, not at a break inside it (tested: "<span>W1</span><span>{break}</span>W2" stays
+ * on one page, and after a box in the same paragraph W1 goes over with W2; with the break beside the spans both are right).
+ * Chromium 159 breaks at the break either way. What follows the break inside the element goes on in a copy of it.
+ */
+function liftBreak(mark: Element, root: Element | null): void {
+  if (mark.closest('td, th')) return                                        // breaks nothing there (PAGED_FLOW_CSS)
+  for (let parent = mark.parentElement; parent && parent !== root && parent.matches('span, a, ins, del, sub, sup, b, i, u, s'); parent = mark.parentElement) {
+    if (!root?.contains(parent) || parent.matches('.justified-lines, .after-justified-lines, .text-box, [data-field]')) return
+    if (mark.nextSibling) {
+      const rest = parent.cloneNode(false) as Element
+      rest.removeAttribute('id')
+      while (mark.nextSibling) rest.append(mark.nextSibling)
+      // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
+      if (/border|padding|margin/.test(parent.getAttribute('style') ?? '')) {
+        parent.setAttribute('style', `${parent.getAttribute('style')};border-inline-end:0;padding-inline-end:0;margin-inline-end:0`)
+        rest.setAttribute('style', `${rest.getAttribute('style')};border-inline-start:0;padding-inline-start:0;margin-inline-start:0`)
+      }
+      parent.after(rest)
+    }
+    parent.after(mark)
+    if (!parent.hasChildNodes() && !parent.id) parent.remove()
+  }
+}
+
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
 function endsWithBreak(root: Element | null): boolean {
   if (!root || root.tagName === 'TABLE') return false
   let node: Node | null = root.lastChild
   while (node) {
     if (node instanceof Element && node.matches('.page-break, .column-break')) return !node.closest('td, th')
-    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) { node = node.previousSibling; continue }
+    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) {
+      while (!node.previousSibling && node.parentNode && node.parentNode !== root) node = node.parentNode   // a run of blanks alone: what stands before the run
+      node = node.previousSibling
+      continue
+    }
     if (node instanceof Element && node.lastChild) { node = node.lastChild; continue }              // inside a run's inline wrapper
     return false
   }
@@ -473,6 +504,14 @@ function endsWithBreak(root: Element | null): boolean {
  * before's (a paragraph of breaks alone has its line there).
  */
 function markBreaksWithoutText(root: Element): void {
+  // a justified paragraph's lines before its last line break stand in a box of their own (DocxBlockHtmlRenderer justified-lines):
+  // empty where the paragraph begins with that line break, and of no height, so a break after it had nothing above it
+  if (root.querySelector('.page-break, .column-break')) for (const lines of root.querySelectorAll('.justified-lines')) {
+    if ((lines.textContent ?? '') !== '' || lines.querySelector('img, svg, canvas, object, table, br, .page-break, .column-break')) continue
+    const line = markLine(root)
+    line.classList.add('paged-mark-before')
+    lines.append(line)
+  }
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   const marks: { at: Element; isAfter: boolean }[] = []
   /** The break the part begins after; null: the paragraph's first part. */

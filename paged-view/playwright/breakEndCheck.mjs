@@ -25,6 +25,7 @@ const WORD = {
   one: 'L01 L02|L03 L04', alone: 'L01|L02 L03', two: 'L01 L02||L03 L04||L05||L06', cell: 'L01 L02 L03 L04 L05 L06|L07',
   column: 'L01 L02|L03 L04', columns: 'L01 L02|L03 L04', unstyled: 'L01 L02|L03 L04|L05', 'picture-first': '|L01 L02|L03', picture: 'L01|L02|L03 L04|L05', 'table-after': 'L01|L02 L03 L04', long: null, middle: 'L01|L02|L03',
   space: 'L01|L02|L03 L04|L05 L06', nikud: 'L01|L02 L03|L04 L05', tab: 'L01|L02|L03 L04', indent: 'L01|L02 L03|L04 L05',
+  blanks: 'L01|L02', 'rtl-space': 'L01|L02 L03',
 }
 // an .odt column break where the page has one column: nothing (LibreOffice SwFlowFrame::IsColBreak, and its own PDF)
 const EXCEPTIONS = { 'break-end-column-v1.odt': 'L01 L02 L03 L04', 'break-end-space-v1.odt': 'L01|L02|L03 L04 L05 L06' }
@@ -99,6 +100,18 @@ try {
       alone.push(drawn[at]?.lines ?? '')
     }
     const name = /^break-end-(.*)-v1/.exec(file)[1]
+    // right to left, the space that begins the text after the break stands at the line's start, its right end (as after a break with
+    // no run around it), not left of the word
+    let space = null
+    if (name === 'rtl-space') {
+      await page.evaluate(() => window.__pagedViewTest.goToPage(2)); await page.waitForTimeout(250)
+      space = await page.evaluate(() => { for (const body of document.querySelectorAll('.paged-page-body')) {
+        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange(), clip = body.getBoundingClientRect()
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) { const at = node.data.indexOf('L02'); if (at < 0) continue
+          range.setStart(node, at); range.setEnd(node, at + 3); const box = range.getBoundingClientRect()
+          if (box.left > clip.left - 1 && box.right < clip.right + 1 && box.top > clip.top - 1 && box.top < clip.bottom) return clip.right - box.right }
+      } return null })
+    }
     const want = EXCEPTIONS[file] ?? WORD[name]
     const all = pages.join(' ').split(' ').filter(Boolean), once = new Set(all)
     const last = Math.max(...(want ?? 'L04').match(/\d\d/g).map(Number))
@@ -109,6 +122,7 @@ try {
       state?.isComplete !== true && `not laid out to its end (${state?.estimatedTotalPages} pages)`,
       want != null && pages.join('|') !== want && `want ${want}`,
       alone.join('|') !== pages.join('|') && `gone to one by one: ${alone.join('|')}`, errors.length > 0 && errors[0],
+      name === 'rtl-space' && !(space > 2 && space < 10) && `the space before L02 is not at the line's start: ${space} px`,
     ].filter(Boolean)
     if (problems.length > 0) failures++
     console.log(`${problems.length > 0 ? 'FAIL' : 'ok  '} ${file}: ${pages.join('|')}${problems.map(problem => `\n       ${problem}`).join('')}`)

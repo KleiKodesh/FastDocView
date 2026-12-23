@@ -1,6 +1,7 @@
 # Pages view: every word of random paragraphs around page / column breaks is on exactly one page (paged-view/playwright/
 # breakWordsCheck.mjs), at the normal pass size and at one page per pass, at other zooms and screen scales too; and the layout of
 # a 50,000 paragraph document beside the baseline commit's, by turns on one machine (times and the renderer's memory in the log).
+# And break-end-*.docx / .doc / .rtf / .odt on the pages Word prints them on (breakEndCheck.mjs).
 name: Pages view words around breaks
 
 on:
@@ -9,9 +10,14 @@ on:
       base:
         description: Baseline commit of the speed job (default master)
         default: ''
-  push:
-    branches: ['wip/**']
-    paths: ['paged-view/src/**', 'paged-view/playwright/breakWordsCheck.mjs', '.github/workflows/break-words.yml']
+  # by hand for every commit meant to land; each night on master (not on Shabbat)
+  schedule:
+    - cron: '17 1 * * 0-5'
+
+env:
+  # the Chromium of the other workflows (131), and a current one, as readers' WebView2 (its version is not set by the app)
+  PLAYWRIGHT: 1.49.1
+  PLAYWRIGHT_CURRENT: 1.66.1
 
 jobs:
   words:
@@ -21,7 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { documents: 170, seed: 1001, options: '' }
+          - { documents: 170, seed: 1001, options: '', breaks: true }
+          - { documents: 170, seed: 1001, options: '', breaks: true, chromium: current }
           - { documents: 170, seed: 2001, options: '' }
           - { documents: 170, seed: 3001, options: '' }
           - { documents: 60, seed: 4001, options: '--css-zoom 1.25' }
@@ -37,7 +44,15 @@ jobs:
         shell: bash
         run: |
           dotnet build FastDocView.DevServer -c Release -nologo -v q
-          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium
+          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@${{ matrix.chromium == 'current' && env.PLAYWRIGHT_CURRENT || env.PLAYWRIGHT }} && npx playwright install chromium
+      - name: The pages Word prints
+        if: ${{ matrix.breaks }}
+        shell: bash
+        run: cd paged-view && node playwright/breakEndCheck.mjs
+      - name: A break taken out of its run changes nothing else (the current Chromium only, 131 is wrong without)
+        if: ${{ matrix.chromium == 'current' }}
+        shell: bash
+        run: cd paged-view && node playwright/breakLiftCheck.mjs
       - name: Every word on one page
         shell: bash
         run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.documents }} --seed ${{ matrix.seed }} ${{ matrix.options }}
@@ -61,7 +76,7 @@ jobs:
             dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
             (cd "$tree/paged-view" && npm ci --no-audit --no-fund)
           done
-          cd paged-view && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install --with-deps chromium
+          cd paged-view && npm i --no-save --no-audit --no-fund playwright@${{ env.PLAYWRIGHT }} && npx playwright install --with-deps chromium
       - name: 50,000 paragraphs, by turns
         run: |
           cd paged-view
