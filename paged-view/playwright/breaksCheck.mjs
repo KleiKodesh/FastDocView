@@ -37,7 +37,8 @@ try {
   if (process.env.PAGED_ARRANGEMENT) await page.evaluate(([mode, spread]) => window.__pagedViewTest.setArrangement(mode, spread), process.env.PAGED_ARRANGEMENT.split(':'))
   await page.waitForTimeout(2500)
   // PAGED_SHOW_STORIES=1: each page also shows its header and footer text, "[header | footer]"; PAGED_FULL_TEXT=1: all of a page's text
-  const pages = await page.evaluate(([showStories, limit]) => [...document.querySelectorAll('.paged-page')]
+  // PAGED_SHOW_NOTES=1: each page also shows its footnotes' text, "{notes}"
+  const pages = await page.evaluate(([showStories, limit, showNotes]) => [...document.querySelectorAll('.paged-page')]
     .sort((a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.top - y.top || x.left - y.left })
     .map(p => {
       const stories = showStories ? ` [${(p.querySelector('.paged-page-header')?.textContent ?? '').trim()} | ${(p.querySelector('.paged-page-footer')?.textContent ?? '').trim()}]` : ''
@@ -62,8 +63,8 @@ try {
         const r = range.getBoundingClientRect()
         if (r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top < clip.bottom && r.bottom > clip.top + 1 && !hiddenAboveCut(node, r)) text += node.data + (node.parentElement.closest('p, td') ? ' ' : '')
       }
-      return text.trim().replace(/\s+/g, ' ').slice(0, limit) + stories
-    }), [!!process.env.PAGED_SHOW_STORIES, process.env.PAGED_FULL_TEXT ? 100000 : 40])
+      return text.trim().replace(/\s+/g, ' ').slice(0, limit) + stories + (showNotes && p.querySelector('.paged-page-notes') ? ` {${[...p.querySelectorAll('.paged-note p')].map(note => note.textContent.trim()).join(', ')}}` : '')
+    }), [!!process.env.PAGED_SHOW_STORIES, process.env.PAGED_FULL_TEXT ? 100000 : 40, !!process.env.PAGED_SHOW_NOTES])
   pages.forEach((text, i) => console.log(`  page ${i + 1}: ${text}`))
   // PAGED_SCREENSHOT=<file.png>: a picture of the pages, for a look by hand
   if (process.env.PAGED_SCREENSHOT) await page.screenshot({ path: process.env.PAGED_SCREENSHOT, fullPage: false })
