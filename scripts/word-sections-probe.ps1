@@ -27,61 +27,19 @@ function Dump([string]$file, [bool]$rsids) {
   } finally { $zip.Dispose() }
 }
 
-# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), then the case is made once more in a new Word.
-Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
-[ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IOleMessageFilter {
-  [PreserveSig] int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info);
-  [PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int rejectType);
-  [PreserveSig] int MessagePending(IntPtr callee, int ticks, int pendingType);
-}
-public class WaitForWord : IOleMessageFilter {
-  [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
-  public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
-  public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
-  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
-  public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
-}
-'@
-"message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
-$script:failed = @(); $script:cases = 0
-$script:sel = $null; $script:word = $null; $script:wordId = 0
-function StartWord {
-  $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
-  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0; Start-Sleep 2
-  $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
-}
-function StopWord {
-  try { $script:word.Quit(0) } catch { }
-  Start-Sleep 2
-  if ($script:wordId) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue }   # only the one this script started
-  $script:word = $null; $script:wordId = 0
-}
-StartWord
-"Word $($word.Version) build $($word.Build)"
-
+. "$PSScriptRoot/word-probe-cases.ps1"
+$script:sel = $null
 function Case([string]$name, [scriptblock]$make, [switch]$rsids) {
   if ($Only -and $name -notmatch $Only) { return }
-  "================ CASE $name"; $script:cases++
-  $file = Join-Path $folder "$name.docx"
-  foreach ($try in 1, 2) {
-    $doc = $null; $failed = $false
-    try {
-      if ($null -eq $script:word) { StartWord }
-      $doc = $script:word.Documents.Add()
-      $doc.Content.Text = "one`rtwo`rthree`rfour"
-      $script:sel = $script:word.Selection
-      & $make $doc
-      "sections: $($doc.Sections.Count) paragraphs: $($doc.Paragraphs.Count)"
-      $doc.SaveAs2($file, 16)
-    } catch { $failed = $true; "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
-    try { if ($doc) { $doc.Close(0) } } catch { $failed = $true }
-    if (-not $failed) { "CASE $name made"; break }
-    StopWord
-    if ($try -eq 2) { $script:failed += $name }
+  $file = Join-Path $folder "$name.docx"; $script:sectionCase = $make   # its own name: the helper has a $make too
+  Invoke-WordCase $name -SaveAs $file {
+    param($doc)
+    $doc.Content.Text = "one`rtwo`rthree`rfour"
+    $script:sel = $script:word.Selection
+    & $script:sectionCase $doc
+    "sections: $($doc.Sections.Count) paragraphs: $($doc.Paragraphs.Count)"
   }
-  if (Test-Path $file) { Dump $file ([bool]$rsids) }
+  if ($script:casesNotMade -notcontains $name) { Dump $file ([bool]$rsids) }
 }
 
 # The caret inside a paragraph (counted from 1), after so many characters; below zero = before its mark.
@@ -177,6 +135,5 @@ try {
   Case 'tracked-insert-start' { param($d) $d.TrackRevisions = $true; Caret $d 3 0; InsertBreak 3; "revisions $($d.Revisions.Count)" }
   Case 'tracked-delete' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.LeftMargin = 36; $d.TrackRevisions = $true; SectionStart $d 2; $script:sel.TypeBackspace(); "revisions $($d.Revisions.Count)"; Shown $d }
   Case 'tracked-setup' { param($d) Caret $d 3 0; InsertBreak 2; $d.TrackRevisions = $true; $d.Sections.Item(2).PageSetup.LeftMargin = 36; "revisions $($d.Revisions.Count)" }
-} finally { StopWord }
-"CASES made $($script:cases - $script:failed.Count) of $script:cases"
-if ($script:failed) { throw "$($script:failed.Count) cases failed: $($script:failed -join ', ')" }
+} catch { Stop-ProbeWord; throw }
+Complete-WordCases
