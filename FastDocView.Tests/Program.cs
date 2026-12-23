@@ -79,6 +79,7 @@ for (int i = 0; i < args.Length; i++)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
+        case "--comment-marks": DocxCommentMarksTest.Show(i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[++i] : null); return 0;   // [Word-saved .docx]: what each edit leaves of the comments, as scripts/word-comments-probe.ps1 prints Word's
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--paragraph-marks": DocxParagraphMarkTest.Run(); skipSynthetic = true; break;   // marks and properties at format, Enter, join
         case "--editing": DocxParagraphMarkTest.Run(); DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxLinkEditTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
