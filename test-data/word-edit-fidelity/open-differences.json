@@ -944,7 +944,7 @@
     "2 lines, 3A34FA6CAED859FA, pages 1 / 1"
   ],
   "style-looks": [
-    "40 lines, A5F4901FBA2BBF64, pages 6 / 6",
+    "38 lines, 34505773AC31B56C, pages 6 / 6",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abznnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>fewruns abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd aznn</t></r><r><rPr><i /></rPr><t>nn</t></r><r><t>nn</t></r><r><rPr><u val=\"single\" /></rPr><t>nn</t></r><r><t>nn</t></r></p>",
@@ -970,9 +970,7 @@
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>notedraw abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>notedraw abcd abcd abcd abcd abcd abcd z</t></r><r><rPr><b /><bCs /><vertAlign val=\"superscript\" /></rPr><footnoteReference id=\"2\" /></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markonly words</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>layout words</t></r></p>",
@@ -1011,7 +1009,7 @@
     "10 lines, 9A4C3B534CA40483, pages 4 / 5"
   ],
   "style-looks-word": [
-    "40 lines, A5F4901FBA2BBF64, pages 6 / 6"
+    "38 lines, 34505773AC31B56C, pages 6 / 6"
   ],
   "style-mostly-bold": [
     "2 lines, 0E11E68EA7F690E1, pages 1 / 1",
