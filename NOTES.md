@@ -5933,6 +5933,11 @@ A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in b
 | A style over direct formatting | paragraph properties go; of the text's, what most of the first paragraph has | numbering, breaks, direction kept; the characters' kept unless reset (docfmt.cxx lcl_RstAttr, lcl_SetTextFormatColl) | Word's, the direction kept (`DocxStylePut.cs`) |
 | Grow Font | each script's size from its own effective one, on the size list | from the shown size, 2 pt more, one size for every script (txtattr.cxx FN_GROW_FONT_SIZE) | Word's (`DocxWindowedDocument.FontSizes.cs`) |
 | Range from a paragraph's start into another | the last one's properties | the same (docedt.cxx sw_GetJoinFlags), but the first's when the range ends at the last one's end | Word's |
+| Whole paragraphs, the range ending at the start of the last | that one is left | it is taken (docfmt.cxx SwDoc::SetTextFormatColl) | Word's (`DocxWindowedDocument.TakenTo`) |
+
+Paragraphs of one look are edited once, whatever their w14:paraId (`DocxParagraphShapeMemo`: the start tag is no part of the shape). 50,000 paragraphs with paraIds,
+all selected, ms before (bf84d47a) and after, median of 5 in one run (51214289772, `scripts/style-speed-compare.ps1`): style 351 / 249, bold 333 / 191, clear 185 / 61;
+with direct formatting 281 / 171, 266 / 176, 296 / 126.
 
 ## Editing tables (2026-12-15)
 
