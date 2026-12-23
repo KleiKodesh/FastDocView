@@ -1,10 +1,12 @@
 // Page starts of the whole layout over a corpus, recorded or compared with golden files, and the layout's speed numbers.
 //   node playwright/layoutGolden.mjs <corpus list> [--shard i/n] [--record <file>] [--check <file>] [--tree <repository>]
-//     [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>] [--compare <file>]
+//     [--letters <record>] [--check-letters <file>] [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>] [--compare <file>]
 // Each document is opened in the paged view's demo (DevServer + Chromium), laid out to its end from page 1 (the canonical run,
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
+//   LETTERS <i> seen=<n> lost=<n> twice=<n>   (--letters: letters drawn on no page / on more than one, over the first pages;
+//                          --check-letters: a run with more of either than the file has fails: LETTERS-WORSE <i>)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
 // it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
@@ -31,6 +33,57 @@ const checkFile = option('--check') ?? option('--compare')
 const failOnDiff = option('--check') !== undefined
 const timeoutSeconds = Number(process.env.PAGED_GOLDEN_TIMEOUT ?? 900)
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
+
+// a document's lost and repeated letters, file<TAB>lost<TAB>twice; its first pages only (long documents)
+const lettersFile = option('--letters'), checkLettersFile = option('--check-letters')
+const LETTER_PAGES = 60
+const knownLetters = new Map()
+if (checkLettersFile) for (const line of fs.readFileSync(checkLettersFile, 'utf8').split(/\r?\n/)) {
+  const [file, lost, twice] = line.split('\t')
+  if (file) knownLetters.set(file, { lost: Number(lost), twice: Number(twice) })
+}
+/** The letters of the pages drawn now: per page its key, those seen in its body and those it holds outside of it. */
+const drawnLetters = () => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
+  const paper = page.getBoundingClientRect(), bodyElement = page.querySelector('.paged-page-body'), body = bodyElement.getBoundingClientRect()
+  const seen = [], outside = [], range = document.createRange()
+  for (const block of bodyElement.querySelectorAll('.paged-block')) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    let at = 0
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement.closest('style, script, .paged-repeated-header, .paged-mark-line')) continue
+      for (let i = 0; i < node.data.length; i++) {
+        if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
+        if (box.width > 0) (x > paper.left && x < paper.right && y > body.top && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
+      }
+      at += node.data.length
+    }
+  }
+  return [page.dataset.pageKey, seen, outside]
+})
+async function letters(page, starts) {
+  const pagesOf = new Map(), all = new Set()
+  const last = Math.min(starts.length, LETTER_PAGES)
+  for (let number = 1; number <= last; number++) {
+    await page.evaluate(k => window.__pagedViewTest.goToPage(k), number)
+    let before = ''
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(40)
+      const now = await page.evaluate(() => [...document.querySelectorAll('.paged-page')].map(one => `${one.dataset.pageKey}${one.className}`).join('|'))
+      if (now === before && !now.includes('paged-page-loading')) break
+      before = now
+    }
+    for (const [key, seen, outside] of await page.evaluate(drawnLetters)) {
+      for (const letter of seen) { if (!pagesOf.has(letter)) pagesOf.set(letter, new Set()); pagesOf.get(letter).add(key) }
+      for (const letter of outside) all.add(letter)
+    }
+  }
+  // the pages after the last one looked at hold the rest of its blocks
+  const end = last < starts.length ? starts[last - 1].block : Infinity
+  const isCounted = letter => Number(letter.split(':')[0]) < end
+  return { seen: pagesOf.size, lost: [...all].filter(letter => !pagesOf.has(letter) && isCounted(letter)).length, twice: [...pagesOf].filter(([letter, on]) => on.size > 1 && isCounted(letter)).length }
+}
 
 const corpus = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((line, i) => ({ i: i + 1, file: line.trim() })).filter(e => e.file)
 const mine = corpus.filter(e => e.i % shards === shard)
@@ -72,6 +125,8 @@ const formatStart = s => [s.block, s.offset, s.blanksBefore ?? 0, s.repeatsHeade
 const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
+const lettersOut = lettersFile ? fs.createWriteStream(lettersFile) : null
+let lettersWorse = 0
 const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
@@ -119,6 +174,16 @@ try {
       status = error?.isTimeout ? 'timeout' : 'error'
       reason = String(error?.message ?? error)
     }
+    if ((lettersFile || checkLettersFile) && !isWarmup && status === 'complete') {
+      const found = (await within(letters(page, starts).catch(error => ({ error: String(error?.message ?? error).split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160) })), 300_000))?.value ?? { error: 'no answer' }
+      if (found.error) { console.log(`LETTERS ${i} error=${found.error}`); if (checkLettersFile) lettersWorse++ }
+      else {
+        console.log(`LETTERS ${i} seen=${found.seen} lost=${found.lost} twice=${found.twice}`)
+        lettersOut?.write(`${file}\t${found.lost}\t${found.twice}\n`)
+        const known = knownLetters.get(file) ?? { lost: 0, twice: 0 }
+        if (checkLettersFile && (found.lost > known.lost || found.twice > known.twice)) { lettersWorse++; console.log(`LETTERS-WORSE ${i} lost=${known.lost}->${found.lost} twice=${known.twice}->${found.twice}`) }
+      }
+    }
     // PAGED_GOLDEN_MEMORY=1 (Linux): what the browser's page process holds after the layout, and the script heap of it
     if (process.env.PAGED_GOLDEN_MEMORY && !isWarmup) {
       const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo')
@@ -157,11 +222,13 @@ try {
   }
 } finally {
   out?.end()
+  lettersOut?.end()
   await browser.close(); await vite.close(); devServer?.kill()
 }
 const perPage = totals.kept > 0 ? (totals.measured / totals.kept).toFixed(3) : 'n/a'
 const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).toFixed(3) : 'n/a'
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
+  + (checkLettersFile ? ` lettersWorse=${lettersWorse}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit(failOnDiff && totals.diffs > 0 ? 1 : 0)
+process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 ? 1 : 0)

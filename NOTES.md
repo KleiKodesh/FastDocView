@@ -6259,3 +6259,24 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+## Pages view: which page a piece of text counts to, and what starts a page after a break (2026-12-23; PAGED_LAYOUT_VERSION 41)
+
+- The measurer lays the pages of a pass out as columns and reads a piece's page from its place across. The columns stood 48 px apart, so a line
+  that hung some 20 px or more to the left of its text counted to the page before; after a break, that page was named by the break before
+  the line, broke again, and the text was on no page. They stand 44 inches apart now, half for each side: 22 inches is Word's widest paper and
+  largest indent. Every reading goes through `PagedMeasurer.columnAt`. The drawn page (`pagedView.ts` buildPage) keeps its gap of two papers: only an
+  indent of nearly two papers (some 1,500 px on A4) would show on the page before (not changed).
+- A page after a break is named by the offset after the last letter before it, so blanks, tabs and points stand between that offset and the break
+  (`markBreaksDone` goes on to the next letter). A page that begins with a picture, a line break or nothing gets a mark's line at its
+  start (`markBreaksWithoutText`), else it was named by a later line, or by the break itself.
+- A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
+- An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
+  an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+- The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
+  ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
+- `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
+  known, and more than that fails. Still open, as on the commit before: forcepoint-3.rtf (858), forcepoint75-1.rtf (38), forcepoint-swfootnoteframe-1.rtf (11).
+- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
+  `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+  layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
