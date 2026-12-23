@@ -2,7 +2,7 @@
 # switches it has and its outline level (0 to 8, 9 = body text); Word must open the file without repair and give the same. A paragraph's
 # contextualSpacing has no property in Word's object model, so that one is left out there and MEASURED in breaks-spacing-v1.docx: the
 # second paragraph of a "wide" pair must stand 20 pt further down than the second of a "narrow" one.
-param([string]$Folder = 'TestOutput\package-save', [int]$Count = 12, [int]$Pairs = 4)
+param([string]$Folder = 'TestOutput\package-save', [int]$Count = 12, [int]$Pairs = 4, [int]$Lines = 10)
 $ErrorActionPreference = 'Stop'
 $word = New-Object -ComObject Word.Application
 try {
@@ -38,6 +38,29 @@ try {
     if (-not $same) { $wrong++ }
     "$(if ($same) { 'PASS' } else { 'FAIL' })  a $($gap.Wanted) pair: the second stands $($gap.Points) pt below the first ($extra pt over the closest pair)"
   }
+  # breaks-tabs-v1.docx: "lines [...]" names the tab stops (position:alignment:leader) and the sides with a line (side:style:size:space:colour)
+  $doc = $word.Documents.Open((Resolve-Path (Join-Path $Folder 'breaks-tabs-v1.docx')).Path, $false, $true, $false)
+  $alignments = 'left', 'center', 'right', 'decimal', 'bar'; $leaders = 'none', 'dot', 'hyphen', 'underscore', 'heavy', 'middleDot'
+  $styles = @{ 1 = 'single'; 2 = 'dotted'; 7 = 'double' }; $lined = 0
+  foreach ($p in $doc.Paragraphs) {
+    if ($p.Range.Text -notmatch 'lines \[(.*?)\]') { continue }
+    $wanted = $Matches[1]
+    $has = @(foreach ($tab in $p.TabStops) { "$([math]::Round($tab.Position * 20)):$($alignments[$tab.Alignment]):$($leaders[$tab.Leader])" })
+    $b = $p.Borders
+    $has += @(foreach ($side in @(@('top', -1, $b.DistanceFromTop), @('bottom', -3, $b.DistanceFromBottom), @('left', -2, $b.DistanceFromLeft), @('right', -4, $b.DistanceFromRight))) {
+      $line = $b.Item($side[1])
+      if ($line.LineStyle -ne 0) {
+        $c = $line.Color
+        $color = if ($c -eq -16777216) { 'auto' } else { '{0:X2}{1:X2}{2:X2}' -f ($c -band 255), (($c -shr 8) -band 255), (($c -shr 16) -band 255) }
+        "$($side[0]):$($styles[[int]$line.LineStyle]):$($line.LineWidth):$($side[2]):$color"
+      }
+    })
+    $has = $has -join ' '; $same = $has -eq $wanted
+    $lined++; if (-not $same) { $wrong++ }
+    "$(if ($same) { 'PASS' } else { 'FAIL' })  wanted [$wanted]; Word gives [$has]"
+  }
+  $doc.Close(0)
+  if ($lined -ne $Lines) { throw "Word: $lined paragraphs with tabs or borders of $Lines" }
   if ($wrong -or $checked -ne $Count -or $gaps.Count -ne $Pairs) { throw "Word: $wrong wrong; $checked paragraphs of $Count, $($gaps.Count) pairs of $Pairs" }
   "Word: PASS ($checked paragraphs, $($gaps.Count) pairs, opened without repair)"
 } finally { $word.Quit(0) }

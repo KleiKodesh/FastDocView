@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using FastDocView.DocxHtml;
 
 namespace FastDocView.Docx;
 
@@ -22,8 +23,11 @@ namespace FastDocView.Docx;
 /// <item><see cref="SpaceBefore"/>, <see cref="SpaceAfter"/>, <see cref="Line"/> + <see cref="LineRule"/> ("auto" 240ths of a line,
 /// "exact", "atLeast"): <c>w:spacing</c> (§17.3.1.33).</item>
 /// <item><see cref="Shading"/>: <c>w:shd</c> clear with fill RRGGBB (§17.3.1.31); "" removes it.</item>
-/// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides each with "+" (single 1/2 pt line)
-/// or "-" (removed): top, bottom, left, right, between.</item>
+/// <item><see cref="Borders"/>: <c>w:pBdr</c> (§17.3.1.24): "none", or comma-separated sides (top, bottom, left, right, between) each with "+" (single 1/2 pt
+/// line), "+:style:size:space:color" (<see cref="BorderStyles"/>, eighths of a point, points from the text, RRGGBB or auto) or "-" (removed). A line the styles
+/// give is taken away by a side of w:val="none", one equal to theirs is not written (LibreOffice docxattributeoutput.cxx impl_borderLine).</item>
+/// <item><see cref="Tabs"/>: <c>w:tabs</c> (§17.3.1.38): every tab stop the paragraph is to have, "position:alignment:leader" comma-separated, "" none. Only what differs
+/// from the styles is written, one of theirs that is to go as w:val="clear" (docxattributeoutput.cxx DocxAttributeOutput::ParaTabStop).</item>
 /// <item><see cref="Switches"/>: the on / off properties of Word's Line and Page Breaks tab and "Don't add space between paragraphs of the same
 /// style", comma-separated, each with "+" or "-" (<see cref="SwitchNames"/>). One the styles already give is taken off the paragraph, another
 /// is written (off as w:val="0"), as Word writes them; LibreOffice writes each item set (docxattributeoutput.cxx FormatKeep, ParaWidows).</item>
@@ -51,11 +55,19 @@ public sealed record DocxParagraphFormat
     public string? List { get; init; }
     public string? Switches { get; init; }
     public int? OutlineLevel { get; init; }
+    public string? Tabs { get; init; }
     /// <summary>This many characters at the start of the first paragraph's text deleted in the same edit (a list marker typed as text: "1. ").</summary>
     public int DeleteTextStart { get; init; }
 
     /// <summary>What <see cref="Switches"/> can name: the elements of w:pPr (§17.3.1.15, .14, .23, .44, .35, .34, .9).</summary>
     public static readonly string[] SwitchNames = ["keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers", "suppressAutoHyphens", "contextualSpacing"];
+
+    /// <summary>The lines a side can have (§17.18.2 ST_Border): those LibreOffice's Borders page offers (border.cxx FillLineListBox_Impl) and Word's thick, triple and waves.</summary>
+    public static readonly string[] BorderStyles =
+    [
+        "single", "dotted", "dashed", "dashSmallGap", "dotDash", "dotDotDash", "double", "triple", "thick", "wave", "doubleWave", "thinThickSmallGap", "thinThickMediumGap",
+        "thinThickLargeGap", "thickThinSmallGap", "thickThinMediumGap", "thickThinLargeGap", "threeDEmboss", "threeDEngrave", "outset", "inset",
+    ];
 
     private static readonly string[] Sides = ["top", "bottom", "left", "right", "between"];
 
@@ -71,8 +83,14 @@ public sealed record DocxParagraphFormat
         if (Shading is { Length: > 0 } fill && !Regex.IsMatch(fill, "^[0-9A-Fa-f]{6}$")) throw new ArgumentException($"Shading \"{fill}\" is not RRGGBB.");
         if (Borders is { } borders && borders != "none")
             foreach (string side in borders.Split(','))
-                if (side.Length < 2 || side[side.Length - 1] is not ('+' or '-') || Array.IndexOf(Sides, side.Substring(0, side.Length - 1)) < 0)
-                    throw new ArgumentException($"Border \"{side}\" is not a side with + or -.");
+            {
+                Match match = Regex.Match(side, "^([a-z]+)(?:-|\\+(?::([A-Za-z]+):([0-9]{1,2}):([0-9]{1,2}):(?:auto|[0-9A-Fa-f]{6}))?)$");
+                if (!match.Success || Array.IndexOf(Sides, match.Groups[1].Value) < 0) throw new ArgumentException($"Border \"{side}\" is not a side with +, a line or -.");
+                if (match.Groups[2].Success && (Array.IndexOf(BorderStyles, match.Groups[2].Value) < 0
+                    || int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture) is < 2 or > 96 || int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) > 31))
+                    throw new ArgumentException($"Border \"{side}\" is not a line Word has.");
+            }
+        if (Tabs is { } tabs) DocxTabStops.Parse(tabs);
         if (Switches is { } switches)
         {
             string[] set = switches.Split(',');
@@ -98,7 +116,7 @@ public sealed record DocxParagraphFormat
         Add("steps", IndentSteps == 0 ? null : Number(IndentSteps));
         Add("items", ListItemsOnly ? "1" : null);
         Add("before", Number(SpaceBefore)); Add("after", Number(SpaceAfter)); Add("line", Number(Line)); Add("rule", LineRule);
-        Add("shd", Shading); Add("bdr", Borders); Add("list", List); Add("set", Switches); Add("outline", Number(OutlineLevel));
+        Add("shd", Shading); Add("bdr", Borders); Add("list", List); Add("set", Switches); Add("outline", Number(OutlineLevel)); Add("tabs", Tabs);
         Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart));
         return text.ToString();
     }
@@ -119,7 +137,7 @@ public sealed record DocxParagraphFormat
             Alignment = S("jc"), RightToLeft = S("bidi") is { } bidi ? bidi == "1" : null,
             IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0, ListItemsOnly = S("items") == "1",
             SpaceBefore = N("before"), SpaceAfter = N("after"), Line = N("line"), LineRule = S("rule"),
-            Shading = S("shd"), Borders = S("bdr"), List = S("list"), Switches = S("set"), OutlineLevel = N("outline"), DeleteTextStart = N("cut") ?? 0,
+            Shading = S("shd"), Borders = S("bdr"), List = S("list"), Switches = S("set"), OutlineLevel = N("outline"), Tabs = S("tabs"), DeleteTextStart = N("cut") ?? 0,
         };
     }
 }
@@ -148,7 +166,74 @@ public sealed record DocxParagraphLooks(
     public int OutlineLevel { get; init; } = 9;
     /// <summary>The style is one of Word's headings: its outline level is the style's own.</summary>
     public bool IsHeadingStyle { get; init; }
+    /// <summary>The tab stops in effect, as <see cref="DocxParagraphFormat.Tabs"/> names them.</summary>
+    public string[] TabStops { get; init; } = [];
+    /// <summary>The document's default tab distance (settings.xml w:defaultTabStop), twips.</summary>
+    public int DefaultTabStop { get; init; } = 720;
+    /// <summary>The sides with a line: "side:style:size:space:color", as <see cref="DocxParagraphFormat.Borders"/> names them.</summary>
+    public string[] BorderLines { get; init; } = [];
 }
+
+/// <summary>A paragraph's tab stops: position in twips from the leading edge, with alignment and leader (§17.3.1.37, §17.18.84, §17.18.86).</summary>
+internal static class DocxTabStops
+{
+    /// <summary>More w:tab elements than this and Word reports the file as damaged (LibreOffice docxattributeoutput.cxx ParaTabStop).</summary>
+    private const int Most = 64;
+    private static readonly string[] Alignments = ["left", "center", "right", "decimal", "bar", "num"];
+    private static readonly string[] Leaders = ["none", "dot", "hyphen", "underscore", "heavy", "middleDot"];
+
+    public static SortedDictionary<int, (string Alignment, string Leader)> Parse(string spec)
+    {
+        var stops = new SortedDictionary<int, (string, string)>();
+        foreach (string one in spec.Split([','], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = one.Split(':');
+            if (parts.Length != 3 || !int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int position) || position is < -31680 or > 31680
+                || Array.IndexOf(Alignments, parts[1]) < 0 || Array.IndexOf(Leaders, parts[2]) < 0 || stops.ContainsKey(position)) throw new ArgumentException($"\"{one}\" is not a tab stop.");
+            stops[position] = (parts[1], parts[2]);
+        }
+        if (stops.Count > Most) throw new ArgumentException($"A paragraph has at most {Most} tab stops.");
+        return stops;
+    }
+
+    /// <summary>Puts one layer's w:tabs over those before it: a stop at the same place is replaced, "clear" takes it away.</summary>
+    public static void Add(SortedDictionary<int, (string Alignment, string Leader)> stops, System.Xml.Linq.XElement tabs)
+    {
+        foreach (System.Xml.Linq.XElement tab in tabs.Elements(DocxStyleCascade.W + "tab"))
+        {
+            if (!int.TryParse((string?)tab.Attribute(DocxStyleCascade.W + "pos"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int position)) continue;
+            string alignment = (string?)tab.Attribute(DocxStyleCascade.W + "val") ?? "left";
+            if (alignment == "clear") stops.Remove(position);
+            else stops[position] = (alignment == "start" ? "left" : alignment == "end" ? "right" : alignment, (string?)tab.Attribute(DocxStyleCascade.W + "leader") ?? "none");
+        }
+    }
+
+    public static string[] Texts(SortedDictionary<int, (string Alignment, string Leader)> stops) =>
+        stops.Select(stop => $"{stop.Key.ToString(CultureInfo.InvariantCulture)}:{stop.Value.Alignment}:{stop.Value.Leader}").ToArray();
+
+    /// <summary>
+    /// The paragraph's own w:tabs for it to have the stops of <paramref name="spec"/>, null when its styles give just those. What a table style
+    /// may give is cleared or written in any case. The clears come first when there are more than Word takes, as in LibreOffice's ParaTabStop.
+    /// </summary>
+    public static string? Element(string prefix, string spec, DocxInheritedProperty inherited)
+    {
+        SortedDictionary<int, (string Alignment, string Leader)> wanted = Parse(spec), sure = new(), all = new();
+        foreach (System.Xml.Linq.XElement tabs in inherited.Unsure) Add(all, new System.Xml.Linq.XElement(tabs.Name, tabs.Elements().Where(tab => (string?)tab.Attribute(DocxStyleCascade.W + "val") != "clear")));
+        foreach (System.Xml.Linq.XElement tabs in inherited.Sure) { Add(sure, tabs); Add(all, tabs); }
+        string At(int position) => $"{prefix}pos=\"{position.ToString(CultureInfo.InvariantCulture)}\"";
+        var written = all.Keys.Where(position => !wanted.ContainsKey(position)).Select(position => (Position: position, Xml: $"<{prefix}tab {prefix}val=\"clear\" {At(position)}/>"))
+            .Concat(wanted.Where(stop => !(sure.TryGetValue(stop.Key, out var held) && held == stop.Value)).Select(stop => (Position: stop.Key,
+                Xml: $"<{prefix}tab {prefix}val=\"{stop.Value.Alignment}\"{(stop.Value.Leader == "none" ? "" : $" {prefix}leader=\"{stop.Value.Leader}\"")} {At(stop.Key)}/>")))
+            .Take(Most).OrderBy(tab => tab.Position).ToList();
+        return written.Count == 0 ? null : $"<{prefix}tabs>{string.Concat(written.Select(tab => tab.Xml))}</{prefix}tabs>";
+    }
+}
+
+/// <summary>
+/// One w:pPr child in the layers under a paragraph, lowest first. Unsure: document defaults and every part of a cell's table style when that style has it
+/// (which parts apply is not asked); Sure: what goes over them.
+/// </summary>
+internal sealed record DocxInheritedProperty(IReadOnlyList<System.Xml.Linq.XElement> Unsure, IReadOnlyList<System.Xml.Linq.XElement> Sure);
 
 /// <summary>
 /// A Quick Style of Home > Styles' gallery: a paragraph style marked primary (w:qFormat, ECMA-376 Part 1 17.7.4.14) and not hidden
@@ -302,8 +387,8 @@ internal interface IDocxParagraphFormatContext
     string? ListStyleFor(string? styleId);
     /// <summary>The style is "List Paragraph": it goes with the list.</summary>
     bool IsListStyle(string styleId);
-    /// <summary>What the layers under the paragraph (document defaults, table style, styles) give <paramref name="property"/>, null when a table style's part may.</summary>
-    string? InheritedValue(string? styleId, string property);
+    /// <summary>What the layers under the paragraph (document defaults, table style, styles; its list's level for w:tabs) have of <paramref name="property"/>.</summary>
+    DocxInheritedProperty Inherited(string? styleId, string property, int numId = -1, int level = -1);
     /// <summary>One of Word's heading styles.</summary>
     bool IsHeadingStyle(string? styleId);
     /// <summary>What Increase / Decrease Indent does to a paragraph of the range (<see cref="DocxIndentStepKind"/>); <paramref name="canMove"/>: a list item not at the last level that way.</summary>
@@ -347,10 +432,10 @@ internal static class DocxParagraphPropertyXml
             foreach (string one in switches.Split(','))
             {
                 string name = one.Substring(0, one.Length - 1), value = one[one.Length - 1] == '+' ? "1" : "0";
-                xml = SetChild(xml, name, context.InheritedValue(styleId, name) == value ? null : value == "1" ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"0\"/>");
+                xml = SetChild(xml, name, SwitchValue(context.Inherited(styleId, name), name) == value ? null : value == "1" ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"0\"/>");
             }
         if (format.OutlineLevel is { } outline && !context.IsHeadingStyle(styleId))
-            xml = SetChild(xml, "outlineLvl", context.InheritedValue(styleId, "outlineLvl") == Number(outline) ? null : $"<{prefix}outlineLvl {prefix}val=\"{Number(outline)}\"/>");
+            xml = SetChild(xml, "outlineLvl", SwitchValue(context.Inherited(styleId, "outlineLvl"), "outlineLvl") == Number(outline) ? null : $"<{prefix}outlineLvl {prefix}val=\"{Number(outline)}\"/>");
         if (format.List is { } list)
         {
             (int numId, int level) = DirectNumbering(xml, prefix);
@@ -412,8 +497,39 @@ internal static class DocxParagraphPropertyXml
         }
         if (format.Shading is { } fill)
             xml = SetChild(xml, "shd", fill.Length == 0 ? null : $"<{prefix}shd {prefix}val=\"clear\" {prefix}color=\"auto\" {prefix}fill=\"{fill.ToUpperInvariant()}\"/>");
-        if (format.Borders is { } borders) xml = SetChild(xml, "pBdr", Borders(Child(xml, "pBdr"), prefix, borders));
+        if (format.Borders is { } borders) xml = SetChild(xml, "pBdr", Borders(Child(xml, "pBdr"), prefix, borders, context.Inherited(styleId, "pBdr")));
+        if (format.Tabs is { } tabs)
+        {
+            (int numId, int level) = DirectNumbering(xml, prefix);
+            xml = SetChild(xml, "tabs", DocxTabStops.Element(prefix, tabs, context.Inherited(styleId, "tabs", numId, level)));
+        }
         return xml;
+    }
+
+    /// <summary>
+    /// A switch's "1" / "0" or w:outlineLvl's number from the last layer that gives it; Word's default when none does (widow control on,
+    /// ECMA-376 §17.3.1.44; body text). Null when only a table style may give it: the value is written then.
+    /// </summary>
+    internal static string? SwitchValue(DocxInheritedProperty inherited, string property)
+    {
+        System.Xml.Linq.XElement? held = inherited.Sure.LastOrDefault();
+        if (held is null && inherited.Unsure.Count > 0) return null;
+        if (property == "outlineLvl") return (string?)held?.Attribute(DocxStyleCascade.W + "val") ?? "9";
+        return (held is null ? property == "widowControl" : DocxStyleCascade.IsOn(held.Attribute(DocxStyleCascade.W + "val"))) ? "1" : "0";
+    }
+
+    /// <summary>A side's line in the layers, "style:size:space:color", the last one's; null when none is drawn.</summary>
+    internal static string? BorderLine(IEnumerable<System.Xml.Linq.XElement> layers, string side)
+    {
+        string? line = null;
+        foreach (System.Xml.Linq.XElement borders in layers)
+        {
+            System.Xml.Linq.XElement? held = borders.Element(DocxStyleCascade.W + (side == "left" ? "start" : side == "right" ? "end" : side)) ?? borders.Element(DocxStyleCascade.W + side);
+            if (held is null) continue;
+            string Of(string name, string missing) => (string?)held.Attribute(DocxStyleCascade.W + name) ?? missing;
+            line = Of("val", "single") is "none" or "nil" ? null : $"{Of("val", "single")}:{Of("sz", "4")}:{Of("space", "0")}:{Of("color", "auto")}";
+        }
+        return line;
     }
 
     /// <summary>A paragraph's indents as they stand, its layers under them.</summary>
@@ -486,9 +602,9 @@ internal static class DocxParagraphPropertyXml
         return (numId, level);
     }
 
-    private static string? Borders(string? held, string prefix, string spec)
+    private static string? Borders(string? held, string prefix, string spec, DocxInheritedProperty inherited)
     {
-        if (spec == "none") return null;
+        if (spec == "none") (held, spec) = (null, "top-,bottom-,left-,right-,between-");
         var sides = new Dictionary<string, string>(StringComparer.Ordinal);
         if (held is not null)
         {
@@ -501,9 +617,13 @@ internal static class DocxParagraphPropertyXml
         }
         foreach (string side in spec.Split(','))
         {
-            string name = side.Substring(0, side.Length - 1);
-            if (side[side.Length - 1] == '+') sides[name] = $"<{prefix}{name} {prefix}val=\"single\" {prefix}sz=\"4\" {prefix}space=\"1\" {prefix}color=\"auto\"/>";
-            else sides.Remove(name);
+            string name = side.Substring(0, side.IndexOfAny(['+', '-']));
+            string? line = side[name.Length] == '-' ? null : side.Length > name.Length + 1 ? side.Substring(name.Length + 2) : "single:4:1:auto";
+            // only a table style may give the side: written in any case
+            bool isUnsure = inherited.Unsure.Any(borders => BorderLine([borders], name) is not null) && !inherited.Sure.Any(borders => borders.Elements().Any(e => e.Name.LocalName == name));
+            if (!isUnsure && string.Equals(BorderLine(inherited.Sure, name), line, StringComparison.OrdinalIgnoreCase)) { sides.Remove(name); continue; }
+            string[] of = (line ?? "none:0:0:auto").Split(':');
+            sides[name] = $"<{prefix}{name} {prefix}val=\"{of[0]}\" {prefix}sz=\"{of[1]}\" {prefix}space=\"{of[2]}\" {prefix}color=\"{(of[3] == "auto" ? "auto" : of[3].ToUpperInvariant())}\"/>";
         }
         if (sides.Count == 0) return null;
         var xml = new StringBuilder($"<{prefix}pBdr>");

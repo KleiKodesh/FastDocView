@@ -434,6 +434,13 @@ so the host lists the notes of the visible blocks without a second round trip.
   scripts/word-breaks-check.ps1; Word's object model has no contextual spacing of a paragraph, so the script measures where Word puts the lines.
   Drawn space: a paragraph with contextualSpacing drops the space to the one BEFORE it alone (WordParagraphFormatting.ToCss); set on the first of two only,
   the page still shows the space between them. Word's place there: not measured.
+- Tab stops and border lines (2026-12-23): `Tabs` = every stop the paragraph is to have ("1440:left:none,5000:right:dot"); only what differs from the styles and
+  the list's level is written, one of theirs that goes as w:val="clear", at most 64 elements, the clears first (docxattributeoutput.cxx ParaTabStop).
+  A range gets the whole set on each paragraph, as LibreOffice's page (tabstpge.cxx FillItemSet); Word changes only the stops touched (from memory, not measured).
+  `Borders` also takes "top+:double:6:1:FF0000" (style, eighths of a point, points from the text, colour); the old "top+" stays. A side the styles give goes by
+  w:val="none" sz="0" space="0" - before this "No Border" left a style's line standing; LibreOffice writes "nil" (impl_borderLine). A line equal to the styles' is
+  not written. Under a table style that has the property the value is always written (`DocxInheritedProperty.Unsure`).
+  The page draws dotted, dashed (both dash lengths alike) and double; any other line as a plain one (`DocxTableFormatting.BorderCss`), so the dialog offers only those.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
 - `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.

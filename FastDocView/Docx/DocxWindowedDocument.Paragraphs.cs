@@ -158,32 +158,38 @@ public sealed partial class DocxWindowedDocument
             indents.AddRange(document._styles.ChainOf(styleId).Select(style => IndentOf(style.Style)).OfType<XElement>());
             return _indents[styleId ?? ""] = indents;
         }
-        /// <summary>
-        /// A switch's "1" / "0" or w:outlineLvl's number from the last layer that gives it; Word's default when none does (widow control on,
-        /// ECMA-376 §17.3.1.44; body text). Null when only the cell's table style may give it: which of its parts apply is not asked, the value is written.
-        /// </summary>
-        public string? InheritedValue(string? styleId, string property) => InheritedValue(styleId, property, asksParts: false);
-        /// <param name="asksParts">Which parts of the table style the cell gets is worked out (one paragraph's look).</param>
-        public string? InheritedValue(string? styleId, string property, bool asksParts)
+        public DocxInheritedProperty Inherited(string? styleId, string property, int numId = -1, int level = -1) => Inherited(styleId, property, numId, level, asksParts: false);
+        /// <param name="asksParts">Which parts of the table style the cell gets is worked out (one paragraph's look): nothing is unsure.</param>
+        public DocxInheritedProperty Inherited(string? styleId, string property, int numId, int level, bool asksParts)
         {
-            XElement? Of(XElement? properties) => properties?.Element(DocxStyleCascade.W + property);
-            XElement? held = null;
-            foreach ((string _, XElement style) in document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)) held = Of(style.Element(DocxStyleCascade.W + "pPr")) ?? held;
-            if (held is null && asksParts && _conditions?.StyleId is { } cellStyle)
+            XElement? Of(XElement? holder) => holder?.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + property);
+            var under = new List<XElement>();
+            bool isUnsure = false;
+            if (document.DefaultPropertiesLocked()?.Element(DocxStyleCascade.W + property) is { } ofDocument) under.Add(ofDocument);
+            if (_conditions?.StyleId is { } tableStyle)
             {
-                List<(string Id, XElement Style)> chain = document._styles.ChainOf(cellStyle);
-                DocxTableConditions conditions = _conditions.Of(_cell!);
-                foreach ((string _, XElement style) in chain) held = Of(style.Element(DocxStyleCascade.W + "pPr")) ?? held;
+                List<(string Id, XElement Style)> chain = document._styles.ChainOf(tableStyle);
+                DocxTableConditions conditions = asksParts ? _conditions.Of(_cell!) : DocxTableConditions.None;
+                var ofTable = chain.Select(style => Of(style.Style)).ToList();
                 foreach ((DocxTableConditions condition, string type) in DocxTableConditionOrder.Layers)
-                    if ((conditions & condition) != 0)
-                        foreach (XElement part in chain.SelectMany(style => style.Style.Elements(DocxStyleCascade.W + "tblStylePr")).Where(part => (string?)part.Attribute(DocxStyleCascade.W + "type") == type))
-                            held = Of(part.Element(DocxStyleCascade.W + "pPr")) ?? held;
+                    if (!asksParts || (conditions & condition) != 0)
+                        ofTable.AddRange(chain.SelectMany(style => style.Style.Elements(DocxStyleCascade.W + "tblStylePr")).Where(part => (string?)part.Attribute(DocxStyleCascade.W + "type") == type).Select(Of));
+                int before = under.Count;
+                under.AddRange(ofTable.OfType<XElement>());
+                isUnsure = !asksParts && under.Count > before;
             }
-            else if (held is null && _conditions?.StyleId is { } tableStyle
-                && document._styles.ChainOf(tableStyle).Any(style => style.Style.Descendants(DocxStyleCascade.W + "pPr").Any(properties => Of(properties) is not null))) return null;
-            held ??= Of(document.DefaultPropertiesLocked());
-            if (property == "outlineLvl") return (string?)held?.Attribute(DocxStyleCascade.W + "val") ?? "9";
-            return (held is null ? property == "widowControl" : DocxStyleCascade.IsOn(held.Attribute(DocxStyleCascade.W + "val"))) ? "1" : "0";
+            var over = new List<XElement>();
+            // a list's level gives tab stops: the paragraph's own list over every style, a style's under the style that names it (as its w:ind)
+            XElement? ofLevel = property == "tabs" ? LevelProperties(styleId, numId, level)?.Element(DocxStyleCascade.W + property) : null;
+            var styles = document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId);
+            int naming = ofLevel is null || numId > 0 ? -1 : styles.FindLastIndex(style => style.Style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null);
+            for (int i = 0; i < styles.Count; i++)
+            {
+                if (i == naming) over.Add(ofLevel!);
+                if (Of(styles[i].Style) is { } held) over.Add(held);
+            }
+            if (ofLevel is not null && naming < 0) over.Add(ofLevel);
+            return isUnsure ? new DocxInheritedProperty(under, over) : new DocxInheritedProperty([], [.. under, .. over]);
         }
         public bool IsHeadingStyle(string? styleId) => document.IsHeadingStyleLocked(styleId);
         public int IndentsUnderStyleList(string? styleId)
@@ -196,12 +202,13 @@ public sealed partial class DocxWindowedDocument
             }
             return StyleIndents(styleId).Count;
         }
-        public XElement? LevelIndent(string? styleId, int numId, int level)
+        public XElement? LevelIndent(string? styleId, int numId, int level) => LevelProperties(styleId, numId, level)?.Element(DocxStyleCascade.W + "ind");
+        private XElement? LevelProperties(string? styleId, int numId, int level)
         {
             (bool isList, _, int listNumId, int listLevel) = document.ListOfLocked(styleId, numId, level);
             DocxNumberingDefinitions numbering = document._parts.Numbering;
             return isList && numbering.AbstractIdOf(listNumId) is { } abstractId
-                ? numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8))?.ParagraphProperties?.Element(DocxStyleCascade.W + "ind") : null;
+                ? numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8))?.ParagraphProperties : null;
         }
         public int CharacterUnit(string? styleId) => document._styles.ResolveParagraphStyle(styleId).RunFormatting.FontSizeHalfPoints is > 0 and int size ? size * 10 : 200;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level)
@@ -278,7 +285,7 @@ public sealed partial class DocxWindowedDocument
         int tables = 0;
         bool inTable = false;
         // what a cell's table style gives counts
-        bool readsTableStyle = format.Switches is not null || format.OutlineLevel is not null;
+        bool readsTableStyle = format.Switches is not null || format.OutlineLevel is not null || format.Tabs is not null || format.Borders is not null;
         bool setsIndents = format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null || format.IndentSteps != 0;
         string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
@@ -507,15 +514,26 @@ public sealed partial class DocxWindowedDocument
         };
         string lineRule = formatting.IsLineSpacingAuto ? "auto" : formatting.IsLineSpacingExact ? "exact" : "atLeast";
         int line = formatting.LineSpacingTwipsOrAuto > 0 ? formatting.LineSpacingTwipsOrAuto : 240;
+        DocxInheritedProperty Under(string name) => context.Inherited(styleId, name, numId, level, asksParts: true);
+        string? Given(string name) => DocxParagraphPropertyXml.SwitchValue(Under(name), name);
+        IEnumerable<XElement> Layers(string name)
+        {
+            foreach (XElement held in Under(name).Sure) yield return held;
+            if (DocxParagraphPropertyXml.Child(xml, name) is { } child && prefix == "w:")
+                yield return XElement.Parse($"<w:pPr xmlns:w=\"{DocxStyleCascade.W.NamespaceName}\">{child}</w:pPr>").Elements().First();
+        }
+        var stops = new SortedDictionary<int, (string Alignment, string Leader)>();
+        foreach (XElement tabs in Layers("tabs")) DocxTabStops.Add(stops, tabs);
         return new DocxParagraphLooks(alignment, formatting.IsRightToLeft, formatting.LeftIndentTwips, formatting.RightIndentTwips,
             formatting.FirstLineIndentTwips, formatting.SpaceBeforeTwips, formatting.SpaceAfterTwips, line, lineRule, formatting.ShadingHex,
             borders.ToArray(), isList ? (isBullet ? "bullet" : "number") : null, listFormat, listText, isList ? listLevel : 0, styleId ?? _styles.DefaultParagraphStyleId)
         {
             Switches = DocxParagraphFormat.SwitchNames.Where(name => (DocxParagraphPropertyXml.Child(xml, name) is { } own
-                ? DocxParagraphPropertyXml.Attribute(own, prefix + "val") is not ("0" or "false" or "off") : context.InheritedValue(styleId, name, asksParts: true) == "1")).ToArray(),
-            OutlineLevel = int.TryParse(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "outlineLvl"), prefix + "val") ?? context.InheritedValue(styleId, "outlineLvl", asksParts: true),
+                ? DocxParagraphPropertyXml.Attribute(own, prefix + "val") is not ("0" or "false" or "off") : Given(name) == "1")).ToArray(),
+            OutlineLevel = int.TryParse(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "outlineLvl"), prefix + "val") ?? Given("outlineLvl"),
                 NumberStyles.None, CultureInfo.InvariantCulture, out int outline) && outline <= 9 ? outline : 9,
-            IsHeadingStyle = IsHeadingStyleLocked(styleId),
+            IsHeadingStyle = IsHeadingStyleLocked(styleId), TabStops = DocxTabStops.Texts(stops), DefaultTabStop = _styles.Compatibility.DefaultTabStopTwips,
+            BorderLines = new[] { "top", "bottom", "left", "right", "between" }.Select(side => DocxParagraphPropertyXml.BorderLine(Layers("pBdr"), side) is { } drawn ? $"{side}:{drawn}" : null).OfType<string>().ToArray(),
         };
     }
 }

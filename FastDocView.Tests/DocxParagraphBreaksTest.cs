@@ -81,6 +81,67 @@ internal static class DocxParagraphBreaksTest
         using (DocxWindowedDocument document = Open(path))
             TestReport.Check(cases.Select((c, i) => string.Join(" ", document.ParagraphLooks(i).Switches) == c.Has && document.ParagraphLooks(i).OutlineLevel == c.Level).All(same => same), "saved and read back");
         RunSameStyleSpace();
+        RunTabsAndBorders();
+    }
+
+    /// <summary>Tab stops and border lines: each paragraph's text names what it has at the end (scripts/word-breaks-check.ps1 asks Word).</summary>
+    private static void RunTabsAndBorders()
+    {
+        TestReport.Step("Docx paragraph formatting: tab stops and border lines");
+        var both = new DocxParagraphFormat { Tabs = "-300:left:none,1440:decimal:dot", Borders = "top+:double:12:4:FF0000,left-" };
+        both.Validate();
+        TestReport.Check(DocxParagraphFormat.Decode(both.Encode()) == both, "the journal's encoding round-trips");
+        foreach (var wrong in new DocxParagraphFormat[] { new() { Tabs = "720" }, new() { Tabs = "720:clear:none" }, new() { Tabs = "31681:left:none" }, new() { Tabs = "720:left:none,720:right:none" }, new() { Tabs = "720:left:x\"" },
+            new() { Tabs = string.Join(",", Enumerable.Range(1, 65).Select(i => $"{i * 100}:left:none")) }, new() { Borders = "top+:custom:4:1:auto" }, new() { Borders = "top+:single:97:1:auto" }, new() { Borders = "top+:single:4:32:auto" }, new() { Borders = "top+:single:4:1:red" }, new() { Borders = "bar+" } })
+            TestReport.Check(Refuses(wrong), $"refused: [{wrong.Tabs}] [{wrong.Borders}]");
+        const string Line = "<w:{0} w:val=\"{1}\" w:sz=\"{2}\" w:space=\"{3}\" w:color=\"{4}\"/>";
+        string Side(string name, string val = "single", int size = 4, int space = 1, string color = "auto") => string.Format(System.Globalization.CultureInfo.InvariantCulture, Line, name, val, size, space, color);
+        string styles = Defaults + Style("T", "<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"5000\"/></w:tabs>")
+            + Style("T2", "<w:tabs><w:tab w:val=\"clear\" w:pos=\"720\"/><w:tab w:val=\"center\" w:pos=\"2000\"/></w:tabs>").Replace("w:basedOn w:val=\"Normal\"", "w:basedOn w:val=\"T\"")
+            + Style("B", $"<w:pBdr>{Side("top")}{Side("bottom", "double", 6)}</w:pBdr>")
+            + Style("TK", $"<w:pBdr>{Side("bottom")}</w:pBdr><w:tabs><w:tab w:val=\"left\" w:pos=\"900\"/></w:tabs>", "table");
+        // style, own properties, tabs, borders, what is written, what the paragraph has then
+        (string Style, string Own, string? Tabs, string? Borders, string Written, string Has)[] cases =
+        [
+            ("", "", "1440:left:none,2880:center:dot,4320:right:hyphen,5760:decimal:underscore,6480:bar:none", null,
+                "<w:tabs><w:tab w:val=\"left\" w:pos=\"1440\"/><w:tab w:val=\"center\" w:leader=\"dot\" w:pos=\"2880\"/><w:tab w:val=\"right\" w:leader=\"hyphen\" w:pos=\"4320\"/><w:tab w:val=\"decimal\" w:leader=\"underscore\" w:pos=\"5760\"/><w:tab w:val=\"bar\" w:pos=\"6480\"/></w:tabs>",
+                "1440:left:none 2880:center:dot 4320:right:hyphen 5760:decimal:underscore 6480:bar:none"),
+            ("", "<w:tabs><w:tab w:val=\"left\" w:pos=\"300\"/></w:tabs>", "", null, "", ""),
+            ("T", "", "720:left:none,5000:right:dot", null, "", "720:left:none 5000:right:dot"),
+            ("T", "", "5000:right:none,6000:left:none", null, "<w:tabs><w:tab w:val=\"clear\" w:pos=\"720\"/><w:tab w:val=\"right\" w:pos=\"5000\"/><w:tab w:val=\"left\" w:pos=\"6000\"/></w:tabs>", "5000:right:none 6000:left:none"),
+            ("T2", "", "720:left:none", null, "<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/><w:tab w:val=\"clear\" w:pos=\"2000\"/><w:tab w:val=\"clear\" w:pos=\"5000\"/></w:tabs>", "720:left:none"),
+            ("", "", null, "top+:double:6:1:FF0000,bottom+:dotted:12:4:auto,left+", $"<w:pBdr>{Side("top", "double", 6, 1, "FF0000")}{Side("left")}{Side("bottom", "dotted", 12, 4)}</w:pBdr>",
+                "top:double:6:1:FF0000 bottom:dotted:12:4:auto left:single:4:1:auto"),
+            ("B", "", null, "none", $"<w:pBdr>{Side("top", "none", 0, 0)}{Side("bottom", "none", 0, 0)}</w:pBdr>", ""),
+            ("B", $"<w:pBdr>{Side("top", "none", 0, 0)}</w:pBdr>", null, "top+", "", "top:single:4:1:auto bottom:double:6:1:auto"),
+            ("B", "", null, "bottom-,right+:single:8:4:0000FF", $"<w:pBdr>{Side("bottom", "none", 0, 0)}{Side("right", "single", 8, 4, "0000FF")}</w:pBdr>", "top:single:4:1:auto right:single:8:4:0000FF"),
+        ];
+        const string Table = "<w:tbl><w:tblPr><w:tblStyle w:val=\"TK\"/><w:tblW w:w=\"8000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"8000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"8000\" w:type=\"dxa\"/></w:tcPr>";
+        string body = string.Concat(cases.Select(c => P(c.Style, c.Own, $"lines [{c.Has}]") + P("", "", "between"))) + Table + P("", "", "lines [1800:left:none]") + "</w:tc></w:tr></w:tbl><w:p/>";
+        string path = DocxFormatEditTest.WritePackage("breaks-tabs-v1.docx", styles, body);
+        string Has(DocxWindowedDocument document, int block) => string.Join(" ", document.ParagraphLooks(block).TabStops.Concat(document.ParagraphLooks(block).BorderLines));
+        int table = 2 * cases.Length;
+        using (DocxWindowedDocument document = Open(path))
+        {
+            string[] before = Enumerable.Range(0, table + 1).Select(document.BlockXml).ToArray();
+            for (int i = 0; i < cases.Length; i++)
+            {
+                document.ApplyParagraphEdit(2 * i, new DocxParagraphSetFormat(2 * i, new DocxParagraphFormat { Tabs = cases[i].Tabs, Borders = cases[i].Borders }));
+                string written = Regex.Replace(Regex.Match(document.BlockXml(2 * i), "<w:pPr>(.*?)</w:pPr>").Groups[1].Value, "<w:pStyle [^>]*>", "");
+                TestReport.Check(written == cases[i].Written && Has(document, 2 * i) == cases[i].Has, $"case {i}: {written}; has {Has(document, 2 * i)}");
+            }
+            TestReport.Check(Has(document, table) == "900:left:none bottom:single:4:1:auto", "a cell shows its table style's: " + Has(document, table));
+            document.ApplyParagraphEdit(table, new DocxParagraphSetFormat(table, new DocxParagraphFormat { Tabs = "1800:left:none", Borders = "bottom-" }));
+            TestReport.Check(Has(document, table) == "1800:left:none" && document.BlockXml(table).Contains("<w:tab w:val=\"clear\" w:pos=\"900\"/>"), "set in a cell: " + document.BlockXml(table));
+            TestReport.Check(document.ParagraphLooks(0).DefaultTabStop == 720, "the default tab distance");
+            while (document.CanUndo) document.Undo();
+            TestReport.Check(before.SequenceEqual(Enumerable.Range(0, table + 1).Select(document.BlockXml)), "undone: the bytes as they were");
+            while (document.CanRedo) document.Redo();
+            TestReport.Check(document.RenderBlocks(10, 1)[0].Html.Contains("border-top:0.75pt double"), "drawn: " + document.RenderBlocks(10, 1)[0].Html);
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = Open(path))
+            TestReport.Check(cases.Select((c, i) => Has(document, 2 * i) == c.Has).All(same => same), "saved and read back");
     }
 
     /// <summary>
