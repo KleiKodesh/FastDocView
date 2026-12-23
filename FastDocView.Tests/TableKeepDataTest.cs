@@ -19,8 +19,9 @@ public static class TableKeepDataTest
         Check("table-keep-formats-no-mode-word-v1.rtf", 11, formats);
         // the rows of an .odt keep only where its settings.xml says so (TableRowKeep), which Word does not write and LibreOffice does
         Check("table-keep-formats-no-mode-word-v1.odt", 15, "Kept 48-, KeptByStyle 48-, Over64Rows 130-, TitleFull 60-");
-        // a keep that comes from the paragraph's style is marked as such: the table does not keep as one then (pagedFlow.ts keepsAsOne)
-        TestReport.Check(KeepsByStyle("KeptByStyle") == 48 && KeepsByStyle("Kept") == 0, $"table-keep-formats-mode-15-v1.docx: data-row-keep=\"style\" on the 48 rows that keep by style ({KeepsByStyle("KeptByStyle")}), on none that keep themselves ({KeepsByStyle("Kept")})");
+        // a keep that a style gives a paragraph with formatting of its own is marked as such: the table does not keep as one then (pagedFlow.ts keepsAsOne)
+        TestReport.Check(KeepsByStyle("TitleByStyle") == 60 && KeepsByStyle("TitleByStyleOnly") == 0 && KeepsByStyle("TitleUpTo64") == 0,
+            $"table-row-rules-v1.docx: data-row-keep=\"style\" on the 60 rows whose paragraphs have a spacing of their own beside the style ({KeepsByStyle("TitleByStyle")}), on none with the style alone ({KeepsByStyle("TitleByStyleOnly")}) or that keep themselves ({KeepsByStyle("TitleUpTo64")})");
         // the first cell's first paragraph: empty, after a grid gap (w:gridBefore), hidden in a merged cell; the second line does not count
         Check("table-keep-rules-mode-11-v1.docx", 11, "SecondLine 24-, FirstLine 24K, EmptyKeeps 48K, EmptyPlain 48-, GridBefore 48K, MergedKeeps 48K, MergedPlain " + string.Join(" ", Enumerable.Repeat("1K 1-", 24)));
         Check("table-keep-rules-mode-14-v1.docx", 14, "FirstRows 20K 28-, TwoHeaders 2- 46K, KeptHeader 48K");
@@ -74,7 +75,7 @@ public static class TableKeepDataTest
         return string.Join(" ", runs.Select(run => $"{run.Count}{run.Keep}"));
     }
 
-    private static int KeepsByStyle(string name) => Blocks("table-keep-formats-mode-15-v1.docx", out _).Sum(html => Regex.Matches(html, $"<tr[^>]* data-row-keep=\"style\"[^>]*>(?:(?!</tr>).)*>{name} row", RegexOptions.Singleline).Count);
+    private static int KeepsByStyle(string name) => Blocks("table-row-rules-v1.docx", out _).Sum(html => Regex.Matches(html, $"<tr[^>]* data-row-keep=\"style\"[^>]*>(?:(?!</tr>).)*>{name} row", RegexOptions.Singleline).Count);
 
     // a table nested first in the cell: no text frame there, the row does not keep whatever the paragraphs say (LibreOffice tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext)
     private static void NestedTableFirst()
