@@ -53,7 +53,7 @@ public sealed partial class DocxWindowedDocument
     public (DocxEditStep[] Undo, DocxEditStep[] Redo) EditSteps(int max)
     {
         lock (_readLock) return _live?.Steps(max) ?? (_carried is { } carried
-            ? (carried.Undo.Take(max).Select(splice => splice.Step).ToArray(), carried.Redo.Take(max).Select(splice => splice.Step).ToArray()) : ([], []));
+            ? (DocxLiveBody.StepsOf(carried.Undo).Take(max).ToArray(), DocxLiveBody.StepsOf(carried.Redo).Take(max).ToArray()) : ([], []));
     }
 
     /// <summary>
@@ -137,25 +137,56 @@ public sealed partial class DocxWindowedDocument
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        _stepsUndoneBeforeJournal = 0;
         try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
+        // steps from before the journal were undone and not redone when the program ended: they are lost, and the redo steps after them do not fit
+        if (_stepsUndoneBeforeJournal != 0) _live?.DropRedo();
     }
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
+
+    /// <summary>While replaying: how many steps from before the journal are undone, below the redo steps the journal holds.</summary>
+    private int _stepsUndoneBeforeJournal;
 
     private void ReplayRecordsLocked(DocxEditJournal journal)
     {
         DocxEditJournalBodyChange? inParts = null;      // a change whose parts are being written into the tree's buffers
         DocxPieceRunBuilder? partsRun = null;            // its bytes, part by part as they are read (no part is kept)
         int partsRead = 0;
+        DocxLiveBody? liveBefore = null;                 // the state to go back to when a record, or a change of a step, does not apply
+        DocxLiveBody.State? stateBefore = null;
+        byte[]? fileBody = null;
+        int changesDue = 0;                              // changes to come of a step of several (DocxEditJournalStep)
+        DocxEditJournalStepKind stepKind = default;
         int read = 0, applied = 0;                       // records read from the journal (one at a time), and the first ones that applied
         // the journal cut after the records that applied (a change's parts with it), so it matches the edits held
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
         void KeepOnlyApplied()
         {
+            if (changesDue > 0) TakeBackHalfMade();     // a step is made whole or not at all
             reader.Dispose();       // the journal's read handle closed before the file is cut
             journal.KeepFound(applied);
+        }
+        void TakeBackHalfMade()
+        {
+            changesDue = 0;
+            if (stateBefore is { } state)
+            {
+                _live = liveBefore;
+                liveBefore!.Restore(state);
+                PartsChangedLocked(null);
+                ReindexLiveLocked();
+            }
+            else if (_live is not null && fileBody is not null)
+            {
+                // its first change made the live body: back to one with no change, indexed as the file
+                _live.RestoreStyles([]);
+                _live = NewLiveBodyLocked(fileBody, _openedIndex!);
+                PartsChangedLocked(null);
+                ReindexLiveLocked();
+            }
         }
         while (reader.MoveNext())
         {
@@ -191,9 +222,7 @@ public sealed partial class DocxWindowedDocument
                 KeepOnlyApplied();
                 return;
             }
-            DocxLiveBody? liveBefore = _live;
-            DocxLiveBody.State? stateBefore = _live?.Snapshot();
-            byte[]? fileBody = _live is null ? _blockReader.Body : null;
+            if (changesDue == 0) (liveBefore, stateBefore, fileBody) = (_live, _live?.Snapshot(), _live is null ? _blockReader.Body : null);
             try
             {
                 if (FailNextReplayRecordForTest) { FailNextReplayRecordForTest = false; throw new InvalidDataException("Test: this record does not apply."); }
@@ -211,8 +240,31 @@ public sealed partial class DocxWindowedDocument
                         ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change,
                                                change.Parts > 0 ? partsRun : null);
                         break;
+                    case DocxEditJournalPartsChange change:
+                        ReplayPartsChangeLocked(LiveLocked() ?? throw new InvalidDataException("A change of parts of a document whose body is not held."), change);
+                        break;
+                    case DocxEditJournalPartsHeld held:
+                    {
+                        DocxLiveBody holder = LiveLocked() ?? throw new InvalidDataException("Held parts of a document whose body is not held.");
+                        foreach ((DocxPartKey key, DocxLiveBody.HeldPart heldPart) in held.Parts) holder.Hold(key, heldPart);
+                        break;
+                    }
+                    case DocxEditJournalSettingOutsideUndo setting: SetSettingOutsideUndoAloneLocked(setting.Name, setting.Xml); break;
+                    case DocxEditJournalStep step:
+                        liveBefore = LiveLocked() ?? throw new InvalidDataException("A step of a document whose body is not held.");
+                        stateBefore = liveBefore.Snapshot();
+                        liveBefore.BeginStep();
+                        if (step.Kind == DocxEditJournalStepKind.Made) liveBefore.DropRedo();
+                        (changesDue, stepKind) = (step.Changes, step.Kind);
+                        continue;
                 }
-                applied = read;
+                if (changesDue > 0 && --changesDue == 0)
+                {
+                    _live!.EndStep();
+                    _stepsUndoneBeforeJournal += stepKind switch { DocxEditJournalStepKind.Undone => 1, DocxEditJournalStepKind.Redone => -1, _ => 0 };
+                }
+                if (_live is null or { CanRedo: false }) _stepsUndoneBeforeJournal = 0;       // nothing to redo over them
+                if (changesDue == 0) applied = read;
                 inParts = null;
                 partsRun = null;
             }
@@ -223,19 +275,7 @@ public sealed partial class DocxWindowedDocument
                 // Any record that does not apply (a rule of the reader changed, a bug) ends the replay: what applied is
                 // kept, so the document always opens. A record that failed halfway (the body changed, the index not)
                 // is taken back first, so the body held is exactly what the rewritten journal replays to.
-                if (stateBefore is { } state)
-                {
-                    _live = liveBefore;
-                    liveBefore!.Restore(state);
-                    ReindexLiveLocked();
-                }
-                else if (_live is not null && fileBody is not null)
-                {
-                    // its first change made the live body: back to one with no change, indexed as the file
-                    _live.RestoreStyles([]);
-                    _live = NewLiveBodyLocked(fileBody, _openedIndex!);
-                    ReindexLiveLocked();
-                }
+                TakeBackHalfMade();
                 KeepOnlyApplied();
                 return;
             }
@@ -1854,7 +1894,7 @@ public sealed partial class DocxWindowedDocument
                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
                     }
                     // journaled as every change is (all or nothing): a failed write takes the migration back below
-                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
+                    if (_journal is not null && !_replaying) { _journal.AppendChange(WithHeldAtStart([new DocxEditJournalOverlaysTaken()])); _live.MarkHeldJournaled(); }
                 }
                 catch
                 {
@@ -2606,11 +2646,12 @@ public sealed partial class DocxWindowedDocument
 
     private int? UndoOrRedoBlocksLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
-        if (splice is { IsNoteOnly: true })
+        if (splice is { ChangesNoBlocks: true })
         {
             // a note's text: no block changed, the index stays
             int? noteBlock = apply();
-            NoteContentChangedLocked();
+            if (splice is { Note: not null }) NoteContentChangedLocked();
+            if (splice is { Parts: { } parts }) PartsChangedLocked(parts);
             return noteBlock;
         }
         // a step that kept the block count tells the blocks it changed, whatever way the index follows below
@@ -2802,9 +2843,11 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is { } live)
         {
-            bool noteOnly = live.NextUndo is { IsNoteOnly: true };
-            live.TakeBackLast();
+            DocxLiveBody.Splice[] step = live.NextUndoStep;
+            bool noteOnly = step.All(change => change.ChangesNoBlocks);
+            live.TakeBackLastStep();
             NoteContentChangedLocked();
+            foreach (DocxLiveBody.Splice change in step) if (change.Parts is { } parts) PartsChangedLocked(parts);
             if (!noteOnly) ReindexLiveLocked();     // a note's text alone changed no block
         }
         else _edits.Undo();
@@ -2814,7 +2857,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return _edits.Undo();
-        return UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
+        return UndoOrRedoStepLocked(live, undo: true);
     }
 
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
@@ -2828,7 +2871,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
         if (_live is not { } live) return _edits.Redo();
-        return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
+        return UndoOrRedoStepLocked(live, undo: false);
     }
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
@@ -2911,9 +2954,23 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private IEnumerable<DocxEditJournalRecord> UndoRedoRecord(DocxEditJournalRecord record)
     {
-        if (_live is not { LastAppliedIsJournaled: false, LastApplied: var change })
+        if (_live is not { } live || _applied.Count == 0 || _applied.All(change => change.Id >= live.JournalFromId)) return [record];
+        return RecordsOf(_applied, record is DocxEditJournalUndo ? DocxEditJournalStepKind.Undone : DocxEditJournalStepKind.Redone);
+    }
+
+    /// <summary>A step as the changes it made, in their order: its head record, then each one's.</summary>
+    private static IEnumerable<DocxEditJournalRecord> RecordsOf(IReadOnlyList<DocxLiveBody.AppliedChange> step, DocxEditJournalStepKind kind)
+    {
+        yield return new DocxEditJournalStep(step.Count, kind);
+        foreach (DocxLiveBody.AppliedChange change in step)
+            foreach (DocxEditJournalRecord record in RecordsOf(change)) yield return record;
+    }
+
+    private static IEnumerable<DocxEditJournalRecord> RecordsOf(DocxLiveBody.AppliedChange change)
+    {
+        if (change.Parts is { } partsSet)
         {
-            yield return record;
+            yield return new DocxEditJournalPartsChange(partsSet, change.CaretBlock);
             yield break;
         }
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
@@ -3011,12 +3068,13 @@ public sealed partial class DocxWindowedDocument
     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
     {
         if (_journal is null) return;
-        try { _journal.AppendChange(records); }
+        try { _journal.AppendChange(WithHeldAtStart(records)); }
         catch
         {
             takeBack();
             throw;
         }
+        _live?.MarkHeldJournaled();
     }
 
     /// <summary>
@@ -3134,7 +3192,7 @@ public sealed partial class DocxWindowedDocument
                     if (overFileStyles is not null) overFileParts[_parts.PartNames.Styles!] = overFileStyles;
                     using NotesSaveParts overFileNotes = NotesPartsForSaveLocked(overFile, opened);
                     foreach (var notesPart in overFileNotes.Replaced) overFileParts[notesPart.Key] = notesPart.Value;
-                    DocxPackageSave.SaveCopy(FilePath, copyPath, overFileParts, now.Length, now.Ticks, overFileNotes.Added);
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, overFileParts, now.Length, now.Ticks, overFileNotes.Added, overFileNotes.Removed);
                     return false;
                 }
                 if (_live is { } live)
@@ -3153,7 +3211,7 @@ public sealed partial class DocxWindowedDocument
                     if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
                     using NotesSaveParts notes = NotesPartsForSaveLocked(live, opened);
                     foreach (var notesPart in notes.Replaced) parts[notesPart.Key] = notesPart.Value;
-                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks, notes.Added);
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks, notes.Added, notes.Removed);
                     return false;
                 }
                 if (changed)
@@ -3220,11 +3278,11 @@ public sealed partial class DocxWindowedDocument
         try
         {
             saved = DocxPackageSave.Save(FilePath, parts,
-                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added, notes.Removed);
         }
         catch { carried?.Written?.Dispose(); throw; }       // the history stays with this document
         _savedOver = true;
-        live.MarkSaved();
+        live.MarkSaved(notes.LeftOut);
         if (live.IsOverFile)
         {
             if (carried is not null) live.CompleteCarried(carried);

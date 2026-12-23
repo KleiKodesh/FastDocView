@@ -141,7 +141,8 @@ internal sealed partial class DocxLiveBody
 {
     /// <summary>Everything of a history but its steps.</summary>
     internal readonly record struct CarriedState(long NextId, long SavedId, Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles,
-                                                 Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen);
+                                                 Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen,
+                                                 Dictionary<DocxPartKey, HeldPart> Parts);
 
     /// <summary>The tree's buffer over the body as opened (0 is the change buffer).</summary>
     internal const int BodyBuffer = 1;
@@ -363,7 +364,7 @@ internal sealed partial class DocxLiveBody
     /// <summary>The rest of the history put with its steps, once the save is done (<see cref="MarkSaved"/>).</summary>
     public void CompleteCarried(DocxCarriedHistory carried) =>
         carried.State = new CarriedState(_nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
-                                         new(_stylesInFile, StringComparer.Ordinal), (int[])_maxNoteIdSeen.Clone());
+                                         new(_stylesInFile, StringComparer.Ordinal), (int[])_maxNoteIdSeen.Clone(), new(_parts));
 
     /// <summary>
     /// Takes over a history (this body: the saved one, no change made yet): its steps read this body and the buffers it brought. All its
@@ -382,6 +383,7 @@ internal sealed partial class DocxLiveBody
         _nextId = state.NextId;
         _savedId = state.SavedId;
         _notes = new(state.Notes);
+        _parts = new(state.Parts);
         _styles = new(state.Styles, StringComparer.Ordinal);
         foreach (KeyValuePair<string, string?> style in state.StylesAtStart) _stylesAtStart[style.Key] = style.Value;
         foreach (KeyValuePair<string, string?> style in state.StylesInFile) _stylesInFile[style.Key] = style.Value;

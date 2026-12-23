@@ -58,20 +58,27 @@ internal sealed partial class DocxLiveBody
     /// <param name="ChangedBlocks">The change kept the block count and changed only these blocks ([first, last] pairs, as
     /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
     /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
+    /// <param name="Parts">The parts and elements outside the body it set; such a change has no body bytes (its step's other changes do).</param>
+    /// <param name="Group">The step it belongs to with the changes beside it on the stack (<see cref="BeginStep"/>); 0: a step of its own.</param>
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
-                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null)
+                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null, PartChange[]? Parts = null, long Group = 0)
     {
         /// <summary>The change that takes this one back.</summary>
-        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles };
+        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles, Parts = InvertedParts };
 
         public StyleChange[]? InvertedStyles => Styles?.Select(style => style.Inverted).ToArray();
 
-        /// <summary>A change of a note only: no body byte changes (the blocks and their index stay as they are).</summary>
-        public bool IsNoteOnly => Removed.Length == 0 && Inserted.Length == 0 && Note is not null && Styles is null;
+        public PartChange[]? InvertedParts => Parts?.Select(part => part.Inverted).ToArray();
+
+        /// <summary>A change of a note or of parts only: no body byte changes (the blocks and their index stay as they are).</summary>
+        public bool ChangesNoBlocks => Removed.Length == 0 && Inserted.Length == 0 && (Note is not null || Parts is not null) && Styles is null;
+
+        /// <summary>A change of parts and nothing else.</summary>
+        public bool ChangesPartsOnly => Parts is not null && ChangesNoBlocks && Note is null;
     }
 
     /// <summary>
@@ -146,7 +153,7 @@ internal sealed partial class DocxLiveBody
     }
 
     /// <summary>A change as it was made to the body (an undo or redo applies one): for the journal, which replays it exactly.</summary>
-    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null, StyleChange[]? Styles = null);
+    internal readonly record struct AppliedChange(long Start, long RemovedLength, DocxPieceRun Inserted, int CaretBlock, long Id, NoteChange? Note = null, StyleChange[]? Styles = null, PartChange[]? Parts = null);
 
     private long _nextId = 1;
     /// <summary>The id of the change on top of the undo stack when the file was last saved (0: the opened file, no change).</summary>
@@ -176,7 +183,8 @@ internal sealed partial class DocxLiveBody
     /// <summary>For tests: the history as it stands (undo / redo ids, next id, saved id, held notes), to compare after a restore.</summary>
     internal string HistoryFingerprint() =>
         $"undo {string.Join(",", _undo.Select(x => x.Id))} redo {string.Join(",", _redo.Select(x => x.Id))} next {_nextId} saved {_savedId} notes "
-        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"));
+        + string.Join(";", _notes.OrderBy(n => n.Key.Kind).ThenBy(n => n.Key.Id).Select(n => $"{n.Key.Kind}{n.Key.Id}={n.Value}"))
+        + $" groups {string.Join(",", _undo.Concat(_redo).Select(x => x.Group))} parts {PartsFingerprint()}";
 
     /// <summary>The body's length in bytes.</summary>
     public long Length => _tree.Length;
@@ -262,7 +270,7 @@ internal sealed partial class DocxLiveBody
 
     /// <summary>What the next undos take back and the next redos make again, the next one first, at most <paramref name="max"/> each.</summary>
     public (DocxEditStep[] Undo, DocxEditStep[] Redo) Steps(int max) =>
-        (_undo.Take(max).Select(splice => splice.Step).ToArray(), _redo.Take(max).Select(splice => splice.Step).ToArray());
+        (StepsOf(_undo).Take(max).ToArray(), StepsOf(_redo).Take(max).ToArray());
 
     private long TopId => _undo.Count > 0 ? _undo.Peek().Id : 0;
 
@@ -270,12 +278,14 @@ internal sealed partial class DocxLiveBody
     /// Whether the body differs from the file's: the undo stack is not where it was at the last save (VS Code's
     /// alternative version id). Undo and redo go on across a save (<see cref="MarkSaved"/>).
     /// </summary>
-    public bool HasEdits => TopId != _savedId;
+    public bool HasEdits => TopId != _savedId || HasPartsToSaveOutsideUndo;
 
     /// <summary>The body was written to the file: the changes up to here are the file's; undo can still go back past them.</summary>
-    public void MarkSaved()
+    /// <param name="leftOut">Elements the save left out of their part (<see cref="HeldPart.InFile"/> is then none).</param>
+    public void MarkSaved(ICollection<DocxPartKey>? leftOut = null)
     {
         _savedId = TopId;
+        MarkPartsSaved(leftOut);
         foreach (KeyValuePair<string, string?> style in _styles) _stylesInFile[style.Key] = style.Value;
     }
 
@@ -288,15 +298,23 @@ internal sealed partial class DocxLiveBody
     /// journal logs it as the body change it made.
     /// </summary>
     public long JournalFromId { get; private set; }
-    public void MarkJournalStart() => JournalFromId = _nextId;
-    public bool LastAppliedIsJournaled => LastApplied.Id >= JournalFromId;
+    public void MarkJournalStart()
+    {
+        JournalFromId = _nextId;
+        // its ids given out and undone, and what no read of the file tells
+        HeldAtJournalStart = _parts.Where(part => part.Value.InFile is null || _parts.TryGetValue(new DocxPartKey(part.Key.PartName), out HeldPart? whole) && whole.TextForElements is not null).Select(part => (part.Key, part.Value)).ToArray();
+    }
+
+    /// <summary>The held parts the journal has to hold before its first record; empty once written.</summary>
+    public (DocxPartKey Key, HeldPart Part)[] HeldAtJournalStart { get; private set; } = [];
+    public void MarkHeldJournaled() => HeldAtJournalStart = [];
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
 
     /// <summary>
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="xml"/>; <paramref name="caretBlock"/>
     /// is the block an undo or redo of it returns (where the change is). <paramref name="continuesStep"/>: it joins the
-    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
+    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone or saved since), so one undo
     /// takes both back: the step keeps the bytes first taken out and now puts in the newest. <paramref name="joinable"/> false:
     /// no later change joins this step (a formatting command is an undo step of its own, typing after it never joins it).
     /// </summary>
@@ -371,7 +389,12 @@ internal sealed partial class DocxLiveBody
     {
         _nextId++;
         _joinedStep = null;
-        if (continuesStep && _redo.Count == 0 && NextUndo is { } last
+        bool joins = continuesStep && !_joinsNothing && _openStep == 0;
+        (_joinedNothingBefore, _joinsNothing) = (_joinsNothing, false);
+        if (_openStep != 0) splice = splice with { Group = _openStep };
+        // never into the step the file was saved at (VS Code textFileEditorModel.ts doSave: pushStackElement, an undo comes back to the saved
+        // text), nor into one from before the journal: its replay knows only the typing after it
+        if (joins && TopId != _savedId && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { Group: 0, Parts: null } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();
@@ -385,6 +408,9 @@ internal sealed partial class DocxLiveBody
         }
         else _clearedRedo = null;
     }
+
+    /// <summary>Drops the redo stack: its steps do not fit the body (a journal's replay ended among changes from before the journal).</summary>
+    public void DropRedo() => (_redo, _clearedRedo) = (new Stack<Splice>(), null);
 
     /// <summary>The redo stack as it was before the last change, after that change was taken back (O(1)).</summary>
     public void RestoreClearedRedo()
@@ -431,8 +457,8 @@ internal sealed partial class DocxLiveBody
         // drops the resource's undo / redo stacks (_onError -> removeElements)
         Splice splice = _undo.Pop();
         _redo.Push(splice);
-        DoOrDropHistory(splice.Inverted);
-        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted, splice.InvertedStyles);
+        DoOrDropHistory(splice.Inverted, (_undo, _redo));
+        LastApplied = new AppliedChange(splice.Start, splice.Inserted.Length, splice.Removed, splice.CaretBlock, splice.Id, splice.Note?.Inverted, splice.InvertedStyles, splice.InvertedParts);
         return splice.CaretBlock;
     }
 
@@ -442,6 +468,7 @@ internal sealed partial class DocxLiveBody
         _ = NextUndo;
         Splice splice = _undo.Pop();
         Do(splice.Inverted);
+        _joinsNothing = _joinedNothingBefore;
         RestoreClearedRedo();
         if (_joinedStep is { } joined)
         {
@@ -461,22 +488,27 @@ internal sealed partial class DocxLiveBody
         // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
         Splice splice = _redo.Pop();
         _undo.Push(splice);
-        DoOrDropHistory(splice);
-        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note, splice.Styles);
+        DoOrDropHistory(splice, (_redo, _undo));
+        LastApplied = new AppliedChange(splice.Start, splice.Removed.Length, splice.Inserted, splice.CaretBlock, splice.Id, splice.Note, splice.Styles, splice.Parts);
         return splice.CaretBlock;
     }
 
     /// <summary>The body and its history as they stand, to go back to when a journal record fails halfway (<see cref="Restore"/>).</summary>
     internal readonly record struct State(DocxPieceTree.Piece[] Pieces, Splice[] Undo, Splice[] Redo, long NextId, long SavedId,
-                                          Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles);
+                                          Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles,
+                                          Dictionary<DocxPartKey, HeldPart> Parts, bool JoinsNothing);
 
-    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal));
+    public State Snapshot() => new(_tree.Snapshot(), _undo.ToArray(), _redo.ToArray(), _nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal),
+                                     new(_parts), _joinsNothing);
 
     public void Restore(State state)
     {
         _tree.Restore(state.Pieces);
         _flattened = null;
         _notes = new(state.Notes);
+        _parts = new(state.Parts);
+        _joinsNothing = state.JoinsNothing;
+        _openStep = 0;
         RestoreStyles(state.Styles);
         _undo.Clear();
         for (int i = state.Undo.Length - 1; i >= 0; i--) _undo.Push(state.Undo[i]);     // ToArray lists the top first
@@ -493,13 +525,17 @@ internal sealed partial class DocxLiveBody
     /// The body is as before the change (<see cref="DocxPieceTree.Replace"/> puts back the pieces it touched when it fails
     /// halfway), so the index and the notes still describe it.
     /// </summary>
-    private void DoOrDropHistory(Splice splice)
+    private void DoOrDropHistory(Splice splice, (Stack<Splice> From, Stack<Splice> To) stacks)
     {
         try { Do(splice); }
         catch
         {
-            _undo.Clear();
-            _redo.Clear();
+            if (splice.Group != 0) stacks.From.Push(stacks.To.Pop());       // the step's other changes are taken back next (TakeBackHalfStep)
+            else
+            {
+                _undo.Clear();
+                _redo.Clear();
+            }
             throw;
         }
     }
@@ -520,6 +556,7 @@ internal sealed partial class DocxLiveBody
             if (note.After is { } xml) _notes[(note.Kind, note.Id)] = xml;
             else _notes.Remove((note.Kind, note.Id));
         }
+        SetParts(splice.Parts);
         SetStyles(splice.Styles);
         if (bodyChanges && SpliceObserver is { } observer) observer(splice.Start, (int)splice.Removed.Length, splice.Inserted.ToArray());
     }
