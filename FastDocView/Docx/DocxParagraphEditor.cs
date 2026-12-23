@@ -46,7 +46,7 @@ public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int End
     /// As Offset, the document's start; as EndOffset, its end (select all, Ctrl+Shift+Home / End; <see cref="DocxParagraphReplaceRangeFormatted"/> too): what stands
     /// there and counts no text (a link left whole, a note reference) goes too. An offset alone does not tell its two sides.
     /// </summary>
-    public const int DocumentEdge = -1;
+    public const int DocumentEdge = -1;      // (the numbers below it: DocxNestedPlace)
 }
 
 /// <summary>A pasted run: its text and the direct formatting it gets (null: it takes the formatting of the text it joins).</summary>
@@ -120,6 +120,7 @@ public static class DocxParagraphEditor
     /// </summary>
     /// <param name="keepsLinks">A link left whole (<see cref="DocxLinks.LeftWhole"/>) inside the range stays: a find match does not say its text, so a replace must not take it.</param>
     public static string ReplaceTextDeletingNotes(string paragraphXml, int offset, int length, string text, bool keepsLinks = false) =>
+        DocxNestedPlace.IsSided(offset) ? DocxNestedPlaces.ReplaceRange([paragraphXml], offset, DocxNestedPlace.OffsetOf(offset) + length, [text], runsIn: false, runsOut: false)[0] :
         ReplaceText(paragraphXml, offset, length, text, length > 0 ? (from, to) => Inside(from, to, offset, offset + length) : null, keepsLinks: keepsLinks);
 
     /// <summary>
@@ -416,6 +417,7 @@ public static class DocxParagraphEditor
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
+        if (DocxNestedPlace.IsSided(offset) || DocxNestedPlace.IsSided(endOffset)) return DocxNestedPlaces.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn, runsOut);
         // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
             && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
@@ -592,7 +594,7 @@ public static class DocxParagraphEditor
     internal static string WithoutParagraphIds(string startTag)
         => Regex.Replace(startTag, @"\s+[A-Za-z0-9_]+:(paraId|textId)\s*=\s*(""[^""]*""|'[^']*')", "");
 
-    private static string? RunPropertiesOf(string run)
+    internal static string? RunPropertiesOf(string run)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return null;

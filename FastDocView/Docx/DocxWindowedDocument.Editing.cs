@@ -540,12 +540,13 @@ public sealed partial class DocxWindowedDocument
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
         if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
+        if (offset == DocxNestedPlace.Of(0, 0)) offset = 0;      // (a place told with its side is below 0: DocxNestedPlace)
         if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly);
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
         int firstBlock = blockIndex, lastBlock = endBlock;
-        if (IsTableLocked(blockIndex) && offset > 0)
+        if (IsTableLocked(blockIndex) && offset != 0)
         {
             string table = CurrentBlockXmlLocked(blockIndex);
             DocxPastedParagraph[]? pastedHere = pastedParagraphs;
@@ -556,7 +557,7 @@ public sealed partial class DocxWindowedDocument
         if (IsTableLocked(endBlock))
         {
             string table = CurrentBlockXmlLocked(endBlock);
-            if (endOffset < TextOfBlock(table).Length)
+            if (endOffset < TextOfBlock(table).Length && !DocxNestedPlace.IsPastAllAt(endOffset, TextOfBlock(table).Length))
             {
                 endTable = DocxTableEditor.ReplaceRange(table, 0, endOffset, [""], runsIn: true);
                 lastBlock--;
@@ -588,7 +589,7 @@ public sealed partial class DocxWindowedDocument
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (checksOnly) return default;
-        if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, DocxNestedPlace.OffsetOf(offset), pastedParagraphs);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();

@@ -74,7 +74,7 @@ public sealed partial class DocxWindowedDocument
     private static string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace)
     {
         string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
-        return TypedFormatOf(replace) is { } format ? DocxParagraphFormatter.FormatRange(typed, replace.Offset, replace.Offset + replace.Text.Length, format) : typed;
+        return TypedFormatOf(replace) is { } format ? DocxParagraphFormatter.FormatRange(typed, DocxNestedPlace.OffsetOf(replace.Offset), DocxNestedPlace.OffsetOf(replace.Offset) + replace.Text.Length, format) : typed;
     }
 
     /// <summary>Typing in a cell; over several cells each is emptied and the text goes into the first.</summary>
@@ -82,18 +82,18 @@ public sealed partial class DocxWindowedDocument
     {
         string current = CurrentBlockXmlLocked(blockIndex);
         DocxTableText table = DocxTableText.Read(current);
-        int at = table.ParagraphAt(replace.Offset);
+        int offset = DocxNestedPlace.OffsetOf(replace.Offset), at = table.ParagraphAt(offset);
         DocxTableText.Paragraph paragraph = table.Paragraphs[at];
         string edited;
-        if (table.ParagraphAt(replace.Offset + replace.Length) == at)
+        if (table.ParagraphAt(offset + replace.Length) == at)
         {
-            string typed = WithTypedText(table.XmlOf(paragraph), replace with { Offset = replace.Offset - paragraph.TextStart });
+            string typed = WithTypedText(table.XmlOf(paragraph), replace with { Offset = DocxNestedPlace.Earlier(replace.Offset, paragraph.TextStart) });
             edited = current.Substring(0, paragraph.Start) + typed + current.Substring(paragraph.End);
         }
         else
-            edited = DocxTableEditor.ReplaceRange(current, replace.Offset, replace.Offset + replace.Length, [replace.Text], (made, offset) =>
+            edited = DocxTableEditor.ReplaceRange(current, replace.Offset, offset + replace.Length, [replace.Text], (made, start) =>
             {
-                if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], offset, offset + replace.Text.Length, format);
+                if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], start, start + replace.Text.Length, format);
             });
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         ReplaceLiveBlockLocked(live, blockIndex, current, edited, replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat));
@@ -133,9 +133,9 @@ public sealed partial class DocxWindowedDocument
             else
             {
                 if (DocxParagraphPropertyXml.PrefixOf(current) != "w:") throw new DocxEditRefusedException("The paragraph's markup does not use the w: prefix.");
-                bool followsTable = insert.Offset == 0 && FollowsTableLocked(blockIndex);
+                bool atStart = insert.Offset == 0 || insert.Offset == DocxNestedPlace.Of(0, 0), followsTable = atStart && FollowsTableLocked(blockIndex);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current), followsTable, out _));
-                if (insert.Offset > 0 || followsTable) caretBlock++;
+                if (!atStart || followsTable) caretBlock++;
             }
             if (added is not null) _addedStyles.Add(added);
             return new DocxEditOutcome(true) { CaretBlock = caretBlock, CaretOffset = caretOffset };
