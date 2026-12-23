@@ -45,7 +45,7 @@ public class WaitForWord : IOleMessageFilter {
 }
 '@
 "message filter: $([WaitForWord]::Register()), apartment $([Threading.Thread]::CurrentThread.GetApartmentState())"
-$script:failed = @()
+$script:failed = @(); $script:cases = 0
 $script:sel = $null; $script:word = $null; $script:wordId = 0
 function StartWord {
   $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
@@ -63,7 +63,7 @@ StartWord
 
 function Case([string]$name, [scriptblock]$make, [switch]$rsids) {
   if ($Only -and $name -notmatch $Only) { return }
-  "================ CASE $name"
+  "================ CASE $name"; $script:cases++
   $file = Join-Path $folder "$name.docx"
   foreach ($try in 1, 2) {
     $doc = $null; $failed = $false
@@ -77,7 +77,7 @@ function Case([string]$name, [scriptblock]$make, [switch]$rsids) {
       $doc.SaveAs2($file, 16)
     } catch { $failed = $true; "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
     try { if ($doc) { $doc.Close(0) } } catch { $failed = $true }
-    if (-not $failed) { break }
+    if (-not $failed) { "CASE $name made"; break }
     StopWord
     if ($try -eq 2) { $script:failed += $name }
   }
@@ -178,4 +178,5 @@ try {
   Case 'tracked-delete' { param($d) Caret $d 3 0; InsertBreak 2; $d.Sections.Item(1).PageSetup.LeftMargin = 36; $d.TrackRevisions = $true; SectionStart $d 2; $script:sel.TypeBackspace(); "revisions $($d.Revisions.Count)"; Shown $d }
   Case 'tracked-setup' { param($d) Caret $d 3 0; InsertBreak 2; $d.TrackRevisions = $true; $d.Sections.Item(2).PageSetup.LeftMargin = 36; "revisions $($d.Revisions.Count)" }
 } finally { StopWord }
+"CASES made $($script:cases - $script:failed.Count) of $script:cases"
 if ($script:failed) { throw "$($script:failed.Count) cases failed: $($script:failed -join ', ')" }
