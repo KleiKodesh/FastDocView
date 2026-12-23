@@ -1109,6 +1109,12 @@ export class PagedView {
     this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
   }
 
+  /** Input the browser holds for this window that its events have not told yet (Chromium's isInputPending; without it the frame budget alone counts). */
+  private isInputWaiting(): boolean {
+    const { scheduling } = (this.document.defaultView?.navigator ?? {}) as { scheduling?: { isInputPending?(options: { includeContinuous: boolean }): boolean } }
+    return scheduling?.isInputPending?.({ includeContinuous: true }) ?? false
+  }
+
   /** Ends the background layout's wait for quiet input at once (the view is disposed). */
   private endPumpWait: (() => void) | null = null
 
@@ -1425,7 +1431,8 @@ export class PagedView {
         // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
         // (short passes, one page of a long table each: as many as fit before the frame, in one task - a timer between them would wait 4 ms each time.
         // LibreOffice's SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
-        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS) { await this.afterNextFrame(); frameBegan = performance.now() }
+        // Input that waits ends the task at once (CheckInput: Application::AnyInput): its event comes, and the quiet time above begins
+        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS || this.isInputWaiting()) { await this.afterNextFrame(); frameBegan = performance.now() }
         if (this.isDisposed) return
       }
     } finally {

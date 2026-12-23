@@ -92,6 +92,32 @@ else {
     const once = await compare(`${name}, 2,000 rows`, [make(2000)], 15), twice = await compare(`${name}, 4,000 rows`, [make(4000)], 15)
     say(twice <= once * 3, `${name}: ${(twice / once).toFixed(1)} times as long for twice the rows`)
   }
+  // what a reader feels while a long table is laid out: keys and wheel turns 170 ms apart from the start on, how long each waits for its event and for
+  // the paint after it (Event Timing), and the longest gap between two frames
+  const feel = async url => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    await page.goto(`${url}blocks.html`)
+    await page.waitForFunction(() => window.__pagedBlocksTest)
+    await page.evaluate(html => {
+      const felt = window.__felt = { waits: [], paints: [], gap: 0, isDone: false }
+      for (const type of ['keydown', 'wheel']) addEventListener(type, event => { felt.waits.push(performance.now() - event.timeStamp); requestAnimationFrame(() => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => felt.paints.push(performance.now() - event.timeStamp); port2.postMessage(0) }) }, { capture: true, passive: true })
+      window.__pagedBlocksTest.layOut([html], 15, undefined, false, 20_000).then(() => { felt.isDone = true })
+      let last = performance.now()
+      requestAnimationFrame(function frame() { const now = performance.now(); if (!felt.isDone) { felt.gap = Math.max(felt.gap, now - last); last = now; requestAnimationFrame(frame) } })
+    }, KINDS.kept(8000))
+    await page.mouse.move(500, 300)
+    for (let i = 0; i < 24 && !(await page.evaluate(() => window.__felt.isDone)); i++) {
+      if (i % 2) await page.mouse.wheel(0, 40); else await page.keyboard.press('Shift')
+      await page.waitForTimeout(170)
+    }
+    const felt = await page.evaluate(() => window.__felt)
+    await page.close()
+    const most = list => Math.round(Math.max(0, ...list)), middle = list => Math.round([...list].sort((a, b) => a - b)[list.length >> 1] ?? 0)
+    return { wait: most(felt.waits), paint: most(felt.paints), gap: Math.round(felt.gap), text: `${felt.waits.length} keys and wheel turns, to their event ${middle(felt.waits)} ms (longest ${most(felt.waits)}), to the paint ${middle(felt.paints)} (longest ${most(felt.paints)}); longest frame ${Math.round(felt.gap)}` }
+  }
+  await feel(own)
+  const ours = await feel(own), others = await feel(other)
+  say(ours.wait <= Math.max(50, others.wait), `input while 8,000 rows are laid out: ${ours.text}; the other: ${others.text}`)
   const { blocks, mode } = JSON.parse(fs.readFileSync(path.join(here, '../test-data/paged-tables/nested-7002.json'), 'utf8'))
   await compare('nested tables (the random check\'s document nested 7002)', blocks, mode, {
     // Word is no measure of the page count here: it gives nested-7002-v1.docx 47 pages, with 1,032 of the 3,585 words on none (word-pdf.yml 51295750356);
