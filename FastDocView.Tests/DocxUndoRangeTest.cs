@@ -20,6 +20,56 @@ public static class DocxUndoRangeTest
         RunRandom(7, 500);
     }
 
+    /// <summary>
+    /// What telling costs: a letter, an Enter and an Enter in a list in the middle of 50,000 paragraphs, untold (as before) and told with the lists,
+    /// taken in turns in one process, each undone (not timed). The host's part and the journal's disk are not in it.
+    /// </summary>
+    public static void RunCost()
+    {
+        TestReport.Step("What telling an edit's blocks and lists costs, 50,000 paragraphs");
+        const int rounds = 200;
+        foreach (bool big in new[] { false, true })
+        {
+            string path = WriteDocument($"undo-range-cost-{big}-v1.docx", 50000);
+            using DocxWindowedDocument document = Opened(path, big, Fresh("undo-range-cost-journals"), null);
+            foreach ((string name, int block, Func<DocxParagraphEdit> edit) in new (string, int, Func<DocxParagraphEdit>)[]
+            {
+                ("one letter", 25000 + 40 - 25000 % 60, () => new DocxParagraphReplaceText(3, 0, "x")),
+                ("Enter", 25000 + 40 - 25000 % 60, () => new DocxParagraphSplit(0, 3)),
+                ("Enter in a list", 25000 + 43 - 25000 % 60, () => new DocxParagraphSplit(0, 3)),
+            })
+            {
+                var untold = new List<double>();
+                var told = new List<double>();
+                int listed = 0;
+                for (int round = -20; round < 2 * rounds; round++)
+                {
+                    bool tells = (round & 1) == 0;
+                    DocxWindowedDocument.EditsAreUntoldForTest = !tells;
+                    long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                    DocxToldChanges? changes = tells ? new DocxToldChanges(document) : null;
+                    DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit());
+                    if (changes is not null && outcome.Change is { } change)
+                    {
+                        changes.Add(new DocxUndoneChange([change], []));
+                        listed = changes.Take().Lists.Sum(lists => lists?.Sum(one => one.Lengths.Length) ?? -1);
+                    }
+                    double milliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                    if (round >= 0) (tells ? told : untold).Add(milliseconds);
+                    document.Undo();
+                }
+                DocxWindowedDocument.EditsAreUntoldForTest = false;
+                static string Of(List<double> times)
+                {
+                    times.Sort();
+                    return FormattableString.Invariant($"median {times[times.Count / 2]:0.000} ms, 95th {times[times.Count * 95 / 100]:0.000}, longest {times[times.Count - 1]:0.000}");
+                }
+                Console.WriteLine($"   COST {(big ? "over the file" : "held")}, {name}: before {Of(untold)}; told {Of(told)}; {listed} blocks listed");
+                TestReport.Check(listed is > 0 and <= 4, $"{name} ({(big ? "over the file" : "held")}): only the changed blocks are listed ({listed})");
+            }
+        }
+    }
+
     /// <summary>Known steps: the range is the edit's own, nothing wider.</summary>
     private static void RunExact()
     {
@@ -120,7 +170,7 @@ public static class DocxUndoRangeTest
                     catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException or DocxPlaceOutsideParagraphException) { }      // that edit does not fit that block
                     // the edit itself tells what an undo of it would
                     string[] made = Drawn(document);
-                    if (outcome.Change is { } told ? Difference(Followed(drawn, [told]), made) is not null : outcome.Changed || !made.SequenceEqual(drawn))
+                    if (outcome.Change is { } toldRange ? Difference(Followed(drawn, [toldRange]), made) is not null : outcome.Changed || !made.SequenceEqual(drawn))
                         wrong = $"step {i}, {edit} at {block}: the edit told {outcome.Change}, changed {outcome.Changed}: {(outcome.Change is { } one ? Difference(Followed(drawn, [one]), made) : "not told")}";
                     if (outcome.Change is { } listed) toldEdit.Add(new DocxUndoneChange([listed], []));
                     wrong ??= held.Follow(document, toldEdit, ref wholeReads) is { } off ? $"step {i}, {edit} at {block}: {off}" : null;

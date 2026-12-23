@@ -113,6 +113,9 @@ public sealed partial class DocxWindowedDocument
         if (_editSplices++ == 0) _editBefore = BeforeChangeLocked(_live!, start, removed, inserted, caretBlock);
     }
 
+    /// <summary>For the cost check: edits as they were before they told what they changed.</summary>
+    internal static bool EditsAreUntoldForTest;
+
     /// <summary>
     /// <paramref name="apply"/> run, and what it changed told as an undo of it would (VS Code: both go through textModel.ts _doApplyEdits, which
     /// makes the content change events from the edit's own range). The range is taken before the splice, the reach from the bytes
@@ -120,6 +123,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome ToldEditLocked(int blockIndex, Func<DocxEditOutcome> apply)
     {
+        if (EditsAreUntoldForTest) return apply();
         _tellsEdit = true;
         _editSplices = 0;
         try
