@@ -83,18 +83,18 @@ public sealed partial class DocxWindowedDocument
         private static XElement? IndentOf(XElement style) => style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "ind");
         public IReadOnlyList<XElement> StyleIndents(string? styleId)
         {
-            styleId ??= document._styles.DefaultParagraphStyleId;
-            if (_indents.TryGetValue(styleId ?? "", out IReadOnlyList<XElement>? held)) return held;
+            styleId = document._styles.ParagraphStyleOrDefault(styleId);
+            if (_indents.TryGetValue(styleId, out IReadOnlyList<XElement>? held)) return held;
             var indents = new List<XElement>();
             if (document.DefaultIndentLocked() is { } ofDocument) indents.Add(ofDocument);
             indents.AddRange(_tableIndents);
             indents.AddRange(document._styles.ChainOf(styleId).Select(style => IndentOf(style.Style)).OfType<XElement>());
-            return _indents[styleId ?? ""] = indents;
+            return _indents[styleId] = indents;
         }
         public int IndentsUnderStyleList(string? styleId)
         {
             int above = 0;
-            foreach ((string _, XElement style) in Enumerable.Reverse(document._styles.ChainOf(styleId ?? document._styles.DefaultParagraphStyleId)))
+            foreach ((string _, XElement style) in Enumerable.Reverse(document._styles.ChainOf(document._styles.ParagraphStyleOrDefault(styleId))))
             {
                 if (IndentOf(style) is not null) above++;
                 if (style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null) return StyleIndents(styleId).Count - above;

@@ -612,7 +612,7 @@ internal sealed class RtfParser
             if (word == RtfWord.Binary && parameter > 0) SkipBytes(parameter);
             return;
         }
-        Dispatch(word, name, hasParameter, (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, parameter)));
+        Dispatch(word, name, hasParameter, (int)Math.Max(-int.MaxValue, Math.Min(int.MaxValue, parameter)));   // never int.MinValue: Math.Abs throws on it
     }
 
     private static bool IsLetter(int c) => (uint)((c | 0x20) - 'a') <= 'z' - 'a';

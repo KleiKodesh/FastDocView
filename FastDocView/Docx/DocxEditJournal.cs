@@ -71,8 +71,10 @@ public sealed partial class DocxEditJournal : IDisposable
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>). The header's layout
     /// stays as it is, so any version's can be told.
+    /// 4: a paragraph naming a style that does not exist takes the default style's size, indents and numbering
+    /// (DocxStyleCascade.ParagraphStyleOrDefault), which indent steps and list edits write by.
     /// </summary>
-    private const ushort FormatVersion = 3;
+    private const ushort FormatVersion = 4;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

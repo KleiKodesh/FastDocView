@@ -1,0 +1,108 @@
+{
+ "columns": {
+  "7014": {
+   "problem": "1 words on two pages: w54 on 1,2",
+   "cause": "not proved"
+  },
+  "7045": {
+   "problem": "23 words on two pages: w180 on 3,4, w181 on 3,4, w182 on 3,4, w183 on 3,4",
+   "cause": "not proved"
+  }
+ },
+ "headers": {
+  "7019": {
+   "problem": "7 words on two pages: w159 on 3,4, w160 on 3,4, w161 on 3,4, w162 on 3,4",
+   "cause": "not proved"
+  },
+  "7061": {
+   "problem": "131 words on no page: w567 w568 w569 w570 w571",
+   "cause": "not proved"
+  }
+ },
+ "merged": {
+  "7022": {
+   "problem": "page 15 shows a part of w1076 (-13..4 of 864)",
+   "cause": "not proved"
+  }
+ },
+ "mixed": {
+  "7000": {
+   "problem": "307 words on no page: w976 w977 w978 w979 w980",
+   "cause": "not proved"
+  },
+  "7005": {
+   "problem": "page 7 shows a part of w594 (-11..6 of 864)",
+   "cause": "not proved"
+  },
+  "7006": {
+   "problem": "page 74 shows a part of w3216 (-2..15 of 864)",
+   "cause": "not proved"
+  },
+  "7008": {
+   "problem": "page 5 shows a part of w567 (-6..11 of 864)",
+   "cause": "not proved"
+  },
+  "7014": {
+   "problem": "page 10 shows a part of w730 (-8..9 of 864)",
+   "cause": "not proved"
+  },
+  "7020": {
+   "problem": "page 79 shows a part of w5078 (-12..5 of 864)",
+   "cause": "not proved"
+  },
+  "7023": {
+   "problem": "page 28 shows a part of w1351 (-9..8 of 864)",
+   "cause": "not proved"
+  },
+  "7026": {
+   "problem": "272 words on no page: w5864 w5865 w5869 w5870 w6037",
+   "cause": "not proved"
+  },
+  "7033": {
+   "problem": "page 61 shows a part of w3225 (-7..10 of 864)",
+   "cause": "not proved"
+  }
+ },
+ "nested": {
+  "7028": {
+   "problem": "page 57 shows a part of w3717 (-9..8 of 864)",
+   "cause": "not proved"
+  },
+  "7038": {
+   "problem": "page 17 shows a part of w1115 (-10..7 of 864)",
+   "cause": "not proved"
+  },
+  "7039": {
+   "problem": "1 words on no page: w1203",
+   "cause": "not proved"
+  }
+ },
+ "notes": {
+  "7075": {
+   "problem": "2 footnote words not on exactly one page: w305 on 3:69 and 15:83, w306 on 3:69 and 15:83",
+   "cause": "not proved"
+  }
+ },
+ "sequences": {
+  "7076": {
+   "problem": "page 49 shows a part of w2972 (-8..9 of 864)",
+   "cause": "not proved"
+  },
+  "7083": {
+   "problem": "page 26 shows a part of w1581 (-6..11 of 960)",
+   "cause": "not proved"
+  }
+ },
+ "sequences without paper changes": {
+  "7059": {
+   "problem": "a fresh layout gives other pages: page 20 of 65/65: 65:195@780|226|816x1056:96,96,624x864 68:20@80|226|816x1056:96,96,624x864 68:75@300|186|816x1056:96,96,624x864 <> 65:195@780|226|816x1056:96,96,624x864 68:20@80|186|816x1056:96,96,624x864 68:65@260|186|816x1056:96,96,624x864",
+   "cause": "not proved"
+  }
+ },
+ "sequences-small-passes without paper changes": {
+  "7059": {
+   "problem": "a fresh layout gives other pages: page 20 of 65/65: 65:195@780|226|816x1056:96,96,624x864 68:20@80|226|816x1056:96,96,624x864 68:75@300|186|816x1056:96,96,624x864 <> 65:195@780|226|816x1056:96,96,624x864 68:20@80|186|816x1056:96,96,624x864 68:65@260|186|816x1056:96,96,624x864",
+   "cause": "not proved"
+  }
+ }
+}

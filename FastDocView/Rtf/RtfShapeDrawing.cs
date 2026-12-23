@@ -88,11 +88,11 @@ internal static class RtfShapeDrawing
                     && groupRight != groupLeft && groupBottom != groupTop)
                 {
                     double scaleX = width / (groupRight - groupLeft), scaleY = height / (groupBottom - groupTop);
-                    Collect(child, x + (left - groupLeft) * scaleX, y + (top - groupTop) * scaleY, Math.Abs(right - left) * scaleX, Math.Abs(bottom - top) * scaleY, shapes, texts, pictureId);
+                    Collect(child, x + (left - groupLeft) * scaleX, y + (top - groupTop) * scaleY, Math.Abs((double)right - left) * scaleX, Math.Abs((double)bottom - top) * scaleY, shapes, texts, pictureId);
                 }
                 else   // without the coordinates LibreOffice places the child by its own \shpleft.. (rtfsdrimport.cxx:1036 bInShapeGroup false)
-                    Collect(child, x + (child.Left - shape.Left) / 20.0, y + (child.Top - shape.Top) / 20.0, Math.Abs(child.Right - child.Left) / 20.0,
-                            Math.Abs(child.Bottom - child.Top) / 20.0, shapes, texts, pictureId);
+                    Collect(child, x + (child.Left - shape.Left) / 20.0, y + (child.Top - shape.Top) / 20.0, Math.Abs((double)child.Right - child.Left) / 20.0,
+                            Math.Abs((double)child.Bottom - child.Top) / 20.0, shapes, texts, pictureId);
             }
             WordShapeGroups.Turn(shapes, first, x, y, width, height, shape.RotationDegrees, shape.FlipHorizontal, shape.FlipVertical);
             return;

@@ -347,7 +347,7 @@ public sealed class DocxStyleCascade
     /// test-data/paged-tables/unknown-style-format-v1.docx's font, size, spacing, indents and alignment, unknown-style-keep-v1.docx's
     /// keep with next). Every layer that starts from the paragraph's style asks here.
     /// </summary>
-    private string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
+    internal string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
 
     private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
     {
@@ -562,8 +562,8 @@ public sealed class DocxStyleCascade
             // beforeAutospacing / afterAutospacing win over before / after in the same element; an explicit before / after in a
             // later layer overrides an inherited auto value (LibreOffice DomainMapper / DomainMapper_Impl: "apply INHERITED
             // autospacing only if top margin is not set").
-            if (TwipsAttribute(spacing, "before") is { } before) { formatting.SpaceBeforeTwips = before; formatting.IsSpaceBeforeAuto = false; }
-            if (TwipsAttribute(spacing, "after") is { } after) { formatting.SpaceAfterTwips = after; formatting.IsSpaceAfterAuto = false; }
+            if (TwipsAttribute(spacing, "before") is { } before) { formatting.SpaceBeforeTwips = WordParagraphFormatting.WordSpace(before); formatting.IsSpaceBeforeAuto = false; }
+            if (TwipsAttribute(spacing, "after") is { } after) { formatting.SpaceAfterTwips = WordParagraphFormatting.WordSpace(after); formatting.IsSpaceAfterAuto = false; }
             if (spacing.Attribute(W + "beforeAutospacing") is { } beforeAuto) formatting.IsSpaceBeforeAuto = IsOn(beforeAuto);
             if (spacing.Attribute(W + "afterAutospacing") is { } afterAuto) formatting.IsSpaceAfterAuto = IsOn(afterAuto);
             if (TwipsAttribute(spacing, "line") is { } line)

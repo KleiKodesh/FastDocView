@@ -318,6 +318,18 @@ public static class DocxParagraphFormatEditTest
             int[] got = Enumerable.Range(0, held.Length).Select(i => document.ParagraphLooks(i).IndentStart).ToArray();
             TestReport.Check(got.SequenceEqual(wanted), $"{string.Join(" ; ", held)}: {steps} on {first}-{last} -> {string.Join(" ", got)} (Word: {string.Join(" ", wanted)})");
         }
+        // a style that does not exist, or no paragraph's: the paragraph is shown with the default style's indent, and moves from there
+        foreach (string missing in new[] { "Gone", "Letters" })
+        {
+            string file = DocxFormatEditTest.WritePackage($"indent-steps-{files++}-v1.docx", $"<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr>{Ind("left=1000")}</w:pPr></w:style>"
+                + "<w:style w:type=\"character\" w:styleId=\"Letters\"><w:name w:val=\"Letters\"/></w:style>", $"<w:p><w:pPr><w:pStyle w:val=\"{missing}\"/></w:pPr><w:r><w:t>text</w:t></w:r></w:p><w:p/>");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(file, policy);
+            document.ScanAhead(int.MaxValue);
+            int shown = document.ParagraphLooks(0).IndentStart;
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 0, 4));
+            int moved = document.ParagraphLooks(0).IndentStart;
+            TestReport.Check(shown == 1000 && moved == 1440, $"style {missing}: a step from the default style's indent: {shown} -> {moved} (wanted 1000 -> 1440)");
+        }
         string Cell(params string[] held) => "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>" + string.Concat(held.Select(P)) + "</w:tc>";
         using (DocxWindowedDocument document = Open("<w:tbl><w:tblPr><w:tblW w:w=\"8000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr>" + Cell("left=500") + Cell("left=600", "left=0") + "</w:tr></w:tbl><w:p/>"))
         {

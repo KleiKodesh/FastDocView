@@ -22,6 +22,12 @@ export interface PageStart {
    * in the row's follow line; never empty for such a row (one cell with nothing to move up stands for it: endPageAt) (tabfrm.cxx SwTabFrame::Split, lcl_InsertNewFollowFlowLine :1522; lcl_RecalcSplitLine :714 cuts each).
    */
   cells?: CutCell[]
+  /**
+   * The columns of the table a page goes on with under repeated header rows, as the whole table has them (NO_COLUMNS: there is nothing to set).
+   * The page is drawn without the rows between, and they are not laid out again to draw it: LibreOffice's follow table takes its columns
+   * from the table's format too (tabfrm.cxx SwTabFrame(SwTabFrame&), one SwTableFormat for master and follow). One object for the pages of a table.
+   */
+  columns?: TableColumns
   /** Set by the measurer only, never stored: a pass does not go on over this page, the page is laid out from its own start (PagedLayout.beginsItsPass). */
   beginsPass?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
@@ -41,7 +47,7 @@ export interface PageStart {
   endsPageBefore?: boolean
   /**
    * The page breaks where it is full, whatever asks to stay together: laid out as asked it held nothing (PagedLayout.measurePass,
-   * SwTabFrame::MakeAll's tries without the row keep, tabfrm.cxx:3236-3246). Stored: the shown page is drawn the same way.
+   * a guard of our own: LibreOffice lets such a row be cut off at the page's bottom, tabfrm.cxx SwTabFrame::Split :1278-1350). Stored: the shown page is drawn the same way.
    */
   breaksAnywhere?: boolean
 }
@@ -312,6 +318,9 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   container.classList.toggle('paged-breaks-anywhere', start.breaksAnywhere === true)
+  /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
+  const pagePoints = (Number.parseFloat(container.style.getPropertyValue('--paged-body-height')) || Number.POSITIVE_INFINITY) * 0.75
+  const pointsOf = (value: string) => spacePoints(value, pagePoints)
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
@@ -319,7 +328,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
   /** The previous block's paragraph and its space after (pt), for the larger-of spacing (PagedSection.usesLargerParagraphSpacing). */
   // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
   // out after it - every flow from the same start must agree
-  let previousParagraph: { afterPt: number } | null = null
+  let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
   let previousEndsWithBreak = false, previousEndsAtBreak = false                    // ...AtBreak: with no line for its mark after the break
   let breakDue: string | null = null                                                // a break behind the previous block's paragraph or table (breaksAround)
   let isPageDue = false                                                             // a page break in columns, which the next block carries out
@@ -381,6 +390,12 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
+    // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
+    // it back on the next, so neither is laid out (Word has no space between the two at all)
+    if (isParagraph && root.style.marginTop.startsWith('calc(')) {
+      root.style.marginTop = '0pt'
+      if (previousParagraph?.element) previousParagraph.element.style.marginBottom = '0pt'
+    }
     // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
     // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
     // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
@@ -391,7 +406,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }
-    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf((root as HTMLElement).style.marginBottom) ?? 0) } : null
+    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
     previousEndsWithBreak = rootEndsWithBreak || breakAfter !== null
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     // (a section after a paragraph that ended at its page break begins on the page that break started, as a page break before does:
@@ -405,7 +420,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     isPageDue = previousEndsAtBreak && section.columnCount > 1 && !root!.hasAttribute('data-paged-inline')
     if (isPageDue) { const breaks = root!.querySelectorAll('.page-break'); breaks[breaks.length - 1]!.classList.add('paged-break-done') }
     if (isPageBreakInColumns) { columnsWrapper?.classList.add('paged-columns-unbalanced'); columnsWrapper = null }   // full columns above it, as above a page's end
-    if (columns && item.index === start.block && start.repeatsHeader && root instanceof (document.defaultView ?? globalThis).HTMLTableElement) setColumns(root, columns)
+    if (columns?.columns.length && item.index === start.block && start.repeatsHeader && root instanceof (document.defaultView ?? globalThis).HTMLTableElement) setColumns(root, columns)
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
@@ -698,10 +713,15 @@ function hideNodesBefore(root: Node, point: Node, includePoint: boolean): void {
   }
 }
 
-/** An inline style length in points ("10pt"), null for anything else. */
-function pointsOf(value: string): number | null {
-  const match = /^(-?[\d.]+)pt$/.exec(value)
-  return match ? Number(match[1]) : null
+/**
+ * An inline style length in points ("10pt"), null for anything else. A space past Word's limits, "min(2000pt,var(--paged-body-height...))",
+ * is at most the page's height; contextual spacing takes it back as "calc(-1 * min(...))" (WordParagraphFormatting.SpaceCss).
+ */
+function spacePoints(value: string, pagePoints: number): number | null {
+  const match = /^(?:(-?[\d.]+)pt|(calc\(-1 \* )?min\(([\d.]+)pt,\s*var\(--paged-body-height\b.*)$/.exec(value)
+  if (!match) return null
+  if (match[1] !== undefined) return Number(match[1])
+  return Math.min(Number(match[3]), pagePoints) * (match[2] ? -1 : 1)
 }
 
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */

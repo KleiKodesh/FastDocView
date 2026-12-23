@@ -2854,10 +2854,16 @@ Audit (yes / partial / no per .docx | .doc | RTF | ODT):
   Verified: test-data/odt-lists/make-list-formats.py writes one list per type with 163 start values (1..130, round numbers, to 32767),
   soffice prints it to PDF and text, and the harness (--list-formats) compares all 11,736 labels: equal. The PDF agrees with the text
   export for every one-line label except Myanmar / Tibetan, where pdftotext's extraction of the shaped glyphs differs.
-  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman up to 3999, ordinal, decimalZero, 001 / 0001 /
+  Shared with Word where both draw the same: lowerLetter / upperLetter (repeated), roman, ordinal, decimalZero, 001 / 0001 /
   00001, hindiNumbers, koreanDigital / koreanDigital2, kana / Hangul orders and Korean legal 1..99 now call ListNumberingTypes; the
   rest stay Word's own (Word's hebrew1 cycles after 392, hebrew2 repeats tav, circled numbers stop at 20, heavenly stems cycle,
   Russian / Thai / Arabic letters repeat, Greek uses a comma, counting formats have Word's own rules).
+  Large numbers (Word 16.0.17932 opening hand-written w:start values, run 51191559073, scripts/word-list-label-limits-probe.ps1): a letter
+  stands at most 30 times, then the format starts again (a..z after 780, Russian and Turkish 870, Thai 1230, * † ‡ § 120; the Bulgarian letters are taken to do
+  the same, not measured), hebrew2 and
+  the Arabic letters after 392 as hebrew1, roman numerals after 32,767 (4000 = MMMM): 1,000 is "lllllllll", 32,767 is "g". So no label grows with
+  the number (`DocxNumberingDefinitions.CycleOf`). LibreOffice repeats without a limit (`lcl_formatChars1`); .odt lists still do.
+  A level without w:lvlText, or with an empty one, has no label in Word, a bullet's too (same run).
 - **Symbol-font bullets** (`WordSymbolFontBullet`): Symbol is recoded with LibreOffice's Adobe Symbol table (unotools fontcvt.cxx:707
   aAdobeSymbolToAppleSymbolTab) and drawn in the text's font; Wingdings / Wingdings 2 / 3 / Webdings keep their U+F0xx code and their font, as Word
   draws them and as w:sym already did - LibreOffice's tables for those fonts (fontcvt.cxx:185-482) target OpenSymbol's private-use area (197 of 224
@@ -6152,6 +6158,73 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   whose section's end was not read yet took the columns of the section before it (dor-hamelaktim-shabbat.docx: 7 different layouts in
   12 openings, on 558ef091 too; one in 14 after). pagedViewCheck.mjs caught it as a page showing the next one's first line (50972118697).
 
+## Spaces before and after a paragraph past Word's limits (2026-12-22)
+
+forcepoint93-1.rtf (`\sa` past 2^31) had 107,374,182 pt after a paragraph: the pages view made 20,084 empty pages of it in 40 minutes.
+Measured in Word (word-pdf run 51148139134, `test-data/paged-spacing/space-limits.docx` and `.rtf`, 17 values each before and after):
+
+| Twips in the file | Word, .docx | Word, .rtf | LibreOffice, .docx after (DomainMapper.cxx, `convertTwipToMm100_Limited`) |
+|---|---|---|---|
+| 31680, 31681 | as stated | as stated | as stated |
+| 32000, 32767 | as stated | none | as stated |
+| 32768, 40000 | as stated | none | none |
+| 65535 | none | none | none |
+| 65536, 65736 | 0, 10 pt (the low 16 bits) | none | none |
+| 2147483647 | none (low 16 bits 65535) | none | none |
+| -200, -31680 | 3266.8, 1692.8 pt (the low 16 bits, unsigned) | the same | none (a negative value is left out) |
+| -32768, -40000 | 1638.4, 1276.8 pt | none | none |
+
+Ours is Word's (`WordParagraphFormatting.WordSpace`, `WordRtfSpace`). The .rtf limits, measured one by one (`space-bounds.rtf`, run 51175039723): 31681
+and -31681 count, 31682 and -31682 up to 31999 do not, and `\sa200\sa40000` is 0, not 10 pt. A .doc saved by Word from the .docx keeps the 16 bits and
+Word reads 65535 as none there too (`space-limits.doc`, runs 51179024748 and 51180688910). LibreOffice reads the .docx space before without a
+limit (`LN_CT_Spacing_before`). An .odt has no such limits (its lengths are not 16 bits): the space is as stated, and only what a page shows of it is
+capped like the others' (`SpaceCss`, below).
+
+In a table cell, a header and a note (run 51175039723, `space-cells.docx`, `.rtf`, `space-stories.docx`) the numbers are the same: `w:after="-200"` is
+3266.8 pt in a cell too. What Word does with it: the page ends there, no empty pages follow; a header's
+text starts at 36 pt and the body at 432 pt, half the page. A browser's table row goes on through as many pages as the space is high (four
+empty ones here), so in the pages view a space past 31681 twips is at most a page's height, half the paper's in a header or footer
+(`WordParagraphFormatting.SpaceCss`, `--paged-body-height`); the scrolling view has the full space.
+
+| `space-cells`, `space-stories` | Word | ours |
+|---|---|---|
+| cell, after -200 or 40000 | the paragraph moves to a page of its own; the cell's next paragraph is below the paper's edge, not seen; the next row on a new page | the paragraph stays, the cell's next paragraph starts the next page |
+| cell, before -200 or 40000 | a page of its own, the paragraph and the next one below the paper's edge, not seen | the paragraph starts the next page |
+| pages of `space-cells.docx` | 13 | 7 (every line seen; Word's lost lines are not copied) |
+| header, after -200 | body from 432 pt | body from 432 pt |
+| note, last paragraph after -200 | the note's space runs into the next page: 2 pages | the space takes no room in a note (`NOTE_SPACE_LIMIT`): 1 page, every note shown (as high as the page it left the note no page it fits on, and notes 2 and 3 were not shown at all) |
+
+Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857139; spaces of 2000 pt):
+
+| | Word | ours |
+|---|---|---|
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
+| contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
+| a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
+
+Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
+is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
+
+A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
+before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
+version into the name of what it saves by block number.
+
+Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
+block more, so every later start's block number grows by one for each title before it; beyond that:
+
+| File | Pages before, now | Why |
+|---|---|---|
+| forcepoint-dtor-1.odt, page-remove-fly-table.odt, tox-update-wrong-pages.odt, ooo96040-2.odt | the same | the title takes a line of its page, so a page or two in the index end a line earlier or later |
+| tdf152307.odt | 14, 15 | the title has a page break before it (style P91, its own page style): LibreOffice has 15 too, "Inhalt" on top of page 3 |
+| tdf113284.odt | 82, 83 | the title of the index at the end has a page break before it (style P49): it starts a page, as in LibreOffice (its page 76); before, the entries went on under the bibliography. LibreOffice's 81 pages are not comparable: it sets this index in columns (6 pages), here it is one column (22), not new |
+| tdf92714_TOC_pageBreak.odt | 0, 1 | the title is its only text |
+| abi11870-2.odt | without end | not new: block 130 repeats; the recorded pages are those within the time limit |
+| forcepoint93-1.rtf | without end, 8 | the space past Word's limits |
+
+A number past 32 bits (`\sl-4294967295`) was int.MinValue and `Math.Abs` threw: the paragraph was "[this part of the document could not be read]".
+The parser's least number is now -2147483647.
+
 ## List labels during a scan (2026-12-22)
 
 `--incremental-open` failed "heap at 50 % bounded" (run 51086698071): the build of the 1,000,000-block document held 51 MB at 50 %, the limit
@@ -6180,8 +6253,13 @@ sw/source/core/txtnode/ndtxt.cxx.
 - A damaged numbering.xml. The label is made after the scan, so a definition must not go away in between: `DocxNumberingDefinitions` used
   to drop every list at the first malformed element and read the part again up to the error (the w:num elements come last, so no list was
   left; which labels were shown depended on what had been asked for before). Now a malformed w:abstractNum / w:num keeps what precedes its
-  own error and the others are read (`ParseSlice`). LibreOffice shows nothing to follow here: the parser's error leaves
+  own error and the others are read (`DocxNumberingPartSlices.Parse`), also when it lacks an end tag or has one too many: a definition is cut
+  at its own end tag, or where the next one starts. Still parsed whole, up to the first error only: a part cut short, with a quote left open,
+  or with an open element outside the definitions. LibreOffice shows nothing to follow here: the parser's error leaves
   `OOXMLDocument::resolveFastSubStream(NUMBERING)` and `resolve` before the body is read, and `WriterFilter::filter` reports a wrong format.
+  New lists in such a file (Bullets, Numbering, a paste) are put between the part's bytes, which stay as they are
+  (`DocxNumberingPartSlices.With`); the save used to throw the parser's XmlException. Where the part cannot be cut, the edit itself is refused
+  (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
 ## Undo across a save, for big documents (2026-12-23)
@@ -6287,6 +6365,7 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 | Step | LibreOffice / VS Code | Ours | Difference and why |
 |---|---|---|---|
 | Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins; if body < MINBODY the larger margin of the pair shrinks, one undo context | Word's rule (measured with real Word, run 49487831388): the margins turn with the paper (to landscape T=old L, R=old T, B=old R, L=old B; back the inverse), header / footer / gutter stay; then fitted as LibreOffice (MinBody 57) | Word wins for .docx: LibreOffice keeps the margins, Word turns them |
+| A selection over several sections | The page style of the page the cursor is on only: SwView::ExecTabWin -> SwFEShell::GetCurPageDesc (fedesc.cxx: GetCurrFrame's page), ChgPageDesc | The section of the selection's first block | The same but for the end asked: LibreOffice takes the cursor's end of the selection. Word's "Selected sections" needs one undo step over several splices (above) |
 | Margin presets | PageMarginUtils.hxx: 720/1080/1136/1440/2880 twips presets, mirrored | Normal/Narrow/Moderate/Wide (Word's names) | No mirrored preset yet |
 | Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc | one DocxLiveBody splice of the w:sectPr block, kind PageSetup | Same: one step. Word applies to "this section"; LO to the page style (all pages using it) |
 | Frames told | UpdateAttr_ RES_FRM_SIZE: every page frame of the style takes the new size at once, InvalidatePrt + InvalidateNextPos | sectionsChanged: PagedLayout.repaper gives every page of the section its new paper at once; blocks dirty + `reflowing` | Same. Our page is a page start; its start stays (like a not yet formatted LO frame's content) until laid out |
@@ -6419,7 +6498,7 @@ flowfrm.cxx, plus the tdf91083 tests in sw/qa/extras/ww8export/ww8export*.cxx (L
 | none: SwTabFrame's position is the frame's own | PageStart.endsPageBefore: the start of a page the layout sent there though the page before had room. So is the first of a run of keeping rows that moved on (with the table's last rows it is the text after the table that moved them, which the page before does not hold when drawn). Shown pages stop before it, an edit's layout restarts before it (pagedLayout.ts editRestart), the saved index keeps it (pagedLayoutCodec.ts) | Shown pages build their own flow, so the decision has to travel with the layout. VS Code does the same with wrapped lines: viewModelLines.ts keeps each line's break data (modelLineProjections) and the view draws from it, and onModelLineChanged (:392-440) replaces the changed line's only |
 | tabfrm.cxx SwTabFrame::Split (1361-1395): a row that keeps with the next is not split, and the cut moves back over keeping rows, to the repeated rows at most; loop prevention when it got there (`nRowCount == nRepeat && !GetIndPrev()`: the cut stays where it was) | buildFlow markRowKeeps gives a row with `data-row-keep` `paged-row-keep` (`break-after: avoid`): Chromium cuts before a run of keeping rows where it can. On a page starting inside the table, the repeated header rows and the rows above the page's top keep with the row the page starts at (repeatHeaderRows, keepRowsShownBefore) | The last part is LibreOffice's loop prevention: without it the header row alone stayed on the page and the same page start came again without end. wordPagesCheck.mjs timed out on that (run 50972118697, the document after table-keep-sources-v2.docx; any mode, 72c78bdf). Chromium's avoid is soft: a run taller than the page splits |
 | tabfrm.cxx SwTabFrame::Split (1262-1475): the repeated rows do not fit: SetRowsToRepeat(0), for the whole table (1297); the first row under them may not split and fits on a page of its own: bOmitHeadline, that follow goes without them and the ones after it have them again (1330); a row that would head the follow and does not fit under them: bFollowOmitsHeadline (1435); neither: bKeepNextRow, the row stays and is cut off at the page's bottom | PagedMeasurer.keepsHeader decides per page: from mode 15 a page whose first row (whole if it may not split or keeps, else its first line, or its rest if cut) does not fit under the header rows goes without them, the pages after it have them again; before mode 15 they stay as long as anything fits under them. PageStart.repeatsHeader carries it to the drawn page | Word's rule where they differ: from mode 15 also for a row that may split, never for the whole table (HeaderPage, HeaderWhole*, HeaderKeptRow*). Before mode 15 Word always repeats them and draws the row past the bottom margin, off the paper where it is long; ours goes on on the next page, so no text is lost (pinned in word-pages.txt) |
-| tabfrm.cxx SwTabFrame::Split (1361-1395) and MakeAll (3236-3246): a row that keeps is not split, tried again without the row keep when nothing moves | `paged-row-whole` / header rows / w:cantSplit rows: `break-inside: avoid`; from mode 15 the page breaks above such a row when it would be cut and fits on a page (PagedMeasurer.rowToMoveWhole); the row a page goes on in may be cut again (`paged-row-cut`) | Word: a keeping row, too, stays whole while it fits on a page (KeptRow*, FirstLineKeeps) |
+| tabfrm.cxx SwTabFrame::Split (1348-1395): a row that keeps with the next is not split while the row keep counts. SwTabFrame::MakeAll (3063-3070, 3236-3246) leaves the row keep out on the first try where every row keeps and nothing stands before the table (bAllowSplitOfRow), or where the kept table has moved already (bEmulateTableKeepSplitAllowed); the second try splits no row and has the row keep again | `paged-row-whole` / header rows / w:cantSplit rows: `break-inside: avoid`; from mode 15 the page breaks above such a row when it would be cut and fits on a page (PagedMeasurer.rowToMoveWhole); the row a page goes on in may be cut again (`paged-row-cut`) | Word: a keeping row, too, stays whole while it fits on a page (KeptRow*, FirstLineKeeps) |
 | none of its own: a follow always takes at least one row or line, or Split fails and the frame moves on | PagedLayout.measurePass, the one place every page start passes: the next start is after the page's own, or the page is laid out again without its repeated header rows, then breaking anywhere it is full (PageStart.breaksAnywhere, stored so the page is drawn the same), and at last cut at the page's height; the next page goes on at the cut | A guard, not the rule: no document of the checks below reaches it (the random run reports one that does); its three steps are tested alone (pagedLayoutEdit.test.ts of the app) |
 
 Word itself (word-pdf.yml textPages; fixtures by test-data/paged-tables/make-table-keep-fixtures.py, Word's pages in word-pages.txt).
@@ -6515,9 +6594,37 @@ bf84d47a too). Behind the last block it begins no page, as no frame follows ther
 |---|---|---|
 | Where the rest goes | The next page, whatever section it is of; with none, a page is inserted (SwFrame::GetNextFootnoteLeaf, ftnfrm.cxx:734-815, called with MAKEPAGE_INSERT by SwContentFrame::MoveFootnoteCntFwd, :2893-2929) | The next page start carries it (`PageStart.carry`); on the document's last page a start past the end of the last block, below its bottom: a page with the rest of the note only (`PagedLayout.afterNotes`). On master the rest was on no page |
 | Before a section with its own paper | The same: the next page | The section's first page carries it, the place found again at the new width by its first character (`PagedMeasurer.notePlaceAt`): the line there can repeat a few words, LibreOffice begins the follow at that character |
+| A first piece higher than the page's room for notes (a picture, a row, a tall line) | Not broken before a page's first footnote's first line while the body is empty (SwTextFrameBreak::IsBreakNow, widorp.cxx): it stays and is clipped | A page that goes on with a note always takes a piece of it, cut where the page ends if it holds no line to cut at; `measurePass` finds a page that shows none, says so in the console and gives it a piece (pages without end before) |
 | The cut | Between two lines, with widow and orphan control | Between two lines (`PagedMeasurer.noteCut`); no widow or orphan control in notes |
 
 Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
+noteEditCheck.mjs: a picture, a row, a line and text over a picture, 900 and 2,000 px high, with 0, 30 and 42 lines before the reference.
+
+## Paged view: long tables laid out in slices (2026-12-23, branch pages-layout-rebased; PAGED_LAYOUT_VERSION 43)
+
+A pass over a long table is given its own rows only (`tableWindow.ts sliceOf`, `PagedMeasurer.measure`); before, every pass laid the whole table out, so twice the
+rows took four times as long, and a table with header rows never ended.
+
+| | LibreOffice | Ours | Difference and why |
+|---|---|---|---|
+| A page's rows | SwTabFrame::Split (tabfrm.cxx:1171): the rows from the cut on move to a follow table on the next page | A copy of the table with the pass's rows; one empty row stands for those above and one for those below, as high as they are and saying how much text, how many cells and notes they hold | Offsets and heights stay the whole table's, so a page start means the same in every pass |
+| Rows laid out for a page | lcl_InnerCalcLayout (tabfrm.cxx:1996): down to the page's bottom | The rows of the pass's pages by their known heights | - |
+| Column widths | The format's: a follow table has its master's (SwTabFrame::SwTabFrame(SwTabFrame&), tabfrm.cxx:123) | Read once from the table laid out whole (`columnEdges`), set on each slice; a page under repeated header rows keeps them with its start (`PageStart.columns`, saved with the layout), so drawing it lays out its own rows only | A browser would work them out from the slice's cells alone |
+| A row whose text all stands on the page before, but not all of its height (w:trHeight) | A row of a fixed height is never split (SwRowFrame::IsRowSplitAllowed, :5928), one of a least height goes on in the follow's first row | The next page starts at what is left of it, its place taken from the whole table (`splitStart`); a row of a fixed height is split too | Not done: a row of a fixed height kept whole (not read from Word) |
+| A cut row | The rest of each cell in the follow's first row | The page starts in each cell at that cell's own line (`CutCell`, `CutCell.isCut`), also after a cut inside a table in the cell | - |
+| Work between frames | SwLayIdle / SwLayAction::CheckInput: stops when input waits | Passes for 25 ms, then a frame; a key or wheel turn that waits (`isInputPending`) ends the task after the pass under way | Where a browser has no isInputPending: at most 25 ms and a pass |
+
+- What stays whole: the table is laid out once in the probe for its heights and column widths, one long task (8,000 rows: tableWindowCheck.mjs --time tells the
+  longest frames beside master, whose every pass was such a task).
+- Drawing a page still makes the whole table's HTML into elements, with header rows or without: a jump over 4,000 rows takes about as long in both (tableWindowCheck.mjs --time).
+- Speed, FastDocView run 51300274949 (medians of five rounds, one job, ours / master 7d3c1309, ms): rows that keep 2,000 414 / 442, 4,000 884 / 1,351; merged cells
+  663 / 853, 1,456 / 2,741; nested 613 / 621, 1,368 / 1,866; header rows 716 / 27,356, 1,856 / not done in 120 s; plain 412 / 491, 858 / 1,384.
+- One document is slower than master, by an exception named in the check: nested-7002 (tables in the cells of tables), 413 / 309 ms, 57 pages against 65. Every word is on one
+  page here; master has 534 words on no page and 30 on two. Each page is a pass of its own there, its cells cut at different places. Word gives it 47 pages with
+  1,032 of its 3,585 words on none (run 51295750356), LibreOffice 58 pages.
+- Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs (random-pages.yml; what is still wrong
+  is in random-known.json, with its cause).
+
 
 ## Replace All over the layout of 2026-12: the page's part, piece by piece (2026-12-23)
 

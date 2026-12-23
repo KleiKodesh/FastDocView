@@ -52,4 +52,36 @@ async function layOut(blocks: string[], wordCompatibilityMode: number | null, pa
   view.dispose(); viewport.dispose()
   return result
 }
-;(window as unknown as { __pagedBlocksTest: unknown }).__pagedBlocksTest = { layOut }
+
+/** How long each of `count` jumps over the pages of the first block takes, the layout of `blocks` finished, from the call to the page drawn (ms); null: not laid out in time. */
+async function jumps(blocks: string[], count: number, milliseconds: number): Promise<number[] | null> {
+  const host = document.getElementById('pages')!
+  let view: PagedView | null = null
+  const viewport = createDemoViewport(host, () => view)
+  const source = {
+    knownBlockCount: () => blocks.length, isIndexComplete: () => true, scan: async () => blocks.length, stylesheet: STYLES, isRightToLeft: false,
+    sections: [{ ...DEFAULT_SECTION, wordCompatibilityMode: 15 }], anchors: [], weights: Int32Array.from(blocks, html => Math.max(1, html.replace(/<[^>]*>/g, '').length)),
+    renderBlocks: async (first: number, count: number) => blocks.slice(first, first + count).map((html, i) => ({ index: first + i, html })),
+  } as unknown as PagedDocumentSource
+  view = new PagedView(host, source, { viewport })
+  const pause = () => new Promise(resolve => setTimeout(resolve, 0)), began = performance.now(), { layout } = view as unknown as { layout: { regions: { run?: { pages: { length: number; startAt(i: number): { block: number; offset: number } } } }[] } }
+  while (!view.state().isComplete && performance.now() - began < milliseconds) await new Promise(resolve => setTimeout(resolve, 20))
+  const times: number[] = []
+  if (view.state().isComplete) {
+    const { pages } = layout.regions[0]!.run!
+    await new Promise(resolve => setTimeout(resolve, 500))
+    let tableEnd = 0
+    while (tableEnd < pages.length && pages.startAt(tableEnd).block === 0) tableEnd++
+    // (far from the pages in view and from one another)
+    for (let i = 0; i < count; i++) {
+      const page = 2 + Math.floor((tableEnd - 4) * ((i * 0.38 + 0.5) % 1)), { block, offset } = pages.startAt(page), from = performance.now()
+      await view.goToPage(page + 1)
+      while (!host.querySelector(`.paged-page[data-block="${block}"][data-offset="${offset}"]:not(.paged-page-loading)`) && performance.now() - from < 20_000) await pause()
+      times.push(Math.round(performance.now() - from))
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+  }
+  view.dispose(); viewport.dispose()
+  return times.length > 0 ? times : null
+}
+;(window as unknown as { __pagedBlocksTest: unknown }).__pagedBlocksTest = { layOut, jumps }

@@ -806,8 +806,9 @@ export class PagedLayout {
 
   /**
    * One measuring pass (layOutPass), every page start of it and the next one after the one before it: a page that holds nothing would
-   * begin again without end. LibreOffice guards the same place (SwTabFrame::Split's bKeepNextRow stops at the repeated rows,
-   * tabfrm.cxx:1361-1395; MakeAll tries again without the row keep, :3236-3246). A pass that does not go on from its page k ends
+   * begin again without end. LibreOffice guards the same place (SwTabFrame::Split: the cut goes back over rows that keep to the
+   * repeated rows at most, "loop prevention", tabfrm.cxx:1361-1395; a first row that cannot move on stays and is cut off there,
+   * bKeepNextRow :1278-1350). The steps below are our own. A pass that does not go on from its page k ends
    * before it; one that does not go on from its first page lays that page out again without the repeated header rows, then breaking
    * wherever it is full, and at last cuts the block at the page's height - each start stored as laid out, so it is drawn the same, and
    * nothing is skipped: the next page starts where this one's content ends.
@@ -825,6 +826,8 @@ export class PagedLayout {
       }
       let stuck = 0
       while (stuck < pass.pages.length && follows(stuck)) stuck++
+      const bare = pass.pages.findIndex((page, k) => k < stuck && page.notes.length === 0 && page.start.carry && (pass.pages[k + 1]?.start ?? pass.next)?.carry)
+      if (bare >= 0) return this.withPieceOfNote(pass, bare)
       if (stuck === pass.pages.length) return pass
       if (stuck > 0) return { ...pass, pages: pass.pages.slice(0, stuck), next: pass.pages[stuck]!.start }
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.debug('[paged] a page without progress', from)
@@ -837,6 +840,18 @@ export class PagedLayout {
           ? { block: from.block, offset: placeOffset(from.offset > 0 && isTextOffset(from.offset) ? from.offset + 1 : textBeforeStart(from.offset), y0), y0 } : from.block + 1 < this.blockCount ? blockStart(from.block + 1) : null }
       }
     }
+  }
+
+  /**
+   * Page `at` of `pass` goes on with a footnote and shows none of it, which footnoteFixpoint never gives: the same rest would go on to page after
+   * page without end (those after the document's last one hold nothing else). Told in the console, and a piece as high as the page's room is
+   * shown, so the reader has every page and the layout ends.
+   */
+  private withPieceOfNote(pass: PassResult, at: number): PassResult {
+    const page = pass.pages[at]!, next = (pass.pages[at + 1]?.start ?? pass.next)!, [note, ...rest] = page.start.carry!
+    console.error('PagedLayout: a page shows nothing of the footnote it goes on with; it takes a piece of it', { block: page.start.block, offset: page.start.offset, note })
+    const to = note!.shown + Math.max(12, page.geometry.bodyHeight - page.bodyHeight - this.separatorHeight(page.geometry.bodyWidth))
+    return { ...pass, pages: [...pass.pages.slice(0, at), { ...page, notes: [{ block: note!.block, ordinal: note!.ordinal, from: note!.shown, to }] }], next: { ...next, carry: [{ ...note!, shown: to }, ...rest] } }
   }
 
   /**
@@ -1304,18 +1319,23 @@ export class PagedLayout {
     ]
     for (const note of all) {
       if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
-      if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
+      if (note.height <= Math.max(0, room) + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
       // (between two lines: a line cut in two stood half on each page)
       const html = blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
-      const isEnough = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
-      const shown = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
+      // (a page that goes on with a note takes a piece of it whatever it holds: no page after it has more room. LibreOffice
+      // does not break before a page's first footnote's first line either when the body is empty, SwTextFrameBreak::IsBreakNow, widorp.cxx; there it is
+      // clipped, here it is cut where the page ends and goes on)
+      const mustShow = carried.length > 0 && notes.length === 0
+      const isEnough = mustShow || room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
+      const between = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
+      const shown = mustShow && between === 0 ? Math.min(note.height, Math.max(12, room)) : between
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
       room = 0
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
+    return { page: { start: chosen.pass.starts[0]!, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
   }
 }
