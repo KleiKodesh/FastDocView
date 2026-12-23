@@ -127,14 +127,16 @@ public sealed class RtfRandomAccessIndex
     /// <summary>
     /// Blocks whose last paragraph has the style of the next block's first one, where one of the two has \contextualspace ("the same style":
     /// <see cref="Html.WordParagraphFormatting.DropSameStyleSpace"/>), or that share a border group and both have a space there
-    /// (<see cref="Html.WordParagraphFormatting.KeepLargerSpaceInBox"/>); for each the last paragraph's space after * 4, + 2 for one style, + 1 when it has \contextualspace.
+    /// (<see cref="Html.WordParagraphFormatting.KeepLargerSpaceInBox"/>); for each the last paragraph's space after * 8, + 4 when a section on a new page starts between them, + 2 for one style, + 1 when it has \contextualspace.
+    /// A row's last paragraph is its last cell's; over a continuous section's edge there is no "same style".
     /// </summary>
     public int[] SameStyleBlocks { get; init; } = [];
     public int[] SameStyleSpaces { get; init; } = [];
 
-    /// <summary>The space after the last paragraph of a block in <see cref="SameStyleBlocks"/> whether the next one has its style, and whether it has \contextualspace; null for another block.</summary>
-    public (int spaceAfter, bool isSameStyle, bool isContextual)? SpaceToNext(int blockIndex)
-        => blockIndex >= 0 && Array.BinarySearch(SameStyleBlocks, blockIndex) is >= 0 and int at ? (SameStyleSpaces[at] >> 2, (SameStyleSpaces[at] & 2) != 0, (SameStyleSpaces[at] & 1) != 0) : null;
+    /// <summary>What stands between a block in <see cref="SameStyleBlocks"/> and the next one; null for another block.</summary>
+    internal RtfSpaceToNext? SpaceToNext(int blockIndex)
+        => blockIndex >= 0 && Array.BinarySearch(SameStyleBlocks, blockIndex) is >= 0 and int at
+            ? new(SameStyleSpaces[at] >> 3, (SameStyleSpaces[at] & 2) != 0, (SameStyleSpaces[at] & 1) != 0, (SameStyleSpaces[at] & 4) != 0) : null;
 
     public bool IsBorderJoinedToNext(int blockIndex) => blockIndex >= 0 && Array.BinarySearch(BorderJoinedBlocks, blockIndex) >= 0;
     /// <summary>The blocks holding notes, with what a span rescan would find for them (a notes page renders them without one).</summary>
@@ -384,3 +386,6 @@ public sealed class RtfRandomAccessIndex
         }
     }
 }
+
+/// <summary>A block's last paragraph as the next block's first one sees it (<see cref="RtfRandomAccessIndex.SpaceToNext"/>).</summary>
+internal readonly record struct RtfSpaceToNext(int SpaceAfter, bool IsSameStyle, bool IsContextual, bool StartsPage);

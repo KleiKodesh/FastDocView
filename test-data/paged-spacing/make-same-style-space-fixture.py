@@ -63,6 +63,17 @@ more = sep.join([
     a('table one, before', on=True, extra='<w:pageBreakBefore/>') + table('Same', 'Other') + b('table one, after', on=True),
     a('table two, before', 'Normal', True) + table('Normal', 'Other') + b('table two, after', 'Normal', True),
 ]) + p('end')
+# the first paragraph of a page: after a page break and after a section on a new page, and over a continuous section's edge
+BREAK = '<w:pageBreakBefore/>'
+def section(kind): return f'<w:sectPr><w:type w:val="{kind}"/>{PAGE}</w:sectPr>'
+pages = sep.join([
+    b('text start', on=True, extra=BREAK),
+    a('break first one', on=True) + p('break first two', 'Same', before=800, extra=BREAK),
+    a('break second one') + p('break second two', 'Same', True, before=800, extra=BREAK),
+    a('break other one') + p('break other two', 'Other', before=800, extra=BREAK),
+    a('page section one', on=True) + p('page section ends', 'Same', True, after=600, section=section('continuous')) + p('page section two', 'Same', before=800),
+    a('go on one', on=True, section=section('nextPage')) + b('go on two', on=True, section=section('continuous')) + p('go on three', 'Same', True, before=400),
+]) + p('end')
 STYLES = (f'<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'
           '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
           + ''.join(f'<w:style w:type="paragraph" w:customStyle="1" w:styleId="{n}"><w:name w:val="{n}"/><w:basedOn w:val="Normal"/>{e}</w:style>'
@@ -81,3 +92,4 @@ def save(name, sums, body=body, mode=15):
 save('same-style-space-v1.docx', False)
 save('same-style-space-sum-v1.docx', True)
 for mode in (15, 14, 12): save(f'same-style-space-more-{mode}-v1.docx', False, more, mode)
+for mode in (15, 14): save(f'same-style-space-page-{mode}-v1.docx', False, pages, mode)

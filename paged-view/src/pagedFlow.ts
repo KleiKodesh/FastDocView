@@ -175,7 +175,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
-    if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
+    // (not where a forced new page keeps it whole: an .odt, HasParaSpaceAtPages of flowfrm.cxx)
+    if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing && !root.hasAttribute('data-full-space-before')) {
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
     }

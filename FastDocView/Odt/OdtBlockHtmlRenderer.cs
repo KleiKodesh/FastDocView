@@ -177,24 +177,35 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>Two paragraphs stand the larger of their spaces apart, not the sum (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing { get; set; }
 
-    /// <summary>
-    /// "Don't add space between paragraphs of the same style" as LibreOffice lays it out (sw/source/core/layout/flowfrm.cxx
-    /// SwFlowFrame::CalcUpperSpace; frmtool.cxx GetSpacingValuesOfFrame): a paragraph that has it drops its space after before one of its
-    /// style; its space before, after one of its style, where the larger of the spaces counts or the paragraph before has it too - or
-    /// where it starts a table cell, whose paragraph before is the last one of the text before it.
-    /// </summary>
-    private WordParagraphFormatting DropSameStyleSpace(WordParagraphFormatting formatting, XElement paragraph)
+    /// <summary>settings.xml TabOverMargin / TabOverSpacing, which LibreOffice also takes for "a page's top as Word has it" (WordSpaceAbove).</summary>
+    public (bool overMargin, bool overSpacing) TabsOver { get; set; }
+
+    /// <summary><see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around; the space at a forced new page's top (.odt: whole).</summary>
+    private WordParagraphFormatting DropSameStyleSpace(WordParagraphFormatting formatting, XElement paragraph, bool startsPage)
     {
-        if (!formatting.IsContextualSpacing || formatting.SpaceBeforeTwips == 0 && formatting.SpaceAfterTwips == 0) return formatting;
+        if (formatting.SpaceBeforeTwips == 0 && (formatting.SpaceAfterTwips == 0 || !formatting.IsContextualSpacing)) return formatting;
+        WordSpaceAbove place = !startsPage ? WordSpaceAbove.Paragraph : TabsOver.overMargin || TabsOver.overSpacing ? WordSpaceAbove.PageTopOverPrevious : WordSpaceAbove.PageTop;
+        if (place == WordSpaceAbove.PageTopOverPrevious && !TabsOver.overMargin && _styles.MasterPageNameOf("paragraph", (string?)paragraph.Attribute(TextNs + "style-name")) is null) place = WordSpaceAbove.PageTopWithout;
         WordParagraphFormatting? Resolved(XElement? other) => other is null ? null : _styles.ResolveParagraph((string?)other.Attribute(TextNs + "style-name")).Formatting;
-        WordParagraphFormatting? before = Resolved(Neighbour(paragraph, isAfter: false, out bool isOverCellEdge)), after = Resolved(Neighbour(paragraph, isAfter: true, out _));
-        bool dropsBefore = before?.StyleKey == formatting.StyleKey && (UsesLargerParagraphSpacing || isOverCellEdge || before!.IsContextualSpacing);
-        bool dropsAfter = after?.StyleKey == formatting.StyleKey;
-        if (!dropsBefore && !dropsAfter) return formatting;
+        WordParagraphFormatting? before = null, after = null;
+        if (formatting.NeedsPreviousForSpace(UsesLargerParagraphSpacing, place))
+        {
+            before = Resolved(Neighbour(paragraph, isAfter: false, out bool isOverCellEdge));
+            if (isOverCellEdge) place = WordSpaceAbove.CellEdge;
+        }
+        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0) after = Resolved(Neighbour(paragraph, isAfter: true, out _));
         formatting = formatting.Clone();
-        if (dropsBefore) formatting.SpaceBeforeTwips = 0;
-        if (dropsAfter) formatting.SpaceAfterTwips = 0;
+        formatting.DropSameStyleSpace(before, after, UsesLargerParagraphSpacing, place);
         return formatting;
+    }
+
+    /// <summary>A top-level paragraph a page starts with by itself, but the text's first one: a page break before it, or a page style.</summary>
+    private bool StartsPage(XElement paragraph, bool isTopLevel)
+    {
+        if (!isTopLevel || _textBoxDepth > 0 || CurrentBlockIndex <= 0) return false;
+        string? styleName = (string?)paragraph.Attribute(TextNs + "style-name");
+        return _styles.PaginationOf("paragraph", styleName).BreakBefore == OdtStyleCascade.OdtBreak.Page || _styles.MasterPageNameOf("paragraph", styleName) is not null
+            || _paragraphBefore?.Invoke() is { } before && _styles.PaginationOf("paragraph", (string?)before.Attribute(TextNs + "style-name")).BreakAfter == OdtStyleCascade.OdtBreak.Page;
     }
 
     /// <summary>
@@ -257,7 +268,8 @@ public sealed partial class OdtBlockHtmlRenderer
         if (Fields?.IsParagraphHidden(paragraph) == true) return;          // text:hidden-paragraph with a true condition: not printed
         string? styleName = (string?)paragraph.Attribute(TextNs + "style-name");
         OdtStyleCascade.OdtParagraphStyle style = _styles.ResolveParagraph(styleName);
-        WordParagraphFormatting formatting = DropSameStyleSpace(style.Formatting, paragraph);
+        bool startsPage = style.Formatting.SpaceBeforeTwips > 0 && StartsPage(paragraph, isTopLevel);
+        WordParagraphFormatting formatting = DropSameStyleSpace(style.Formatting, paragraph, startsPage);
         bool isHeading = paragraph.Name == TextNs + "h";
         int level = 1;
         if (isHeading && int.TryParse((string?)paragraph.Attribute(TextNs + "outline-level"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed >= 1) level = parsed;
@@ -302,6 +314,8 @@ public sealed partial class OdtBlockHtmlRenderer
             (var own, null) => own,
             (var own, var paged) => own + " " + paged,
         };
+        // the pages view does not take the space after above it off this one's space before (pagedFlow.ts)
+        if (startsPage && UsesLargerParagraphSpacing && TabsOver is (false, false)) attributes = attributes is null ? "data-full-space-before" : attributes + " data-full-space-before";
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                    // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;

@@ -879,10 +879,11 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             IReadOnlyList<WordDocumentNoteHtml> notes;
             if (kind == WordDocumentBlockKind.TableRow)
             {
+                int row = blockIndex;
                 // the table's outer top / bottom border on its first / last row (the block kinds around it, from the index)
                 bool isFirstRow = blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.TableRow;
                 bool isLastRow = blockIndex + 1 >= known || _table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow;
-                html = _renderer.RenderRow(start, end, _index.CellsMergedBelow(blockIndex), isFirstRow, isLastRow);
+                html = _renderer.RenderRow(start, end, _index.CellsMergedBelow(blockIndex), isFirstRow, isLastRow, () => ParagraphBefore(row, isInRow: true), () => ParagraphAfter(row, isInRow: true));
                 notes = RenderNotesIn(start, end);
             }
             else if (IsDropCapJoiningNext(blockIndex)) { html = ""; notes = []; }      // drawn, with its notes, by the next paragraph
@@ -891,7 +892,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                 int block = blockIndex;
                 (int start, int end)? dropCap = IsDropCapJoiningNext(blockIndex - 1)
                     ? (_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)) : null;
-                html = _renderer.Render(start, end, () => ParagraphBefore(block), () => ParagraphAfter(block), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
+                html = _renderer.Render(start, end, () => ParagraphBefore(block, isInRow: false), () => ParagraphAfter(block, isInRow: false), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap,
+                                         startsSectionPage: block > 0 && SectionStartAt(block) is { } sectionStart && sectionStart != WordDocumentSectionStart.Continuous);
                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
             }
             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
@@ -902,16 +904,24 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         return result;
     }
 
-    /// <summary>The paragraph before a block, a table row's end mark too, and the one after it, a row's first one: null at the text's ends.</summary>
-    private (int start, int end)? ParagraphBefore(int blockIndex)
+    /// <summary>How the section starts whose first block this is; null inside a section.</summary>
+    private WordDocumentSectionStart? SectionStartAt(int blockIndex)
+        => Array.BinarySearch(_index.SectionFirstBlocks, blockIndex) is >= 0 and int section ? section < _index.SectionLayouts.Length ? _index.SectionLayouts[section].Start : WordDocumentSectionStart.Unknown : null;
+
+    /// <summary>
+    /// The paragraph before a block and the one after it, for "the same style" (WordParagraphFormatting.DropSameStyleSpace): null at the
+    /// text's ends, beside a table unless the block is a row itself, and over a continuous section's edge.
+    /// </summary>
+    private (int start, int end)? ParagraphBefore(int blockIndex, bool isInRow)
     {
-        if (blockIndex == 0) return null;
-        int start = _table.BlockStartCp(blockIndex - 1), end = _table.BlockEndCp(blockIndex - 1);
-        return _table.BlockKindOf(blockIndex - 1) == WordDocumentBlockKind.TableRow ? (end - 1, end) : (start, end);
+        if (blockIndex == 0 || SectionStartAt(blockIndex) == WordDocumentSectionStart.Continuous) return null;
+        bool isRow = _table.BlockKindOf(blockIndex - 1) == WordDocumentBlockKind.TableRow;
+        return isRow && !isInRow ? null : _renderer.LastParagraphOf(_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1), isRow);
     }
 
-    private (int start, int end)? ParagraphAfter(int blockIndex)
-        => blockIndex + 1 < (_builder?.KnownBlockCount ?? _index!.BlockCount) ? _renderer.FirstParagraphOf(_table.BlockStartCp(blockIndex + 1), _table.BlockEndCp(blockIndex + 1)) : null;
+    private (int start, int end)? ParagraphAfter(int blockIndex, bool isInRow)
+        => blockIndex + 1 < (_builder?.KnownBlockCount ?? _index!.BlockCount) && SectionStartAt(blockIndex + 1) != WordDocumentSectionStart.Continuous
+           && (isInRow || _table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow) ? _renderer.FirstParagraphOf(_table.BlockStartCp(blockIndex + 1), _table.BlockEndCp(blockIndex + 1)) : null;
 
     /// <summary>
     /// A drop-cap frame paragraph followed by an ordinary paragraph: Word keeps the initial in a paragraph of its own, drawn

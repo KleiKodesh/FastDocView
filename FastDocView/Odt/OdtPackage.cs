@@ -181,18 +181,20 @@ public static class OdtPackage
     /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
     /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
     /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
+    /// TabOverMargin and TabOverSpacing (false when absent): LibreOffice writes them for documents it imported from Word.
     /// </summary>
-    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
+    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing, (bool overMargin, bool overSpacing) TabsOver) ReadSettingFlags(Stream file, bool isFlat)
     {
         bool tabs = true;
         bool? adds = null;
+        (bool overMargin, bool overSpacing) over = default;
         long position = file.Position;
         try
         {
             Stream? view = null;
             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
-            if (view is null) return (tabs, adds);
+            if (view is null) return (tabs, adds, over);
             using (view)
             {
                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
@@ -208,6 +210,8 @@ public static class OdtPackage
                     string? name = reader.GetAttribute("name", ConfigNamespace);
                     if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
                     else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                    else if (name == "TabOverMargin") { over.overMargin = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                    else if (name == "TabOverSpacing") { over.overSpacing = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
                 }
             }
         }
@@ -215,7 +219,7 @@ public static class OdtPackage
         catch (IOException) { }
         catch (InvalidDataException) { }
         finally { file.Position = position; }
-        return (tabs, adds);
+        return (tabs, adds, over);
     }
 
     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";

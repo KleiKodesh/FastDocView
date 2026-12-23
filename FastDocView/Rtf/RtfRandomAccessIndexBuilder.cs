@@ -958,17 +958,20 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             if (text.Length > 0) _headings.Add(new WordDocumentHeading(_starts.Count, outline + 1, text));
         }
         NoteBorderGroup(state);
-        _lastParagraph = (_starts.Count, state.Style, (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0, Math.Max(0, Html.WordParagraphFormatting.WordRtfSpace(state.SpaceAfter)));
+        NoteLastParagraph(state);
         // the counted label is stored even beside Word's flat {\listtext}: Word re-counts from the list table when it opens the file
         // and prints that, not the saved copy (list-overrides-v1.rtf: the saved "2.1.1." prints 2.1.4); the renderer draws it instead
         EndBlock(_parser.Position, listLabel: label, listLevel: hasListParagraph ? state.ListLevel : -1);
         if (isSectionEnd) { EndSection(); _lastBorderKey = null; }      // a section break ends a border group
     }
 
-    // the last paragraph of the block before (a row's: its end mark, of the default style) and the pairs of one style (index pass)
+    // the last paragraph of the block before (a row's: its last cell's) and the pairs of one style (index pass)
     private (int block, int style, bool isContextual, int spaceAfter) _lastParagraph = (-1, 0, false, 0);
     private int _firstParagraphBlock = -1;
     private readonly List<(int block, int space)> _sameStyleBlocks = new();
+
+    private void NoteLastParagraph(in RtfGroupState state)
+        => _lastParagraph = (_starts.Count, state.Style, (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0, Math.Max(0, Html.WordParagraphFormatting.WordRtfSpace(state.SpaceAfter)));
 
     private void NoteFirstParagraph(in RtfGroupState state)
     {
@@ -976,10 +979,11 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (_firstParagraphBlock == blockIndex || _parser.IsInTextBox) return;
         _firstParagraphBlock = blockIndex;
         if (_lastParagraph.block != blockIndex - 1 || _lastParagraph.block < 0) return;
-        bool isSameStyle = _lastParagraph.style == state.Style;
+        bool startsSection = _sectionLastBlocks.Count > 0 && _sectionLastBlocks[_sectionLastBlocks.Count - 1] == blockIndex - 1;
+        bool isSameStyle = _lastParagraph.style == state.Style && !(startsSection && _sectionStart == WordDocumentSectionStart.Continuous);
         if (isSameStyle && (_lastParagraph.isContextual || (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0)
             || _lastParagraph.spaceAfter > 0 && state.SpaceBefore > 0 && _lastBorderKey is not null && _lastBorderKeyBlock == blockIndex - 1 && BorderGroupKey(state) == _lastBorderKey)
-            _sameStyleBlocks.Add((blockIndex - 1, _lastParagraph.spaceAfter * 4 + (isSameStyle ? 2 : 0) + (_lastParagraph.isContextual ? 1 : 0)));
+            _sameStyleBlocks.Add((blockIndex - 1, _lastParagraph.spaceAfter * 8 + (startsSection ? 4 : 0) + (isSameStyle ? 2 : 0) + (_lastParagraph.isContextual ? 1 : 0)));
     }
 
     // border groups (index pass): the border key of the last paragraph block and that block
@@ -1051,6 +1055,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _noteText?.Separator(_parser);
         if (_parser.IsInFootnote) return;
         NoteFirstParagraph(state);
+        if (!_parser.IsInTextBox) NoteLastParagraph(state);
         _hasContent = true;
         _isRow = true;
         if (!isNested) _rowCells++;
@@ -1066,7 +1071,6 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _hasContent = true;
         _isRow = true;
         if (!_isSpanScan && !_parser.IsInTextBox) NoteCellsMergedDown();
-        _lastParagraph = (_starts.Count, 0, false, 0);
         EndBlock(_parser.Position);
         if (!_isSpanScan && !_parser.IsInTextBox) _previousRowCells = _parser.Cells.ToArray();
         if (_isSectionEndPending) { _isSectionEndPending = false; EndSection(); }

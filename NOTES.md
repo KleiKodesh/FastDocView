@@ -6293,33 +6293,34 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 `w:contextualSpacing`, `\contextualspace`, sprmPFContextualSpacing, `style:contextual-spacing` (and `loext:`). Before: the second paragraph took back its
 OWN space after with a negative margin, so a pair with it on one side only was wrong, and paragraphs without a named style never matched.
 
-Word, measured (word-pdf.yml paragraphInfo; `test-data/paged-spacing/same-style-space-*`, before 20 pt, after 30 pt; runs 51292058871, 51292063386,
-51410396290; Word's .doc and .rtf saves opened again: 51413789608, the same tops):
+One rule for .docx, .doc, .rtf and .odt, LibreOffice's (coordinator, 2026-12-23: layout follows LibreOffice's code also where Word shows another result);
+`WordParagraphFormatting.DropSameStyleSpace` with `WordSpaceAbove`. The first 30 pt after, the second 20 pt before:
 
-| on | larger space counts | sum counts (`doNotUseHTMLParagraphAutoSpacing`) |
+| on | larger space counts: ours = LibreOffice (Word) | sum counts (`doNotUseHTMLParagraphAutoSpacing`) |
 |---|---|---|
-| both | 0 | 0 |
-| first | 0 | 20 |
-| second | 30 | 30 |
-| none | 30 | 50 |
+| both | 0 (0) | 0 (0) |
+| first | 20 (0) | 20 (20) |
+| second | 30 (30) | 50 (30) |
+| none | 30 (30) | 50 (50) |
 
-- A paragraph drops its own space towards a neighbour of its style, whatever the neighbour has. Where the larger counts, the second's space before
-  counts only for what exceeds the first's space after, the dropped one too (before 40, after 30 dropped: 10).
-- No style, and a style the document does not have, is the default style. Boxes, a continuous section, a new page, a content control change nothing.
-- .docx tables: the next cell's first paragraph is the neighbour, and a row's end mark, a paragraph of the default style, stands between two rows; the
-  paragraph after a table stands after such a mark. The same in compatibility modes 15, 14 and 12. In Word's .doc save the cells keep their spaces; the
-  paragraph before the table still drops its own.
+| | LibreOffice (master, read; sw/source/core/layout) | ours |
+|---|---|---|
+| second of a pair | flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: the larger of what is left; sum: its space goes only when both have it (its own FIXME) | the same |
+| first's space after | frmtool.cxx `GetSpacingValuesOfFrame`: 0 before one of its style | the same |
+| same style | flowfrm.cxx `lcl_IdenticalStyles`: the common style, in one section | the same; .odt: `OdtStyleCascade.CommonStyleOf`, but an .odt's text:section edge is not in the index and is not seen |
+| over a cell's edge | `CalcUpperSpace` (IsInTab), `CalcAddLowerSpaceAsLastInTableCell`: `FindPrevCnt` / `FindNextCnt`, from cell to cell, row to row and out of the table; beside a table in one text no neighbour | the same (`CellNeighbours`) |
+| a continuous section (.docx, .doc, .rtf) | a section of its own (writerfilter PropertyMap.cxx `CloseSectionGroup`): the spaces stay | the same |
+| a page starts by a break or a section | `lcl_PartiallyCollapseUpper`: only what exceeds the space after above it, 0 for one style; with the sum all of it | the same: the renderer for a dropped space above, pagedFlow.ts for a drawn one |
+| ... in compatibility mode 15 after a page break, not on the first page | calcmove.cxx `SwFrame::IsCollapseUpper`: 0 | the same |
+| ... in an .odt without TabOverMargin / TabOverSpacing | the whole space (`HasParaSpaceAtPages`) | the same (`data-full-space-before`) |
+
+- LibreOffice 24.2.7's own PDF of the .docx fixtures has every pair of the first table. Its cells and page tops are older than the source read
+  (each cell keeps its spaces, "page two" its 20 pt): those rows are by reading only.
+- Word differs (word-pdf.yml paragraphInfo, runs 51292058871, 51292063386, 51410396290; its .doc and .rtf saves 51413789608, 51413793693, 51413798237):
+  the numbers in brackets; a row's end mark, a paragraph of the default style, stands between two rows; the paragraph before a table drops
+  its space; a continuous section changes nothing; a .doc file's cells keep every space.
 - One box around two paragraphs: their spaces are padding, which does not merge, so the larger-space rule is applied there too (`KeepLargerSpaceInBox`).
 
-| | LibreOffice | ours |
-|---|---|---|
-| second paragraph of a pair | `SwFlowFrame::CalcUpperSpace` (flowfrm.cxx): max(what is left of both) - first only: 20; sum, second only: 50 (its FIXME) | .docx / .doc / .rtf: Word. .odt: LibreOffice's (`OdtBlockHtmlRenderer.DropSameStyleSpace`) |
-| first's space after | `GetSpacingValuesOfFrame` (frmtool.cxx): 0 when the styles are the same | the same |
-| over a cell's edge | `CalcUpperSpace` (IsInTab), `CalcAddLowerSpaceAsLastInTableCell`: `FindPrevCnt` / `FindNextCnt`; 24.2.7 does not do it yet | the same in .odt; Word's row end marks in the others |
-| same style | `lcl_IdenticalStyles`: the common style (an automatic one's parent) | the same (`OdtStyleCascade.CommonStyleOf`; the index keeps the automatic ones apart, .odt index 33) |
-
-Different from LibreOffice, .odt: a text:section's edge and a forced new page do not keep the space (LibreOffice keeps it, Word does not); sections are not
-in the index block by block.
 .rtf: a block's neighbours are other blocks, so the index keeps the pairs (`SameStyleBlocks`, `SameStyleSpaces`, .rtf index 36); a row, note, box or
 story is drawn twice when one of its paragraphs has it (its neighbours are known only once it is read). .docx and .doc read the neighbour when it counts.
 Not compared with Word: notes, headers and text boxes. .doc draws each bordered paragraph as a box of its own (Word joins them), as before.

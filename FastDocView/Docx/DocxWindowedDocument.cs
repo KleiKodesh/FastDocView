@@ -368,17 +368,24 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
             return element;
         }
-        // the nearest paragraph in the text on each side: a table before ends with its last row's end mark, so only one after is read
-        XElement? ParagraphBefore(int blockIndex)
+        int TextBlockFrom(int blockIndex, int step)
         {
-            while (blockIndex >= 0 && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex--;
-            if (blockIndex < 0) return null;
-            return _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table ? DocxBlockHtmlRenderer.RowEndMark : ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.LastParagraphOf(block) : null;
+            while (blockIndex >= 0 && blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex += step;
+            return blockIndex;
         }
-        XElement? ParagraphAfter(int blockIndex)
+        // the nearest paragraph in the text; a table's only for a cell beside its edge
+        XElement? ParagraphBeside(int blockIndex, int step, bool entersTables)
         {
-            while (blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) blockIndex++;
-            return blockIndex < _blocks.BlockCount && ElementAt(blockIndex) is { } block ? DocxBlockHtmlRenderer.FirstParagraphOf(block) : null;
+            blockIndex = TextBlockFrom(blockIndex, step);
+            if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || !entersTables && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return null;
+            return DocxBlockHtmlRenderer.EdgeParagraphOf(ElementAt(blockIndex), isFirst: step > 0, entersTables);
+        }
+        // a w:sectPr stands before the block: does its section go on on the page (one merged into the section before does)
+        bool StartsContinuousSection(int blockIndex)
+        {
+            if (_builder is { } builder && (builder.KnownSectionLastBlocks.Count == 0 || blockIndex > builder.KnownSectionLastBlocks[builder.KnownSectionLastBlocks.Count - 1])) _renderer.UsedUnknownNextBlock = true;
+            WordDocumentSection section = Sections.LastOrDefault(section => section.FirstBlockIndex <= blockIndex);
+            return section.FirstBlockIndex <= TextBlockFrom(blockIndex - 1, -1) || section.Start == WordDocumentSectionStart.Continuous;
         }
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
         {
@@ -388,7 +395,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
             int drawn = blockIndex;
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
-                ParagraphBefore: () => ParagraphBefore(groupStart - 1), ParagraphAfter: () => ParagraphAfter(drawn + 1), IsNextUnknown: _builder is not null && drawn + 1 >= _blocks.BlockCount);
+                ParagraphBefore: enters => ParagraphBeside(groupStart - 1, -1, enters), ParagraphAfter: enters => ParagraphBeside(drawn + 1, 1, enters), IsNextUnknown: _builder is not null && drawn + 1 >= _blocks.BlockCount);
             _renderer.UsedUnknownNextBlock = false;
             if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
             _usedUnknownNoteSection = false;
@@ -396,8 +403,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
             string html;
             _drawingBlock = blockIndex;
+            _renderer.StartsContinuousSection = isAfter => StartsContinuousSection(isAfter ? TextBlockFrom(drawn + 1, 1) : groupStart);
             try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
-            finally { _drawingBlock = -1; }
+            finally { _drawingBlock = -1; _renderer.StartsContinuousSection = null; }
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection || _renderer.UsedUnknownNextBlock));
         }
@@ -971,8 +979,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
                 int drawn = index;
                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
-                    ParagraphBefore: () => blocks.Take(groupStart).LastOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } above ? DocxBlockHtmlRenderer.LastParagraphOf(above) : null,
-                    ParagraphAfter: () => blocks.Skip(drawn + 1).FirstOrDefault(DocxBlockHtmlRenderer.IsTextBlock) is { } below ? DocxBlockHtmlRenderer.FirstParagraphOf(below) : null);
+                    ParagraphBefore: enters => DocxBlockHtmlRenderer.EdgeParagraphOf(blocks.Take(groupStart).LastOrDefault(DocxBlockHtmlRenderer.IsTextBlock), isFirst: false, enters),
+                    ParagraphAfter: enters => DocxBlockHtmlRenderer.EdgeParagraphOf(blocks.Skip(drawn + 1).FirstOrDefault(DocxBlockHtmlRenderer.IsTextBlock), isFirst: true, enters));
                 html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
             }
             return (html.ToString(), context?.UsedIncompleteIndex == true);

@@ -187,22 +187,44 @@ public sealed class WordParagraphFormatting
     }
 
     /// <summary>
-    /// "Don't add space between paragraphs of the same style" (measured in Word, test-data/paged-spacing/same-style-space-*.docx, NOTES.md):
-    /// a paragraph that has it drops its own space towards a neighbour of its style, whatever the neighbour has. Where Word takes the larger
-    /// of two spaces, the space before counts only for what exceeds the previous paragraph's space after, the dropped one too.
-    /// (LibreOffice drops the same ones, sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, bHalfContextualSpacing and
-    /// bHalfContextualSpacingPrev, but takes the larger of what is left.)
+    /// "Don't add space between paragraphs of the same style", and the space above a paragraph that starts a page, as LibreOffice lays them
+    /// out (sw/source/core/layout/flowfrm.cxx SwFlowFrame::CalcUpperSpace, CalcAddLowerSpaceAsLastInTableCell; frmtool.cxx
+    /// GetSpacingValuesOfFrame). A paragraph that has it drops its space after before one of its style; its space before, after one of its
+    /// style, where the larger of the spaces counts or the paragraph before has it too - or where it starts a table cell.
     /// </summary>
-    /// <param name="previous">The paragraph before in the text, null for none; <paramref name="next"/> the one after.</param>
-    public void DropSameStyleSpace(WordParagraphFormatting? previous, WordParagraphFormatting? next, bool usesLargerSpace)
+    /// <param name="previous">The paragraph before in the text, null for none, beside a table and over a continuous section's edge
+    /// (lcl_IdenticalStyles); <paramref name="next"/> the one after.</param>
+    internal void DropSameStyleSpace(WordParagraphFormatting? previous, WordParagraphFormatting? next, bool usesLargerSpace, WordSpaceAbove above = WordSpaceAbove.Paragraph)
     {
-        if (previous is not null && previous.StyleKey == StyleKey)
+        bool isSameStyle = previous is not null && previous.StyleKey == StyleKey;
+        switch (above)
         {
-            if (IsContextualSpacing) SpaceBeforeTwips = 0;
-            else if (usesLargerSpace && previous.IsContextualSpacing) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - Math.Max(0, previous.SpaceAfterTwips));
+            case WordSpaceAbove.Paragraph when IsContextualSpacing && isSameStyle && (usesLargerSpace || previous!.IsContextualSpacing):
+            case WordSpaceAbove.CellEdge when IsContextualSpacing && isSameStyle:
+            case WordSpaceAbove.PageTopWithout:
+                SpaceBeforeTwips = 0;
+                break;
+            // lcl_PartiallyCollapseUpper: only what exceeds the space after of the paragraph before, a dropped one too (one that is
+            // drawn, the pages view takes off itself: pagedFlow.ts previousParagraph)
+            case WordSpaceAbove.PageTopOverPrevious when usesLargerSpace && isSameStyle:
+                if (IsContextualSpacing) SpaceBeforeTwips = 0;
+                else if (previous!.IsContextualSpacing) SpaceBeforeTwips = Math.Max(0, SpaceBeforeTwips - Math.Max(0, previous.SpaceAfterTwips));
+                break;
         }
         if (IsContextualSpacing && next is not null && next.StyleKey == StyleKey) SpaceAfterTwips = 0;
     }
+
+    /// <summary>The space <see cref="DropSameStyleSpace"/> can take away above a paragraph needs the paragraph before it.</summary>
+    internal bool NeedsPreviousForSpace(bool usesLargerSpace, WordSpaceAbove above)
+        => SpaceBeforeTwips != 0 && (IsContextualSpacing ? above is not (WordSpaceAbove.PageTop or WordSpaceAbove.PageTopWithout) : usesLargerSpace && above == WordSpaceAbove.PageTopOverPrevious);
+
+    /// <summary>
+    /// Two paragraphs that follow each other in tables of these depths (0: outside), as neighbours for <see cref="DropSameStyleSpace"/>:
+    /// whether the first counts for the second's space before, the second for the first's space after, and whether a cell's edge stands
+    /// between them. Over an edge the text goes on (SwFrame::FindPrevCnt / FindNextCnt); a table beside a paragraph of its cell is no paragraph.
+    /// </summary>
+    internal static (bool isBeforeSecond, bool isAfterFirst, bool isOverCellEdge) CellNeighbours(int firstDepth, bool firstEndsCell, int secondDepth)
+        => (secondDepth > firstDepth || secondDepth == firstDepth, firstEndsCell || secondDepth <= firstDepth, firstEndsCell || secondDepth > firstDepth);
 
     /// <summary>
     /// Two paragraphs of one border group where the larger of the spaces counts: both spaces are padding, which never merges as margins do, so
@@ -357,3 +379,18 @@ public sealed class WordParagraphFormatting
 /// (OpenDocument style:char); '\0' = the system's decimal symbol, as Word uses (<see cref="WordParagraphFormatting.SystemDecimalSymbol"/>).
 /// </summary>
 public readonly record struct WordTabStop(int PositionTwips, string Alignment, string Leader, char DecimalCharacter = '\0');
+
+/// <summary>What stands above a paragraph where its space before is worked out (<see cref="WordParagraphFormatting.DropSameStyleSpace"/>).</summary>
+internal enum WordSpaceAbove
+{
+    /// <summary>The paragraph before, in the same text.</summary>
+    Paragraph,
+    /// <summary>A table cell's edge: it is the cell's first paragraph.</summary>
+    CellEdge,
+    /// <summary>A forced new page, in a document without Word's page tops (.odt): the whole space stays (HasParaSpaceAtPages).</summary>
+    PageTop,
+    /// <summary>A forced new page in a Word document (flowfrm.cxx lcl_PartiallyCollapseUpper; TAB_OVER_MARGIN or TAB_OVER_SPACING).</summary>
+    PageTopOverPrevious,
+    /// <summary>A page break in a Word 2013+ document (calcmove.cxx SwFrame::IsCollapseUpper: compatibility mode 15, no new page style): none.</summary>
+    PageTopWithout,
+}

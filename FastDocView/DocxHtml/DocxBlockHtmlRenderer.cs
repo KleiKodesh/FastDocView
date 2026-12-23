@@ -161,7 +161,7 @@ public sealed class DocxBlockHtmlRenderer
     /// <param name="isAutoSpacingContainer">A table cell or a text box: Word drops the automatic spacing before its first and after its last paragraph.</param>
     /// <param name="before">The paragraph before the first and <paramref name="after"/> the one after the last, for <see cref="DropSameStyleSpace"/>.</param>
     private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false,
-                                                 Func<XElement?>? before = null, Func<XElement?>? after = null)
+                                                 Func<bool, XElement?>? before = null, Func<bool, XElement?>? after = null, bool isCell = false)
     {
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
@@ -178,8 +178,9 @@ public sealed class DocxBlockHtmlRenderer
             _blockNeighbours = new DocxBlockNeighbours(previous, next, merged.Count > 0 ? merged.ToArray() : null,
                                                        IsFirstInContainer: isAutoSpacingContainer && firstOfGroup == 0,
                                                        IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1,
-                                                       ParagraphBefore: () => siblings.Take(firstOfGroup).LastOrDefault(IsTextBlock) is { } above ? LastParagraphOf(above) : before?.Invoke(),
-                                                       ParagraphAfter: () => siblings.Skip(last + 1).FirstOrDefault(IsTextBlock) is { } below ? FirstParagraphOf(below) : after?.Invoke());
+                                                       ParagraphBefore: enters => siblings.Take(firstOfGroup).LastOrDefault(IsTextBlock) is { } above ? EdgeParagraphOf(above, isFirst: false, enters) : before?.Invoke(enters || isCell),
+                                                       ParagraphAfter: enters => siblings.Skip(last + 1).FirstOrDefault(IsTextBlock) is { } below ? EdgeParagraphOf(below, isFirst: true, enters) : after?.Invoke(enters || isCell),
+                                                       IsAtCellStart: siblings.Take(firstOfGroup).Any(IsTextBlock) ? false : isCell || outer.IsAtCellStart);
             merged.Clear();
             yield return new(RenderBlock(block, html));
             _blockNeighbours = outer;
@@ -214,49 +215,68 @@ public sealed class DocxBlockHtmlRenderer
 
     internal static bool IsTextBlock(XElement block) => block.Name == W + "p" || block.Name == W + "tbl" || block.Name == W + "sdt";
 
-    /// <summary>A table row's end mark: a paragraph of the default style, the last one of its row (measured: same-style-space-v1.docx).</summary>
-    public static readonly XElement RowEndMark = new(W + "p");
-
-    /// <summary>The last paragraph of a body block, a table's being its last row's end mark; <see cref="FirstParagraphOf"/> the first.</summary>
-    public static XElement? LastParagraphOf(XElement block)
+    /// <summary>The first or last paragraph of a body block; a table's only when <paramref name="entersTables"/> (over a cell's edge).</summary>
+    public static XElement? EdgeParagraphOf(XElement? block, bool isFirst, bool entersTables)
     {
-        while (block.Name == W + "sdt")
+        while (block is not null && block.Name != W + "p")
         {
-            if (block.Element(W + "sdtContent")?.Elements().LastOrDefault(IsTextBlock) is not { } inner) return null;
-            block = inner;
-        }
-        return block.Name == W + "tbl" ? RowEndMark : block.Name == W + "p" ? block : null;
-    }
-
-    public static XElement? FirstParagraphOf(XElement block)
-    {
-        while (block.Name != W + "p")
-        {
-            XElement? holder = block.Name == W + "sdt" ? block.Element(W + "sdtContent") : block.Name == W + "tbl" ? block.Elements(W + "tr").Elements(W + "tc").FirstOrDefault() : null;
-            if (holder?.Elements().FirstOrDefault(IsTextBlock) is not { } inner) return null;
-            block = inner;
+            XElement? holder = block.Name == W + "sdt" ? block.Element(W + "sdtContent") : block;
+            if (block.Name == W + "tbl")
+            {
+                if (!entersTables) return null;
+                XElement? row = isFirst ? block.Elements(W + "tr").FirstOrDefault() : block.Elements(W + "tr").LastOrDefault();
+                holder = isFirst ? row?.Elements(W + "tc").FirstOrDefault() : row?.Elements(W + "tc").LastOrDefault();
+            }
+            block = isFirst ? holder?.Elements().FirstOrDefault(IsTextBlock) : holder?.Elements().LastOrDefault(IsTextBlock);
         }
         return block;
     }
 
-    /// <summary><see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around, looked up only where they can count.</summary>
-    private void DropSameStyleSpace(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
+    /// <summary>
+    /// Set for a block of the body: whether the section edge above it (false) or below it (true) starts a continuous section. Asked only
+    /// where the paragraph before the edge holds its w:sectPr. Null in notes, headers and footers.
+    /// </summary>
+    public Func<bool, bool>? StartsContinuousSection { get; set; }
+
+    private static bool EndsSection(XElement paragraph) => paragraph.Element(W + "pPr")?.Element(W + "sectPr") is not null;
+
+    /// <summary>
+    /// <see cref="WordParagraphFormatting.DropSameStyleSpace"/> with the paragraphs around, looked up only where they can count. LibreOffice
+    /// makes a continuous section a section of its own (writerfilter PropertyMap.cxx SectionPropertyMap::CloseSectionGroup), over whose
+    /// edge two paragraphs never have "the same style"; any other section starts with a new page style.
+    /// </summary>
+    private void DropSameStyleSpace(XElement paragraph, WordParagraphFormatting formatting, DocxBlockNeighbours neighbours, bool startsPage)
     {
+        if (formatting.SpaceBeforeTwips == 0 && !(formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0)) return;
         bool usesLarger = !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
-        WordParagraphFormatting? before = formatting.SpaceBeforeTwips != 0 && (formatting.IsContextualSpacing || usesLarger) ? Resolved(neighbours.ParagraphBefore?.Invoke()) : null;
-        WordParagraphFormatting? after = null;
-        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0)
+        WordSpaceAbove place = neighbours.IsAtCellStart ? WordSpaceAbove.CellEdge : WordSpaceAbove.Paragraph;
+        XElement? above = null;
+        if (formatting.SpaceBeforeTwips != 0 && (startsPage || formatting.IsContextualSpacing || usesLarger && StartsContinuousSection is not null)) above = neighbours.ParagraphBefore?.Invoke(false);
+        if (StartsContinuousSection is { } startsContinuous)
         {
-            after = Resolved(neighbours.ParagraphAfter?.Invoke());
+            if (above is not null && EndsSection(above))
+            {
+                if (startsContinuous(false)) above = null;
+                else if (place == WordSpaceAbove.Paragraph) place = WordSpaceAbove.PageTopOverPrevious;
+            }
+            // no space before at a page break, but on the first page (compatibility mode 15 on, calcmove.cxx SwFrame::IsCollapseUpper)
+            if (startsPage && place == WordSpaceAbove.Paragraph && neighbours.ParagraphBefore?.Invoke(true) is not null)
+                place = _styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode ? WordSpaceAbove.PageTopWithout : WordSpaceAbove.PageTopOverPrevious;
+        }
+        WordParagraphFormatting? before = formatting.NeedsPreviousForSpace(usesLarger, place) ? Resolved(above) : null;
+        WordParagraphFormatting? after = null;
+        if (formatting.IsContextualSpacing && formatting.SpaceAfterTwips != 0 && !(EndsSection(paragraph) && StartsContinuousSection?.Invoke(true) == true))
+        {
+            after = Resolved(neighbours.ParagraphAfter?.Invoke(false));
             UsedUnknownNextBlock |= neighbours.IsNextUnknown;
         }
-        formatting.DropSameStyleSpace(before, after, usesLarger);
+        formatting.DropSameStyleSpace(before, after, usesLarger, place);
 
-        WordParagraphFormatting? Resolved(XElement? paragraph)
+        WordParagraphFormatting? Resolved(XElement? other)
         {
-            if (paragraph is null) return null;
-            string? styleId = (string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
-            return _styles.StyleKeyOf(styleId) != formatting.StyleKey ? null : ResolvedWithAutoSpacing(paragraph);
+            if (other is null) return null;
+            string? styleId = (string?)other.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
+            return _styles.StyleKeyOf(styleId) != formatting.StyleKey ? null : ResolvedWithAutoSpacing(other);
         }
     }
 
@@ -348,7 +368,8 @@ public sealed class DocxBlockHtmlRenderer
         DocxBlockNeighbours neighbours = _blockNeighbours;
         _blockNeighbours = default;                                  // nested blocks (text boxes) start fresh
         ResolveAutoSpacing(formatting, neighbours);
-        DropSameStyleSpace(formatting, neighbours);
+        DocxParagraphPagination pageFlow = _textBoxDepth == 0 ? _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties) : DocxParagraphPagination.None;
+        DropSameStyleSpace(paragraph, formatting, neighbours, startsPage: _cellDepth == 0 && (pageFlow & DocxParagraphPagination.PageBreakBefore) != 0);
         // Compatibility mode 15+: a paragraph that starts with a page / column break has no space before (LibreOffice
         // DomainMapper.cxx: deferred break on the first run → top margin 0 when GetWordCompatibilityMode() > 14).
         if (_styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode && StartsWithPageOrColumnBreak(paragraph))
@@ -392,7 +413,7 @@ public sealed class DocxBlockHtmlRenderer
         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
         // §3); a text box paragraph is not in the page flow
         string? attributes = formatting.ParagraphAttributes;
-        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
+        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(pageFlow) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
@@ -1671,8 +1692,8 @@ public sealed class DocxBlockHtmlRenderer
 
     private IEnumerable<RenderStep> RenderTable(XElement table, StringBuilder html)
     {
-        // "the same style" reaches from cell to cell, with the row's end mark between two rows (same-style-space-more-*.docx: in every compatibility mode)
-        Func<XElement?>? beforeTable = _blockNeighbours.ParagraphBefore;
+        // "the same style" reaches from cell to cell and out of the table (WordParagraphFormatting.CellNeighbours)
+        Func<bool, XElement?>? beforeTable = _blockNeighbours.ParagraphBefore, afterTable = _blockNeighbours.ParagraphAfter;
         XElement? tblPr = table.Element(W + "tblPr");
         string? tableStyleId = (string?)tblPr?.Element(W + "tblStyle")?.Attribute(W + "val");
         // The table style's tblPr first, the table's own tblPr last: the later one wins per property.
@@ -1756,9 +1777,11 @@ public sealed class DocxBlockHtmlRenderer
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
                 int row = rowIndex, at = cells.IndexOf(cell);
+                XElement? cellBefore = at > 0 ? cells[at - 1] : rows.Take(row).Reverse().Select(other => other.Elements(W + "tc").LastOrDefault()).FirstOrDefault(other => other is not null);
+                XElement? cellAfter = at + 1 < cells.Count ? cells[at + 1] : rows.Skip(row + 1).Select(other => other.Elements(W + "tc").FirstOrDefault()).FirstOrDefault(other => other is not null);
                 yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true,
-                    before: at > 0 ? () => cells[at - 1].Elements().LastOrDefault(IsTextBlock) is { } above ? LastParagraphOf(above) : null : row > 0 ? () => RowEndMark : beforeTable,
-                    after: () => at + 1 == cells.Count ? RowEndMark : cells[at + 1].Elements().FirstOrDefault(IsTextBlock) is { } below ? FirstParagraphOf(below) : null));
+                    before: enters => cellBefore is null ? beforeTable?.Invoke(enters) : EdgeParagraphOf(cellBefore.Elements().LastOrDefault(IsTextBlock), isFirst: false, enters),
+                    after: enters => cellAfter is null ? afterTable?.Invoke(enters) : EdgeParagraphOf(cellAfter.Elements().FirstOrDefault(IsTextBlock), isFirst: true, enters), isCell: true));
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
@@ -1907,8 +1930,9 @@ public sealed class DocxBlockHtmlRenderer
 /// paragraphs before it whose deleted marks join them to it. A body block gets them from the window reader (one adjacent
 /// block each side, plus the chain of joined paragraphs); blocks inside a cell or a text box from their siblings.
 /// </summary>
-/// <param name="ParagraphBefore">The paragraph before in the text, in a table or a content control too (<see cref="DocxBlockHtmlRenderer.LastParagraphOf"/>), asked when it counts.</param>
+/// <param name="ParagraphBefore">The paragraph before in the text, in a content control too, in a table when asked for with true (<see cref="DocxBlockHtmlRenderer.EdgeParagraphOf"/>); asked when it counts.</param>
+/// <param name="IsAtCellStart">The first paragraph of a table cell.</param>
 /// <param name="IsNextUnknown">The block after is not scanned yet.</param>
 public readonly record struct DocxBlockNeighbours(XElement? Previous, XElement? Next, XElement[]? MergedBefore,
                                                   bool IsFirstInContainer = false, bool IsLastInContainer = false, string? OpenFields = null,
-                                                  Func<XElement?>? ParagraphBefore = null, Func<XElement?>? ParagraphAfter = null, bool IsNextUnknown = false);
+                                                  Func<bool, XElement?>? ParagraphBefore = null, Func<bool, XElement?>? ParagraphAfter = null, bool IsNextUnknown = false, bool IsAtCellStart = false);

@@ -286,6 +286,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.Generator = _documentSettings.Meta.Generator;
             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
             _renderer.UsesLargerParagraphSpacing = _documentSettings.AddsParagraphSpacing == false;
+            _renderer.TabsOver = _documentSettings.TabsOver;
             _isRendererSet = true;
         }
         return _documentSettings;
@@ -313,20 +314,22 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         public bool AreTabStopsRelativeToIndent { get; }
         /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
         public bool? AddsParagraphSpacing { get; }
+        public (bool overMargin, bool overSpacing) TabsOver { get; }
 
-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
+        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing, (bool overMargin, bool overSpacing) tabsOver)
         {
             _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
             AddsParagraphSpacing = addsParagraphSpacing;
+            TabsOver = tabsOver;
         }
 
         public static OdtDocumentSettings Now(Stream file, bool isFlat)
         {
-            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
-            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
+            (bool tabs, bool? adds, (bool, bool) over) = OdtPackage.ReadSettingFlags(file, isFlat);
+            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds, over);
         }
 
-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
+        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null, default);
 
         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
     }
