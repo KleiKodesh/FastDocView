@@ -318,8 +318,8 @@ public sealed class DocxRandomAccessIndex
     /// by the blocks <paramref name="inserted"/> found (a scanner seeded at the first block's start offset and fed the new
     /// bytes): VS Code's line index after an edit - the facts of the blocks before stay, those after shift by the block and
     /// byte deltas, the new blocks' own facts come from <paramref name="inserted"/>. No scan of the body. The caller has
-    /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (list items, fields, notes,
-    /// bookmarks, section breaks, index entries). Needs <see cref="Records"/>; null when the index has none (sidecar).
+    /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (a field over blocks), and gives the
+    /// sections ending in the new blocks (<paramref name="sections"/>, by new block). Needs <see cref="Records"/>; null when the index has none (sidecar).
     /// </summary>
     /// <summary>For tests: Stopwatch ticks spent in <see cref="WithBlocksReplaced"/> (the index update of a block-changing edit).</summary>
     internal static long WithBlocksReplacedTicks;
@@ -328,15 +328,15 @@ public sealed class DocxRandomAccessIndex
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
-                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null)
+                                                       IReadOnlyList<DocxBlockRecordTree.SectionRecord>? sections = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, sections); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
-                                                           DocxBlockRecordTree.SectionRecord? carriedSection)
+                                                           IReadOnlyList<DocxBlockRecordTree.SectionRecord>? sections)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -414,7 +414,7 @@ public sealed class DocxRandomAccessIndex
             inserted.NoteReferences.Select(n => new DocxBlockRecordTree.NoteRecord(n.BlockIndex, n.Kind, n.NoteId, n.Number > 0)), newAnchors,
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
-            carriedSection is { } section ? [section] : null,
+            sections,
             openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);

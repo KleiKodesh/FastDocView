@@ -2493,16 +2493,15 @@ public sealed partial class DocxWindowedDocument
         }
         // the blocks' own scan (as the new blocks get): no field reaching past them
         if (ScanRunAlone(blocks, start) is not { } scanner || ReachesOtherBlocks(scanner)) return false;
-        // a section break in the blocks: local only when the new blocks hold the very same w:sectPr (typing in the paragraph
-        // that ends a section) - its record (layout, note rules, as the whole scan read them) is carried over
-        if (SectionPropertiesOf(blocks, out int sectionCount) is { } sectPr)
+        // one section break in the blocks: when the new blocks hold the very same w:sectPr (typing in the paragraph that ends a
+        // section) its record is carried over; any other change of breaks is worked out by SectionsAfterSpliceLocked
+        if (SectionPropertiesOf(blocks, out _) is { } sectPr && scanner.SectionLastBlocks.Count == 1)
         {
             // the records as the edit will change them: the index's own, or (right after a whole rescan) a tree over its arrays, O(1)
-            if (sectionCount != 1 || scanner.SectionLastBlocks.Count != 1 || _index!.RecordsForEdit() is not { } records
+            if (_index!.RecordsForEdit() is not { } records
                 || records.SectionAt(first + scanner.SectionLastBlocks[0]) is not { } carried) return false;
             section = (sectPr, carried, first + scanner.SectionLastBlocks[0]);
         }
-        else if (sectionCount > 0) return false;
         if (openFields is not null && (HoldsFieldMarkup(blocks) || scanner.Headings.Count > 0)) return false;
         listItems = HoldsListItems(scanner) || blocks.Contains("numPr"u8);
         return true;
@@ -2612,33 +2611,31 @@ public sealed partial class DocxWindowedDocument
     {
         DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
-        byte[]? newSectPr = SectionPropertiesOf(inserted, out int newSections);
-        DocxBlockRecordTree.SectionRecord? carried = null;
+        IReadOnlyList<DocxBlockRecordTree.SectionRecord>? sections = null;
+        SectionSplice? changedSections = null;
         bool sectionMoved = false;
-        if (oldSection is { } old)
+        if (oldSection is { } old && scanner.SectionLastBlocks.Count == 1 && SectionPropertiesOf(inserted, out _) is { } newSectPr && newSectPr.AsSpan().SequenceEqual(old.Bytes))
         {
-            if (newSections != 1 || newSectPr is null || scanner.SectionLastBlocks.Count != 1) return null;
-            // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
-            // carried with the rules the scan of the new blocks read from it
-            bool same = newSectPr.AsSpan().SequenceEqual(old.Bytes);
-            if (!same && !SameExceptCarriedProperties(old.Bytes, newSectPr)) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[0];
-            carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            // the page setup (w:pgSz / w:pgMar) as the new block's scan reads it; its header / footer stories (linked to the previous
-            // section's, resolved by the whole scan) and its first block stay the record's
-            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0],
-                                                      Layout = scanner.SectionLayouts[0] with { FirstBlockIndex = old.Record.Layout.FirstBlockIndex, Headers = old.Record.Layout.Headers } };
-            // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
-            sectionMoved = first + lastBlock != old.Block || !same;
+            sections = [old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) }];
+            // the section now ends on another block (same block count): the sections' note numbering is made again
+            sectionMoved = first + lastBlock != old.Block;
         }
-        else if (newSections > 0) return null;
+        else if (scanner.SectionLastBlocks.Count > 0 || oldSection is not null || HoldsSectionEnds(first, removed))
+        {
+            changedSections = SectionsAfterSpliceLocked(live, first, removed, start, oldEnd, inserted);
+            if (changedSections is null) return null;
+            sections = changedSections.Inside;
+            sectionMoved = true;
+        }
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
-            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);
+            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, sections);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
+        changedSections?.ApplyTo(index);
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
@@ -2715,14 +2712,6 @@ public sealed partial class DocxWindowedDocument
         // the bytes put back, read from the tree now holding them (piece references, read in chunks)
         if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, live.Slice(known.Start, known.Start + then.Length), oldLists, openFields, oldSection) is null) ReindexLiveLocked();
         return result;
-    }
-
-    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns.</summary>
-    private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
-    {
-        // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        static string Kept(byte[] sectPr) => DocxSectionEditor.WithoutPageSetup(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
-        return Kept(before) == Kept(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>

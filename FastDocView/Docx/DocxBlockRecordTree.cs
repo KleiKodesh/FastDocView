@@ -707,6 +707,36 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return result.ToArray();
     }
 
+    // This tree's own section records for ones of the shared original buffer, by record (as _ownOriginalFacts).
+    private readonly Dictionary<int, SectionRecord> _ownOriginalSections = new();
+
+    private SectionRecord SectionOf(int bufferIndex, SectionRecord section) =>
+        bufferIndex == 1 && _ownOriginalSections.TryGetValue(section.Record, out SectionRecord own) ? own : section;
+
+    /// <summary>The section ends before <paramref name="block"/>.</summary>
+    public int SectionsBefore(int block) => CountsBefore(block).Sections;
+
+    /// <summary>The <paramref name="ordinal"/>-th section end: the block holding it, and its record.</summary>
+    public (int Block, SectionRecord Section) SectionByOrdinal(int ordinal)
+    {
+        var (node, remainder, before) = NodeAtItem(ordinal, static m => m.Sections);
+        SectionRecord section = _buffers[node.Piece.Buffer].Sections[node.Piece.FirstSection + remainder];
+        return (before.Blocks + section.Record - node.Piece.Start, SectionOf(node.Piece.Buffer, section));
+    }
+
+    /// <summary>The section ending at <paramref name="block"/> now has <paramref name="section"/>'s layout and rules (what it takes from the section before it changed).</summary>
+    public void SetSection(int block, SectionRecord section)
+    {
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
+        if (at >= buffer.Sections.Count || buffer.Sections[at].Record != record) throw new InvalidOperationException($"No section ends at block {block}.");
+        section = section with { Record = record, Over = buffer.Sections[at].Over };
+        if (node.Piece.Buffer == 1) _ownOriginalSections[record] = section;
+        else buffer.Sections[at] = section;
+        Version++;
+    }
+
     /// <summary>The section end recorded at <paramref name="block"/> (its Over kept), or null.</summary>
     public SectionRecord? SectionAt(int block)
     {
@@ -714,7 +744,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
-        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? buffer.Sections[at] : null;
+        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? SectionOf(node.Piece.Buffer, buffer.Sections[at]) : null;
     }
 
     /// <summary>Every section end in body order: its last block (the record's block plus its Over), layout and rules.</summary>
@@ -725,7 +755,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         {
             var source = _buffers[piece.Buffer].Sections;
             for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++)
-                result.Add(source[i] with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
+                result.Add(SectionOf(piece.Buffer, source[i]) with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
         });
         return result.ToArray();
     }
@@ -865,7 +895,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 FailAfterDeleteForTest?.Invoke();
                 foreach (Node node in nodesToDel)
                 {
-                    if (node.Piece.Buffer == 1 && node.Piece.Sums.Anchors > 0) removedOriginal.Add(node.Piece);
+                    if (node.Piece.Buffer == 1 && (node.Piece.Sums.Anchors > 0 || node.Piece.Sums.Sections > 0)) removedOriginal.Add(node.Piece);
                     CountBookmarks(node.Piece, -1);
                     RbDelete(node);
                 }
@@ -929,6 +959,9 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (_ownOriginalFacts.Count > 0)
             foreach (Piece piece in removedOriginal)
                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
+        if (_ownOriginalSections.Count > 0)
+            foreach (Piece piece in removedOriginal)
+                for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++) _ownOriginalSections.Remove(_buffers[1].Sections[i].Record);
         ComputeTotal();
     }
 

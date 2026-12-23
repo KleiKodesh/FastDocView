@@ -182,6 +182,27 @@ internal sealed class DocxBodyBlockScanner
         _state = State.Text;
     }
 
+    /// <summary>
+    /// The section that ends before the seeded offset (null: none), for a section scanned here takes its headers and, with a continuous
+    /// or next-column start, its kind of start from it; <paramref name="headerFooterParts"/>: the parts known so far, whose numbers
+    /// stay (new ones follow them in <see cref="HeaderFooterParts"/>).
+    /// </summary>
+    public void SeedSectionBefore((WordDocumentSection Layout, bool IsLandscape)? section, IReadOnlyList<string> headerFooterParts)
+    {
+        _sectionBefore = section;
+        foreach (string part in headerFooterParts)
+        {
+            HeaderFooterParts.Add(part);
+            _headerFooterStoryLookup[part] = HeaderFooterParts.Count;
+        }
+    }
+
+    private (WordDocumentSection Layout, bool IsLandscape)? _sectionBefore;
+
+    /// <summary>The last section scanned: its layout and whether it is landscape; the one it was seeded with when it met none.</summary>
+    public (WordDocumentSection Layout, bool IsLandscape)? LastSection =>
+        SectionLayouts.Count > 0 ? (SectionLayouts[SectionLayouts.Count - 1], _sectionLandscapes[_sectionLandscapes.Count - 1]) : _sectionBefore;
+
     /// <summary>Call once after the last chunk: closes the last block's heading.</summary>
     public void Finish() => CloseHeading();
 
@@ -1097,8 +1118,8 @@ internal sealed class DocxBodyBlockScanner
         bool replacesLast = SectionLastBlocks.Count > 0 && SectionLastBlocks[SectionLastBlocks.Count - 1] >= lastBlock;
         if (replacesLast && isBodyLevel) return;
         int previousIndex = SectionLayouts.Count - (replacesLast ? 2 : 1);
-        WordDocumentSection? previous = previousIndex >= 0 ? SectionLayouts[previousIndex] : null;
-        WordDocumentSection layout = SectionLayout(width, columnLeft, topMargin, bottomMargin, previous, previousIndex >= 0 && _sectionLandscapes[previousIndex], isBodyLevel);
+        WordDocumentSection? previous = previousIndex >= 0 ? SectionLayouts[previousIndex] : _sectionBefore?.Layout;
+        WordDocumentSection layout = SectionLayout(width, columnLeft, topMargin, bottomMargin, previous, previousIndex >= 0 ? _sectionLandscapes[previousIndex] : _sectionBefore is { IsLandscape: true }, isBodyLevel);
         if (replacesLast)
         {
             SectionTextWidths[SectionTextWidths.Count - 1] = width; SectionColumnLefts[SectionColumnLefts.Count - 1] = columnLeft;
