@@ -235,23 +235,26 @@ internal sealed class DocxParagraphIndents
     /// <param name="level">The w:ind of the item's level.</param>
     public Dictionary<string, string?>? ListOffChanges(IReadOnlyList<XElement> styles, XElement? level)
     {
+        var under = new DocxParagraphIndents();
+        foreach (XElement style in styles) under.WithUnitsOf(style);
+        Dictionary<string, string?> changes;
         if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars))
         {
             if (_held.LeftChars is null && _held.FirstChars is null) return null;
-            // units turned off for the list's own style, with none under them any more
-            var under = new DocxParagraphIndents();
-            foreach (XElement style in styles) under.WithUnitsOf(style);
-            var off = new Dictionary<string, string?>(StringComparer.Ordinal);
-            TurnOff(off, "startChars", "leftChars", under._leftUnits && _held.LeftChars is not null);
-            TurnOff(off, "firstLineChars", "hangingChars", under._firstUnits && _held.FirstChars is not null);
-            return off;
+            changes = new Dictionary<string, string?>(StringComparer.Ordinal);
         }
-        Attributes ofLevel = Attributes.Of(level);
-        bool isAtMargin = IsAtMargin(ofLevel);
-        DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
-        left._held = _held;
-        Dictionary<string, string?> changes = left.Changes(isAtMargin ? 0 : TextStart, null, 0);
-        if (left.First is null or 0) changes["firstLine"] = null;
+        else
+        {
+            Attributes ofLevel = Attributes.Of(level);
+            bool isAtMargin = IsAtMargin(ofLevel);
+            DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
+            left._held = _held;
+            changes = left.Changes(isAtMargin ? 0 : TextStart, null, 0);
+            if (left.First is null or 0) changes["firstLine"] = null;
+        }
+        // units turned off over the list's own style, with none under them any more
+        if (!under._leftUnits) (changes["startChars"], changes["leftChars"]) = (null, null);
+        if (!under._firstUnits) (changes["firstLineChars"], changes["hangingChars"]) = (null, null);
         return changes;
     }
 

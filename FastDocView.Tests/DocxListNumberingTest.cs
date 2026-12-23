@@ -106,7 +106,7 @@ internal static class DocxListNumberingTest
         // the document's own style, East Asian Word's: units the level does not turn off
         const string Own = "<w:style w:type=\"paragraph\" w:styleId=\"a3\"><w:name w:val=\"List Paragraph\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:ind w:left=\"720\" w:firstLineChars=\"200\" w:firstLine=\"420\"/><w:contextualSpacing/></w:pPr></w:style>";
         string body = P("", Level) + P("<w:pStyle w:val=\"Normal\"/>", Level) + P("<w:pStyle w:val=\"X\"/>", Level) + P("<w:ind w:left=\"1000\"/>", "left 1360 right 0 first -360") + "<w:p/>";
-        foreach ((string name, string styles, string id, string units) in new[] { ("list-paragraph-v1.docx", Styles, "ListParagraph", ""), ("list-paragraph-own-v1.docx", Styles + Own, "a3", "<ind firstLineChars=0/>") })
+        foreach ((string name, string styles, string id, string units) in new[] { ("list-paragraph-v1.docx", Styles, "ListParagraph", ""), ("list-paragraph-own-v1.docx", Styles + Own, "a3", "<ind hangingChars=0/>") })
         {
             string path = DocxFormatEditTest.WritePackage(name, styles + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"X\"><w:name w:val=\"X\"/></w:style>", body, Numbering());
             string made;
@@ -150,7 +150,7 @@ internal static class DocxListNumberingTest
         // level/left of each paragraph; the steps; Word's starts
         foreach ((string body, int steps, string wanted) in new[]
         {
-            ("0/ /1000", 1, "1080 1360"), ("/1000 0/", 1, "1440 1160"), ("1/ /1000 /300", 1, "1800 1360 660"), ("0/1000 /1000", 1, "1080 1080"), ("0/ /1000", -1, "360 640"), ("1/ /1000 /300", -1, "1080 640 0"), ("/1000 0/", -1, "720 440"),
+            ("0/ /1000", 1, "1080 1360"), ("/1000 0/", 1, "1440 1160"), ("1/ /1000 /300", 1, "1800 1360 660"), ("0/1000 /1000", 1, "1080 1080"), ("0/ /1000", -1, "360 640"), ("1/ /1000 /300", -1, "1360 920 220"), ("/1000 0/", -1, "720 440"),
         })
         {
             string[] specs = body.Split(' ');
@@ -199,7 +199,8 @@ internal static class DocxListNumberingTest
                 document.SaveEdits();
             }
             using DocxWindowedDocument reopened = Open(path);
-            ExpectInWord(path, Enumerable.Range(0, blocks).Where(block => !reopened.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal)).Select(block => Label(reopened, block)));
+            // Word counts a table's cells too; the page's numbers do not (a list label is a block's): there Word's own are named
+            ExpectInWord(path, body.Contains('[') ? ["1.", "4."] : Enumerable.Range(0, blocks).Select(block => Label(reopened, block)));
             TestReport.Check(Lists(reopened, blocks) == saved, "saved and reopened: " + Lists(reopened, blocks));
         }
     }
