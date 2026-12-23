@@ -9,8 +9,10 @@
 #   numbers: Restart / Continue Numbering over gaps, sub-levels and other lists; a range that starts with a list item; List Paragraph held by the file
 #   cells : a table style's parts for other rows, a nested table, w:cnfStyle left out / after row and cell commands, a style's own list over
 #           w:pPrDefault and a table style, lists on and off where the number lands on the level's own place
+#   keys  : Tab / Shift+Tab, really pressed, at the start of a list's first item, of a later one and in the text; Increase / Decrease over
+#           several items when one of them cannot move
 #   order : where a style's own list stands among the styles it is based on and those based on it, and over a table style in twips
-param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order')][string]$Part = 'all')
+param([ValidateSet('all', 'more', 'parts', 'numbers', 'cells', 'order', 'keys')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
@@ -131,6 +133,41 @@ try {
         "{0} {1,-22} -> {2}  {3}; reopened {4}" -f $t, $act, $shown, (Written $p), (Indents $p); $doc.Close(0)
       }
     }
+    return
+  }
+  if ($Part -eq 'keys') {
+    Add-Type -AssemblyName System.Windows.Forms
+    $nine = '||num=4'; $sub = '||num=4 level=1'; $deep = '||num=4 level=8'; $r = '||num=41'
+    # the levels of the list the paragraph is in, as Word holds them after the key
+    function Levels($paragraph) {
+      $list = $paragraph.Range.ListFormat.ListTemplate; if (!$list) { return 'no list' }
+      (1..[math]::Min(3, $list.ListLevels.Count) | ForEach-Object { $l = $list.ListLevels.Item($_); "$([math]::Round($l.NumberPosition * 20))/$([math]::Round($l.TextPosition * 20))" }) -join ' '
+    }
+    function Key([string]$key, [string[]]$cases, [int]$from, [int]$to = 0, [int]$at = 0) {
+      $doc = Open ((Defaults 24 '') + $named) '' (($cases | ForEach-Object { Paragraph $_ }) -join '')
+      "{0}  [{1}] {2}-{3} at {4}" -f $key, ($cases -join ' ; '), $from, $to, $at
+      $start = $doc.Paragraphs.Item($from).Range.Start
+      if ($to) { $doc.Range($start, $doc.Paragraphs.Item($to).Range.End - 1).Select() } else { $doc.Range($start + $at, $start + $at).Select() }
+      switch ($key) {
+        'increase' { $word.Run('IncreaseIndent') } 'decrease' { $word.Run('DecreaseIndent') } 'TypeText' { $word.Selection.TypeText("`t") }
+        default { $word.Activate(); $doc.ActiveWindow.Activate(); [System.Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 400 }
+      }
+      foreach ($p in $doc.Paragraphs) { "      {0,-3} {1}  {2} [{3}] levels {4}" -f $p.Range.ListFormat.ListString, (Indents $p), (Written $p), ($p.Range.Text.Trim([char]13) -replace "`t", '<tab>'), (Levels $p) }
+      $doc.Close(0)
+    }
+    "`n=== several items, one that cannot move"
+    foreach ($act in 'increase', 'decrease') {
+      Key $act @($nine, $sub, $nine) 1 2; Key $act @($sub, $nine, $sub) 1 3; Key $act @($sub, $deep) 1 2; Key $act @($deep, $sub) 1 2; Key $act @($nine, $deep) 1 2; Key $act @($nine, $nine) 1 2
+      Key $act @('|', $sub, $nine) 2 3; Key $act @('||num=1', '||num=1') 1 2
+    }
+    "`n=== the keys; the option is $($word.Options.TabIndentKey)"
+    $word.Visible = $true
+    foreach ($key in '{TAB}', '+{TAB}', 'TypeText') {
+      Key $key @($nine, $nine, $sub) 1; Key $key @('|', $nine, $nine, $sub) 2; Key $key @($nine, $nine, $sub) 2; Key $key @($nine, $sub, $sub) 2; Key $key @($sub, $sub, $nine) 1; Key $key @($nine, $nine) 1 0 2
+      Key $key @($nine, '|', $r, $r) 3; Key $key @($nine, $nine, $sub) 1 3; Key $key @($nine, $nine) 2 2; Key $key @('|') 1; Key $key @('||num=1', '||num=1') 1; Key $key @('|left=1000|num=4', $nine) 1
+    }
+    $word.Options.TabIndentKey = $true; "the option is $($word.Options.TabIndentKey)"
+    foreach ($key in '{TAB}', '+{TAB}') { Key $key @($nine, $nine, $sub) 1; Key $key @($nine, $nine, $sub) 2; Key $key @('|') 1 }
     return
   }
   if ($Part -eq 'order') {
