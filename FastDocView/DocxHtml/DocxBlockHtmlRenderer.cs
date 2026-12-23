@@ -309,7 +309,7 @@ public sealed class DocxBlockHtmlRenderer
         string css = formatting.ToCss(_previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : "");
         // The paragraph mark's own run properties (pPr/rPr) format the list label and give an empty paragraph its height.
         // Resolved only when used: for a label, or when the paragraph is empty.
-        bool hasLabel = _listLabel is { Text.Length: > 0 };
+        bool hasLabel = _listLabel is { IsDrawn: true };
         bool isEmpty = pPr?.Element(W + "rPr") is not null && !HasVisibleContent(paragraph);
         WordRunFormatting? mark = hasLabel || isEmpty ? _styles.ResolveRun(formatting.RunFormatting, pPr?.Element(W + "rPr")) : null;
         int markSize = isEmpty ? mark!.EffectiveFontSizeHalfPoints : 0;
@@ -339,7 +339,7 @@ public sealed class DocxBlockHtmlRenderer
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
         if (_justifiedBreak is not null) html.Append("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">");
-        if (_listLabel is { Text.Length: > 0 } label)
+        if (_listLabel is { IsDrawn: true } label)
         {
             // Word draws the number with the mark's formatting plus the level's rPr (§17.9.6), then the level's suffix (§17.9.28).
             // the Latin or complex-script set by the label's characters and the paragraph's direction (WordListLabelScript;

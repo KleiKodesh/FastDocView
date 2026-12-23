@@ -7,12 +7,12 @@ using FastDocView.DocxHtml;
 namespace FastDocView.Docx;
 
 /// <summary>
-/// Restart at 1, set the number, continue the previous list (<see cref="DocxParagraphLists.Renumbering"/>). Word's stored form is written: a
+/// Restart, set the number, continue the previous list (<see cref="DocxParagraphLists.Renumbering"/>). Word's stored form is written: a
 /// restarted list is a w:num of its own over the same w:abstractNum with a w:startOverride, and the items after it that belong to it name that
-/// num. LibreOffice marks the one paragraph instead (sw/source/core/doc/docnum.cxx SwDoc::SetNumRuleStart sets IsListRestart,
+/// num (which they are is Word's, measured: scripts/word-indent-probe.ps1 -Part numbers). LibreOffice marks the one paragraph instead (sw/source/core/doc/docnum.cxx SwDoc::SetNumRuleStart sets IsListRestart,
 /// SwDoc::SetNodeNumStart its value) and makes Word's form only on export (sw/source/filter/ww8/wrtw8num.cxx OverrideNumRule,
-/// docxattributeoutput.cxx OverrideNumberingDefinition); its SwDoc::ReplaceNumRule moves every item of a list to another in one undo step, as here.
-/// Which items follow is Word's, measured (scripts/word-indent-probe.ps1 -Part numbers).
+/// docxattributeoutput.cxx OverrideNumberingDefinition): the items after it count on from it there too.
+/// Continue: sw/source/uibase/shells/textsh1.cxx FN_NUM_CONTINUE, SwEditShell::SetCurNumRule -> SwDoc::SetNumRule on the selected paragraphs alone.
 /// </summary>
 public sealed partial class DocxWindowedDocument
 {
@@ -149,27 +149,47 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// <see cref="DocxParagraphLists.Renumbering"/> on the range's first numbered item: that item and those after it that go with it get one
-    /// w:num, in one splice (one undo step; blocks between them are taken over by reference). Refused when the range has no such item.
+    /// <see cref="DocxParagraphLists.Renumbering"/>. Restart / set the number: the caret's paragraph (sw/source/core/edit/ednumber.cxx SwEditShell::SetNumRuleStart,
+    /// SetNodeNumStart: the cursor's point) and the items after it that go with it get one w:num, in one splice (one undo step; blocks between them are taken over by
+    /// reference); refused when it is no numbered item. Its work: the body from there to its list's end. Continue: every paragraph of the range, plain ones too, goes
+    /// to the list of the nearest item above the range, bullets too; nothing when there is none or that one numbers the chapters. Its work: the range, and the way up to that item.
     /// </summary>
     private DocxEditOutcome RenumberListLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
     {
         if (edit.EndBlock < blockIndex) throw new ArgumentException("The range ends before it starts.");
         if (!HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("The numbers of a list in table cells are not changed yet.");
         var scan = new ListItemScan(this, live);
-        int first = -1;
-        ListItem item = default;
-        for (int block = blockIndex; block <= edit.EndBlock && first < 0; block++)
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph && scan.ItemOf(scan.Xml(block).TrimStart()) is { IsBullet: false } found) (first, item) = (block, found);
-        if (first < 0) throw new DocxEditRefusedException("No numbered list item is selected.");
-
-        (bool continues, int startAt) = DocxParagraphLists.Renumbering(edit.Format.List!)!.Value;
-        int numId;
-        if (!continues) numId = RestartedNumIdLocked(item, startAt);
-        else if (ListToContinueLocked(scan, first, item) is { } above) (first, item, numId) = above;
-        else return new DocxEditOutcome(false) { HasListItem = true };
-        bool changed = GiveNumLocked(live, scan, first, item, numId, out int[]? changedBlocks);
+        (bool continues, int? startAt) = DocxParagraphLists.Renumbering(edit.Format.List!)!.Value;
+        if (continues)
+        {
+            if (NearestListAboveLocked(scan, blockIndex) is not { } above || above == ChapterListLocked().NumId) return new DocxEditOutcome(false);
+            return SetParagraphFormatLocked(live, blockIndex, edit, new ParagraphFormatContext(this, above));
+        }
+        int caret = edit.Format.CaretAtStart ? blockIndex : edit.EndBlock;
+        if (_blocks.BlockKindOf(caret) != WordDocumentBlockKind.Paragraph || scan.ItemOf(scan.Xml(caret).TrimStart()) is not { IsBullet: false } item)
+            throw new DocxEditRefusedException("No numbered list item is selected.");
+        DocxNumberingDefinitions numbering = _parts.Numbering;
+        // the level's own start (sw/source/core/txtnode/ndtxt.cxx SwTextNode::GetActualListStartValue)
+        int numId = RestartedNumIdLocked(item, startAt ?? numbering.StartOverrideOf(item.NumId, item.Level)
+            ?? (numbering.AbstractIdOf(item.NumId) is { } abstractId ? numbering.LevelOf(item.NumId, abstractId, item.Level)?.Start : null) ?? 1);
+        bool changed = GiveNumLocked(live, scan, caret, item, numId, out int[]? changedBlocks);
         return new DocxEditOutcome(changed) { HasListItem = true, ChangedBlocks = changedBlocks };
+    }
+
+    /// <summary>
+    /// The list of the nearest item before <paramref name="blockIndex"/>, one in a table's cell too (SwDoc::SearchNumRule with nNonEmptyAllowed -1: it ends at the first
+    /// item, so that asking for numbers and then for bullets finds the nearest of either).
+    /// </summary>
+    private static int? NearestListAboveLocked(ListItemScan scan, int blockIndex)
+    {
+        foreach (int block in scan.Backward(blockIndex))
+        {
+            string xml = scan.Xml(block);
+            List<(int Start, int End)> paragraphs = ListItemScan.Paragraphs(xml);
+            for (int i = paragraphs.Count - 1; i >= 0; i--)
+                if (scan.ItemOf(xml.Substring(paragraphs[i].Start, paragraphs[i].End - paragraphs[i].Start)) is { } above) return above.NumId;
+        }
+        return null;
     }
 
     /// <summary>
@@ -213,39 +233,6 @@ public sealed partial class DocxWindowedDocument
             }
             _addedLists.Add((abstractNum, num));
         }
-    }
-
-    /// <summary>
-    /// The list above that Continue Previous List joins <paramref name="item"/> to, and the item it joins from: the nearest one of the same
-    /// abstractNum, else the nearest; only one with an item at the item's level or above it. An item with one of its own list above it goes on
-    /// counting already (null) - unless that list was restarted: then it is taken from its first item, which is what Word's numbers show.
-    /// </summary>
-    private (int First, ListItem Item, int NumId)? ListToContinueLocked(ListItemScan scan, int first, ListItem item)
-    {
-        DocxNumberingDefinitions numbering = _parts.Numbering;
-        int? ofItem = numbering.AbstractIdOf(item.NumId);
-        bool isRestarted = Enumerable.Range(0, 9).Any(level => numbering.StartOverrideOf(item.NumId, level) is not null);
-        int? nearest = null;
-        foreach (int block in scan.Backward(first))
-        {
-            string xml = scan.Xml(block);
-            List<(int Start, int End)> paragraphs = ListItemScan.Paragraphs(xml);
-            for (int i = paragraphs.Count - 1; i >= 0; i--)
-            {
-                if (scan.ItemOf(xml.Substring(paragraphs[i].Start, paragraphs[i].End - paragraphs[i].Start)) is not { IsBullet: false } above) continue;
-                if (above.NumId == item.NumId)
-                {
-                    if (!isRestarted || nearest is not null) return null;
-                    // the restarted list from here; an item in a cell cannot be the one the page starts from, but its list is the same
-                    if (above.Level <= item.Level) (first, item) = (block, above);
-                    continue;
-                }
-                if (above.Level > item.Level) continue;
-                if (numbering.AbstractIdOf(above.NumId) == ofItem) return (first, item, above.NumId);
-                nearest ??= above.NumId;
-            }
-        }
-        return nearest is { } other ? (first, item, other) : null;
     }
 
     /// <summary>

@@ -53,14 +53,15 @@ public sealed partial class DocxWindowedDocument
             {
                 paragraphFormat.Format.Validate();
                 if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
-                List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
-                string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
-                return ParagraphFormatContext.Stepped(this, 0, context => DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
-                    paragraphs => paragraphs.Select((paragraph, i) =>
-                    {
-                        context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
-                        return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
-                    }).ToList()));
+                bool movesLevels = paragraphFormat.Format.IndentSteps != 0;
+                if (movesLevels && !paragraphFormat.Format.ListItemsOnly)
+                {
+                    (int start, int end) caret = DocxNoteEditor.ParagraphSpans(noteXml)[paragraphFormat.Format.CaretAtStart ? step.Paragraph : paragraphFormat.EndBlock];
+                    movesLevels = CaretParagraphLocked(noteXml.Substring(caret.start, caret.end - caret.start), new ParagraphFormatContext(this, 0)).Item is not null;
+                }
+                var context = new ParagraphFormatContext(this, 0) { MovesLevels = movesLevels };
+                return ParagraphFormatContext.Stepped(() => DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
+                    paragraphs => paragraphs.Select(paragraph => DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context)).ToList()), () => noteXml);
             }
             default: throw new DocxEditRefusedException($"A note does not take {step.Edit.GetType().Name}.");
         }

@@ -446,7 +446,9 @@ public sealed class DocxDocumentParts
             string paragraphXml = "";
             if (definition is not null && !_levelParagraphXml.TryGetValue(definition, out paragraphXml!))
                 _levelParagraphXml[definition] = paragraphXml = definition.ParagraphProperties?.ToString(SaveOptions.DisableFormatting) ?? "";
-            return new DocxListLabel(label, DocxListLabel.SuffixOf(definition?.Suffix), css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
+            // a number without text keeps what follows it, its tab too (DocxListLabel.IsDrawn); a bullet without text leaves nothing
+            DocxListLabelSuffix suffix = label.Length == 0 && (definition is null or { Format: "bullet" }) ? DocxListLabelSuffix.Nothing : DocxListLabel.SuffixOf(definition?.Suffix);
+            return new DocxListLabel(label, suffix, css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
                                      _counter.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
         }
 

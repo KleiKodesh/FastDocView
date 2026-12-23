@@ -492,7 +492,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         }
         else
         {
-            if (isTopLevel && _isFirstParagraph && _indexListLabel is { Length: > 0 } label)
+            // an empty number keeps its tab or space, an empty bullet leaves nothing (DocxListLabel.IsDrawn)
+            if (isTopLevel && _isFirstParagraph && _indexListLabel is { } label && (label.Length > 0 || listLevel is { NumberFormat: not 23, Follow: not 2 }))
             {
                 int labelStart = html.Length;
                 WordListLabelHtml.Append(html, label, CountedLabelCss(state, label, listLevel), listLevel?.Follow switch { 1 => WordListLabelSuffix.Space, 2 => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab },

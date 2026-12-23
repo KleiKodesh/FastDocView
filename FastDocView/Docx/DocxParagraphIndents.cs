@@ -137,36 +137,25 @@ internal sealed class DocxParagraphIndents
     private int? First => _resolved.First ?? (IsOn(_resolved.FirstChars) ? Units(_resolved.FirstChars!.Value, _firstLineUnit) : null);
     private static int Units(int characters, int unit) => (int)Math.Round(characters * unit / 100.0);
 
-    /// <summary>Where the paragraph's text begins, twips from the margin: what a list's number or bullet stands at when it is put on.</summary>
+    /// <summary>Where the paragraph's first line begins, twips from the margin: where the number or bullet of a new list stands.</summary>
     public int TextStart => (Start ?? 0) + (First ?? 0);
-    /// <summary>The place Increase / Decrease Indent moves: the first line's when it hangs, else the start indent.</summary>
-    public int Position => (Start ?? 0) + Math.Min(0, First ?? 0);
-    /// <summary>The places Increase / Decrease Indent of a paragraph beside this one stops at.</summary>
-    public int[] Stops => [Start ?? 0, TextStart];
 
     /// <summary>
-    /// How far one Increase (+) / Decrease (-) Indent moves a paragraph at <paramref name="position"/>, twips: to the next / previous
-    /// multiple of the default tab stop, or to a nearer place of the paragraph just before or after it; a decrease never passes 0
-    /// (Word, measured: COM Indent / Outdent, the IncreaseIndent / DecreaseIndent commands and the ribbon's buttons agree).
-    /// LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::MoveLeftMargin, multiples of the default tab stop too; the paragraphs around are Word's.
+    /// The start indent after <paramref name="steps"/> Increase (+) / Decrease (-) Indents: LibreOffice's, sw/source/core/doc/docfmt.cxx
+    /// SwDoc::MoveLeftMargin with bModulus: the multiple of the default tab stop at or below it, one more or - when that is above 0 - one less. The
+    /// first line keeps its distance. Word stops at the indents of the paragraphs beside it too, and moves a range by one amount.
     /// </summary>
-    public static int Step(int position, bool increase, int tabStop, IEnumerable<int> stops)
+    public int Moved(int steps, int tabStop)
     {
-        int target;
-        if (increase)
+        int start = Start ?? 0;
+        for (int i = 0; i < Math.Abs(steps); i++)
         {
-            int place = Math.Max(0, position);
-            target = (place / tabStop + 1) * tabStop;
-            foreach (int stop in stops) if (stop > place) target = Math.Min(target, stop);
-            return target - position;
+            start = start / tabStop * tabStop;
+            if (steps > 0) start += tabStop;
+            else if (start > 0) start -= tabStop;
         }
-        target = Math.Max(0, ((int)Math.Ceiling(position / (double)tabStop) - 1) * tabStop);
-        foreach (int stop in stops) if (stop < position) target = Math.Max(target, stop);
-        return target - position;
+        return start;
     }
-
-    /// <summary>The start indent after a move of <paramref name="by"/> twips (<see cref="Step"/> of the range's first paragraph): a decrease stops at the margin.</summary>
-    public int Moved(int by, bool increase) => (Start ?? 0) + (increase ? by : Math.Max(by, -Position));
 
     /// <summary>
     /// The attributes to set (null: removed) for these indents in twips. Null = left as the page shows it, which is w:left's twips; Word
@@ -200,92 +189,25 @@ internal sealed class DocxParagraphIndents
     }
 
     /// <summary>
-    /// A list put on a plain paragraph: its number or bullet stands where the text began, the text the level's hanging after it, and the
-    /// level's own indent shows when the text began at the margin (Word: ListFormat.ApplyNumberDefault, and the Numbering button when it
-    /// joins a list. LibreOffice drops the indents instead, the right one too: sw/source/core/doc/docnum.cxx SwDoc::SetNumRule, ResetIndentAttrs).
-    /// What <see cref="ListOffChanges"/> needs to find the text's place again is written, unless the styles alone begin the text there: the
-    /// level's own w:left when the number happens to land on the level's place, the level's w:hanging for a text at the margin.
+    /// What a list put on changes of the paragraph's own w:ind. The Bullets / Numbering button (<paramref name="resets"/>) takes it away, the end
+    /// indent with it (LibreOffice sw/source/core/doc/docnum.cxx SwDoc::SetNumRule, SetNumRuleMode::ResetIndentAttrs: RES_MARGIN_FIRSTLINE,
+    /// RES_MARGIN_TEXTLEFT, RES_MARGIN_RIGHT), so that the level's shows; a pick from a library leaves it. In both, character units of the styles,
+    /// which Word would let win over the level's twips, are turned off where the paragraph names no indent of its own.
     /// </summary>
-    /// <param name="level">The w:ind of the level the paragraph gets, over the style's (the inherited).</param>
-    /// <param name="listStyle">The w:ind of the layers of the style the item gets with the list: only their units count, which are turned
-    /// off (an East Asian Word's List Paragraph has w:firstLineChars="200"). The style goes with the list again, so the text's place is told by the one it has now.</param>
-    public Dictionary<string, string?> ListOnChanges(XElement? level, IReadOnlyList<XElement> listStyle)
+    /// <param name="styles">The w:ind of the layers under the list's, a table style's other parts too.</param>
+    /// <param name="level">The w:ind of the level the paragraph gets.</param>
+    public static Dictionary<string, string?> ListOnChanges(string? held, string prefix, IEnumerable<XElement> styles, XElement? level, bool resets)
     {
-        var under = new DocxParagraphIndents();
-        foreach (XElement style in listStyle) under.WithUnitsOf(style);
-        Attributes ofLevel = Attributes.Of(level);
-        var changes = new Dictionary<string, string?>(StringComparer.Ordinal) { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null };
-        int hanging = -(ofLevel.First ?? 0), left = TextStart + hanging;
-        var styles = new DocxParagraphIndents { _resolved = _inherited, _characterUnit = _characterUnit, _firstLineUnit = _firstLineUnit };
-        bool isOfStyles = TextStart == styles.TextStart;
-        bool isOfLevel = TextStart == 0 || (isOfStyles && left == ofLevel.Left && !IsOn(ofLevel.LeftChars));
-        if (!isOfLevel) changes["left"] = Number(left);
-        else if (!isOfStyles) Marker(changes, ofLevel);
-        TurnOff(changes, "startChars", "leftChars", isOfLevel ? ofLevel.LeftChars is null && (_leftUnits || under._leftUnits || _held.LeftChars == 0) : _leftUnits || _held.LeftChars == 0 || IsOn(ofLevel.LeftChars));
-        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && (_firstUnits || under._firstUnits || _held.FirstChars == 0));
-        return changes;
-    }
-
-    /// <summary>
-    /// A list taken off an item with an indent of its own: the text begins where the number stood (Word's Numbering button; the way back
-    /// from <see cref="ListOnChanges"/>). An item at its level's indent has nothing to take off: null; one that names only the level's own
-    /// w:hanging began at the margin.
-    /// </summary>
-    /// <param name="styles">The w:ind of the layers that stay under the paragraph.</param>
-    /// <param name="level">The w:ind of the item's level.</param>
-    public Dictionary<string, string?>? ListOffChanges(IReadOnlyList<XElement> styles, XElement? level)
-    {
+        var changes = new Dictionary<string, string?>(StringComparer.Ordinal);
+        Attributes own = resets ? default : Attributes.Of(held, prefix), ofLevel = Attributes.Of(level);
+        if (resets && held is not null)
+            foreach (string name in new[] { "left", "start", "right", "end", "firstLine", "hanging", "leftChars", "startChars", "rightChars", "endChars", "firstLineChars", "hangingChars" }) changes[name] = null;
         var under = new DocxParagraphIndents();
         foreach (XElement style in styles) under.WithUnitsOf(style);
-        Dictionary<string, string?> changes;
-        if (_held.Left is null && _held.First is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars))
-        {
-            if (_held.LeftChars is null && _held.FirstChars is null) return null;
-            changes = new Dictionary<string, string?>(StringComparer.Ordinal);
-        }
-        else
-        {
-            Attributes ofLevel = Attributes.Of(level);
-            bool isAtMargin = IsAtMargin(ofLevel);
-            DocxParagraphIndents left = Of(null, "", styles, _characterUnit, _firstLineUnit);
-            left._held = _held;
-            changes = left.Changes(isAtMargin ? 0 : TextStart, null, 0);
-            if (left.First is null or 0) changes["firstLine"] = null;
-        }
-        // units turned off over the list's own style, with none under them any more
-        if (!under._leftUnits) (changes["startChars"], changes["leftChars"]) = (null, null);
-        if (!under._firstUnits) (changes["firstLineChars"], changes["hangingChars"]) = (null, null);
+        if (under._leftUnits && own.Left is null && own.LeftChars is null && ofLevel.LeftChars is null) changes["leftChars"] = "0";
+        if (under._firstUnits && own.First is null && own.FirstChars is null && ofLevel.FirstChars is null) changes["hangingChars"] = "0";
         return changes;
     }
-
-    /// <summary>
-    /// An item that changes its level: its own start and first line indents go and the new level's show (Word: left=2000 at level 1 is 2160
-    /// at level 2; LibreOffice keeps them, sw/source/core/doc/docnum.cxx SwDoc::NumUpDown sets the level alone). The text a list put on at
-    /// the margin still names its level's w:hanging, now the new one's, for <see cref="ListOffChanges"/>. Null: it has none of its own.
-    /// </summary>
-    /// <param name="styles">The w:ind of the layers under the list's, a table style's other parts too: their units stay turned off.</param>
-    public Dictionary<string, string?>? LevelChanges(IEnumerable<XElement> styles, XElement? from, XElement? to)
-    {
-        if (_held.Left is null && _held.First is null && _held.LeftChars is null && _held.FirstChars is null) return null;
-        Attributes ofLevel = Attributes.Of(to);
-        var under = new DocxParagraphIndents();
-        foreach (XElement style in styles) under.WithUnitsOf(style);
-        var changes = new Dictionary<string, string?>(StringComparer.Ordinal) { ["left"] = null, ["start"] = null, ["firstLine"] = null, ["hanging"] = null };
-        if (IsAtMargin(Attributes.Of(from))) Marker(changes, ofLevel);
-        TurnOff(changes, "startChars", "leftChars", ofLevel.LeftChars is null && under._leftUnits);
-        TurnOff(changes, "firstLineChars", "hangingChars", ofLevel.FirstChars is null && under._firstUnits);
-        return changes;
-    }
-
-    /// <summary>What <see cref="ListOnChanges"/> leaves on an item whose text began at the margin: the level's own first line, nothing else.</summary>
-    private static void Marker(Dictionary<string, string?> changes, in Attributes level)
-    {
-        int first = level.First ?? 0;
-        changes[first < 0 ? "hanging" : "firstLine"] = Number(Math.Abs(first));
-    }
-
-    private bool IsAtMargin(in Attributes level) =>
-        _held.Left is null && !IsOn(_held.LeftChars) && !IsOn(_held.FirstChars) && _held.First is { } first && first == (level.First ?? 0) && Start == level.Left;
 
     /// <summary>Character units gone: turned off with a 0 when a layer under the paragraph has some, or when it held a 0 already.</summary>
     private static void TurnOff(Dictionary<string, string?> changes, string other, string name, bool needsZero)

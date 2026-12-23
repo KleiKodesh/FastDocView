@@ -14,6 +14,12 @@ public readonly record struct DocxListLabel(string Text, DocxListLabelSuffix Suf
                                             Html.WordListLabelAlignment Alignment = Html.WordListLabelAlignment.Start, string? Context = null,
                                             Html.WordListLabelLegacy? Legacy = null)
 {
+    /// <summary>
+    /// Something is drawn: the text, or the tab or space after an empty number. LibreOffice sw/source/core/text/txtfld.cxx SwTextFormatter::NewNumberPortion makes
+    /// the portion for a level without a text too under NO_NUMBERING_SHOW_FOLLOWBY, which sw/source/writerfilter/dmapper/DomainMapper.cxx sets for .docx and .rtf.
+    /// </summary>
+    public bool IsDrawn => Text is { Length: > 0 } || (Text is not null && Suffix != DocxListLabelSuffix.Nothing);
+
     /// <summary>By the text and its list alone: the level's CSS and w:pPr are long and the same for a level; equality compares everything.</summary>
     public override int GetHashCode() => unchecked((Text?.GetHashCode() ?? 0) * 397 ^ (Context?.GetHashCode() ?? 0));
 

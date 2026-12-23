@@ -293,6 +293,52 @@ public sealed class DocxNumberingDefinitions
         return root?.Elements(W + "num").LastOrDefault(num => DocxStyleCascade.TwipsAttribute(num, "numId") == numId);
     }
 
+    /// <summary>
+    /// The list LibreOffice makes the document's chapter numbering and the paragraph styles of its levels; (-1, none) when no list fits
+    /// (sw/source/writerfilter/dmapper/NumberingManager.cxx ListsManager::CreateNumberingRules, ListDef::GetChapterNumberingWeight): every level that names a style (w:pStyle)
+    /// must have one whose own outline level and list level are that level; each such level counts 1 (8 in list 1), one more for an id that begins with "Heading"; the
+    /// first list with the highest count above 5. Reads the definitions the file came with, those with a w:pStyle parsed.
+    /// </summary>
+    /// <param name="levelsOf">A style's own outline level and list level (null: not given); null for no such style.</param>
+    public (int NumId, HashSet<string> Styles) ChapterList(Func<string, (int? Outline, int? ListLevel)?> levelsOf)
+    {
+        XElement? root = _slices is not null ? null : _partRoot ?? (_partBytes is null ? null
+            : WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(_partBytes, writable: false))?.Root);
+        bool NamesStyle(DocxNumberingPartSlices.Slice slice) => _slices!.Bytes.AsSpan(slice.Start, slice.Length).IndexOf("w:pStyle"u8) >= 0;
+        IEnumerable<XElement> abstractNums = _slices is not null ? _slices.AbstractNumsById.Values.Select(all => all[all.Count - 1]).Where(NamesStyle).Select(_slices.Parse)
+            : root?.Elements(W + "abstractNum") ?? [];
+        var fitting = new Dictionary<int, (int Levels, int Headings, HashSet<string> Styles)>();
+        foreach (XElement abstractNum in abstractNums)
+        {
+            if (DocxStyleCascade.TwipsAttribute(abstractNum, "abstractNumId") is not { } id) continue;
+            var styles = new HashSet<string>(StringComparer.Ordinal);
+            int levels = 0, headings = 0;
+            bool fits = true;
+            foreach (XElement level in abstractNum.Elements(W + "lvl"))
+            {
+                if ((string?)level.Element(W + "pStyle")?.Attribute(W + "val") is not { } style || levelsOf(style) is not { } own) continue;
+                int index = DocxStyleCascade.TwipsAttribute(level, "ilvl") ?? 0;
+                if (Math.Min(9, Math.Max(0, own.ListLevel ?? 0)) != index || own.Outline != index) { fits = false; break; }
+                styles.Add(style);
+                if ((string?)level.Element(W + "numFmt")?.Attribute(W + "val") is "none") continue;
+                levels++;
+                if (style.StartsWith("Heading", StringComparison.Ordinal)) headings++;
+            }
+            if (fits && levels > 0) fitting[id] = (levels, headings, styles);
+        }
+        (int NumId, HashSet<string> Styles) chosen = (-1, []);
+        if (fitting.Count == 0) return chosen;
+        int highest = 5;
+        foreach (int numId in _slices is not null ? _slices.NumsById.Keys : root!.Elements(W + "num").Select(num => DocxStyleCascade.TwipsAttribute(num, "numId") ?? -1))
+        {
+            EnsureNum(numId);
+            if (!_abstractIdByNumId.TryGetValue(numId, out int abstractId) || !fitting.TryGetValue(abstractId, out var held)) continue;
+            int weight = held.Levels * (numId == 1 ? 8 : 1) + held.Headings;
+            if (weight > highest) (highest, chosen) = (weight, (numId, held.Styles));
+        }
+        return chosen;
+    }
+
     /// <summary>The abstractNum whose levels and counters a num uses — through w:numStyleLink when the abstractNum is only a link.</summary>
     public int? AbstractIdOf(int numId)
     {

@@ -76,6 +76,8 @@ public sealed partial class DocxEditJournal : IDisposable
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>). The header's layout
     /// stays as it is, so any version's can be told.
+    /// To be raised when this is landed (the number is given then): the list commands write other bytes for the same record since 2026-12-23 (a list put on or taken
+    /// off, Increase / Decrease Indent, restart and continue).
     /// </summary>
     private const ushort FormatVersion = 3;
     private const string FileExtension = ".journal";
