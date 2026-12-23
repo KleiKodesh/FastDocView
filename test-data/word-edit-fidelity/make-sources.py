@@ -9,6 +9,7 @@ marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a jo
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 bold-v1.docx      : a bold style, on and off text that is bold or not.
 ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
+tracked-v1.docx   : other authors' changes of paragraph marks and properties, in pairs to join, and in a table's cells and rows.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
@@ -228,6 +229,30 @@ def looks_body(): return ''.join(p(*look) for look in LOOKS.values()) + p(r('las
 BY = 'w:author="Reader" w:date="2026-01-02T03:04:00Z"'
 
 
+def tracked_body():
+    """Pairs of paragraphs whose marks (and properties) carry another author's changes, to be joined; a table with an inserted cell paragraph, and an inserted row."""
+    ids = iter(range(301, 400))
+    def mark(name, by=BY): return lambda: f'<w:{name} w:id="{next(ids)}" {by}/>'
+    other = BY.replace('Reader', 'Editor')
+    kinds = {'plain': lambda: '', 'ins': mark('ins'), 'del': mark('del', other), 'rpr': lambda: f'{RED}<w:rPrChange w:id="{next(ids)}" {BY}><w:rPr/></w:rPrChange>'}
+    def one(text, kind, properties=''):
+        look = kinds[kind]()
+        return p(r(text), properties + (f'<w:rPr>{look}</w:rPr>' if look else ''))
+    def changed(): return f'<w:jc w:val="center"/><w:pPrChange w:id="{next(ids)}" {BY}><w:pPr/></w:pPrChange>'
+    parts = [p(r('start of tracked'))]
+    for first in kinds:
+        for last in kinds:
+            parts += [one(f'{first}{last}one', first), one(f'{first}{last}two', last), p(r(f'after {first}{last}'))]
+    parts += [p(r('ppronefirst'), changed()), p(r('ppronesecond')), p(r('after pprone')), p(r('pprtwofirst')), p(r('pprtwosecond'), changed()), p(r('after pprtwo')),
+              one('', 'ins'), p(r('afteremptyins')), p(r('beforeemptydel')), one('', 'del'), p(r('after empties'))]
+    tcw = '<w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>'
+    head = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
+    def row(a, b, properties=''): return f'<w:tr>{properties}<w:tc>{tcw}{a}</w:tc><w:tc>{tcw}{b}</w:tc></w:tr>'
+    parts += [head, row(one('cellins', 'ins') + p(r('cellins last')), p(r('cellside')) + one('cellsidelast', 'ins')), row(p(r('cellmid')), p(r('cellmidside'))),
+              row(one('rowins', 'ins'), one('rowinsside', 'ins'), f'<w:trPr><w:ins w:id="{next(ids)}" {BY}/></w:trPr>'), '</w:tbl>', p(r('end of tracked')), f'<w:sectPr>{PAGE}</w:sectPr>']
+    return ''.join(parts)
+
+
 def link(text): return f'<w:hyperlink w:anchor="here">{r(text)}</w:hyperlink>'
 
 
@@ -378,6 +403,11 @@ package('edges-v1.docx', f'<w:document {NS}><w:body>{edges_body()}</w:body></w:d
     'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
     'word/footnotes.xml': (FOOTNOTES.replace('</w:footnotes>', NOTE3), CT + 'footnotes+xml', 'footnotes', 'rId3'),
     'word/settings.xml': (SETTINGS, CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x68000000
+package('tracked-v1.docx', f'<w:document {NS}><w:body>{tracked_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x60000000
 package('cells-v1.docx', f'<w:document {NS}><w:body>{cells_body()}</w:body></w:document>', {
