@@ -1,8 +1,9 @@
 // A long table is laid out page by page, only the rows a page can hold in the layout (src/tableWindow.ts): every line on one page, and the same columns
 // on every page - under repeated header rows too, whose pages leave rows out.
-//   node playwright/tableWindowCheck.mjs [--time <another paged-view folder>]
+//   node playwright/tableWindowCheck.mjs [--time <another paged-view folder> | --profile]
 // --time: how long both sources take to lay out the long tables, in turn in the same browser (the other one gets this one's demo/blocks files). Fails
 // where this one is slower than the other by more than a tenth where the other ends, or takes more than three times as long for twice the rows.
+// --profile: where the time of a table of 2,000 rows goes, by function (its own time, and with what it calls).
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -10,6 +11,7 @@ import fs from 'node:fs'
 import { createServer } from 'vite'
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), timed = process.argv[2] === '--time' ? path.resolve(process.argv[3]) : null
+const isProfile = process.argv[2] === '--profile'
 const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
 const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
 const serve = async folder => { const vite = await createServer({ configFile: path.join(folder, 'demo/vite.config.ts'), logLevel: 'error' }); await vite.listen(); return `${vite.resolvedUrls.local[0]}blocks.html` }
@@ -34,7 +36,23 @@ const own = await serve(here)
 let failures = 0
 const say = (isRight, text) => { if (!isRight) failures++; console.log(`${isRight ? 'PASS' : 'FAIL'} ${text}`) }
 
-if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mode of [15, 14]) {
+if (isProfile) for (const [name, make] of Object.entries(KINDS)) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } }), session = await page.context().newCDPSession(page)
+  await page.goto(own); await page.waitForFunction(() => window.__pagedBlocksTest)
+  await session.send('Profiler.enable'); await session.send('Profiler.setSamplingInterval', { interval: 500 }); await session.send('Profiler.start')
+  const result = await page.evaluate(html => window.__pagedBlocksTest.layOut([html], 15, undefined, false, 60_000), make(2000))
+  const { profile } = await session.send('Profiler.stop'), nodes = new Map(profile.nodes.map(node => [node.id, node])), parents = new Map(), self = new Map(), all = new Map()
+  for (const node of profile.nodes) for (const child of node.children ?? []) parents.set(child, node.id)
+  profile.samples.forEach((id, i) => {
+    const time = profile.timeDeltas[i] / 1000, called = new Set(), nameOf = at => nodes.get(at).callFrame.functionName || `(line ${nodes.get(at).callFrame.lineNumber + 1})`
+    self.set(nameOf(id), (self.get(nameOf(id)) ?? 0) + time)
+    for (let at = id; at; at = parents.get(at)) if (!called.has(nameOf(at))) { called.add(nameOf(at)); all.set(nameOf(at), (all.get(nameOf(at)) ?? 0) + time) }
+  })
+  const top = times => [...times].filter(([of]) => of !== '(idle)' && of !== '(root)').sort((a, b) => b[1] - a[1]).slice(0, 14).map(([of, time]) => `${of} ${Math.round(time)}`).join(', ')
+  console.log(`${name}: ${result.milliseconds} ms, ${result.starts.length} pages\n    own: ${top(self)}\n    with calls: ${top(all)}`)
+  await page.close()
+}
+else if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mode of [15, 14]) {
   line = 0
   const result = await layOut(own, ['<p>before</p>', make(300), '<p>after</p>'], mode, true, 60_000), columns = [...new Set(result.columns)]
   const problems = [...(result.isComplete ? [] : [`not laid out ${result.error}`]), ...(result.missing.length ? [`${result.missing.length} lines on no page: ${result.missing.slice(0, 5)}`] : []), ...result.problems.slice(0, 2),
