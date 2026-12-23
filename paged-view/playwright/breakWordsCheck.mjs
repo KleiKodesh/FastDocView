@@ -1,7 +1,7 @@
 // Every word on exactly one page, whatever stands around a page or column break: documents of random paragraphs (words, blanks,
 // tabs, nikud, pictures, footnotes, line breaks, one to three breaks, indents to both sides, columns, A4 and Letter), each laid
 // out at the normal pass size and at one page per pass.
-//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n>] [--keep <folder>] [--css-zoom <n>] [--scale <n>]
+//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n> | --seeds <n,n,...>] [--keep <folder>] [--css-zoom <n>] [--scale <n>]
 // A failure is made smaller first: the fewest paragraphs of the document that still lose a word, printed as what they hold.
 // Before the random ones, the documents that once lost a word or stand for a case of their own (KNOWN).
 // --css-zoom: the zoom of the window around the view; --scale: the screen's.
@@ -19,7 +19,8 @@ const argv = process.argv.slice(2)
 const option = (name, otherwise) => { const at = argv.indexOf(name); return at < 0 ? otherwise : argv[at + 1] }
 const here = path.dirname(fileURLToPath(import.meta.url))
 const tree = path.resolve(option('--tree', path.resolve(here, '../..')))
-const documents = Number(option('--documents', 24)), firstSeed = Number(option('--seed', 1))
+const firstSeed = Number(option('--seed', 1)), documentsWanted = Number(option('--documents', 24))
+const seeds = option('--seeds')?.split(',').map(Number) ?? Array.from({ length: documentsWanted }, (_, i) => firstSeed + i), documents = seeds.length
 const cssZoom = Number(option('--css-zoom', 1)), deviceScaleFactor = Number(option('--scale', 1))
 const folder = path.resolve(option('--keep', path.join(here, 'break-words-files')))
 fs.mkdirSync(folder, { recursive: true })
@@ -59,6 +60,8 @@ function randomDocument(seed) {
 const of = (...lines) => ({ isA4: true, columns: 1, paragraphs: lines.map(line => ({ indent: 0, first: 0, isRtl: false, jc: '', ...(Array.isArray(line) ? { items: line } : line) })) })
 /** A table as wide as the paper and more, hanging into both margins. */
 const wideTable = (first, last) => `<w:tbl><w:tblPr><w:tblW w:w="11600" w:type="dxa"/><w:tblInd w:w="-1300" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="5800"/><w:gridCol w:w="5800"/></w:tblGrid><w:tr>${[first, last].map(word => `<w:tc><w:tcPr><w:tcW w:w="5800" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr></w:tbl>`
+/** A table that begins 1,700 px left of its text, as a right-to-left one wider than the paper does: `rows` rows, a word of each in the text. */
+const farTable = rows => `<w:tbl><w:tblPr><w:tblW w:w="30000" w:type="dxa"/><w:tblInd w:w="-25500" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="25500"/><w:gridCol w:w="4500"/></w:tblGrid>${Array.from({ length: rows }, (_, i) => `<w:tr><w:tc><w:tcPr><w:tcW w:w="25500" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>far</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t>W${String(i + 1).padStart(3, '0')}</w:t></w:r></w:p><w:p/></w:tc></w:tr>`).join('')}</w:tbl>`
 /** A text box over the margin at one side (`x`: EMU from the text's left edge). */
 const textBox = (word, x) => `<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="800000" cy="400000"/><wp:wrapNone/><wp:docPr id="9" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="800000" cy="400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
 /** Name: the document; `off`: its words that stand off the paper, looked for on no page. */
@@ -73,6 +76,8 @@ const KNOWN = {
   'a table wider than the text': of(['W001', '{page}'], { items: ['W002', 'W003'], raw: wideTable('W002', 'W003') }, ['W004', '{page}', 'W005'], { items: ['W006', 'W007'], raw: wideTable('W006', 'W007') }, ['W008']),
   'text boxes over both margins': of(['W001', '{page}'], { items: ['W002', 'W003'], inside: textBox('W002', -850000) }, ['W004', '{page}'], { items: ['W005', 'W006'], inside: textBox('W005', 5700000) }, ['W007']),
   'right to left, into both margins': of({ items: ['W001', '{page}', 'W002'], isRtl: true, indent: -1200 }, { items: ['W003', '{page}', 'W004'], isRtl: true, first: -1200 }, ['W005']),
+  'a table 1,700 px into the left, over five pages': of({ items: Array.from({ length: 160 }, (_, i) => `W${String(i + 1).padStart(3, '0')}`), raw: farTable(160) }, ['W161', '{page}', 'W162']),
+  'right to left, a word that cannot break, wider than the paper': of({ items: ['W001 ', '{page}', `W002${'\u05D0'.repeat(300)} W003`], isRtl: true }, ['W004', '{page}', 'W005']),
   'off the paper': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -3000 }, ['W004']), off: ['W002', 'W003'] },
   'more than a paper off': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -20000 }, ['W004']), off: ['W002', 'W003'] },
 }
@@ -184,18 +189,14 @@ async function lost(one, perPass, name) {
 }
 
 /** Seeds that fail for a known reason still open, with exactly what is wrong (fonts differ by system): any other problem of theirs fails the check. */
-const OPEN = {
-  // a word drawn on the page before too, at the foot of a long paragraph with a picture
-  win32: { 1151: 'on more than one page: W022', 2125: 'on more than one page: W016' },
-  linux: { 1062: 'on more than one page: W006', 6047: 'on more than one page: W018' },
-}[process.platform] ?? {}
+const OPEN = { win32: {}, linux: {} }[process.platform] ?? {}
 let failures = 0
 try {
   for (const [name, one] of Object.entries(KNOWN)) for (const perPass of [0, 1]) {
     const problem = await lost(one, perPass, name.replace(/\W+/g, '-'))
     if (problem) { failures++; console.log(`FAIL ${name}${perPass ? ', a page a pass' : ''}: ${problem}`) }
   }
-  for (let seed = firstSeed; seed < firstSeed + documents; seed++) {
+  for (const seed of seeds) {
     for (const perPass of [0, 1]) {
       let one = randomDocument(seed), problem = await lost(one, perPass, `seed-${seed}`)
       if (!problem) { if (OPEN[seed]) console.log(`seed ${seed} passes now: off the list of open ones`); continue }
@@ -217,6 +218,6 @@ try {
 } finally {
   await browser.close(); await vite.close(); devServer?.kill()
 }
-console.log(failures === 0 ? `ALL PASSED (${Object.keys(KNOWN).length} known documents and ${documents} random ones from seed ${firstSeed}, each laid out twice)` : `${failures} layouts of ${documents + Object.keys(KNOWN).length} documents FAILED`)
+console.log(failures === 0 ? `ALL PASSED (${Object.keys(KNOWN).length} known documents and ${documents} random ones from seed ${seeds[0] ?? firstSeed}, each laid out twice)` : `${failures} layouts of ${documents + Object.keys(KNOWN).length} documents FAILED`)
 if (!argv.includes('--keep') && failures === 0) fs.rmSync(folder, { recursive: true, force: true })
 process.exit(failures === 0 ? 0 : 1)

@@ -262,7 +262,7 @@ public static class DocxPagedViewDataTest
                          && !headed[2].Contains("data-header-row") && !headed[3].Contains("data-header-row"),
                          $"docx w:tblHeader: only the leading rows repeat (LibreOffice DomainMapperTableManager.cxx:234-262) ({string.Join(" | ", headed)})");
         string breaks = html.Count > 7 ? html[7] : "";
-        TestReport.Check(breaks.Contains("left<span class=\"column-break\"></span>right") && breaks.Contains("<span class=\"page-break\"></span>next") && breaks.Contains("next<br>"),
+        TestReport.Check(breaks.Contains("left<span class=\"column-break\" data-break-waits></span>right") && breaks.Contains("<span class=\"page-break\" data-break-waits></span>next") && breaks.Contains("next<br>"),
                          $"docx w:br column → span.column-break, page → span.page-break, plain → <br> ({breaks})");
         TestReport.Check(Html.WordDocumentHtmlStylesheet.Build(new Html.WordRunFormatting(), false).Contains(".column-break { display: block; }"),
                          "flow view stylesheet: .column-break ends the line and draws nothing");

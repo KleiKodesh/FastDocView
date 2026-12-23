@@ -5166,7 +5166,7 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
   - **App:** the Pages view button in FastDocViewPage (KleiKodeshProject `FastDocViewPagedView.vue`); live check
     `vue-demo/playwright/pagesViewCheck.mjs`.
 - **Estimated:** page numbers stay estimates (≈) where pages before them are not measured (windowed: no whole-document pass).
-- **Still not done:** blank pages for two page breaks in a row, unequal column widths, page-relative floats and frames,
+- **Still not done:** unequal column widths, page-relative floats and frames,
   repeated header rows of .doc / .rtf tables (rows are separate blocks there), a page-field number's width changing a break.
 
 ## Headers and footers for .docx: story ids, page number format, stories rendered on their own (2026-11-30, branch paged-view)
@@ -6303,7 +6303,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 | Its character style (Hyperlink) | kept under direct formatting (`BuildPortions`: CHARFMT and AUTOFMT are two attributes) | - | `w:rStyle` kept |
 | Clear formatting | the link and character styles are not in the reset set (`textsh1.cxx` FN_FORMAT_RESET, aResetableSetRange) | - | the same. With a caret alone LibreOffice resets the whole link (`docfmt.cxx` SwDoc::ResetAttrs); ours formats a selection only |
 | Text typed at its edge | outside: DontExpand, LockExpandFlag, DontExpandStartAttr (`txtatr2.cxx` SwTextAttrNesting; `ndtxt.cxx` Update, InsertText) | outside: NeverGrowsWhenTypingAtEdges (`links.ts`; `intervalTree.ts` nodeAcceptEdit) | outside, in a run with the link's run's look less its character style (`DocxLinks.OutsideAt`) |
-| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Over several paragraphs a link whose whole text ends the selection goes: each paragraph's part is deleted before the text is put in (LibreOffice there: not checked) |
+| Text typed over a selection | a link that ends with the selection, or that the selection starts in, goes on over it (`wrtsh1.cxx` SwWrtShell::Insert -> `editsh.cxx` Insert2 FORCEHINTEXPAND; `ndtxt.cxx` EraseText keeps an attribute ending with the range); one that lies inside goes; before one whose first part was selected: outside | a decoration the edit covers collapses (collapseOnReplaceEdit) | LibreOffice's. Not yet: over several paragraphs, a link whose whole text ends the selection goes; in LibreOffice the text is in it |
 | All its text deleted | the attribute goes (`ndtxt.cxx` EraseText, GCAttr) | - | the element goes, marks in it (bookmarks, comment ends) stay; one holding a picture stays |
 | Enter inside it | both paragraphs hold the link (`ndtxt.cxx` CutImpl) | - | the element is made twice, with the same attributes |
 | Find / replace | written over the old characters, whose attributes stay (`ndtxt.cxx` ReplaceText) | - | the run of the first character (Word) |
@@ -6334,6 +6334,10 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
 - Typed over the character right after a link (`[LINK].` with a comma over the point): the comma is in the link, as in LibreOffice. SwWrtShell::Insert deletes the selection, then
   inserts with FORCEHINTEXPAND (DelRight answers true for a selection over several paragraphs too), and `ndtxt.cxx` Update lengthens every attribute that ends at the place.
   Find / replace puts it outside, as there: SwTextNode::ReplaceText writes over the characters found and lengthens only what covers them.
+- The look of text typed over a selection, in real LibreOffice (24.2, `.uno:InsertText`, which is SwWrtShell::Insert as for a key; 27 selections, one paragraph and more):
+  the look of the letter before the selection, and with it every attribute whose whole text was selected and that ends where the selection does (plain, then a
+  bold word selected to its end: bold; half of it selected: plain). Links go by the same rule. From a paragraph's start with a part of the last run: that run's.
+  Ours takes the letter before, always. Not yet: the second half of the rule.
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
@@ -6419,12 +6423,53 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 - A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
 - An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
   an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+- A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
+  element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
+  131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files (run locally, as the counts below); the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
+  (the app sets no version). The lift moves no letter in 159 (run locally: `breakLiftCheck.mjs`: 56 paragraphs with borders, links, justified, distributed,
+  first-line indents), but for a space that begins the text after a break in a right-to-left paragraph: it stands at the line's start now.
+  A `<ruby>` is left whole: a break inside one is still at the wrong place in 131.
+- A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
+- A break, then a line break or blanks and nothing else, is no paragraph of a break alone (`isBreakOnly`): those lines stand on the next page. Taken for one, that page was
+  named by the block after it, drawn without them, and its last lines came again on the page after.
+- How many pages breaks make follows LibreOffice (a Word file is shown by its rules; what is saved follows Word). Its .docx import sets a flag for a break and
+  the next text takes it, so ours does the same (`joinWaitingBreaks`; `DocxBlockHtmlRenderer` writes `data-break-waits` on a .docx break): breaks with nothing
+  between them are one; a paragraph that begins with a break is moved whole, with nothing more after a paragraph that ended with one or with a page break before of its
+  own. Only a section's first paragraph is split there and leaves its page empty (`.paged-leading-break`: a mark of no height keeps Chromium from dropping
+  the break). A page that is exactly full before such a paragraph is followed by no empty page, there as here. .doc and .rtf come in through other code, where every
+  break counts, as in Word. Pages of test-data/paged-breaks (LibreOffice 24.2; Word: word-pdf.yml 51216408329, 51424429896, 51444723570):
+
+  | .docx | LibreOffice, ours | Word |
+  |---|---|---|
+  | break-end-two (two breaks at a paragraph's end; two break paragraphs in a row still leave an empty page) | 5 | 7 |
+  | break-end-two-start (two at the document's start) | 2 | 3 |
+  | break-end-two-middle (two between two words) | 2 | 3 |
+  | break-end-mixed (a page and a column break beside each other) | 4 | 7 |
+  | break-end-leading (paragraphs that begin with a break) | 4 | 6 |
+  | break-end-section-start (two at the start of a new-page section) | 3 | 4 |
+
+  A command that puts in a page break must therefore write each in a paragraph of its own (`wrtsh1.cxx` SwWrtShell::InsertPageBreak splits the paragraph), else a
+  second press shows nothing.
+- break-end-cell-v1.rtf: L07 is on page 2 here, in Word, and in LibreOffice's .doc and .docx; its .rtf reader loses that break. The first paragraph after a table still
+  counts as the table's until its end (`rtfdispatchsymbol.cxx`: RTFKeyword::PAGE ignores a break while the table buffer is on, which only RTFKeyword::PAR lets go); one
+  paragraph further down it breaks. Ours keeps the break.
 - The first letter after a line cut inside a word has two boxes in Chromium, the hyphen at the line's end first: its own is the last (`characterRect`).
   ob_is.doc lost that letter, and with the wide gap a line's place was read from the hyphen. A box that reaches into the next column is the first one's.
 - `layoutGolden.mjs --letters` counts each document's letters on no page and on two (first 60 pages); `test-data/paged-golden/letters.txt` holds what is
   known, and more than that fails. Still open, as on the commit before: forcepoint-3.rtf (858), forcepoint75-1.rtf (38), forcepoint-swfootnoteframe-1.rtf (11).
-- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs`;
-  `break-words.yml` runs the first, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
+
+| | LibreOffice | Ours | Difference |
+|---|---|---|---|
+| What breaks | an attribute of the paragraph, before or after it (`flowfrm.cxx` `SwFlowFrame::IsPageBreak`) | the mark in the text, `break-before: column` | the same pages; the paragraph stays one here, as in the file |
+| Import | the break is kept for the next text (`DomainMapper.cxx` case 0x0c -> `DomainMapper_Impl::deferBreak`), one flag for page and one for column; the page's wins | .docx: the same (`joinWaitingBreaks`); .doc, .rtf: each mark breaks | none (LibreOffice's .doc and .rtf import counts each too) |
+| In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
+| In a note, a header, a footer | nothing (`DomainMapper.cxx` lcl_text: `IsInFootOrEndnote`; lcl_utext: `GetFootnoteContext`, `IsInHeaderFooter`) | nothing (`PAGED_FLOW_CSS`: .paged-note, .paged-story); it drew the flow view's dashed rule before | none |
+| Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
+| Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
+
+- Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
+  pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
+  `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
   layout 6.6-6.8 s on both sides, the measuring part 2-5 % longer (some 0.2 ms a pass), the page's memory the same (run 51297720928).
 
 ## Undo and redo tell which blocks they changed (2026-12-23)
