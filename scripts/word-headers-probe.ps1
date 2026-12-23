@@ -26,7 +26,9 @@ function Dump([string]$file) {
 }
 function At($doc, [int]$i) { $doc.Range($doc.Paragraphs.Item($i).Range.Start, $doc.Paragraphs.Item($i).Range.Start) }
 
-# A busy Word rejects calls: they are tried again for a minute (IOleMessageFilter), and each case has a Word of its own, made again up to three times.
+# A busy Word rejects calls: they are tried again for 15 seconds (IOleMessageFilter). Word stays hidden: a visible one stopped answering
+# seconds after its start (runs 51444875786, 51444285892, 51420725298). One Word for the cases, a new one after a failed try; two tries a case; three cases not made
+# one after another, or 8 minutes, end the probe, so that what was made is in the log.
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -39,7 +41,7 @@ public class WaitForWord : IOleMessageFilter {
   [DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter filter, out IOleMessageFilter old);
   public static int Register() { IOleMessageFilter old; return CoRegisterMessageFilter(new WaitForWord(), out old); }
   public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
-  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 60000 ? 250 : -1; }
+  public int RetryRejectedCall(IntPtr callee, int ticks, int rejectType) { return ticks < 15000 ? 250 : -1; }
   public int MessagePending(IntPtr callee, int ticks, int pendingType) { return 2; }
 }
 '@
@@ -48,7 +50,7 @@ $script:failed = @()
 $script:sel = $null; $script:word = $null; $script:wordId = 0
 function StartWord {
   $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
-  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $true; $script:word.DisplayAlerts = 0; Start-Sleep 2
+  $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $false; $script:word.DisplayAlerts = 0; Start-Sleep 2
   $script:wordId = Get-Process WINWORD | Where-Object Id -notin $before | Select-Object -First 1 -ExpandProperty Id
 }
 function StopWord {
@@ -57,29 +59,26 @@ function StopWord {
   if ($script:wordId) { Stop-Process -Id $script:wordId -Force -ErrorAction SilentlyContinue }   # only the one this script started
   $script:word = $null; $script:wordId = 0
 }
-$script:made = 0; $script:asked = 0
+$script:made = 0; $script:asked = 0; $script:inARow = 0; $clock = [Diagnostics.Stopwatch]::StartNew()
 try {
   function Case([string]$name, [scriptblock]$make, [scriptblock]$after) {
     if ($Only -and $name -notlike $Only) { return }
     "================ CASE $name"
     $script:asked++; $path = Join-Path $folder "$name.docx"; $done = $false
-    foreach ($try in 1..3) {
-      $doc = $null
+    if ($script:inARow -ge 3 -or $clock.Elapsed.TotalMinutes -gt 8) { "CASE $name FAILED: not tried"; $script:failed += $name; return }
+    foreach ($try in 1, 2) {
       try {
-        StartWord
-        if ($script:asked -eq 1) { "Word $($word.Version) build $($word.Build)" }
-        $doc = $word.Documents.Add(); $doc.Content.Text = "one`rtwo`rthree`rfour"; & $make $doc
-        $doc.SaveAs2($path, 16); $doc.Close(0); $doc = $null
+        if (-not $script:word) { StartWord; "Word $($word.Version) build $($word.Build)" }
+        $doc = $word.Documents.Add(); if (-not $doc) { throw 'Word gave no document' }
+        $doc.Content.Text = "one`rtwo`rthree`rfour"; & $make $doc
+        $doc.SaveAs2($path, 16); $doc.Close(0)
         if ($after) { & $after $path }
-        $done = $true
-      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
-      StopWord
-      if ($done) { break }
+        $done = $true; break
+      } catch { "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; StopWord }
     }
-    if ($done) { $script:made++; Dump $path } else { $script:failed += $name }
+    if ($done) { $script:made++; $script:inARow = 0; Dump $path; "CASE $name made" } else { $script:failed += $name; $script:inARow++ }
   }
   # Headers / Footers: 1 primary, 2 first page, 3 even pages. SeekView: 9 the page's header, 10 its footer, 0 the text.
-  Case 'typed-in-the-view' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 9; $word.Selection.TypeText('typed'); $view.SeekView = 0 }
   Case 'first-on' { param($d) $s = $d.Sections.Item(1); $s.Headers.Item(1).Range.Text = 'main'; $s.PageSetup.DifferentFirstPageHeaderFooter = -1 }
   Case 'first-on-off' { param($d) $s = $d.Sections.Item(1); $s.Headers.Item(1).Range.Text = 'main'; $s.PageSetup.DifferentFirstPageHeaderFooter = -1; $s.Headers.Item(2).Range.Text = 'first'
     $s.PageSetup.DifferentFirstPageHeaderFooter = 0 }
@@ -115,10 +114,11 @@ try {
   Case 'bookmark-names' { param($d) foreach ($name in ('a' * 40), ('a' * 41), 'X Copy 1', 'X_Copy_1') { try { $d.Bookmarks.Add($name, $d.Paragraphs.Item(1).Range) | Out-Null; "$($name.Length) ${name}: taken" } catch { "$($name.Length) ${name}: $($_.Exception.Message)" } } }
   # wdFieldPage 33, wdFieldNumPages 26, wdFieldDate 31, wdFieldTime 32
   Case 'fields' { param($d) foreach ($type in 33, 26, 31, 32) { $r = $d.Sections.Item(1).Footers.Item(1).Range; $r.InsertAfter(' '); $r.Collapse(0); $d.Fields.Add($r, $type) | Out-Null } }
-  Case 'date-dialog' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 10; $word.Selection.InsertDateTime('dddd, d MMMM yyyy', $true); $word.Selection.TypeParagraph()
-    $word.Selection.InsertDateTime('HH:mm', $false); $view.SeekView = 0 }
+  Case 'date-dialog' { param($d) $r = $d.Sections.Item(1).Footers.Item(1).Range; $r.InsertDateTime('dddd, d MMMM yyyy', $true)
+    $r = $d.Sections.Item(1).Headers.Item(1).Range; $r.InsertDateTime('HH:mm', $false) }
   Case 'page-number-gallery' { param($d) $word.Templates.LoadBuildingBlocks()
     foreach ($t in $word.Templates) { if ($t.Name -like 'Built-In*') { $t.BuildingBlockEntries.Item('Plain Number 2').Insert($d.Sections.Item(1).Footers.Item(1).Range, $true) | Out-Null; 'put in'; break } } }
+  Case 'typed-in-the-view' { param($d) $view = $word.ActiveWindow.View; $view.Type = 3; $view.SeekView = 9; $word.Selection.TypeText('typed'); $view.SeekView = 0 }
 } finally { StopWord }
 "CASES made $($script:made) of $($script:asked)"
 if ($script:failed.Count -or $script:made -eq 0) { "FAILED: $($script:failed -join ', ')"; exit 1 }
