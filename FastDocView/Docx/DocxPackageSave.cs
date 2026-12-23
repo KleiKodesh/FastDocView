@@ -26,7 +26,7 @@ public static class DocxPackageSave
     /// </summary>
     public static (long Length, long LastWriteTicksUtc) Save(string documentPath, IReadOnlyDictionary<string, Stream> replacedParts,
                                                               long expectedLength, long expectedLastWriteTicksUtc,
-                                                              IReadOnlyDictionary<string, Stream>? addedParts = null)
+                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, IReadOnlyCollection<string>? removedParts = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
         string folder = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("The document has no folder.", nameof(documentPath));
@@ -38,7 +38,7 @@ public static class DocxPackageSave
             {
                 ThrowIfChanged(fullPath, source.Length, expectedLength, expectedLastWriteTicksUtc);
                 using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                DocxPackageWriter.Write(source, target, replacedParts, addedParts);
+                DocxPackageWriter.Write(source, target, replacedParts, addedParts, removedParts);
                 target.Flush(flushToDisk: true);
             }
             // The check again right before the swap: Word may have saved while the package was written.
@@ -59,7 +59,7 @@ public static class DocxPackageSave
     /// itself is only read; its stamp is checked as in <see cref="Save"/>.
     /// </summary>
     public static void SaveCopy(string documentPath, string copyPath, IReadOnlyDictionary<string, Stream> replacedParts,
-                                long expectedLength, long expectedLastWriteTicksUtc, IReadOnlyDictionary<string, Stream>? addedParts = null)
+                                long expectedLength, long expectedLastWriteTicksUtc, IReadOnlyDictionary<string, Stream>? addedParts = null, IReadOnlyCollection<string>? removedParts = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
         string targetPath = Path.GetFullPath(copyPath);
@@ -72,7 +72,7 @@ public static class DocxPackageSave
             {
                 ThrowIfChanged(fullPath, source.Length, expectedLength, expectedLastWriteTicksUtc);
                 using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                DocxPackageWriter.Write(source, target, replacedParts, addedParts);
+                DocxPackageWriter.Write(source, target, replacedParts, addedParts, removedParts);
                 target.Flush(flushToDisk: true);
             }
             ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);

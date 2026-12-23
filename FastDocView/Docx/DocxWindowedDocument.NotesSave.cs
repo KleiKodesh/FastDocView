@@ -24,6 +24,11 @@ public sealed partial class DocxWindowedDocument
     {
         public Dictionary<string, Stream> Replaced { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, Stream> Added { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Removed { get; } = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Elements held that this save does not write (<see cref="ElementsLeftOutOfSaveLocked"/>).</summary>
+        public HashSet<DocxPartKey> LeftOut { get; } = [];
+        /// <summary>Relationship ids of the main part the history gave out: no other relationship takes one.</summary>
+        public HashSet<string> ReservedIds { get; } = new(StringComparer.Ordinal);
         public void Dispose()
         {
             foreach (Stream stream in Replaced.Values) stream.Dispose();
@@ -42,6 +47,7 @@ public sealed partial class DocxWindowedDocument
         var result = new NotesSaveParts();
         try
         {
+            HeldPartsForSaveLocked(result, live);       // first: what follows writes on in the same parts
             foreach (WordDocumentNoteKind kind in new[] { WordDocumentNoteKind.Footnote, WordDocumentNoteKind.Endnote })
             {
                 var now = new HashSet<int>(_index!.NoteReferences.Where(r => r.Kind == kind).Select(r => r.NoteId));
@@ -144,7 +150,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A relationship from the main part to a new part beside it (its relationships part written, or made when it has none).</summary>
-    private void AddMainRelationship(NotesSaveParts parts, string type, string target)
+    /// <param name="id">The relationship's id, given out before; null: the first free one.</param>
+    private void AddMainRelationship(NotesSaveParts parts, string type, string target, string? id = null)
     {
         string relationshipsPart = DocxPackagePartNames.RelationshipsPartName(_parts.PartNames.Document);
         bool hasRelationships = _parts.HasPart(relationshipsPart);
@@ -154,9 +161,10 @@ public sealed partial class DocxWindowedDocument
         XElement relationshipsRoot = relationships.Root!;
         XNamespace r = relationshipsRoot.Name.Namespace;
         var ids = new HashSet<string>(relationshipsRoot.Elements(r + "Relationship").Select(e => (string?)e.Attribute("Id") ?? ""), StringComparer.Ordinal);
-        int number = 1;
-        while (ids.Contains("rId" + number)) number++;
-        relationshipsRoot.Add(new XElement(r + "Relationship", new XAttribute("Id", "rId" + number),
+        if (id is not null && ids.Contains(id))
+            throw new DocxEditRefusedException($"The file changed outside: its relationship {id} is another one now, this version is not saved over it.", DocxEditRefusal.ChangedOutside);
+        for (int number = 1; id is null; number++) if (!ids.Contains("rId" + number) && !parts.ReservedIds.Contains("rId" + number)) id = "rId" + number;
+        relationshipsRoot.Add(new XElement(r + "Relationship", new XAttribute("Id", id),
                                            new XAttribute("Type", type), new XAttribute("Target", target)));
         (hasRelationships ? parts.Replaced : parts.Added)[relationshipsPart] = WritePart(relationships, relationshipsEncoding, relationshipsPreamble);
     }
