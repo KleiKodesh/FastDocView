@@ -772,6 +772,9 @@ export class PagedLayout {
       if (pass === null || pass === INTERRUPTED) return pass
       const follows = (k: number) => {
         const next = k + 1 < pass.pages.length ? pass.pages[k + 1]!.start : pass.next
+        // every page gets on, or there would be pages without end: the next one starts later, and a page that goes on with a note shows a part of it
+        // (the pages after the document's last one hold nothing else)
+        if (next?.carry && pass.pages[k]!.start.carry && pass.pages[k]!.notes.length === 0) throw new Error(`page at ${pass.pages[k]!.start.block}:${pass.pages[k]!.start.offset} shows nothing of its footnote`)
         return next === null || compareStarts(next, pass.pages[k]!.start) > 0
       }
       let stuck = 0
@@ -1256,8 +1259,13 @@ export class PagedLayout {
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
       // (between two lines: a line cut in two stood half on each page)
       const html = blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
-      const isEnough = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
-      const shown = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
+      // (a page that goes on with a note takes a piece of it whatever it holds: no page after it has more room. LibreOffice
+      // does not break before a page's first footnote's first line either when the body is empty, SwTextFrameBreak::IsBreakNow, widorp.cxx; there it is
+      // clipped, here it is cut where the page ends and goes on)
+      const mustShow = carried.length > 0 && notes.length === 0
+      const isEnough = mustShow || room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12)
+      const between = isEnough ? Math.max(0, this.measurer.noteCut(html, geometry.bodyWidth, note.from + room) - note.from) : 0
+      const shown = mustShow && between === 0 ? Math.min(note.height, Math.max(12, room)) : between
       if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
       carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
       room = 0
