@@ -17,13 +17,19 @@ public static class TableKeepDataTest
         Check("table-keep-formats-no-mode-v1.docx", 12, formats);
         Check("table-keep-formats-no-mode-word-v1.doc", 11, formats);
         Check("table-keep-formats-no-mode-word-v1.rtf", 11, formats);
-        Check("table-keep-formats-no-mode-word-v1.odt", 15, formats);
+        // the rows of an .odt keep only where its settings.xml says so (TableRowKeep), which Word does not write and LibreOffice does
+        Check("table-keep-formats-no-mode-word-v1.odt", 15, "Kept 48-, KeptByStyle 48-, Over64Rows 130-, TitleFull 60-");
+        // a keep that comes from the paragraph's style is marked as such: the table does not keep as one then (pagedFlow.ts keepsAsOne)
+        TestReport.Check(KeepsByStyle("KeptByStyle") == 48 && KeepsByStyle("Kept") == 0, $"table-keep-formats-mode-15-v1.docx: data-row-keep=\"style\" on the 48 rows that keep by style ({KeepsByStyle("KeptByStyle")}), on none that keep themselves ({KeepsByStyle("Kept")})");
         // the first cell's first paragraph: empty, after a grid gap (w:gridBefore), hidden in a merged cell; the second line does not count
         Check("table-keep-rules-mode-11-v1.docx", 11, "SecondLine 24-, FirstLine 24K, EmptyKeeps 48K, EmptyPlain 48-, GridBefore 48K, MergedKeeps 48K, MergedPlain " + string.Join(" ", Enumerable.Repeat("1K 1-", 24)));
         Check("table-keep-rules-mode-14-v1.docx", 14, "FirstRows 20K 28-, TwoHeaders 2- 46K, KeptHeader 48K");
         // the last row keeps like any other, and a cell merged into the one above decides its row's keep, in all four formats
-        foreach ((string file, int mode) in new[] { ("table-keep-last-rows-v1.docx", 15), ("table-keep-last-rows-no-mode-v1.docx", 12), ("table-keep-last-rows-word-v1.doc", 11), ("table-keep-last-rows-word-v1.rtf", 11), ("table-keep-last-rows-word-v1.odt", 15) })
-            Check(file, mode, "LastKeeps 37- 1K, LastTwoKeep 36- 2K, AllKeepFit 38K, AllKeepOneMore 39K, LastPlain 37K 1-, OneRow 1K, MergedFirstKeeps 48K, MergedFirstPlain 48-");
+        foreach ((string file, int mode) in new[] { ("table-keep-last-rows-v1.docx", 15), ("table-keep-last-rows-no-mode-v1.docx", 12), ("table-keep-last-rows-word-v1.doc", 11), ("table-keep-last-rows-word-v1.rtf", 11), ("table-keep-last-rows-libreoffice-v1.odt", 15) })
+            Check(file, mode, "LastKeeps 37- 1K, LastTwoKeep 36- 2K, AllKeepFit 38K, AllKeepOneMore 39K, LastPlain 37K 1-, OneRow 1K, "
+                  // (LibreOffice saves the hidden cell of a vertical merge empty)
+                  + (file.EndsWith(".odt") ? $"MergedFirstKeeps {string.Join(" ", Enumerable.Repeat("1K 1-", 24))}, " : "MergedFirstKeeps 48K, ") + "MergedFirstPlain 48-");
+        Check("table-keep-last-rows-word-v1.odt", 15, "LastKeeps 38-, AllKeepFit 38-, OneRow 1-");
         NestedTableFirst();
     }
 
@@ -68,12 +74,13 @@ public static class TableKeepDataTest
         return string.Join(" ", runs.Select(run => $"{run.Count}{run.Keep}"));
     }
 
-    // a table nested first in the cell: its own first paragraph counts, not the keeping one after it (24 outer rows)
+    private static int KeepsByStyle(string name) => Blocks("table-keep-formats-mode-15-v1.docx", out _).Sum(html => Regex.Matches(html, $"<tr[^>]* data-row-keep=\"style\"[^>]*>(?:(?!</tr>).)*>{name} row", RegexOptions.Singleline).Count);
+
+    // a table nested first in the cell: no text frame there, the row does not keep whatever the paragraphs say (LibreOffice tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext)
     private static void NestedTableFirst()
     {
         int KeepingRows(string file, string text) => Blocks(file, out _).Where(html => html.Contains(text)).Sum(html => Regex.Matches(html, "<tr[^>]* data-row-keep").Count);
-        TestReport.Check(KeepingRows("table-keep-nested-v1.docx", "NestedFree") == 0, "a nested table first in the cell that does not keep: no row keeps, though the paragraph after it does");
-        int nested = KeepingRows("table-keep-more-rules-v1.docx", "NestedAlone");
-        TestReport.Check(nested >= 24, $"a nested table first in the cell that keeps: every row keeps ({nested})");
+        foreach ((string file, string name) in new[] { ("table-keep-nested-v1.docx", "NestedFree"), ("table-keep-more-rules-v1.docx", "NestedAlone") })
+            TestReport.Check(KeepingRows(file, name) == 0, $"{file} {name}: a table first in the cell, no row keeps ({KeepingRows(file, name)})");
     }
 }

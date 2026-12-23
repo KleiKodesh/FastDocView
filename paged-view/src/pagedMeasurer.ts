@@ -895,8 +895,8 @@ export class PagedMeasurer {
   }
 
   /**
-   * The row cut at the top of `column` that starts the next page whole instead: one that stays whole and fits on a page, below another
-   * row of its table on the page before. Chromium takes the last of the breaks a chain of keeping rows leaves it, inside such a row too;
+   * The row cut at the top of `column` that starts the next page whole instead: one that stays whole, or whose cut leaves a cell without a
+   * line above it or nothing below it (isCutInVain), and fits on a page, below another row of its table on the page before. Chromium takes the last of the breaks a chain of keeping rows leaves it, inside such a row too;
    * Word breaks the chain above it (cases HeaderWhole, HeadersKeep, KeptRowInChain of word-pages.txt). A merged cell running into the
    * row: left to Chromium (not read from Word).
    */
@@ -910,10 +910,28 @@ export class PagedMeasurer {
       if (rects.length === 0) continue
       const first = columnOf(rects[0]!), last = columnOf(rects[rects.length - 1]!)
       if (last < column) { hasRowAbove = last === column - 1; continue }
-      if (first !== column - 1 || !hasRowAbove || !this.staysWhole(row) || spanningCells(row).length > 0) return null
+      if (first !== column - 1 || !hasRowAbove || spanningCells(row).length > 0 || !(this.staysWhole(row) || this.isCutInVain(row, column, columnOf))) return null
       return rects.reduce((sum, rect) => sum + rect.height, 0) <= geometry.bodyHeight + 0.5 ? row : null
     }
     return null
+  }
+
+  /**
+   * Whether the cut of `row` at the top of `column` leaves a cell with none of its content above it, or no cell with any below it (a row of a
+   * least height higher than its text): LibreOffice's split of the row fails then (tabfrm.cxx lcl_RecalcSplitLine, checks 2 to 4) and its second
+   * try splits no row (SwTabFrame::MakeAll bTryToSplit = false). Not asked where a cell's content does not stand at its top.
+   */
+  private isCutInVain(row: HTMLTableRowElement, column: number, columnOf: (rect: DOMRect) => number): boolean {
+    const view = row.ownerDocument.defaultView!, columns = (one: Element) => [...this.rectsOf(one)].filter(rect => rect.height > 0).map(columnOf)
+    let hasBelow = false, isLeftBare = false
+    for (const cell of row.cells) {
+      if (!cell.firstElementChild) continue
+      if (!['top', 'baseline'].includes(view.getComputedStyle(cell).verticalAlign)) return false
+      const first = columns(cell.firstElementChild), last = columns(cell.lastElementChild!)
+      if (first.length > 0 && first[0]! >= column) isLeftBare = true
+      if (last.length > 0 && last.at(-1)! >= column) hasBelow = true
+    }
+    return isLeftBare || !hasBelow
   }
 
   /**

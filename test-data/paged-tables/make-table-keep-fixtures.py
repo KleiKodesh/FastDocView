@@ -311,3 +311,35 @@ break_starts = (end_break('TextThenBefore') + before_lines('TextThenBefore') + a
                 + end_break('TextTableBefore') + table('TextTableBefore', 46, 1, '<w:pageBreakBefore/>').replace('<w:pageBreakBefore/>', '@', 1).replace('<w:pageBreakBefore/>', '').replace('@', '<w:pageBreakBefore/>') + paragraph('TextTableBefore after'))
 write('break-starts-v1.docx', break_starts, section=short_page)
 write('break-starts-mode-14-split-v1.docx', break_starts, section=short_page, mode=14, compat=SPLIT)
+
+# rows by their own rules, 43 lines a page: a row that may split goes on in the middle of a paragraph (no widow control, no lines kept together);
+# a row of a fixed height does not split; a keeping row with a cell merged down stays on the page where the next row does not fit; a title
+# over a table of more than 64 rows, or over rows that keep by their style, stands alone when the table does not fit under it
+def rule_table(name, rows):
+    """rows of (text of the first cell, its paragraph's properties, row properties, second cell's w:vMerge or None); a text of several lines is one paragraph."""
+    def row(text, properties, row_properties, merge):
+        runs = '<w:br/>'.join(f'<w:t>{one}</w:t>' for one in text.split('|'))
+        second = '' if merge is None else f'<w:vMerge{" w:val=" + chr(34) + "restart" + chr(34) if merge == "restart" else ""}/>'
+        return (f'<w:tr>{f"<w:trPr>{row_properties}</w:trPr>" if row_properties else ""}<w:tc><w:p><w:pPr>{properties}</w:pPr><w:r>{runs}</w:r></w:p></w:tc>'
+                f'<w:tc><w:tcPr>{second}</w:tcPr><w:p/></w:tc></w:tr>')
+    return f'<w:tbl><w:tblPr>{PLAIN_CELLS}</w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>{"".join(row(*one) for one in rows)}</w:tbl>'
+def rule_case(name, rows, texts=0, title=False):
+    rows = [(one[0].replace('*', f'{name} row {i}'), *one[1:]) for i, one in enumerate(rows)]
+    return (paragraph(f'{name} text 0', '<w:pageBreakBefore/>') + ''.join(paragraph(f'{name} text {i}') for i in range(1, texts + 1))
+            + (paragraph(f'{name} title 0', KEEP) if title else '') + rule_table(name, rows) + paragraph(f'{name} after'))
+line, keeping_line = ('*', '', '', None), ('*', KEEP, '', None)
+row_rules = (rule_case('Widow', [line] * 41 + [('*|b|c', '', '', None)] + [line] * 42)
+             + rule_case('KeptLines', [line] * 40 + [('*|b|c|d', '<w:keepLines/>', '', None)] + [line] * 42)
+             + rule_case('FixedHeight', [line] * 30 + [('*', '', '<w:trHeight w:val="4600" w:hRule="exact"/>', None)] + [line] * 5)
+             + rule_case('LeastHeight', [line] * 30 + [('*', '', '<w:trHeight w:val="4600" w:hRule="atLeast"/>', None)] + [line] * 5)
+             + rule_case('MergedDown', [line] * 38 + [('*', KEEP, '', 'restart'), ('*|b|c|d|e|f', '', '<w:cantSplit/>', 'goes on')] + [line] * 5)
+             + rule_case('NotMerged', [line] * 38 + [('*', KEEP, '', None), ('*|b|c|d|e|f', '', '<w:cantSplit/>', None)] + [line] * 5)
+             + rule_case('TitleOver64', [keeping_line] * 70, 10, True) + rule_case('TitleUpTo64', [keeping_line] * 64, 10, True)
+             + rule_case('TitleByStyle', [('*', '<w:pStyle w:val="Kept"/><w:spacing w:after="0"/>', '', None)] * 60, 10, True)
+             + rule_case('TitleByStyleOnly', [('*', '<w:pStyle w:val="Kept"/>', '', None)] * 60, 10, True))
+kept_style = '<w:style w:type="paragraph" w:styleId="Kept"><w:name w:val="Kept"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/></w:pPr></w:style>'
+write('table-row-rules-v1.docx', row_rules, section=short_page, styles=kept_style)
+write('table-row-rules-no-mode-v1.docx', row_rules, section=short_page, styles=kept_style, mode=None)
+# header rows only, and more of them than LibreOffice's import takes as header rows (10: DomainMapperTableHandler.cxx)
+write('table-header-rows-v1.docx', rule_case('AllHeaders', [('*', '', '<w:tblHeader/>', None)] * 60) + rule_case('TenHeaders', [('*', '', '<w:tblHeader/>', None)] * 10 + [line] * 60)
+      + rule_case('ElevenHeaders', [('*', '', '<w:tblHeader/>', None)] * 11 + [line] * 60), section=short_page)

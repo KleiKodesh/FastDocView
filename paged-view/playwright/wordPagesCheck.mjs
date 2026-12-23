@@ -91,7 +91,10 @@ try {
         for (const paragraph of root.querySelectorAll('p')) {
           const offset = textBefore(paragraph)
           const isBefore = start => start.block < index || (start.block === index && offsetOf(start) <= offset)
-          places[paragraph.textContent.trim()] ??= starts.filter(isBefore).length
+          const page = starts.filter(isBefore).length
+          places[paragraph.textContent.trim()] ??= page
+          // a paragraph of several lines (w:br): its first line
+          if (paragraph.querySelector('br')) { const line = document.createRange(); line.setStart(paragraph, 0); line.setEndBefore(paragraph.querySelector('br')); places[line.toString().trim()] ??= page }
         }
       }
       places['(document)'] = window.__pagedViewTest.pageInfo().total

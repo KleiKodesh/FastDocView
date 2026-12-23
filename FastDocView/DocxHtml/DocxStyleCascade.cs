@@ -344,12 +344,16 @@ public sealed class DocxStyleCascade
     /// <summary>
     /// Whether a paragraph that keeps with the next one (<see cref="ResolvePagination"/>) does so by its style or the document defaults, not by itself:
     /// LibreOffice's GetKeep(bInParents=false). What a table style says is set on the paragraph itself by the import
-    /// (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle), unless the paragraph's own style says something.
+    /// (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle), unless the paragraph's own style says something. A paragraph
+    /// with nothing of its own but the style has the style's own set for its own (SwContentNode::GetSwAttrSet), so what that style itself
+    /// says, not one it is based on, counts as the paragraph's; seen in soffice 24.2 (TitleByStyle, TitleByStyleOnly of table-row-rules-v1.docx).
     /// </summary>
     public bool IsKeepOfStyle(string? styleId, XElement? directParagraphProperties, string? tableStyleId, DocxTableConditions tableConditions)
     {
         if (directParagraphProperties?.Element(W + "keepNext") is not null) return false;
-        if (StyleChain(ParagraphStyleOrDefault(styleId)).Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null)) return true;
+        List<XElement> chain = [.. StyleChain(ParagraphStyleOrDefault(styleId))];
+        if (chain.Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null))
+            return directParagraphProperties?.Elements().Any(property => property.Name != W + "pStyle") == true || chain[^1].Element(W + "pPr")?.Element(W + "keepNext") is null;
         return tableStyleId is null || !TableStyleTextLayers(tableStyleId, tableConditions).Any(layer => layer.Item1?.Element(W + "keepNext") is not null);
     }
 

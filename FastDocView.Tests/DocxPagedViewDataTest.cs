@@ -117,9 +117,9 @@ public static class DocxPagedViewDataTest
     // (test-data/paged-tables, Word's pages in word-pages.txt)
     private static void MarkLineAfterPageBreak()
     {
-        foreach ((string name, bool expected) in new[] { ("break-mark-v2.docx", false), ("break-mark-split-v2.docx", false), ("break-runs-mode-12-split-v1.docx", true),
+        foreach ((string name, bool expected) in new[] { ("break-mark-v2.docx", false), ("break-mark-split-v2.docx", true), ("break-runs-mode-12-split-v1.docx", true),
                                                          ("break-runs-mode-14-split-v1.docx", true), ("break-runs-mode-11-split-v1.docx", true), ("break-runs-no-mode-split-v1.docx", true),
-                                                         ("break-runs-mode-14-split-off-v1.docx", false), ("break-runs-split-v1.docx", false), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
+                                                         ("break-runs-mode-14-split-off-v1.docx", false), ("break-runs-split-v1.docx", true), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
                                                          ("break-mark-v2.word.rtf", true), ("break-mark-no-split-v2.patched.rtf", false), ("break-mark-v2.word.odt", false) })
         {
             string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", name));
@@ -200,14 +200,14 @@ public static class DocxPagedViewDataTest
                          && first.FooterDistanceTwips == 700 && first.HasTitlePage && first.PageNumberStart == 5 && first.ColumnCount == 1 && !first.IsRightToLeft,
                          $"docx section 1: Letter, header 720 / footer 700, w:titlePg, w:pgNumType start 5 ({first})");
         TestReport.Check(columns.FirstBlockIndex == 1 && columns.Start == WordDocumentSectionStart.Continuous && columns.ColumnCount == 2 && columns.ColumnSpacingTwips == 360
-                         && columns.HasColumnSeparator && !columns.IsColumnBalanceOff && !columns.HasTitlePage && columns.PageNumberStart == -1,
-                         $"docx section 2: continuous, 2 columns 360 apart with a separator, balanced ({columns})");
+                         && columns.HasColumnSeparator && columns.IsColumnBalanceOff && !columns.HasTitlePage && columns.PageNumberStart == -1,
+                         $"docx section 2: continuous, 2 columns 360 apart with a separator, not balanced: the next section starts a page (PropertyMap.cxx:1936-1938) ({columns})");
         TestReport.Check(landscape.FirstBlockIndex == 2 && landscape.Start == WordDocumentSectionStart.EvenPage && landscape.PageWidthTwips == 15840 && landscape.PageHeightTwips == 12240
                          && landscape.IsRightToLeft && landscape.ColumnCount == 1 && landscape.TextWidthTwips == 15840 - 2880,
                          $"docx section 3: even page, landscape as stored (15840 x 12240), w:bidi ({landscape})");
         TestReport.Check(back.FirstBlockIndex == 3 && back.Start == WordDocumentSectionStart.NextPage && back.PageWidthTwips == 12240,
                          $"docx section 4: continuous after a landscape section turns to next page (LibreOffice PropertyMap.cxx:1679-1696) ({back.Start})");
-        TestReport.Check(unequal.FirstBlockIndex == 4 && unequal.Start == WordDocumentSectionStart.OddPage && unequal.ColumnCount == 2 && unequal.ColumnSpacingTwips == 500 && !unequal.HasColumnSeparator,
+        TestReport.Check(unequal.FirstBlockIndex == 4 && unequal.Start == WordDocumentSectionStart.OddPage && unequal.ColumnCount == 2 && unequal.ColumnSpacingTwips == 500 && !unequal.HasColumnSeparator && !unequal.IsColumnBalanceOff,
                          $"docx section 5: odd page, unequal columns: one per w:col, their spacing ({unequal})");
         TestReport.Check(last.FirstBlockIndex == 5 && last.Start == WordDocumentSectionStart.NextColumn && last.ColumnCount == 2 && last.IsColumnBalanceOff,
                          $"docx last section (body w:sectPr): next column after a 2-column section, columns not balanced at the end (PropertyMap.cxx:903) ({last})");
