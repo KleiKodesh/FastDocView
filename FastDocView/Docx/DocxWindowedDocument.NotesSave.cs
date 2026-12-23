@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
@@ -196,7 +197,16 @@ public sealed partial class DocxWindowedDocument
         XDocument document;
         Encoding encoding = new UTF8Encoding(false);
         bool preamble = false;
-        if (exists) (document, encoding, preamble) = ParsePart(ReadPackagePart(partName!));
+        if (exists)
+        {
+            byte[] part = ReadPackagePart(partName!);
+            try { (document, encoding, preamble) = ParsePart(part); }
+            catch (System.Xml.XmlException)
+            {
+                parts.Replaced[partName!] = new MemoryStream(DamagedNumberingWithAddedLists(part, live), writable: false);
+                return;
+            }
+        }
         else document = new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), new XElement(w + "numbering", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName)));
         XElement root = document.Root!;
         if (root.Name.Namespace != w)
@@ -298,6 +308,39 @@ public sealed partial class DocxWindowedDocument
         const int Stretch = 256 * 1024, Overlap = 256;       // a w:numId element is shorter than the overlap
         for (long at = 0; at < live.Length && used.Count < added.Count; at += Stretch) Read(live.Read(at, Math.Min(Stretch + Overlap, live.Length - at)));
         return used;
+    }
+
+    /// <summary>
+    /// A numbering.xml that is not well-formed with the added lists put between its bytes, the damage kept as it is. The edit that made a
+    /// list was refused when the part cannot be cut (<see cref="DocxNumberingDefinitions.Add"/>), so only a file changed outside since fails here.
+    /// </summary>
+    private byte[] DamagedNumberingWithAddedLists(byte[] part, DocxLiveBody live)
+    {
+        DocxNumberingPartSlices slices = DocxNumberingPartSlices.TryCut(part)
+            ?? throw new DocxEditRefusedException("The file's numbering changed outside and is damaged: the new lists cannot be saved into it.", DocxEditRefusal.Lists);
+        XNamespace w = DocxStyleCascade.W;
+        int IdOf(XElement? element, string name) => DocxStyleCascade.TwipsAttribute(element, name) ?? -1;
+        const string Taken = "The file's numbering changed outside: the added lists' ids are taken, this version is not saved over it.";
+        int AbstractOf(XElement num) => IdOf(num.Element(w + "abstractNumId"), "val");
+        XElement? HeldNum(XElement num) => slices.NumsById.TryGetValue(IdOf(num, "numId"), out List<DocxNumberingPartSlices.Slice>? held) ? slices.Parse(held[held.Count - 1]) : null;
+        // those a paragraph names, as in a sound part; one an earlier save of this version wrote stays there, named or not
+        HashSet<string> used = AddedNumsInUseLocked(live);
+        List<XElement> inUse = _addedLists.Select(list => list.Num).Where(num => used.Contains(IdOf(num, "numId").ToString(CultureInfo.InvariantCulture))).ToList();
+        List<XElement> abstractNums = [], nums = [];
+        foreach (XElement num in inUse)
+        {
+            if (HeldNum(num) is not { } held) nums.Add(num);
+            // an id of another list (another program added one since) is never reused
+            else if (AbstractOf(held) != AbstractOf(num)) throw new DocxEditRefusedException(Taken);
+        }
+        foreach (XElement? abstractNum in _addedLists.Select(list => list.AbstractNum))
+        {
+            int id = IdOf(abstractNum, "abstractNumId");
+            if (abstractNum is null || !inUse.Any(num => AbstractOf(num) == id)) continue;
+            if (!slices.AbstractNumsById.ContainsKey(id)) abstractNums.Add(abstractNum);
+            else if (!_addedLists.Any(list => AbstractOf(list.Num) == id && HeldNum(list.Num) is not null)) throw new DocxEditRefusedException(Taken);
+        }
+        return slices.With(abstractNums, nums);
     }
 
     /// <summary>The CT_Settings elements after w:endnotePr (ECMA-376 Part 1 §17.15.1.78 settings order, from memory).</summary>

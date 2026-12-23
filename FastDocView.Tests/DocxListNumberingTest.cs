@@ -421,6 +421,24 @@ internal static class DocxListNumberingTest
         recovered.SaveEdits();
         RunJournalAcrossSave(isBig: false);
         RunJournalAcrossSave(isBig: true);
+        RunDamagedNumbering();
+    }
+
+    /// <summary>A numbering.xml that is not well-formed: a restarted list goes between its bytes, one undone does not.</summary>
+    private static void RunDamagedNumbering()
+    {
+        const string Damage = "<w:num w:numId=\"9\"><w:abstractNumId w:val=\"4\"/><w:broken></w:num>";
+        string path = DocxFormatEditTest.WritePackage("list-numbers-damaged-v1.docx", Styles, Body("4 4 4"), Numbering() + Damage);
+        using (DocxWindowedDocument document = Open(path))
+        {
+            Set(document, 0, 0, "restart=8");
+            document.Undo();
+            Set(document, 1, 1, "restart=3");
+            document.SaveEdits();
+        }
+        using DocxWindowedDocument reopened = Open(path);
+        string numbering = NumberingOf(path);
+        TestReport.Check(Lists(reopened, 3) == "1.4 3.43 4.43" && numbering.Contains("<w:broken>") && !numbering.Contains("w:val=\"8\"/></w:lvlOverride>"), $"a damaged numbering.xml takes a restarted list: {Lists(reopened, 3)}, lists {Nums(path)}");
     }
 
     /// <summary>

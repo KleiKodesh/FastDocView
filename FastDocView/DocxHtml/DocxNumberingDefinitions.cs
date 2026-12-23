@@ -58,8 +58,10 @@ public sealed class DocxNumberingDefinitions
 
     /// <summary>
     /// From the part's bytes: only the lists a window uses are parsed (<see cref="DocxNumberingPartSlices"/>), so a big
-    /// document's first window does not pay for a megabyte of numbering it never shows. A part the slicer cannot follow
-    /// falls back to the whole-part parse (keeping what precedes the first error); a malformed element costs only itself (<see cref="ParseSlice"/>).
+    /// document's first window does not pay for a megabyte of numbering it never shows. A malformed
+    /// definition keeps what precedes its own error and the others are read as they are: a definition, once handed out, never goes away
+    /// (a scan keeps a list's number and asks for its label later) and does not depend on which list was asked for first. A part the
+    /// slicer cannot follow is parsed whole; when that fails too, only what precedes the first error is there.
     /// </summary>
     public DocxNumberingDefinitions(byte[]? numberingPart, Func<string, int>? numIdOfStyle = null)
     {
@@ -95,7 +97,7 @@ public sealed class DocxNumberingDefinitions
                 if (!_startOverridesByNumId.TryGetValue(id, out var overrides)) _startOverridesByNumId[id] = overrides = new Dictionary<int, int>();
                 overrides[level] = start;
             }
-            if (levelOverride.Element(W + "lvl") is { } lvl) _overrideLevels[(id, level)] = ReadLevel(lvl, level);
+            if (levelOverride.Element(W + "lvl") is { } lvl) _overrideLevels[(id, level)] = ReadLevel(lvl);
         }
     }
 
@@ -107,7 +109,7 @@ public sealed class DocxNumberingDefinitions
         foreach (XElement level in abstractNum.Elements(W + "lvl"))
         {
             int levelIndex = DocxStyleCascade.TwipsAttribute(level, "ilvl") ?? 0;
-            _levels[(id, levelIndex)] = ReadLevel(level, levelIndex);
+            _levels[(id, levelIndex)] = ReadLevel(level);
         }
     }
 
@@ -115,32 +117,16 @@ public sealed class DocxNumberingDefinitions
     private void EnsureNum(int numId)
     {
         if (_slices is null || !_loadedNums.Add(numId) || !_slices.NumsById.TryGetValue(numId, out List<DocxNumberingPartSlices.Slice>? slices)) return;
-        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadNum(ParseSlice(_slices, slice));
+        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadNum(_slices.Parse(slice));
     }
 
     private void EnsureAbstractNum(int abstractId)
     {
         if (_slices is null || !_loadedAbstractNums.Add(abstractId) || !_slices.AbstractNumsById.TryGetValue(abstractId, out List<DocxNumberingPartSlices.Slice>? slices)) return;
-        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadAbstractNum(ParseSlice(_slices, slice));
+        foreach (DocxNumberingPartSlices.Slice slice in slices) ReadAbstractNum(_slices.Parse(slice));
     }
 
-    /// <summary>
-    /// One top-level element parsed in the root's namespace context. A malformed one keeps what precedes its first error, as a
-    /// malformed body block and style do, and the others are read as they are: a definition, once handed out, never goes away
-    /// (a scan keeps a list's number and asks for its label later) and does not depend on which list was asked for first.
-    /// </summary>
-    private static XElement ParseSlice(DocxNumberingPartSlices slices, DocxNumberingPartSlices.Slice slice)
-    {
-        byte[] closeTag = "</w:numbering>"u8.ToArray();
-        using var wrapped = new MemoryStream(slices.RootOpenTag.Length + slice.Length + closeTag.Length);
-        wrapped.Write(slices.RootOpenTag, 0, slices.RootOpenTag.Length);
-        wrapped.Write(slices.Bytes, slice.Start, slice.Length);
-        wrapped.Write(closeTag, 0, closeTag.Length);
-        wrapped.Position = 0;
-        return WordDocumentXml.ReadFirstChildElement(wrapped, LoadOptions.None, tolerateUndeclaredPrefixes: false, "numbering.xml", keepContentBeforeFirstError: true);
-    }
-
-    private static LevelDefinition ReadLevel(XElement level, int levelIndex)
+    private static LevelDefinition ReadLevel(XElement level)
     {
         // A custom number format is written as mc:AlternateContent (Choice Requires="w14": numFmt val="custom" w:format="...",
         // Fallback: a plain numFmt). Word's own custom formats (Greek, Turkish, Bulgarian, 001...: WordListNumberScripts) are
@@ -154,7 +140,9 @@ public sealed class DocxNumberingDefinitions
         string format = customFormat is not null && Array.IndexOf(Html.WordListNumberScripts.CustomFormatsByCode, customFormat) >= 0
             ? customFormat
             : (string?)numFmt?.Attribute(W + "val") ?? "decimal";
-        string text = (string?)level.Element(W + "lvlText")?.Attribute(W + "val") ?? "%" + (levelIndex + 1) + ".";
+        // no w:lvlText, one without w:val, an empty one: no label, for a bullet as for a number (Word 16 ListString and its text export,
+        // scripts/word-list-label-limits-probe.ps1; LibreOffice NumberingManager.cxx:213-226 for a bullet: no character)
+        string text = (string?)level.Element(W + "lvlText")?.Attribute(W + "val") ?? "";
         int start = DocxStyleCascade.TwipsAttribute(level.Element(W + "start"), "val") ?? 1;
         int? restart = DocxStyleCascade.TwipsAttribute(level.Element(W + "lvlRestart"), "val");
         bool isLegal = level.Element(W + "isLgl") is { } legal && DocxStyleCascade.IsOn(legal.Attribute(W + "val"));
@@ -261,12 +249,30 @@ public sealed class DocxNumberingDefinitions
     }
 
     /// <summary>
+    /// Whether the save can write new lists into the part: there is none yet, its definitions can be cut out (a damaged one gets them
+    /// between its bytes, <see cref="DocxNumberingPartSlices.With"/>), or it parses whole.
+    /// </summary>
+    private bool TakesLists => _takesLists ??= _slices is not null || (_partBytes is null ? _partRoot : WholeRoot(_partBytes)) is var root
+                                               && (root is null ? _partBytes is null : root.Name.Namespace == W);
+    private bool? _takesLists;
+
+    private static XElement? WholeRoot(byte[] part)
+    {
+        try { return XDocument.Load(new MemoryStream(part, writable: false)).Root; }
+        catch (System.Xml.XmlException) { return null; }
+    }
+
+    /// <summary>
     /// A list the document gets while it is edited (a pasted list): its w:abstractNum and w:num, known at once to every label
     /// resolved after this (the save writes them into numbering.xml). Their ids must be free (<see cref="MaxIds"/>).
     /// </summary>
     /// <param name="abstractNum">Null: the num is one more of an abstractNum the document has (a list numbered anew).</param>
+    /// <exception cref="Docx.DocxEditRefusedException">The save could not write the list into this part (<see cref="TakesLists"/>).</exception>
     public void Add(XElement? abstractNum, XElement num)
     {
+        if (!TakesLists)
+            throw new Docx.DocxEditRefusedException("The document's list definitions (numbering.xml) are damaged or not in the transitional WordprocessingML namespace: no new list can be added to them.",
+                                                    Docx.DocxEditRefusal.Lists);
         if (DocxStyleCascade.TwipsAttribute(abstractNum, "abstractNumId") is { } abstractId) _loadedAbstractNums.Add(abstractId);
         if (DocxStyleCascade.TwipsAttribute(num, "numId") is { } numId) (_, _added[numId]) = (_loadedNums.Add(numId), num);
         if (abstractNum is not null) ReadAbstractNum(abstractNum);
@@ -281,7 +287,7 @@ public sealed class DocxNumberingDefinitions
     {
         if (_added.TryGetValue(numId, out XElement? added)) return added;
         if (_slices is not null)
-            return _slices.NumsById.TryGetValue(numId, out List<DocxNumberingPartSlices.Slice>? slices) ? ParseSlice(_slices, slices[slices.Count - 1]) : null;
+            return _slices.NumsById.TryGetValue(numId, out List<DocxNumberingPartSlices.Slice>? slices) ? _slices.Parse(slices[slices.Count - 1]) : null;
         XElement? root = _partRoot ?? (_partBytes is null ? null
             : WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(_partBytes, writable: false))?.Root);
         return root?.Elements(W + "num").LastOrDefault(num => DocxStyleCascade.TwipsAttribute(num, "numId") == numId);
@@ -340,7 +346,7 @@ public sealed class DocxNumberingDefinitions
     {
         LevelDefinition?[] levels = LevelsOf(numId, abstractId);
         if (levels[level] is not { } definition) return "•";
-        if (definition.Format == "bullet") return BulletCharacter(definition.Text);
+        if (definition.Format == "bullet") return definition.Text;          // a symbol-font code: WordSymbolFontBullet, where the label's font is known
         if (definition.Format == "none") return "";
         // one builder per thread, reused: a label per list paragraph made a builder per paragraph
         StringBuilder label = (_labelBuilder ??= new StringBuilder(32)).Clear();
@@ -353,7 +359,7 @@ public sealed class DocxNumberingDefinitions
     {
         LevelDefinition?[] levels = LevelsOf(numId, abstractId);
         if (levels[level] is not { } definition) { label.Append('•'); return; }
-        if (definition.Format == "bullet") { label.Append(BulletCharacter(definition.Text)); return; }
+        if (definition.Format == "bullet") { label.Append(definition.Text); return; }
         if (definition.Format == "none") return;
         AppendLabel(label, levels, definition, level, counters);
     }
@@ -375,10 +381,6 @@ public sealed class DocxNumberingDefinitions
         }
     }
 
-    /// <summary>A bullet's level text as written; a symbol-font code is resolved against the level's font by
-    /// <see cref="Html.WordSymbolFontBullet"/> where the label's run properties are known.</summary>
-    private static string BulletCharacter(string text) => text.Length == 0 ? "•" : text;
-
     /// <summary>The font a level's w:rPr/w:rFonts names for its label (ascii, else hAnsi, else cs).</summary>
     public static string? FontOf(XElement? runProperties)
     {
@@ -391,10 +393,28 @@ public sealed class DocxNumberingDefinitions
     /// (test-data/word-lists, ListNumberFormatsFidelityTest); formats not listed here (CJK / Korean / Thai / Vietnamese
     /// counting words, kana orders) show decimal, as LibreOffice does for numbering types it lacks.
     /// </summary>
-    public static string FormatNumber(int value, string format) => format switch
+    public static string FormatNumber(int value, string format) => FormatCycled(CycleOf(format) is var cycle and > 0 && value > cycle ? (value - 1) % cycle + 1 : value, format);
+
+    /// <summary>
+    /// After how many numbers Word starts the format again (0: never): a letter stands at most 30 times, the Hebrew and Arabic formats
+    /// have 392 numbers, roman ones 32,767. Word 16's ListString at 27 starts from 520 to 2,147,483,647
+    /// (scripts/word-list-label-limits-probe.ps1, test-data/word-lists/list-label-limits-v1.expected.txt).
+    /// </summary>
+    private static int CycleOf(string format) => format switch
+    {
+        "lowerLetter" or "upperLetter" => 30 * 26,
+        "russianLower" or "russianUpper" => 30 * RussianLetters.Length,
+        "thaiLetters" => 30 * ThaiLetters.Length,
+        "chicago" => 30 * 4,
+        "hebrew1" or "hebrew2" or "arabicAlpha" or "arabicAbjad" => 392,
+        "lowerRoman" or "upperRoman" => 32767,
+        _ => 0,
+    };
+
+    private static string FormatCycled(int value, string format) => format switch
     {
         // Where Word and LibreOffice draw the same labels, the shared LibreOffice formatter draws them (ListNumberingTypes):
-        // Word's letters repeat (CHARS_*_LETTER_N), its roman numerals are toRoman's up to 3999 (then decimal), its ordinals,
+        // Word's letters repeat (CHARS_*_LETTER_N), its roman numerals are toRoman's (4000 = MMMM), its ordinals,
         // zero-padded, Devanagari and Korean digit formats are TEXT_NUMBER, ARABIC_ZERO*, NUMBER_INDIC_DEVANAGARI and
         // NUMBER_DIGITAL_KO / NUMBER_DIGITAL2_KO (checked against Word in test-data/word-lists, against LibreOffice in odt-lists)
         "lowerLetter" => Html.ListNumberingTypes.Format(value, Html.ListNumberingType.CharsLowerLetterN),
@@ -402,7 +422,7 @@ public sealed class DocxNumberingDefinitions
         "lowerRoman" => Roman(value).ToLowerInvariant(),
         "upperRoman" => Roman(value),
         // Word's footnote symbols (the Footnote and Endnote dialog's "*, †, ‡, §"): LibreOffice SYMBOL_CHICAGO, the four repeated
-        // (i18npool defaultnumberingprovider.cxx table_Chicago, lcl_formatChars1: **, †† after §); not compared with Word's own
+        // (i18npool defaultnumberingprovider.cxx table_Chicago, lcl_formatChars1: **, †† after §), as Word's
         "chicago" => Html.ListNumberingTypes.Format(value, Html.ListNumberingType.SymbolChicago),
         "hebrew1" => HebrewNumeral(value),
         "hebrew2" => HebrewLetters(value),
@@ -485,8 +505,7 @@ public sealed class DocxNumberingDefinitions
 
     private static string Roman(int value)
     {
-        // Word: decimal outside 1..3999; inside, LibreOffice's toRoman draws the same numerals
-        if (value <= 0 || value >= 4000) return value.ToString();
+        if (value <= 0) return value.ToString();
         return Html.ListNumberingTypes.Roman(value);
     }
 
