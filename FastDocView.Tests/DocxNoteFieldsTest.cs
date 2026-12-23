@@ -247,6 +247,10 @@ public static class DocxNoteFieldsTest
             Check(made.Texts == "ab" && !made.Xml.Contains("instr") && Count(made.Xml, "w:name=\"Inside\"") == 1 && Count(made.Xml, "<w:bookmarkEnd ") == 1, $"{named} holding a bookmark's start: deleted, the bookmark stays whole", made);
             var kept = Edited($"{named} holding a bookmark's start, typed beside", Paragraph(Run("aa") + field + Run("bb") + "<w:bookmarkEnd w:id=\"7\"/>"), Replace(0, 1, 0, 1, "X"));
             Check(kept.Xml.Contains(field), $"{named} holding a bookmark's start: typed beside, as it was", kept);
+            string holding = field.Replace("<w:t xml:space=\"preserve\">7</w:t></w:r>", "<w:t xml:space=\"preserve\">7</w:t></w:r><w:bookmarkEnd w:id=\"7\"/>");
+            if (named is not ("PAGE" or "a simple PAGE")) continue;
+            var gone = Edited($"{named} holding a whole bookmark, deleted", Paragraph(Run("aa") + holding + Run("bb") + "<w:bookmarkStart w:id=\"8\" w:name=\"Other\"/><w:bookmarkEnd w:id=\"8\"/>"), Replace(0, 1, 0, 4, ""));
+            Check(gone.Texts == "ab" && !gone.Xml.Contains("Inside") && !gone.Xml.Contains("w:id=\"7\"") && gone.Xml.Contains("Other"), $"{named} holding a whole bookmark: deleted, the bookmark goes with it", gone);
         }
     }
 

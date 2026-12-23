@@ -432,7 +432,7 @@ internal sealed class DocxNoteFields
     private string Replaced(string xml, List<DocxEditXmlTag> tags, int start, int end, Field field, string text, string? properties)
     {
         string prefix = tags[0].Prefix, mark = $"{Mark}=\"{_fields.Count}\"";
-        field.Kept = MarksIn(field.Open) + MarksIn(field.Close);
+        field.Kept = MarksIn(field.Open + field.Close);
         _fields.Add(field);
         string stand = field.Shape switch
         {
@@ -446,8 +446,17 @@ internal sealed class DocxNoteFields
     }
 
     private static readonly Regex MarkElement = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:bookmark|commentRange|perm)(?:Start|End)\b[^<>]*/>", RegexOptions.CultureInvariant);
-    private static string MarksIn(string fieldXml) => fieldXml.IndexOf("Start", StringComparison.Ordinal) < 0 && fieldXml.IndexOf("End", StringComparison.Ordinal) < 0 ? ""
-        : string.Concat(MarkElement.Matches(fieldXml).Cast<Match>().Select(mark => mark.Value));
+    private static readonly Regex BookmarkMark = new(@"^<(?:[A-Za-z_][\w.-]*:)?bookmark(?:Start|End)\b[^<>]*?\s(?:[A-Za-z_][\w.-]*:)?id\s*=\s*[""'](?<id>[^""']*)[""']", RegexOptions.CultureInvariant);
+
+    /// <summary>The marks in a field that stay when it goes: not those of a bookmark both ends of which are in it, which goes with its text.</summary>
+    private static string MarksIn(string fieldXml)
+    {
+        if (fieldXml.IndexOf("Start", StringComparison.Ordinal) < 0 && fieldXml.IndexOf("End", StringComparison.Ordinal) < 0) return "";
+        List<string> marks = MarkElement.Matches(fieldXml).Cast<Match>().Select(mark => mark.Value).ToList();
+        string? BookmarkOf(string mark) => BookmarkMark.Match(mark) is { Success: true } bookmark ? bookmark.Groups["id"].Value : null;
+        HashSet<string> whole = [.. marks.Select(BookmarkOf).OfType<string>().GroupBy(id => id).Where(ends => ends.Count() > 1).Select(ends => ends.Key)];
+        return string.Concat(marks.Where(mark => BookmarkOf(mark) is not { } id || !whole.Contains(id)));
+    }
 
     private static string HiddenStand(string prefix, int number) => $"<{prefix}hyperlink {Mark}=\"{number}\"><{prefix}r><{prefix}instrText/></{prefix}r></{prefix}hyperlink>";
 
