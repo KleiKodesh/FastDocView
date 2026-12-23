@@ -59,7 +59,7 @@ public static class DocxNoteFieldsTest
         using ZipArchive zip = ZipFile.OpenRead(path);
         using var reader = new StreamReader(zip.GetEntry("word/footnotes.xml")!.Open());
         string xml = reader.ReadToEnd().Replace(" />", "/>");      // (the part is written with a space there)
-        TestReport.Check(!xml.Contains("fdvField"), $"{what}: no mark of the editor in the file");
+        TestReport.Check(!xml.Contains("fdvField=") && !xml.Contains("fdvKept"), $"{what}: no mark of the editor in the file");
         return (texts, xml.Substring(xml.IndexOf("w:id=\"1\"", StringComparison.Ordinal)), html);
     }
 
@@ -107,6 +107,10 @@ public static class DocxNoteFieldsTest
         RunSimple();
         RunHidden();
         RunNotEdited();
+        RunNested();
+        RunEmptied();
+        RunDrawn();
+        RunRandom();
         RunAsBefore();
     }
 
@@ -141,6 +145,186 @@ public static class DocxNoteFieldsTest
         // the field's ends share a run with its text
         var shared = Edited("one run", Paragraph("<w:r><w:t>a</w:t><w:fldChar w:fldCharType=\"begin\"/><w:instrText>ADDIN x</w:instrText><w:fldChar w:fldCharType=\"separate\"/><w:t>bcd</w:t><w:fldChar w:fldCharType=\"end\"/><w:t>e</w:t></w:r>"), Replace(0, 2, 0, 2, "", ""), Replace(1, 1, 1, 1, "X"));
         Check(shared.Texts == "ab|cXde" && Count(shared.Xml, "\"begin\"") == 1 && Count(shared.Xml, "\"end\"") == 1 && Count(shared.Xml, "ADDIN x") == 1, "a field written in one run", shared);
+    }
+
+    /// <summary>Each character of the XML with the codes' first words of the fields it is the text of, a field's end paired as Word pairs it: with the last field begun. A pair left over: "!".</summary>
+    private static List<(char Character, string Fields)> Paired(string xml)
+    {
+        var made = new List<(char, string)>();
+        var open = new List<string>();
+        bool isInCode = false;
+        string Name() => string.Join(">", open);
+        foreach (System.Text.RegularExpressions.Match part in System.Text.RegularExpressions.Regex.Matches(xml,
+                     "<w:fldChar [^>]*fldCharType=\"(?<type>\\w+)\"|<w:instrText[^>]*>(?<code>[^<]*)<|<w:fldSimple [^>]*instr=\" *(?<simple>\\w+)|(?<shut></w:fldSimple>)|<w:t(?: [^>]*)?>(?<text>[^<]*)<"))
+        {
+            if (part.Groups["type"].Value == "begin") { open.Add(""); isInCode = true; }
+            else if (part.Groups["type"].Value == "separate") isInCode = false;
+            else if (part.Groups["type"].Value == "end" || part.Groups["shut"].Success)
+            {
+                isInCode = false;
+                if (open.Count == 0) { made.Add(('!', "an end alone")); continue; }
+                open.RemoveAt(open.Count - 1);
+            }
+            else if (part.Groups["code"].Success && open.Count > 0) open[^1] = (open[^1] + part.Groups["code"].Value.Trim()).Split(' ')[0];
+            else if (part.Groups["simple"].Success) open.Add(part.Groups["simple"].Value);
+            else if (part.Groups["text"].Success && !isInCode) foreach (char one in part.Groups["text"].Value) made.Add((one, Name()));
+        }
+        if (open.Count > 0) made.Add(('!', "a begin alone: " + Name()));
+        return made;
+    }
+    private static string PairedText(string xml) => string.Join(" ", Paired(xml).GroupBy(one => one.Fields).Select(group => $"{(group.Key.Length == 0 ? "-" : group.Key)}:{string.Concat(group.Select(one => one.Character))}"));
+
+    private static string SimpleField(string code, string content) => $"<w:fldSimple w:instr=\" {code} \">{content}</w:fldSimple>";
+    private const string Address = "HYPERLINK \"http://a.example/\"", AddressInAttribute = "HYPERLINK &quot;http://a.example/&quot;";
+
+    /// <summary>Enter, a paste of lines and the two joined again in a field within a link: the link is one field over the paragraphs then, so each end is its own field's.</summary>
+    private static void RunNested()
+    {
+        int number = 0;
+        string Complex(string code, string content) => Begin(code) + content + End;
+        foreach ((string named, string outer, string inner, string content) in new[]
+                 {
+                     ("ADDIN in a link", "HYPERLINK", "ADDIN", Complex(Address, Complex("ADDIN Cited 1", Run("cdef")) + Run("gh"))),
+                     ("FORMTEXT in a link", "HYPERLINK", "FORMTEXT", Complex(Address, Complex("FORMTEXT", Run("cdef")) + Run("gh"))),
+                     ("a simple ADDIN in a link", "HYPERLINK", "ADDIN", Complex(Address, SimpleField("ADDIN Cited", Run("cdef")) + Run("gh"))),
+                     ("ADDIN in a simple link", "HYPERLINK", "ADDIN", SimpleField(AddressInAttribute, Complex("ADDIN Cited 1", Run("cdef")) + Run("gh"))),
+                     ("a simple ADDIN in a simple link", "HYPERLINK", "ADDIN", SimpleField(AddressInAttribute, SimpleField("ADDIN Cited", Run("cdef")) + Run("gh"))),
+                     ("ADDIN in ADDIN", "QUOTE", "ADDIN", Complex("QUOTE x", Complex("ADDIN Cited 1", Run("cdef")) + Run("gh"))),
+                 })
+        {
+            string note = Paragraph(Run("a") + content + Run("b")), both = $"{outer}>{inner}";
+            DocxNoteStep enter = Replace(0, 3, 0, 3, "", "");
+            var split = EditedAs($"note-field-nested-{++number}.docx", $"{named}, Enter", note, enter);
+            Check(split.Texts == "acd|efghb" && PairedText(split.Xml) == $"-:ab {both}:cdef {outer}:gh", $"{named}: Enter in it, each end with its own begin: {PairedText(split.Xml)}", split);
+            var pasted = Edited($"{named}, lines pasted", note, Replace(0, 3, 0, 3, "X", "Y", "Z"));
+            Check(pasted.Texts == "acdX|Y|Zefghb" && PairedText(pasted.Xml) == $"-:ab {both}:cdXYZef {outer}:gh", $"{named}: lines pasted in it: {PairedText(pasted.Xml)}", pasted);
+            var joined = Edited($"{named}, joined", note, enter, Replace(0, 3, 1, 0, ""));
+            Check(joined.Texts == "acdefghb" && PairedText(joined.Xml) == $"-:ab {both}:cdef {outer}:gh", $"{named}: joined again: {PairedText(joined.Xml)}", joined);
+            var beside = Edited($"{named}, Enter after it", note, Replace(0, 5, 0, 5, "", ""));
+            Check(beside.Texts == "acdef|ghb" && PairedText(beside.Xml) == $"-:ab {both}:cdef {outer}:gh", $"{named}: Enter beside the inner field: {PairedText(beside.Xml)}", beside);
+        }
+    }
+
+    /// <summary>A field whose text is all deleted goes; what else is in it stays, and so do the marks of a deleted field.</summary>
+    private static void RunEmptied()
+    {
+        const string entry = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> XE \"word\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        const string tracked = "<w:del w:id=\"9\" w:author=\"a\"><w:r><w:delText>old</w:delText></w:r></w:del>";
+        foreach ((string named, string held) in new[] { ("an index entry", entry), ("a tracked deletion", tracked) })
+            foreach ((string kind, string open, string shut) in new[] { ("ADDIN", Begin("ADDIN Cited 1"), End), ("a simple ADDIN", "<w:fldSimple w:instr=\" ADDIN Cited \">", "</w:fldSimple>"), ("a link", Begin(Address), End) })
+            {
+                var made = Edited($"{kind} with {named}, emptied", Paragraph(Run("a") + open + Run("c") + held + shut + Run("bbb")), Replace(0, 1, 0, 2, ""), Replace(0, 1, 0, 1, "X"));
+                Check(made.Texts == "aXbbb" && made.Xml.Contains(held) && !made.Xml.Contains("ADDIN") && !made.Xml.Contains("HYPERLINK"), $"{kind} with {named}: emptied, it goes, and the next key is where it was typed", made);
+            }
+        string Marked(string content) => "<w:bookmarkStart w:id=\"7\" w:name=\"Inside\"/>" + content;
+        foreach ((string named, string field) in new[]
+                 {
+                     ("PAGE", Begin("PAGE") + Marked(Run("7")) + End), ("a simple PAGE", SimpleField("PAGE", Marked(Run("7")))), ("ADDIN", Begin("ADDIN x") + Marked(Run("7")) + End),
+                     ("an index entry", entry.Replace("<w:r><w:instrText", Marked("<w:r><w:instrText"))),
+                 })
+        {
+            var made = Edited($"{named} holding a bookmark's start, deleted", Paragraph(Run("aa") + field + Run("bb") + "<w:bookmarkEnd w:id=\"7\"/>"), Replace(0, 1, 0, named == "an index entry" ? 3 : 4, ""));
+            Check(made.Texts == "ab" && !made.Xml.Contains("instr") && Count(made.Xml, "w:name=\"Inside\"") == 1 && Count(made.Xml, "<w:bookmarkEnd ") == 1, $"{named} holding a bookmark's start: deleted, the bookmark stays whole", made);
+            var kept = Edited($"{named} holding a bookmark's start, typed beside", Paragraph(Run("aa") + field + Run("bb") + "<w:bookmarkEnd w:id=\"7\"/>"), Replace(0, 1, 0, 1, "X"));
+            Check(kept.Xml.Contains(field), $"{named} holding a bookmark's start: typed beside, as it was", kept);
+        }
+    }
+
+    /// <summary>The text the page counts in the drawing is the edits' text, whatever the field; a bookmark of the document with the editor's own name stops nothing.</summary>
+    private static void RunDrawn()
+    {
+        var different = new List<string>();
+        string[] codes = ["PAGE", "NUMPAGES", "SECTION", "SECTIONPAGES", "REF Mark", "NOTEREF Mark", "STYLEREF Normal", "DATE", "TIME", "SEQ x", "IF 1 = 1 a b", "AUTHOR", "TITLE", "FILENAME", "FILESIZE", "INFO Title", "MERGESEQ", "MERGEFIELD x", "SKIPIF 1 = 2",
+            "ADDRESSBLOCK", "USERADDRESS", "ADVANCE \\u 2", "QUOTE x", "ADDIN x", "FORMTEXT", "DOCPROPERTY Title", "= 1 + 1", "SYMBOL 65", "MACROBUTTON x y", Address];
+        foreach (string code in codes)
+        {
+            var made = Edited($"{code}, drawn", Paragraph("<w:bookmarkStart w:id=\"7\" w:name=\"fdvFieldStart0\"/>" + Run("aa") + Field(code, "77") + Run("bb") + "<w:bookmarkEnd w:id=\"7\"/>"), Replace(0, 0, 0, 0, "X"));
+            string drawn = DrawnText(made.Html);
+            if (drawn != made.Texts || !made.Html.Contains("fdvFieldStart0")) different.Add($"{code}: {made.Texts} drawn {drawn}: {made.Html}");
+        }
+        TestReport.Check(different.Count == 0, $"{codes.Length} fields: the drawing's text is the edits' text" + (different.Count == 0 ? "" : ", not: " + string.Join("; ", different)));
+    }
+
+    /// <summary>As the page reads a note's drawing (app notebookDomText.ts domText): a field-object is one character, another field's drawing none.</summary>
+    private static string DrawnText(string html)
+    {
+        var text = new System.Text.StringBuilder();
+        int locked = 0;
+        foreach (System.Text.RegularExpressions.Match part in System.Text.RegularExpressions.Regex.Matches(html, "<(?<shut>/)?(?<name>[a-z][\\w-]*)(?<rest>[^>]*)>|(?<text>[^<]+)"))
+        {
+            if (part.Groups["text"].Success) { if (locked == 0) text.Append(System.Net.WebUtility.HtmlDecode(part.Value)); continue; }
+            if (part.Groups["name"].Value is "br" or "img" or "wbr" or "hr" or "input" || part.Value.EndsWith("/>", StringComparison.Ordinal)) continue;
+            if (part.Groups["shut"].Success) { if (locked > 0) locked--; continue; }
+            string rest = part.Groups["rest"].Value;
+            bool isObject = rest.Contains("class=\"field-object\"");
+            if (locked == 0 && isObject) text.Append(Object);
+            if (locked > 0 || isObject || rest.Contains("data-field") || rest.Contains("class=\"field-") || rest.Contains("note-number") || rest.Contains("backlink")) locked++;
+        }
+        return text.ToString().Trim('\n');
+    }
+
+    /// <summary>
+    /// Random edits of random notes: the texts are those the edit makes of the texts before it, no field is left half, and each letter is the text of the
+    /// fields it was the text of before (an end paired with the last field begun, as Word does).
+    /// </summary>
+    private static void RunRandom()
+    {
+        const int Notes = 6000, Steps = 6;
+        var wrong = new List<string>();
+        int edits = 0, refused = 0;
+        for (int seed = 0; seed < Notes; seed++)
+        {
+            var random = new Random(seed);
+            char next = '\u4E00';      // each letter once in the note
+            string Letters() { string made = ""; for (int i = random.Next(1, 4); i > 0; i--) made += next++; return Run(made); }
+            string Content(int depth)
+            {
+                string made = "";
+                for (int i = random.Next(1, 4); i > 0; i--)
+                    made += random.Next(depth > 2 ? 5 : 11) switch
+                    {
+                        0 or 1 => Letters(),
+                        2 => random.Next(2) == 0 ? Field("PAGE", "7") : SimpleField("PAGE", Run("7")),
+                        3 => "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> XE x </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
+                        4 => "<w:del w:id=\"9\" w:author=\"a\"><w:r><w:delText>old</w:delText></w:r></w:del>",
+                        5 => Begin(Address) + Content(depth + 1) + End,
+                        6 => SimpleField(AddressInAttribute, Content(depth + 1)),
+                        7 => Begin("ADDIN x") + Content(depth + 1) + End,
+                        8 => SimpleField("ADDIN x", Content(depth + 1)),
+                        9 => Begin("FORMTEXT") + Content(depth + 1) + End,
+                        _ => "<w:hyperlink w:anchor=\"Mark\">" + Content(depth + 1) + "</w:hyperlink>",
+                    };
+                return made;
+            }
+            List<string> paragraphs = [Paragraph(Content(0)), Paragraph(Content(0))];
+            string Note() => "<w:footnote xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" w:id=\"1\">" + string.Concat(paragraphs) + "</w:footnote>";
+            Dictionary<char, string> fieldsOf = [];
+            foreach ((char one, string fields) in Paired(Note())) fieldsOf[one] = fields;
+            string history = "";
+            for (int step = 0; step < Steps; step++)
+            {
+                string?[] texts = DocxNoteEditor.ParagraphTexts(Note());
+                int first = random.Next(paragraphs.Count), last = random.Next(3) == 0 ? random.Next(first, paragraphs.Count) : first;
+                if (texts.Skip(first).Take(last - first + 1).Any(text => text is null)) { refused++; continue; }
+                int from = random.Next(texts[first]!.Length + 1), to = first == last ? random.Next(3) == 0 ? from : random.Next(from, texts[last]!.Length + 1) : random.Next(texts[last]!.Length + 1);
+                string[] lines = random.Next(5) switch { 0 => ["", ""], 1 => ["X"], 2 => ["X", "Y", "Z"], _ => [""] };
+                string expected = string.Join("|", texts.Take(first).Append(texts[first]![..from] + string.Join("|", lines) + texts[last]![to..]).Concat(texts.Skip(last + 1)).Select(text => text ?? "?"));
+                history += $" {first}:{from}-{last}:{to}[{string.Join("|", lines)}]";
+                string before = Note();
+                IReadOnlyList<string> made;
+                try { made = DocxNoteFields.WithRange(paragraphs.GetRange(first, last - first + 1), from, to, lines); }
+                catch (DocxEditRefusedException) { refused++; continue; }
+                catch (Exception exception) { wrong.Add($"seed {seed}{history}: {exception.GetType().Name} {exception.Message}: {before}"); break; }
+                paragraphs = [.. paragraphs.Take(first), .. made, .. paragraphs.Skip(last + 1)];
+                edits++;
+                string now = string.Join("|", DocxNoteEditor.ParagraphTexts(Note()).Select(text => text ?? "?"));
+                List<(char Character, string Fields)> paired = Paired(Note());
+                if (now == expected && !paired.Any(one => one.Character == '!' || (one.Character >= '\u4E00' && fieldsOf[one.Character] != one.Fields))) continue;
+                wrong.Add($"seed {seed}{history}: \"{now}\" expected \"{expected}\", {PairedText(Note())}: {before} -> {Note()}");
+                break;
+            }
+        }
+        TestReport.Check(wrong.Count == 0, $"{edits} random edits of {Notes} notes with fields ({refused} refused): the texts and the fields as they should be" + (wrong.Count == 0 ? "" : $", {wrong.Count} not: " + string.Join("\n", wrong.OrderBy(one => one.Length).Take(8))));
     }
 
     private static void RunSimple()

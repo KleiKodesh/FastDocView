@@ -6150,16 +6150,22 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
 
 | | LibreOffice | Ours |
 |---|---|---|
-| PAGE, REF, NOTEREF, DATE, SEQ, IF, ... | a text field, one character of the paragraph (CH_TXTATR_BREAKWORD): `DomainMapper_Impl.cxx` lcl_GetFieldConversion, PopFieldContext | one character, U+FFFC (`FieldCharacter`), in an element of its own on the page (`field-object`) |
+| PAGE, REF, DATE, SEQ, IF, ... | a text field, one character of the paragraph (CH_TXTATR_BREAKWORD): `DomainMapper_Impl.cxx` lcl_GetFieldConversion, PopFieldContext | one character, U+FFFC (`FieldCharacter`), in an element of its own on the page (`field-object`) |
 | Typed beside it, deleted | text goes in at the character's side; the character is deleted as any other | the same; the run is split, the field between |
 | HYPERLINK | an attribute over the text, no field (PopFieldContext) | "Text inside links": outside at its edges, a link in each paragraph after Enter |
 | A field it does not know (ADDIN, ...) and FORMTEXT | a field mark over the text, ODF_UNHANDLED with the code as a parameter (`DomainMapper_Impl.cxx` CloseFieldCommand, createFieldmark) | a range of text: typed in, formatted; its code stays |
 | Its edges | the field mark's start and end are characters, so the caret has a place on both sides of each | one place at each edge: typed there, the text is outside the field, as at a link |
 | Enter in such a field | the paragraph is split, the field mark stays one over both | the same: its begin in the first paragraph, its end in the last. A `w:fldSimple` cannot be in two paragraphs: it is written as `w:fldChar` then, as LibreOffice writes every field mark (`docxattributeoutput.cxx` StartField_Impl, CmdField_Impl, CmdEndField_Impl) |
+| Enter in such a field inside a link | the link is an attribute on each paragraph's text (`ndtxt.cxx` CutImpl), the field mark stays one | a link made of a field stays one field over both paragraphs too, as the field in it. Closed and begun again it would cross the inner field, and Word pairs an end with the last field begun. A `w:hyperlink` is an element of its paragraph: made in each |
+| All its text deleted | the field mark stays, empty: its two ends are characters of their own | it goes, and what else was in it (an index entry, a tracked deletion) stays: without length it could not be told from the text beside it. A field in it that is one character counts as its text |
+| A field deleted that holds a bookmark's, comment's or permission's start or end | - (not compared) | the mark stays, as when a link goes, so that its other end is not left alone |
 | A deletion over one end of it | goes around the end, which stays (`DocumentContentOperationsManager.cxx` sw::CalcBreaks, lcl_DoWithBreaks) | the same; over both ends the field goes |
 | A format over it | on every run of the field (`docxattributeoutput.cxx` DoWriteFieldRunProperties) | on the code's and the ends' runs too |
 | XE, TC, SET, ... (nothing shown) | - (its shape there was not compared) | no length; deleted with a range it is strictly inside of |
 
+- `lcl_GetFieldConversion` has ADDRESSBLOCK, ADVANCE, FILESIZE, INFO, MERGESEQ, SECTION, SECTIONPAGES, SKIPIF and USERADDRESS commented out, and NOTEREF not at all: field marks there, whose text is typed in.
+  Ours differs for SECTION, SECTIONPAGES and NOTEREF (their number is computed and drawn in place of the saved text) and ADVANCE (drawn from its code): one character. The others are ranges of text, as there.
+- A field in which no text is saved is one character, unless it shows nothing (XE); one holding only such a field is a range around that character.
 - Refused still, and the paragraph locked in the page: a paragraph where a field ends that began in a paragraph before and is one character in LibreOffice (an IF over two paragraphs), or
   whose code itself runs over a paragraph's end. The note's other paragraphs are edited. LibreOffice has such a field as one character in one paragraph; ours keeps the file's paragraphs.
 - Text typed over a selection that holds one end of a field goes where the selection starts.
@@ -6170,4 +6176,5 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
   formatted, gives the same XML as the paragraph editors alone (`DocxNoteFieldsTest.RunAsBefore`).
 - The body's paragraphs are not changed by this: one holding a field's code is refused as before.
 - Not yet: typing beside a link that holds a field (its side is not told).
-- Checks: `--note-edit` (DocxNoteFieldsTest); docx-package-save.yml: Word opens a note with a field split by Enter, finds one field with its text in both paragraphs, and keeps it in its own save.
+- Checks: `--note-edit` (DocxNoteFieldsTest). Its random check (`RunRandom`) makes about 36,000 edits of 6,000 notes with fields in fields, and compares after each the text the edits count and the fields each letter is
+  in, every end paired with its own begin. docx-package-save.yml: Word opens a note with a field split by Enter, alone and inside a link, finds each field with its text in both paragraphs, and keeps it in its own save.

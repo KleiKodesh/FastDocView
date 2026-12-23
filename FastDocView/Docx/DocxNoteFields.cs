@@ -17,6 +17,7 @@ namespace FastDocView.Docx;
 /// <item>A field that shows nothing (XE, TC, SET, ...) has no length: a link left whole, which goes with a deletion that runs over it (<see cref="DocxLinks.LeftWhole"/>).</item>
 /// <item>Such a range may run over several paragraphs (Enter in it: LibreOffice splits the paragraph and the field mark stays one). Its two ends are then
 /// marks without length, which no deletion takes unless it takes both (DocumentContentOperationsManager.cxx CalcBreaks, lcl_DoWithBreaks: it deletes around them).</item>
+/// <item>A range whose text all goes, goes: what else is in it (an index entry, a tracked deletion) stays without it. A field that goes leaves the marks in it (a bookmark's end), as a link does.</item>
 /// </list>
 /// Which one is decided from the field's XML alone, so a journal replayed later makes the same edit. Side by side: NOTES.md "Fields in an edited note".
 /// </summary>
@@ -26,6 +27,8 @@ internal sealed class DocxNoteFields
     public const char FieldCharacter = '\uFFFC';
     /// <summary>The mark on what stands for a field: never in a document.</summary>
     private const string Mark = "fdvField";
+    /// <summary>On a mark beside a field's stand: the bookmark, comment and permission marks in the field, put there when the field goes.</summary>
+    private const string KeptMark = "fdvKept";
     /// <summary>The element drawn around a field that is one character (<see cref="WithDrawnFields"/>).</summary>
     public const string DrawnClass = "field-object";
 
@@ -39,6 +42,8 @@ internal sealed class DocxNoteFields
         public string Open = "";
         /// <summary>Range: what stands after its text.</summary>
         public string Close = "";
+        /// <summary>The marks in <see cref="Open"/> and <see cref="Close"/> that stay when the field goes.</summary>
+        public string Kept = "";
         /// <summary>Range: its code when it is a w:fldSimple, which cannot run over two paragraphs; null: it is made of w:fldChar.</summary>
         public string? SimpleCode;
     }
@@ -65,14 +70,50 @@ internal sealed class DocxNoteFields
     /// <summary>The paragraphs with their fields back in their places; one whose character or link is gone went with the edit.</summary>
     public List<string> Restored(IReadOnlyList<string> paragraphs)
     {
-        // the paragraphs an Enter made of a range's text: a link is a link in each, any other field runs over them (its begin in the first, its end in the last)
-        int[] parts = [.. Enumerable.Range(0, _fields.Count).Select(i => _fields[i].Shape != FieldShape.Range || _fields[i].IsLink ? 1 : paragraphs.Sum(one => Occurrences(one, $"hyperlink {Mark}=\"{i}\"")))];
+        if (_fields.Count == 0) return [.. paragraphs];
+        // the paragraphs an Enter made of a range's text: a link is a link in each, any other field runs over them (its begin in the first, its end in the last) -
+        // and so does a link around such a field: closed and begun again, its end would be the inner field's (Word pairs an end with the last field begun)
+        var parts = new int[_fields.Count];
+        var hasText = new bool[_fields.Count];
+        foreach (string paragraph in paragraphs)
+        {
+            if (paragraph.IndexOf(Mark, StringComparison.Ordinal) < 0) continue;
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraph);
+            for (int i = 0; i < tags.Count; i++)
+                if (tags[i].LocalName == "hyperlink" && NumberOf(paragraph, tags[i]) is >= 0 and var number && _fields[number].Shape == FieldShape.Range)
+                {
+                    parts[number]++;
+                    hasText[number] |= HasResult(tags, i, DocxEditXmlTags.CloseOf(tags, i), paragraph);
+                }
+        }
+        var isOne = new bool[_fields.Count];
+        foreach (string paragraph in paragraphs)
+        {
+            if (paragraph.IndexOf(Mark, StringComparison.Ordinal) < 0) continue;
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraph);
+            var open = new Stack<(int Number, int Close)>();
+            for (int i = 0; i < tags.Count; i++)
+            {
+                if (tags[i].LocalName != "hyperlink" || NumberOf(paragraph, tags[i]) is not (>= 0 and var number) || _fields[number].Shape != FieldShape.Range) continue;
+                while (open.Count > 0 && open.Peek().Close < i) open.Pop();
+                open.Push((number, DocxEditXmlTags.CloseOf(tags, i)));
+                if (parts[number] > 1 && !_fields[number].IsLink && hasText[number]) foreach ((int one, _) in open) isOne[one] = true;
+            }
+        }
         var seen = new int[_fields.Count];
-        return paragraphs.Select(paragraph => Restored(paragraph, parts, seen)).ToList();
+        return paragraphs.Select(paragraph => Restored(paragraph, paragraphs, parts, seen, isOne, hasText)).ToList();
     }
 
-    private string Restored(string paragraphXml, int[] parts, int[] seen)
+    private string Restored(string paragraphXml, IReadOnlyList<string> paragraphs, int[] parts, int[] seen, bool[] isOne, bool[] hasText)
     {
+        // the marks of the fields that went
+        if (paragraphXml.IndexOf(KeptMark, StringComparison.Ordinal) >= 0)
+            paragraphXml = Regex.Replace(paragraphXml, $"<[^<>\\s]*proofErr {KeptMark}=\"(\\d+)\"/>", kept =>
+            {
+                int number = int.Parse(kept.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                bool isThere = paragraphs.Any(one => one.IndexOf($"{(_fields[number].Shape == FieldShape.Character ? "tab " : "")}{Mark}=\"{number}\"", StringComparison.Ordinal) >= 0) && (_fields[number].Shape != FieldShape.Range || hasText[number]);
+                return isThere ? "" : _fields[number].Kept;
+            }, RegexOptions.CultureInvariant);
         while (paragraphXml.IndexOf(Mark, StringComparison.Ordinal) >= 0)
         {
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
@@ -84,7 +125,8 @@ internal sealed class DocxNoteFields
             string inner = tags[at].Kind == DocxEditXmlTagKind.Empty ? "" : paragraphXml.Substring(tags[at].End, tags[close].Start - tags[at].End);
             string made = tags[at].LocalName == "r" ? RunRestored(paragraphXml, tags, at, field)
                 : field.Shape != FieldShape.Range ? field.Open
-                : parts[number] <= 1 ? field.Open + inner + field.Close
+                : !(isOne[number] ? hasText[number] : HasResult(tags, at, close, paragraphXml)) ? inner      // its text all went
+                : !isOne[number] || parts[number] <= 1 ? field.Open + inner + field.Close
                 : PartOf(field, inner, ++seen[number] == 1, seen[number] == parts[number], tags[0].Prefix);
             paragraphXml = paragraphXml.Substring(0, tags[at].Start) + made + paragraphXml.Substring(tags[close].End);
         }
@@ -143,13 +185,6 @@ internal sealed class DocxNoteFields
         if (at < 0) return -1;
         int from = at + Mark.Length + 2;
         return int.Parse(xml.Substring(from, xml.IndexOf('"', from) - from), System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    private static int Occurrences(string text, string part)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal)) count++;
-        return count;
     }
 
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
@@ -263,7 +298,13 @@ internal sealed class DocxNoteFields
         {
             if (depth == 0 && NumberOf(xml, tags[child]) < 0 && tags[child].LocalName == "fldSimple" && tags[child].Prefix == prefix && !DocxLinks.IsLinkElement(xml, tags, child))
                 return SimpleWithout(xml, tags, child);
-            if (depth == 0 && DocxLinks.IsLinkElement(xml, tags, child) && Next(xml, tags, child) is { } inLink) return inLink;
+            if (depth == 0 && DocxLinks.IsLinkElement(xml, tags, child))
+            {
+                if (Next(xml, tags, child) is { } inLink) return inLink;
+                // a simple link around a field that is a range: over two paragraphs it is one field, as a link made of w:fldChar
+                if (tags[child].LocalName == "fldSimple" && Enumerable.Range(child, DocxEditXmlTags.CloseOf(tags, child) - child).Any(i => tags[i].LocalName == "hyperlink" && NumberOf(xml, tags[i]) is >= 0 and var number && _fields[number].Shape == FieldShape.Range))
+                    return SimpleWithout(xml, tags, child);
+            }
             if (tags[child].LocalName != "r" || tags[child].Prefix != prefix || tags[child].Kind != DocxEditXmlTagKind.Open || NumberOf(xml, tags[child]) >= 0) continue;
             foreach (int content in DocxEditXmlTags.ChildrenOf(tags, child))
             {
@@ -353,6 +394,7 @@ internal sealed class DocxNoteFields
     private string Replaced(string xml, List<DocxEditXmlTag> tags, int start, int end, Field field, string text, string? properties)
     {
         string prefix = tags[0].Prefix, mark = $"{Mark}=\"{_fields.Count}\"";
+        field.Kept = MarksIn(field.Open) + MarksIn(field.Close);
         _fields.Add(field);
         string stand = field.Shape switch
         {
@@ -361,8 +403,13 @@ internal sealed class DocxNoteFields
             FieldShape.Hidden => HiddenStand(prefix, _fields.Count - 1),
             _ => EndStand(prefix, _fields.Count - 1),
         };
+        if (field.Kept.Length > 0) stand += $"<{prefix}proofErr {KeptMark}=\"{_fields.Count - 1}\"/>";
         return xml.Substring(0, start) + stand + xml.Substring(end);
     }
+
+    private static readonly Regex MarkElement = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:bookmark|commentRange|perm)(?:Start|End)\b[^<>]*/>", RegexOptions.CultureInvariant);
+    private static string MarksIn(string fieldXml) => fieldXml.IndexOf("Start", StringComparison.Ordinal) < 0 && fieldXml.IndexOf("End", StringComparison.Ordinal) < 0 ? ""
+        : string.Concat(MarkElement.Matches(fieldXml).Cast<Match>().Select(mark => mark.Value));
 
     private static string HiddenStand(string prefix, int number) => $"<{prefix}hyperlink {Mark}=\"{number}\"><{prefix}r><{prefix}instrText/></{prefix}r></{prefix}hyperlink>";
 
@@ -399,12 +446,49 @@ internal sealed class DocxNoteFields
     }
     private static string? FirstTextProperties(string xml, List<DocxEditXmlTag> tags) => FirstTextProperties(xml, tags, -1, tags.Count);
 
+    /// <summary>Whether anything between the two tags has a length: text, or a field in it, which is one character when it has no text itself; not a field that shows nothing.</summary>
     private static bool HasResult(List<DocxEditXmlTag> tags, int from, int to, string xml)
     {
         for (int i = from + 1; i < to; i++)
-            if (tags[i].Kind != DocxEditXmlTagKind.Close && (tags[i].LocalName is "tab" or "br" or "cr" or "sym" or "drawing" or "pict" or "object"
-                || (tags[i].LocalName == "t" && tags[i].Kind == DocxEditXmlTagKind.Open && tags[i + 1].Start > tags[i].End))) return true;
+        {
+            if (tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            switch (tags[i].LocalName)
+            {
+                case "tab" or "br" or "cr" or "sym" or "drawing" or "pict" or "object":
+                case "t" when tags[i].Kind == DocxEditXmlTagKind.Open && tags[i + 1].Start > tags[i].End:
+                    return true;
+                case "fldSimple":
+                    string code = DocxEditXmlText.Unescape(AttributeOf(xml, tags[i], "instr") ?? "");
+                    if (IsHidden(code)) i = DocxEditXmlTags.CloseOf(tags, i);
+                    else if (!IsHyperlink(code)) return true;      // (a link element without text has no length)
+                    break;
+                case "fldChar" when AttributeOf(xml, tags[i], "fldCharType") == "begin":
+                    if (!IsHidden(CodeOf(tags, i, to, xml, out int end))) return true;
+                    i = end;
+                    break;
+            }
+        }
         return false;
+    }
+
+    /// <summary>The code of the field begun at tags[<paramref name="begin"/>], and the tag of its end (<paramref name="to"/>: not before it).</summary>
+    private static string CodeOf(List<DocxEditXmlTag> tags, int begin, int to, string xml, out int end)
+    {
+        var code = new StringBuilder();
+        bool isSeparated = false;
+        int depth = 1;
+        for (end = begin + 1; end < to; end++)
+        {
+            if (tags[end].Kind == DocxEditXmlTagKind.Close) continue;
+            if (tags[end].LocalName == "instrText" && depth == 1 && !isSeparated && tags[end].Kind == DocxEditXmlTagKind.Open)
+                code.Append(DocxEditXmlText.Unescape(xml.Substring(tags[end].End, tags[DocxEditXmlTags.CloseOf(tags, end)].Start - tags[end].End)));
+            if (tags[end].LocalName != "fldChar") continue;
+            string? type = AttributeOf(xml, tags[end], "fldCharType");
+            if (type == "begin") depth++;
+            else if (type == "separate") isSeparated |= depth == 1;
+            else if (type == "end" && --depth == 0) break;
+        }
+        return code.ToString();
     }
 
     private static string? AttributeOf(string xml, DocxEditXmlTag tag, string name)
@@ -416,6 +500,7 @@ internal sealed class DocxNoteFields
 
     // ---- What a field is ----
 
+    private static bool IsHidden(string code) => WordFieldEvaluator.DisplayOf(WordFieldInstruction.Parse(code).Name) == WordFieldDisplay.Hidden;
     private static bool IsHyperlink(string code) => WordFieldInstruction.Parse(code).Name == "HYPERLINK";
 
     private static FieldShape ShapeOf(string code, bool hasFieldInCode, bool hasResult, bool isDirty, bool isLocked)
@@ -423,20 +508,21 @@ internal sealed class DocxNoteFields
         if (hasFieldInCode && string.IsNullOrWhiteSpace(code)) return FieldShape.Character;
         WordFieldInstruction instruction = WordFieldInstruction.Parse(code);
         if (WordFieldEvaluator.DisplayOf(instruction.Name) == WordFieldDisplay.Hidden) return FieldShape.Hidden;
-        // no text of its own to type in: none is saved, or another is drawn in its place
-        if (!hasResult || (isDirty && !isLocked) || WordFieldEvaluator.IsDrawnFromCode(instruction.Name) || WordFieldEvaluator.IsRecomputedAtPrint(instruction)) return FieldShape.Character;
+        // no text of its own to type in: none is saved, or another is drawn in its place (a section's number too, a field mark in LibreOffice)
+        if (!hasResult || (isDirty && !isLocked) || instruction.Name is "SECTION" or "SECTIONPAGES" || WordFieldEvaluator.IsDrawnFromCode(instruction.Name) || WordFieldEvaluator.IsRecomputedAtPrint(instruction)) return FieldShape.Character;
         return instruction.Name == "HYPERLINK" || !IsTextFieldInLibreOffice(instruction.Name) ? FieldShape.Range : FieldShape.Character;
     }
 
     /// <summary>
     /// The fields LibreOffice makes one text field, a picture, an index or nothing of: DomainMapper_Impl.cxx lcl_GetFieldConversion and CloseFieldCommand.
-    /// FORMTEXT is not among them (a field mark, its text typed in), and any other name is a field mark of the kind ODF_UNHANDLED.
+    /// FORMTEXT is not among them (a field mark, its text typed in), and any other name is a field mark of the kind ODF_UNHANDLED: the names its table has
+    /// commented out too (ADDRESSBLOCK, ADVANCE, FILESIZE, INFO, MERGESEQ, SECTION, SECTIONPAGES, SKIPIF, USERADDRESS), and NOTEREF, which it has not.
     /// </summary>
-    private static bool IsTextFieldInLibreOffice(string name) => name is "=" or "FORMULA" or "PAGE" or "PAGEREF" or "NUMPAGES" or "SECTION" or "SECTIONPAGES" or "REF" or "STYLEREF" or "NOTEREF"
+    private static bool IsTextFieldInLibreOffice(string name) => name is "=" or "FORMULA" or "PAGE" or "PAGEREF" or "NUMPAGES" or "REF" or "STYLEREF"
         or "SEQ" or "SET" or "ASK" or "AUTONUM" or "AUTONUMLGL" or "AUTONUMOUT" or "AUTHOR" or "DATE" or "TIME" or "COMMENTS" or "CREATEDATE" or "PRINTDATE" or "SAVEDATE" or "DOCPROPERTY"
-        or "DOCVARIABLE" or "EDITTIME" or "EQ" or "FILLIN" or "FILENAME" or "FILESIZE" or "GOTOBUTTON" or "IF" or "INFO" or "INCLUDEPICTURE" or "KEYWORDS" or "LASTSAVEDBY" or "MACROBUTTON"
-        or "MERGEFIELD" or "MERGEREC" or "MERGESEQ" or "NEXT" or "NEXTIF" or "SKIPIF" or "REVNUM" or "SUBJECT" or "SYMBOL" or "TEMPLATE" or "TITLE" or "USERADDRESS" or "USERINITIALS" or "USERNAME"
-        or "NUMCHARS" or "NUMWORDS" or "TOC" or "INDEX" or "BIBLIOGRAPHY" or "CITATION" or "TC" or "XE" or "ADDRESSBLOCK" or "ADVANCE" or "FORMCHECKBOX" or "FORMDROPDOWN";
+        or "DOCVARIABLE" or "EDITTIME" or "EQ" or "FILLIN" or "FILENAME" or "GOTOBUTTON" or "IF" or "INCLUDEPICTURE" or "KEYWORDS" or "LASTSAVEDBY" or "MACROBUTTON"
+        or "MERGEFIELD" or "MERGEREC" or "NEXT" or "NEXTIF" or "REVNUM" or "SUBJECT" or "SYMBOL" or "TEMPLATE" or "TITLE" or "USERINITIALS" or "USERNAME"
+        or "NUMCHARS" or "NUMWORDS" or "TOC" or "INDEX" or "BIBLIOGRAPHY" or "CITATION" or "TC" or "XE" or "FORMCHECKBOX" or "FORMDROPDOWN";
 
     // ---- Text, format, drawing ----
 
@@ -516,7 +602,9 @@ internal sealed class DocxNoteFields
         }
         if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
         string prefix = DocxEditXmlTags.Read(noteXml).First(tag => tag.LocalName is "footnote" or "endnote").Prefix;
-        string Name(int number, bool isEnd) => $"{Mark}{(isEnd ? "End" : "Start")}{number}";
+        string named = Mark;
+        while (noteXml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
+        string Name(int number, bool isEnd) => $"{named}{(isEnd ? "End" : "Start")}{number}";
         for (int i = 0; i < fields._fields.Count; i++)
             if (fields._fields[i] is { Shape: FieldShape.Character } field)
                 field.Open = $"<{prefix}bookmarkStart {prefix}id=\"0\" {prefix}name=\"{Name(i, false)}\"/>{field.Open}<{prefix}bookmarkStart {prefix}id=\"0\" {prefix}name=\"{Name(i, true)}\"/>";
