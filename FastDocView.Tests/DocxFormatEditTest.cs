@@ -52,10 +52,10 @@ public static class DocxFormatEditTest
         TestReport.Check(DocxParagraphFormatter.FormatRange(hebrew, 0, 4, new DocxRunFormat { GrowSteps = 1, GrowBaseHalfPoints = 22 }).Contains("<w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/>"),
                          "grow font on a right-to-left run reads w:szCs: 16 pt to 18 pt");
         string both = $"<w:p {W}><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"32\"/></w:rPr><w:t>ab</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"18\"/><w:szCs w:val=\"28\"/>"),
-                         "shrink font moves w:sz and w:szCs each from its own size");
-        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 20 && DocxRunFormat.GrowHalfPoints(144, 1) == 160 && DocxRunFormat.GrowHalfPoints(16, -1) == 14
-                         && DocxRunFormat.GrowHalfPoints(25, 1) == 28 && DocxRunFormat.GrowHalfPoints(2, -1) == 2, "Word's grow / shrink steps");
+        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"16\"/><w:szCs w:val=\"16\"/>"),
+                         "shrink font: the size shown (w:sz of Latin text) less 2 pt, on both sizes");
+        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 18 && DocxRunFormat.GrowHalfPoints(144, 1) == 148 && DocxRunFormat.GrowHalfPoints(16, -1) == 12
+                         && DocxRunFormat.GrowHalfPoints(25, 1) == 29 && DocxRunFormat.GrowHalfPoints(2, -1) == 4, "LibreOffice's grow / shrink steps: 2 pt, never under 2 pt");
         string plain = $"<w:p {W}><w:r><w:t>the cat. a dog</w:t></w:r></w:p>";
         TestReport.Check(DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains("<w:t xml:space=\"preserve\">the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>CAT. A DOG</w:t>")
                          || DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains(">CAT. A DOG</w:t>"), "change case changes only the range's text");

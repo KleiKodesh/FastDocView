@@ -42,15 +42,14 @@ public sealed partial class DocxWindowedDocument
                 int nested = 0;
                 DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
                 var fields = new DocxNoteFields();
-                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) =>
+                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
                 {
-                    string paragraph = fields.Without(held);
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd ? format.EndOffset : int.MaxValue;
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
                     nested += nestedHere;
                     return format.ResetParagraphs && !(i > 0 && to == 0) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
-                }).ToList()));
+                })).ToList()));
                 unformatted += nested;
                 return formatted;
             }
@@ -59,10 +58,9 @@ public sealed partial class DocxWindowedDocument
                 paragraphFormat.Format.Validate();
                 if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
                 var context = new ParagraphFormatContext(this, 0);
-                int last = paragraphFormat.EndBlock > step.Paragraph && paragraphFormat.EndOffset == 0 ? paragraphFormat.EndBlock - 1 : paragraphFormat.EndBlock;      // as TakenTo
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
                 string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last,
+                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
                     paragraphs => paragraphs.Select((paragraph, i) =>
                     {
                         context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));

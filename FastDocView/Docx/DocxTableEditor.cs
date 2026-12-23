@@ -94,8 +94,7 @@ internal static partial class DocxTableEditor
     /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected) - an empty one only on to the
     /// table's end (int.MaxValue): a range that merely comes to its start, as a triple click in the cell before gives, leaves it.
     /// </summary>
-    /// <param name="wholeParagraphs">An edit of whole paragraphs: one the range only comes to the start of is not taken (<see cref="DocxWindowedDocument.TakenTo"/>).</param>
-    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit, bool wholeParagraphs = false)
+    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
         DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
         if (table.Paragraphs.Count == 0) return tableXml;
@@ -113,7 +112,6 @@ internal static partial class DocxTableEditor
         bool toEnd = endOffset == int.MaxValue;
         if (toEnd) endOffset = length;
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
-        if (wholeParagraphs && !toEnd && last > first && endOffset == table.Paragraphs[last].TextStart) endOffset = table.Paragraphs[--last].TextStart + table.Paragraphs[last].TextLength;
         for (int i = first; i <= last; i++)
         {
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
@@ -127,7 +125,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
-    /// The same for an edit of whole paragraphs over a table already read (keepsCodes): one the range only comes to the start of is not taken. Each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
+    /// The same for an edit of whole paragraphs over a table already read (keepsCodes). Each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
     /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one.
     /// </summary>
     public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
@@ -136,7 +134,6 @@ internal static partial class DocxTableEditor
         bool isWhole = offset == 0 && endOffset == int.MaxValue;
         int first = isWhole ? 0 : table.ParagraphAt(offset);
         int last = isWhole || endOffset == int.MaxValue ? table.Paragraphs.Count - 1 : table.ParagraphAt(endOffset);
-        if (last > first && endOffset == table.Paragraphs[last].TextStart) last--;
         var replacements = new List<(int start, int end, string xml)>();
         for (int i = first; i <= last; i++)
         {

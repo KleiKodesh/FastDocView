@@ -413,16 +413,32 @@ public static class DocxParagraphEditor
         if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
-        string second = WithoutParagraphIds(startTag) + properties + secondContent + closeTag;
+        string second = WithoutParagraphIds(startTag) + WithoutKept(properties) + secondContent + closeTag;
         // a link cut where only its emptied runs were left is on one side alone
         return (DocxLinks.WithoutEmptied(first), DocxLinks.WithoutEmptied(second));
+    }
+
+    /// <summary>
+    /// A w:pPr ("" for none) for what follows an Enter: without the page break before, keep with next and keep lines the paragraph said itself, which stay with the first half
+    /// (LibreOffice, sw/source/core/txtnode/ndtxt.cxx SwTextNode::MakeNewTextNode: RES_PAGEDESC, RES_BREAK, RES_KEEP, RES_PARATR_SPLIT, whatever they say).
+    /// </summary>
+    private static string WithoutKept(string properties)
+    {
+        if (properties.Length == 0) return properties;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return properties;
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, 0);
+        List<int> kept = children.Where(child => tags[child].Prefix != tags[0].Prefix || tags[child].LocalName is not ("pageBreakBefore" or "keepNext" or "keepLines")).ToList();
+        if (kept.Count == children.Count) return properties;
+        return kept.Count == 0 ? "" : properties.Substring(0, tags[0].End)
+            + string.Concat(kept.Select(child => properties.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start))) + $"</{tags[0].Name}>";
     }
 
     /// <summary>
     /// The paragraphs that replace <paramref name="paragraphs"/> (in order) when the text from <paramref name="offset"/> of
     /// the first to <paramref name="endOffset"/> of the last becomes <paramref name="lines"/>: joined, replaced, split
     /// again at each line, with the same rules as <see cref="Join"/>, <see cref="ReplaceText"/> and <see cref="Split"/>. A range from
-    /// the first paragraph's start leaves nothing of it: the last one's properties hold for what is made (<see cref="Join"/>).
+    /// the first paragraph's start leaves nothing of it: the last one's properties hold for what is made, unless it goes too (<see cref="Join"/>).
     /// </summary>
     /// <param name="runsIn">The deletion comes in from before the first paragraph (a table's cell before): the note references at its edge go too.</param>
     /// <param name="runsOut">The deletion goes on past the last paragraph (into the next cell): as <paramref name="runsIn"/> at the end.</param>
@@ -454,8 +470,9 @@ public static class DocxParagraphEditor
         string firstTrimmed = Trimmed(0);
         var contents = new List<string>(paragraphs.Count);
         for (int i = 1; i < last; i++) contents.Add(middle.Apply(paragraphs[i]).xml);
-        if (last > 0) contents.Add(JoinedContent(Trimmed(last)));
-        string current = last == 0 ? firstTrimmed : JoinContents(firstTrimmed, contents, paragraphs[last]);
+        string lastTrimmed = last == 0 ? firstTrimmed : Trimmed(last);
+        if (last > 0) contents.Add(JoinedContent(lastTrimmed));
+        string current = last == 0 ? firstTrimmed : JoinContents(firstTrimmed, contents, lastTrimmed);
         if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
@@ -522,8 +539,8 @@ public static class DocxParagraphEditor
 
     /// <summary>
     /// The two paragraphs as one: <paramref name="firstXml"/>'s start tag and properties, then both paragraphs' content; a first
-    /// paragraph with nothing in it leaves the properties to the second, as Word does (docs/EDIT-FIDELITY.md) and LibreOffice too
-    /// (sw/source/core/doc/docedt.cxx sw_GetJoinFlags: a range from a paragraph's start joins into the next one).
+    /// paragraph with nothing in it leaves the properties to the second, unless that has nothing in it either, and keeps its own page break before
+    /// (LibreOffice, sw/source/core/doc/docedt.cxx sw_GetJoinFlags: a range from a paragraph's start that does not go on to the other's end joins into that one; sw_JoinText, bJoinPrev).
     /// </summary>
     public static string Join(string firstXml, string secondXml) => JoinAll([firstXml, secondXml]);
 
@@ -554,17 +571,18 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
-    /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it, with the
-    /// properties of <paramref name="lastXml"/>.
+    /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it but something in
+    /// <paramref name="lastXml"/>, with the properties of that one but for the page break before, which stays the first's.
     /// </summary>
     private static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml)
     {
         List<DocxEditXmlTag> firstTags = ParagraphTags(firstXml);
         if (SectionBreakOf(firstXml, firstTags))
             throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
-        if (HoldsNothing(firstXml, firstTags))
+        if (HoldsNothing(firstXml, firstTags) && !HoldsNothing(lastXml))
         {
-            firstXml = WithPropertiesOf(firstXml, firstTags, lastXml);
+            string? pageBreak = DocxParagraphPropertyXml.Child(firstXml, "pageBreakBefore");
+            firstXml = DocxParagraphPropertyXml.SetChild(WithPropertiesOf(firstXml, firstTags, lastXml), "pageBreakBefore", pageBreak);
             firstTags = ParagraphTags(firstXml);
         }
         var content = new StringBuilder();

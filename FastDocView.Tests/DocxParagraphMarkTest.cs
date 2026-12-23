@@ -3,7 +3,7 @@ using FastDocView.Docx;
 
 namespace FastDocView.Tests;
 
-/// <summary>Paragraph marks and properties at a format, Enter, a join and typing in an empty line, as real Word leaves them (docs/EDIT-FIDELITY.md; WordEditFidelity compares with Word itself).</summary>
+/// <summary>Paragraph marks and properties at a format, Enter, a join and typing in an empty line: what a command does as in LibreOffice, what is written as Word writes it (NOTES.md "Editing: paragraph marks and properties"; WordEditFidelity compares with Word itself).</summary>
 public static class DocxParagraphMarkTest
 {
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
@@ -60,15 +60,25 @@ public static class DocxParagraphMarkTest
         Is(split[0] + split[1], P(R("a"), "<w:jc w:val=\"center\"/>") + P(R("b"), "<w:jc w:val=\"center\"/>"), "Enter ends the tracked change of the properties, in both halves");
         split = Enter(P(R("ab"), Changed), 1);
         Is(split[0] + split[1], P(R("a")) + P(R("b")), "the same when it was all there was");
-        Is(DocxParagraphStyles.AsNewWithStyle(P("<w:r></w:r>", $"<w:jc w:val=\"center\"/><w:rPr>{Inserted}<w:b/>{Change}</w:rPr>"), "N"), P("<w:r></w:r>", $"<w:pStyle w:val=\"N\"/><w:rPr>{Inserted}</w:rPr>"), "a next style's line keeps that its mark is inserted, not its look");
+        split = Enter(P(R("ab"), "<w:keepNext/><w:keepLines w:val=\"0\"/><w:pageBreakBefore/><w:jc w:val=\"center\"/>"), 1);
+        Is(split[0] + split[1], P(R("a"), "<w:keepNext/><w:keepLines w:val=\"0\"/><w:pageBreakBefore/><w:jc w:val=\"center\"/>") + P(R("b"), "<w:jc w:val=\"center\"/>"), "Enter: the page break, keep with next and keep lines stay with the first half");
+        split = Enter(P(R("ab"), "<w:pageBreakBefore/>"), 0);
+        Is(split[0] + split[1], P("<w:r></w:r>", "<w:pageBreakBefore/>") + P(R("ab")), "Enter at the start: the break stays before the new line");
+        split = DocxParagraphEditor.ReplaceRange([P(R("ab"), "<w:pageBreakBefore/>")], 1, 1, ["x", "y", "z"]);
+        TestReport.Check(split.Count == 3 && split[0].Contains("pageBreakBefore") && !split[1].Contains("pageBreakBefore") && !split[2].Contains("pageBreakBefore"), "lines pasted: one page break, before the first");
 
         string centered = P(R("one"), "<w:jc w:val=\"center\"/>"), indented = P(R("two"), "<w:ind w:left=\"720\"/>");
         Is(DocxParagraphEditor.Join(centered, indented), P(R("one") + R("two"), "<w:jc w:val=\"center\"/>"), "a join keeps the first paragraph's properties");
         Is(DocxParagraphEditor.Join(P("", "<w:jc w:val=\"center\"/>"), indented), indented, "an empty first paragraph leaves them to the second");
+        Is(DocxParagraphEditor.Join(P("", "<w:jc w:val=\"center\"/>"), P("", "<w:ind w:left=\"720\"/>")), P("", "<w:jc w:val=\"center\"/>"), "two empty ones: the first one's");
+        Is(DocxParagraphEditor.Join(P("", "<w:pageBreakBefore/><w:jc w:val=\"center\"/>"), indented), P(R("two"), "<w:pageBreakBefore/><w:ind w:left=\"720\"/>"), "the empty first one's page break stays");
+        Is(DocxParagraphEditor.Join(P(""), P(R("two"), "<w:pageBreakBefore/><w:ind w:left=\"720\"/>")), indented, "the second one's goes");
         Is(DocxParagraphEditor.Join(P("<w:r></w:r>"), P(R("two"))), P("<w:r></w:r>" + R("two")), "an empty run is no content");
         TestReport.Check(DocxParagraphEditor.Join(P("<w:hyperlink w:anchor=\"a\">" + R("link") + "</w:hyperlink>", "<w:jc w:val=\"center\"/>"), indented).Contains("<w:jc "), "a paragraph of a link alone is not an empty one");
         string over = DocxParagraphEditor.ReplaceRange([centered, indented], 0, 1, ["X"])[0];
         TestReport.Check(over.Contains("<w:ind ") && !over.Contains("<w:jc ") && DocxParagraphEditor.Text(over) == "Xwo", "a range from the first paragraph's start leaves the last one's properties: " + over);
+        over = DocxParagraphEditor.ReplaceRange([centered, indented], 0, 3, ["X"])[0];
+        TestReport.Check(over.Contains("<w:jc ") && !over.Contains("<w:ind ") && DocxParagraphEditor.Text(over) == "X", "one over both whole: the first one's: " + over);
         over = DocxParagraphEditor.ReplaceRange([centered, indented], 1, 1, ["X"])[0];
         TestReport.Check(over.Contains("<w:jc ") && !over.Contains("<w:ind ") && DocxParagraphEditor.Text(over) == "oXwo", "one from inside it keeps the first one's: " + over);
 
@@ -83,17 +93,18 @@ public static class DocxParagraphMarkTest
         string styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
             + "<w:style w:type=\"paragraph\" w:styleId=\"H\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"T\"><w:name w:val=\"Own title\"/><w:basedOn w:val=\"H\"/><w:next w:val=\"H\"/></w:style>";
         string path = DocxFormatEditTest.WritePackage("paragraph-marks-v1.docx", styles,
-            $"<w:p><w:pPr><w:pStyle w:val=\"H\"/><w:bidi/><w:spacing w:before=\"600\"/></w:pPr>{R("title", Red)}</w:p><w:p><w:pPr><w:pStyle w:val=\"T\"/></w:pPr>{R("own")}</w:p><w:p>{R("last")}</w:p>");
+            $"<w:p><w:pPr><w:pStyle w:val=\"H\"/><w:keepNext/><w:pageBreakBefore/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:spacing w:before=\"600\"/><w:outlineLvl w:val=\"0\"/></w:pPr>{R("title", Red)}</w:p><w:p><w:pPr><w:pStyle w:val=\"T\"/></w:pPr>{R("own")}</w:p><w:p>{R("last")}</w:p>");
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         string original = string.Concat(Enumerable.Range(0, 3).Select(document.BlockXml));
         void Enter(int block, int at) => document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(at, block, at, ["", ""]));
+        const string Next = "<w:p><w:pPr><w:bidi/><w:spacing w:before=\"600\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:r>" + Red + "</w:r></w:p>";
         Enter(0, 5);
-        TestReport.Check(document.BlockXml(1) == "<w:p><w:pPr><w:bidi/></w:pPr><w:r></w:r></w:p>", "Enter at a heading's end: the style's next one, its writing direction alone kept: " + document.BlockXml(1));
+        TestReport.Check(document.BlockXml(1) == Next, "Enter at a heading's end: the style's next one, the direct properties and the look kept, but the page break, keep with next and an outline paragraph's list: " + document.BlockXml(1));
         document.Undo();
         (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 5);
         document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
-        TestReport.Check(document.BlockXml(1) == "<w:p><w:pPr><w:bidi/></w:pPr><w:r></w:r></w:p>", "the page's Enter, a split, does the same: " + document.BlockXml(1));
+        TestReport.Check(document.BlockXml(1) == Next, "the page's Enter, a split, does the same: " + document.BlockXml(1));
         Enter(2, 3);
         TestReport.Check(document.BlockXml(3).Contains("<w:pStyle w:val=\"H\"/>"), "a next style that is not the default one");
         Enter(0, 2);
@@ -121,29 +132,33 @@ public static class DocxParagraphMarkTest
         TestReport.Check(string.Concat(Enumerable.Range(0, 3).Select(document.BlockXml)) == original, "undone to the same bytes");
     }
 
-    /// <summary>A style over direct formatting, as Word leaves it (docs/EDIT-FIDELITY.md, "Paragraph styles").</summary>
+    /// <summary>A style over direct formatting, as LibreOffice puts it (<see cref="DocxStylePut"/>).</summary>
     private static void RunStyleChecks()
     {
-        string? Gives(string? style, string name) => style == "H" ? name == "sz" ? "val=32" : "0" : name == "sz" ? "val=22" : name is "b" or "bCs" ? "0" : null;
-        string Put(string first, params string[] others) { var put = new DocxStylePut("H", Gives); return string.Concat(new[] { first }.Concat(others).Select(put.Apply)); }
+        const string Styled = "<w:pStyle w:val=\"H\"/>", List = "<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr>", NoList = "<w:numPr><w:numId w:val=\"0\"/></w:numPr>";
+        string Put(string paragraph, bool hasList = false) => new DocxStylePut("H", hasList, "N").Apply(paragraph);
         void Is(string made, string expected, string what) => TestReport.Check(made == expected, "a style: " + what + (made == expected ? "" : $": {made}"));
-        const string Styled = "<w:pStyle w:val=\"H\"/>", Blue = "<w:rPr><w:color w:val=\"0000FF\"/></w:rPr>";
-        Is(Put(P(R("ab"), "<w:pStyle w:val=\"X\"/><w:keepNext/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:jc w:val=\"center\"/><w:sectPr/>")), P(R("ab"), Styled + "<w:bidi/><w:sectPr/>"), "the direct paragraph properties go, the writing direction and the section stay");
-        Is(Put(P(R("abc", Bold) + R("def"))), P(R("abc", Bold) + R("def"), Styled), "bold on less than half of the paragraph with its mark stays");
-        Is(Put(P(R("abc", Bold) + R("de"))), P(R("abc") + R("de"), Styled), "on half of it goes");
-        Is(Put(P(R("abcd", Red) + R("efgh", Blue) + R("i"))), P(R("abcd") + R("efgh", Blue) + R("i"), Styled), "of two colours as long the first goes");
-        Is(Put(P(R("abc", Red) + R("efg", Blue) + R("ijkl"))), P(R("abc", Red) + R("efg", Blue) + R("ijkl"), Styled), "neither, when more has none");
-        Is(Put(P(R("abcd", Bold)), P(R("x", Bold) + R("long plain"), Bold)), P(R("abcd"), Styled) + P(R("x") + R("long plain"), Styled), "the first paragraph decides for all, their marks too");
-        Is(Put(P(R("long plain")), P(R("abcd", Bold))), P(R("long plain"), Styled) + P(R("abcd", Bold), Styled), "a plain first one leaves the others' looks");
-        Is(Put(P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>"), Styled), "text with a character style keeps its look");
-        Is(Put(P(R("abcd", "<w:rPr><w:b/><w:highlight w:val=\"yellow\"/><w:rtl/></w:rPr>"))), P(R("abcd", "<w:rPr><w:highlight w:val=\"yellow\"/><w:rtl/></w:rPr>"), Styled), "highlight and direction stay");
-        Is(Put(P(R("ab", "<w:rPr><w:sz w:val=\"32\"/></w:rPr>") + R("long plain"))), P(R("ab") + R("long plain"), Styled), "what the style gives itself goes");
-        Is(Put(P(R("abcd", "<w:rPr><w:rFonts w:ascii=\"A\" w:cs=\"B\"/></w:rPr>") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\" w:cs=\"B\"/></w:rPr>"))), P(R("abcd") + R("abc", "<w:rPr><w:rFonts w:ascii=\"C\"/></w:rPr>"), Styled), "each face of a font on its own");
-        Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef")}</w:ins>", Styled), "tracked insertions counted and cleaned");
-        Is(new DocxStylePut("N", (style, name) => name is "b" or "bCs" && style == "HB" ? "1" : "0").Apply(P(R("ab") + R("cd", Bold), "<w:pStyle w:val=\"HB\"/>")), P(R("ab") + R("cd"), "<w:pStyle w:val=\"N\"/>"), "bold said again in a bold style goes with it");
+        Is(Put(P(R("ab"), "<w:pStyle w:val=\"X\"/><w:keepNext/><w:pageBreakBefore/>" + List + "<w:bidi/><w:jc w:val=\"center\"/><w:outlineLvl w:val=\"2\"/><w:sectPr/>")), P(R("ab"), Styled + "<w:pageBreakBefore/>" + List + "<w:bidi/><w:sectPr/>"),
+           "the direct paragraph properties go; the page break, the list, the writing direction and the section stay");
+        Is(Put(P(R("ab"), "<w:pageBreakBefore w:val=\"0\"/>" + NoList)), P(R("ab"), Styled), "a break and a list written as none go");
+        Is(Put(P(R("ab"), List), hasList: true), P(R("ab"), Styled), "one with a list of its own takes the place of the paragraph's");
+        Is(Put(P(R("ab"), Styled + List + "<w:jc w:val=\"center\"/>"), hasList: true), P(R("ab"), Styled + List), "the same style again leaves it");
+        Is(new DocxStylePut(null, true, "N").Apply(P(R("ab"), List)), P(R("ab"), List), "the default style again too, not named by the paragraph");
+        Is(Put(P(R("abc", Bold) + R("def"))), P(R("abc", Bold) + R("def"), Styled), "bold on a part stays");
+        Is(Put(P(R("abcdefgh", Bold) + R("i"))), P(R("abcdefgh", Bold) + R("i"), Styled), "on all but one letter too");
+        Is(Put(P(R("abc", Bold) + R("def", Bold), Bold)), P(R("abc") + R("def"), Styled), "on all of the text it goes, the mark's too");
+        Is(Put(P(R("ab"), Red)), P(R("ab"), Styled), "the mark's look goes whatever the text has");
+        Is(Put(P(R("abc", "<w:rPr><w:b/><w:i/></w:rPr>") + R("def", "<w:rPr><w:i/></w:rPr>"))), P(R("abc", "<w:rPr><w:b/><w:i/></w:rPr>") + R("def", "<w:rPr><w:i/></w:rPr>"), Styled), "two looks that share a property stay as they are");
+        Is(Put(P(R("abc", "<w:rPr><w:i/><w:b/></w:rPr>") + R("def", "<w:rPr><w:b/><w:i/></w:rPr>"))), P(R("abc") + R("def"), Styled), "one look written in two orders is one");
+        Is(Put(P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/><w:b/></w:rPr>") + R("ef", "<w:rPr><w:b/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rStyle w:val=\"C\"/></w:rPr>") + R("ef"), Styled), "a character style stays, the look on it goes");
+        Is(Put(P(R("abcd", "<w:rPr><w:b/><w:highlight w:val=\"yellow\"/><w:rtl/><w:lang w:val=\"en-US\"/></w:rPr>"))), P(R("abcd", "<w:rPr><w:rtl/></w:rPr>"), Styled), "highlight and language go, the run's direction stays");
+        Is(Put(P(R("ab", Bold) + "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>")).Contains("<w:b/>") ? "kept" : "gone", "kept", "a note's mark that is not bold is a part too");
+        Is(Put(P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>")), P(R("ab") + $"<w:ins w:id=\"1\">{R("cdef", Bold)}</w:ins>", Styled), "tracked insertions are its text too");
+        Is(Put(P($"<w:r>{Bold}</w:r>", "<w:rPr><w:ins w:id=\"1\"/><w:b/></w:rPr>")), P("<w:r></w:r>", Styled + "<w:rPr><w:ins w:id=\"1\"/></w:rPr>"), "an empty line's look goes, that its mark is inserted stays");
+        Is(new DocxStylePut("H", false, "N") is var put ? put.Apply(P(R("abcd", Bold))) + put.Apply(P(R("x", Bold) + R("long plain"))) + put.Apply(P(R("efgh", Bold))) : "", P(R("abcd"), Styled) + P(R("x", Bold) + R("long plain"), Styled) + P(R("efgh"), Styled), "each paragraph by itself");
     }
 
-    /// <summary>An edit of whole paragraphs leaves the one its range only comes to the start of (a browser's triple click), and takes an empty last one when told the end is the document's.</summary>
+    /// <summary>An edit of whole paragraphs takes the one its range only comes to the start of too (LibreOffice: docfmt.cxx SwDoc::SetTextFormatColl); a format of text leaves it.</summary>
     private static void RunSelectionEndChecks()
     {
         const string Center = "<w:jc w:val=\"center\"/>";
@@ -162,21 +177,21 @@ public static class DocxParagraphMarkTest
             document.Undo();
         }
         var right = new DocxParagraphFormat { Alignment = "right" };
-        Leaves("a style to the next paragraph's start", 0, new DocxParagraphSetStyle(1, "heading 1", null, 0, 0), 1, 2, 3, 4);
+        Leaves("a style to the next paragraph's start", 0, new DocxParagraphSetStyle(1, "heading 1", null, 0, 0), 2, 3, 4);
         Leaves("a style to the next one's first letter", 0, new DocxParagraphSetStyle(1, "heading 1", null, 0, 1), 2, 3, 4);
         Leaves("a style at a caret", 1, new DocxParagraphSetStyle(1, "heading 1", null, 0, 0), 0, 2, 3, 4);
-        Leaves("an alignment to an empty paragraph", 1, new DocxParagraphSetFormat(2, right, 0, 0), 0, 2, 3, 4);
+        Leaves("an alignment to an empty paragraph", 1, new DocxParagraphSetFormat(2, right, 0, 0), 0, 3, 4);
         Leaves("an alignment to the document's end", 0, new DocxParagraphSetFormat(4, right));
-        Leaves("an alignment to a table's start", 0, new DocxParagraphSetFormat(3, right, 0, 0), 3, 4);
+        Leaves("an alignment to a table's start", 0, new DocxParagraphSetFormat(3, right, 0, 0), 4);
         Leaves("clearing to the next one's start", 0, new DocxParagraphFormatRange(0, 1, 0, new DocxRunFormat(Clear: true), ResetParagraphs: true), 1, 2, 3, 4);
-        Leaves("a style made to the next one's start", 0, new DocxParagraphCreateStyle(1, "Made", 0, 0), 1, 2, 3, 4);
+        Leaves("a style made to the next one's start", 0, new DocxParagraphCreateStyle(1, "Made", 0, 0), 2, 3, 4);
         document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, right, 0, 3));
         string xml = document.BlockXml(3);
-        TestReport.Check(Regex.Matches(xml, "\"right\"").Count == 1 && xml.IndexOf("\"right\"", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "in a cell the next paragraph, only come to, is left");
+        TestReport.Check(Regex.Matches(xml, "\"right\"").Count == 2 && xml.LastIndexOf("\"right\"", StringComparison.Ordinal) < xml.IndexOf("bb", StringComparison.Ordinal), "in a cell the next paragraph, only come to, is taken too: " + xml);
         document.Undo();
         document.ApplyParagraphEdit(3, new DocxParagraphSetFormat(3, new DocxParagraphFormat { IndentStart = 700 }, 0, 3));
         xml = document.BlockXml(3);
-        TestReport.Check(Regex.Matches(xml, "<w:ind ").Count == 1 && xml.IndexOf("<w:ind ", StringComparison.Ordinal) < xml.IndexOf("aa", StringComparison.Ordinal), "an indent the same: " + xml);
+        TestReport.Check(Regex.Matches(xml, "<w:ind ").Count == 2 && xml.LastIndexOf("<w:ind ", StringComparison.Ordinal) < xml.IndexOf("bb", StringComparison.Ordinal), "an indent the same: " + xml);
         document.Undo();
         RunEmptyCellAndNewStyleChecks();
     }
@@ -214,7 +229,7 @@ public static class DocxParagraphMarkTest
         TestReport.Check(updated.Contains("Of a line") && !updated.Contains("<w:b ") && !updated.Contains("w:jc"), "and a style updated there: " + updated);
     }
 
-    /// <summary>Two paragraphs in a cell, and Word's Grow Font from the size each run shows (docs/EDIT-FIDELITY.md); a heading's Enter replayed from the journal.</summary>
+    /// <summary>Two paragraphs in a cell, and Grow Font from the size each run shows, one size for every script (NOTES.md); a heading's Enter replayed from the journal.</summary>
     private static void RunCellsAndSizesChecks()
     {
         static string Style(string type, string id, string look, string more = "") => $"<w:style w:type=\"{type}\"{more} w:styleId=\"{id}\"><w:name w:val=\"{(id == "H" ? "heading 1" : id)}\"/>{(id == "H" ? "<w:next w:val=\"Normal\"/>" : "")}<w:rPr>{look}</w:rPr></w:style>";
@@ -247,10 +262,17 @@ public static class DocxParagraphMarkTest
             made = After(1, 3, 1, 5, bold, 1);
             TestReport.Check(made.Contains($"<w:p>{R("ab")}</w:p>{marked}{R("cd", Bold)}</w:p>"), "the second alone: its mark: " + made);
             made = After(0, 0, 0, 12, grow, 0);
-            TestReport.Check(made.Contains(R("title", $"<w:rPr>{Size(36, 40)}</w:rPr>")) && made.Contains(R("own", $"<w:rPr>{Size(36, 44)}</w:rPr>")) && made.Contains($"<w:rStyle w:val=\"C\"/>{Size(52, 40)}"),
+            TestReport.Check(made.Contains(R("title", $"<w:rPr>{Size(36, 36)}</w:rPr>")) && made.Contains(R("own", $"<w:rPr>{Size(36, 36)}</w:rPr>")) && made.Contains($"<w:rStyle w:val=\"C\"/>{Size(52, 52)}"),
                              "Grow Font: each size from what the paragraph's and the character's style give: " + made);
+            string Grown(string content) => DocxParagraphFormatter.FormatRange(P(content), 0, int.MaxValue, grow);
+            const string Two = "<w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"30\"/></w:rPr>";
+            TestReport.Check(Grown(R("אב", Two)).Contains(Size(34, 34)) && Grown(R("ab", Two)).Contains(Size(24, 24)) && Grown(R("אב") + R("12", Two)).Contains(Size(34, 34)) && Grown(R("12", Two.Replace("</w:rPr>", "<w:rtl/></w:rPr>"))).Contains(Size(34, 34)),
+                             "Hebrew grows from the size it shows, w:szCs, digits after it too");
+            DocxParagraphShapeMemo memo = DocxParagraphShapeMemo.Formatting(grow);
+            foreach (string content in new[] { R("ab", Two), R("אב", Two), R("12", Two), R("אב", Two) + R("12", Two) + R("ab", Two), R("גד", Two), R("cd", Two) })
+                TestReport.Check(memo.Apply(P(content)).xml == Grown(content), "a size step on paragraphs of one shape, by their script: " + content);
             made = After(1, 0, 2, 2, grow, 1) + After(1, 0, 2, 2, grow, 2);
-            TestReport.Check(made.Contains(R("ab", $"<w:rPr>{Size(22, 22)}</w:rPr>")) && made.Contains(R("ab", $"<w:rPr>{Size(32, 32)}</w:rPr>")), "in a table: from its style's size, 10 pt where nothing gives one: " + made);
+            TestReport.Check(made.Contains(R("ab", $"<w:rPr>{Size(24, 24)}</w:rPr>")) && made.Contains(R("ab", $"<w:rPr>{Size(32, 32)}</w:rPr>")), "in a table: from its style's size, 10 pt where nothing gives one: " + made);
             (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 12);
             document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
             document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 4, 4, grow, ToDocumentEnd: true));
