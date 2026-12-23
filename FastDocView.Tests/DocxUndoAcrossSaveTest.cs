@@ -16,6 +16,8 @@ public static class DocxUndoAcrossSaveTest
         RunDeletedText();
         RunRandom();
         RunRefusals();
+        RunMemory();
+        RunUntouched();
         RunAutosaveCost();
     }
 
@@ -266,6 +268,92 @@ public static class DocxUndoAcrossSaveTest
                 TestReport.Check(document.ParagraphText(100) == "paragraph 1100 of the text", "that save is whole");
         }
         finally { (DocxCarriedHistory.HeldInMemoryBytes, DocxCarriedHistory.HeldInFileBytes) = (memoryBefore, fileBefore); }
+    }
+
+    /// <summary>What a long history keeps in memory: no document it came from, and no old text when a small document grew big.</summary>
+    private static void RunMemory()
+    {
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-memory-v1.docx", "", Paragraphs(3000));
+        string journals = Fresh("undo-across-save-memory-journals"), index = Fresh("undo-across-save-memory-index");
+        WordIndexPolicy Policy(bool big) => new() { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = index };
+        var documents = new List<WeakReference>();
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        DocxEditHistory? EditAndSave(DocxEditHistory? before, bool big, int number)
+        {
+            using DocxWindowedDocument document = Opened(path, Policy(big), journals, before);
+            documents.Add(new WeakReference(document));
+            document.ApplyParagraphEdit(number * 7, new DocxParagraphReplaceText(0, 1, "x"));
+            document.SaveEdits();
+            return document.TakeEditHistory();
+        }
+        DocxEditHistory? history = null;
+        for (int i = 0; i < 20; i++) history = EditAndSave(history, big: i % 7 != 3, i);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        int alive = documents.Count(document => document.IsAlive);
+        TestReport.Check(history is not null && alive == 0, $"after {documents.Count} saves the history keeps no closed document in memory ({alive} alive)");
+        GC.KeepAlive(history);
+        history!.Dispose();
+
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes;
+        long fileBefore = DocxCarriedHistory.HeldInFileBytes;
+        DocxCarriedHistory.HeldInMemoryBytes = 10000;
+        try
+        {
+            DocxEditHistory GrownHistory()
+            {
+                using DocxWindowedDocument document = Opened(path, Policy(false), journals, null);
+                document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(0, 2100, 0, [""]));
+                document.SaveEdits();
+                return document.TakeEditHistory()!;
+            }
+            string deleted;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, Policy(false))) deleted = document.ParagraphText(1500);
+            history = GrownHistory();
+            using (DocxWindowedDocument document = Opened(path, Policy(true), journals, history))
+            {
+                TestReport.Check(HistoryFiles(journals) == 1, "a held document opened over the file: its old text goes to the history's file, not into memory");
+                document.Undo();
+                TestReport.Check(document.ParagraphText(1500) == deleted && document.HeldHistoryForTest is var held && held.Bytes == held.InFile, "and undo reads it there");
+                document.SaveEdits();
+            }
+            history = GrownHistory();
+            DocxCarriedHistory.HeldInFileBytes = 20000;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, Policy(true)))
+            {
+                bool refused = false;
+                try { document.AdoptEditHistory(history); } catch (DocxEditRefusedException) { refused = true; }
+                TestReport.Check(refused && !document.CanUndo && HistoryFiles(journals) == 0, "over the file's limit there: refused (the host tells the user), no file left");
+            }
+        }
+        finally { (DocxCarriedHistory.HeldInMemoryBytes, DocxCarriedHistory.HeldInFileBytes) = (memoryBefore, fileBefore); }
+    }
+
+    /// <summary>A save of a copy not edited since it took the history over.</summary>
+    private static void RunUntouched()
+    {
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-untouched-v1.docx", "", Paragraphs(3000));
+        string journals = Fresh("undo-across-save-untouched-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-untouched-index") };
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+        {
+            document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 9, "x"));
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+        {
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        TestReport.Check(history is not null, "saved again with nothing edited: the history that waits goes on");
+        using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+        {
+            if (document.CanUndo) document.Undo();
+            TestReport.Check(document.ParagraphText(5) == "paragraph 5 of the text", "and undoes past both saves");
+        }
     }
 
     /// <summary>Typing with an autosave after each edit in a big book: what the history adds to a save, at the start and after many steps.</summary>

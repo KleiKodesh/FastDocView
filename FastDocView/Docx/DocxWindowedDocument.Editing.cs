@@ -1823,8 +1823,10 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A new file for old text the undo history holds (<see cref="DocxCarriedHistory"/>), beside the edit journal; deleted when closed. Null without a journal.</summary>
-    private Stream? OpenHistoryFile() => _journal is not { } journal ? null
-        : new FileStream(journal.JournalPath + HistoryFileMark + Guid.NewGuid().ToString("N"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+    private Stream? OpenHistoryFile() => _journal is not { } journal ? null : NewHistoryFile(journal.JournalPath);
+
+    internal static Stream NewHistoryFile(string journalPath) =>
+        new FileStream(journalPath + HistoryFileMark + Guid.NewGuid().ToString("N"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
 
     /// <summary>For tests: the time spent on making histories ready for the saved file and taking them over, in Stopwatch ticks.</summary>
     internal static long CarryTicksForTest;
@@ -2898,9 +2900,15 @@ public sealed partial class DocxWindowedDocument
     /// Takes over the history of the copy that saved this file (<see cref="TakeEditHistory"/>): this copy's body must be
     /// what that one saved, else <see cref="DocxEditRefusedException"/> (the file changed in between). A body held in memory
     /// before and after goes on as it is, compared byte for byte; any other takes the steps in at the first edit or undo, once
-    /// indexed, the file being the one saved by its length and write time. Call before <see cref="AttachJournal"/>.
+    /// indexed, the file being the one saved by its length and write time. A history not taken over is closed. Call before <see cref="AttachJournal"/>.
     /// </summary>
     public void AdoptEditHistory(DocxEditHistory history)
+    {
+        try { AdoptHistory(history); }
+        catch { history.Dispose(); throw; }
+    }
+
+    private void AdoptHistory(DocxEditHistory history)
     {
         lock (_readLock)
         {
@@ -2908,12 +2916,10 @@ public sealed partial class DocxWindowedDocument
             if (_live is not null || _journal is not null || _carried is not null) throw new InvalidOperationException("The document is already being edited.");
             if (history.Live is not { } held || _index is null || _blockReader.Body is not { } body)
             {
-                if (CurrentStamp() != history.SavedStamp)
-                {
-                    history.Dispose();
-                    throw new DocxEditRefusedException("The file is not the one the history was saved to.");
-                }
-                _carried = history.CarriedSteps();
+                if (CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                try { _carried = history.CarriedSteps(); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                { throw new DocxEditRefusedException("The undo history's old text could not be written out: " + e.Message); }      // the disk is full
                 return;
             }
             if (!body.AsSpan().SequenceEqual(held.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
@@ -2979,6 +2985,8 @@ public sealed partial class DocxWindowedDocument
                                                  expected.Length, expected.Ticks);
                 _edits.Clear();
                 _savedOver = true;
+                // a history that waits, nothing edited since: the body is as it was, so its steps go on to the next copy as they are
+                if (_carried is { } waiting) (_savedHistory, _carried) = (new DocxEditHistory(null, waiting, saved), null);
                 try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }     // the file holds the edits now
                 catch (IOException e)
                 {
@@ -3155,7 +3163,7 @@ public sealed partial class DocxWindowedDocument
             if (carried is not null) live.CompleteCarried(carried);
             live.DisposeHeld(carried);
         }
-        _savedHistory = live.IsOverFile ? carried is null ? null : new DocxEditHistory(null, carried, saved) : new DocxEditHistory(live, null, saved);
+        _savedHistory = live.IsOverFile ? carried is null ? null : new DocxEditHistory(null, carried, saved) : new DocxEditHistory(live, null, saved, _journal?.JournalPath);
         _live = null;       // the file holds the edits now
         try { _journal?.Reset(saved.Length, saved.LastWriteTicksUtc); }
         catch (IOException e) { throw new IOException("The document was saved, but its edit journal could not be cleared: " + e.Message, e); }
@@ -3196,9 +3204,11 @@ public sealed partial class DocxWindowedDocument
 public sealed class DocxEditHistory : IDisposable
 {
     private readonly DocxCarriedHistory? _carried;
+    private readonly string? _journalPath;
 
-    internal DocxEditHistory(DocxLiveBody? live, DocxCarriedHistory? carried, (long Length, long LastWriteTicksUtc) savedStamp)
+    internal DocxEditHistory(DocxLiveBody? live, DocxCarriedHistory? carried, (long Length, long LastWriteTicksUtc) savedStamp, string? journalPath = null)
     {
+        _journalPath = journalPath;
         Live = live;
         _carried = carried;
         SavedStamp = savedStamp;
@@ -3207,11 +3217,11 @@ public sealed class DocxEditHistory : IDisposable
     internal DocxLiveBody? Live { get; }
     internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
 
-    /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body stays in memory).</summary>
+    /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body is written out as a big one's is).</summary>
     internal DocxCarriedHistory CarriedSteps()
     {
         if (_carried is not null) return _carried;
-        DocxCarriedHistory carried = Live!.Carry(() => null);
+        DocxCarriedHistory carried = Live!.Carry(() => _journalPath is null ? null : DocxWindowedDocument.NewHistoryFile(_journalPath));
         Live.CompleteCarried(carried);
         Live.DisposeHeld(carried);
         return carried;

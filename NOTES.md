@@ -6142,7 +6142,11 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - The history's file: `<journal>.undo-<guid>`, one per open document, deleted on close (`FileOptions.DeleteOnClose`: a crash too on Windows);
   what a power cut leaves is deleted when a journal is next attached in that folder, but not one in use (it is opened unshared). The
   journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
-- A held document that grew over the limit keeps what its steps need of its old text in memory (at most the 8 MB it was) until the next save.
+- A held document that grew over the limit writes what its steps need of its old text out the same way when the saved copy takes the history
+  over. That can be much more than the document ever was: every text its steps took out.
+- A step waiting on the stack knows only the buffers it reads (`DocxCarriedBuffers`), never the body it came from: with a reference to that,
+  each autosave kept one more closed document in memory.
+- A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
