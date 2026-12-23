@@ -32,6 +32,11 @@ public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
 /// </summary>
 public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
 /// <summary>
+/// The lists the document's undo history brought over a save and the saved file does not have (w:abstractNum or null, w:num, as XML): the first
+/// record of its journal, as an undo may name one of them, and a list made after them takes a number above theirs.
+/// </summary>
+public sealed record DocxEditJournalLists((string? AbstractNum, string Num)[] Lists) : DocxEditJournalRecord;
+/// <summary>
 /// An undo or redo of a small document's held body, as the change it made: bytes [<paramref name="Start"/>,
 /// <paramref name="Start"/> + <paramref name="RemovedLength"/>) became <paramref name="Inserted"/>. Replayed exactly,
 /// whatever undo history the replaying copy has (an undo may go back past a save, whose copy has no such history).
@@ -76,7 +81,7 @@ public sealed partial class DocxEditJournal : IDisposable
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindLists = 11;
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
@@ -622,6 +627,10 @@ public sealed partial class DocxEditJournal : IDisposable
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
                 case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
+                case DocxEditJournalLists added:
+                    writer.Write(KindLists); writer.Write(added.Lists.Length);
+                    foreach ((string? abstractNum, string num) in added.Lists) { WriteOptionalString(writer, abstractNum); writer.Write(num); }
+                    break;
                 case DocxEditJournalBodyChangePart part:
                     writer.Write(KindBodyChangePart);
                     writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
@@ -830,6 +839,14 @@ public sealed partial class DocxEditJournal : IDisposable
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
             case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
+            case KindLists:
+            {
+                int listCount = reader.ReadInt32();
+                if (listCount < 0 || listCount > length) throw new InvalidDataException("Bad list count.");
+                var lists = new (string?, string)[listCount];
+                for (int i = 0; i < listCount; i++) lists[i] = (reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadString());
+                return new DocxEditJournalLists(lists);
+            }
             case KindBodyChangePart:
             {
                 int partLength = reader.ReadInt32();

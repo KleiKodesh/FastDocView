@@ -407,6 +407,9 @@ so the host lists the notes of the visible blocks without a second round trip.
 - A border side's change (2026-12-23) goes over the line the side has: what it leaves empty, and w:shadow, w:frame, an art style and a theme
   colour whose colour stays, are kept (DocxParagraphPropertyXml.BorderAttributes). LibreOffice's Borders page writes the shadow, a separate item there, only when its control
   changed (cui/source/tabpages/border.cxx FillItemSet).
+- A list an undo past a save brings back, and the journal (2026-12-23): the save leaves out a w:num nothing names, so the lists the undo history
+  brought and the file lacks are the first record of the journal (DocxEditJournalLists); without them a replay after a crash gave items a w:num
+  that is not there, and a list made next another number. Counted anew from the file by each document opened: one a save wrote is not in it.
 - A list the default paragraph style names (2026-12-23): every paragraph that names no style, or has no w:pPr at all, is an item of it. The scanner
   counts such a paragraph before its first content (DocxBodyBlockScanner._isParagraphUncounted; a text box in it names lists of its own), and
   the numbers' edits read every block then (ListItemScan). Word's numbers: scripts/word-list-check.ps1, list-default-style-v1.docx.

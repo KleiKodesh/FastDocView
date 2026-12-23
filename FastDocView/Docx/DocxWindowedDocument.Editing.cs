@@ -89,6 +89,7 @@ public sealed partial class DocxWindowedDocument
                     if (_live is null) CaptureDefaultDirectionLocked();      // else taken when the editing began
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
+                _areListsJournaled = false;
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
                 return journal.State;
             }
@@ -97,7 +98,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal.</summary>
-    public void DiscardJournal() { lock (_readLock) _journal?.Discard(); }
+    public void DiscardJournal() { lock (_readLock) { _journal?.Discard(); _areListsJournaled = false; } }
 
     /// <summary>The index as it stands (harness checks: an edit's index against a fresh scan's).</summary>
     internal DocxRandomAccessIndex CurrentIndex { get { lock (_readLock) return _index!; } }
@@ -203,6 +204,10 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalEdit edit: ApplyEditLocked(edit.BlockIndex, edit.Edit); break;
                     case DocxEditJournalParagraph paragraph: ApplyNamedEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
                     case DocxEditJournalUndo: UndoLocked(); break;
+                    case DocxEditJournalLists lists:
+                        AdoptAddedListsLocked(lists.Lists.Select(list => (list.AbstractNum is null ? null : XElement.Parse(list.AbstractNum), XElement.Parse(list.Num))).ToList());
+                        _areListsJournaled = true;
+                        break;
                     case DocxEditJournalRedo: RedoLocked(); break;
                     case DocxEditJournalOverlaysTaken:
                         if (_live is null) LiveLocked();
@@ -1787,7 +1792,7 @@ public sealed partial class DocxWindowedDocument
                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
                     }
                     // journaled as every change is (all or nothing): a failed write takes the migration back below
-                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
+                    if (_journal is not null && !_replaying) AppendToJournalLocked(_journal, [new DocxEditJournalOverlaysTaken()]);
                 }
                 catch
                 {
@@ -2947,12 +2952,21 @@ public sealed partial class DocxWindowedDocument
     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
     {
         if (_journal is null) return;
-        try { _journal.AppendChange(records); }
+        try { AppendToJournalLocked(_journal, records); }
         catch
         {
             takeBack();
             throw;
         }
+    }
+
+    /// <summary>One change's records; before the first of them the lists the undo history brought over a save (<see cref="DocxEditJournalLists"/>).</summary>
+    private void AppendToJournalLocked(DocxEditJournal journal, IEnumerable<DocxEditJournalRecord> records)
+    {
+        if (!_areListsJournaled && _listsNotInFile.Count > 0)
+            records = records.Prepend(new DocxEditJournalLists(_listsNotInFile.Select(list => (list.AbstractNum?.ToString(SaveOptions.DisableFormatting), list.Num.ToString(SaveOptions.DisableFormatting))).ToArray()));
+        journal.AppendChange(records);
+        _areListsJournaled = true;
     }
 
     /// <summary>
