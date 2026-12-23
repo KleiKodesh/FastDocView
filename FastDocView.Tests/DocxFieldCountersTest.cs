@@ -123,7 +123,7 @@ public static class DocxFieldCountersTest
         document.ReplaceBlockXmlForTest(1, P("aa"));
         TakeTold(document);
         long Walked(Action asks) { long before = DocxCounterStates.WalkedForTest; asks(); return DocxCounterStates.WalkedForTest - before; }
-        int end = document.BlockCount - 5;
+        int end = 5 * (Captions - 1);
         Shown(document, end);
         long far = Walked(() => { Shown(document, 5_000); Shown(document, 40_000); Shown(document, 20_000); });
         TestReport.Check(far <= 3 * 2 * DocxCounterStates.Span, $"a state is kept every {DocxCounterStates.Span} fields: three places asked for walk {far}");
@@ -180,6 +180,7 @@ public static class DocxFieldCountersTest
             string problem = "";
             int rescans = DocxWindowedDocument.WholeRescansForTest;
             bool isTold = true;
+            string read = "";
             string[] before = Texts(document);
             for (int step = 0; step < 40 && problem.Length == 0; step++)
             {
@@ -191,6 +192,7 @@ public static class DocxFieldCountersTest
                     case 1 when document.CanRedo: what = "redo"; document.Redo(); break;
                     default: what = $"block {at}"; document.ReplaceBlockXmlForTest(at, string.Concat(Enumerable.Range(0, random.Next(1, 4)).Select(_ => Block()))); break;
                 }
+                if (DocxWindowedDocument.WholeRescansForTest > rescans && read.Length == 0) read = $"(first at step {step}, {what})";
                 if (!document.LiveIndexMatchesFreshScan(out string scan)) problem = $"step {step}, {what}: {scan}";
                 // now and then the host does not ask between two edits: then more may be told, never less
                 bool isAsked = random.Next(3) > 0;
@@ -200,11 +202,11 @@ public static class DocxFieldCountersTest
                 if (isTold && what is not ("undo" or "redo"))
                     for (int block = at + now.Length - blocks + 1; block < now.Length && problem.Length == 0; block++)
                         if ((now[block] != before[block - now.Length + blocks]) != told.Contains(block))
-                            problem = $"step {step}, {what}: block {block} '{before[block - now.Length + blocks]}' -> '{now[block]}', told: {told.Contains(block)}";
+                            problem = $"step {step}, {what}: block {block} '{before[block - now.Length + blocks]}' -> '{now[block]}', told: {told.Contains(block)}, {document.BlockXml(block)}";
                 before = now;
                 isTold = true;
             }
-            TestReport.Check(problem.Length == 0 && DocxWindowedDocument.WholeRescansForTest == rescans, $"counters at random, seed {seed}, the body read again {DocxWindowedDocument.WholeRescansForTest - rescans} times. {problem}");
+            TestReport.Check(problem.Length == 0 && DocxWindowedDocument.WholeRescansForTest == rescans, $"counters at random, seed {seed}, the body read again {DocxWindowedDocument.WholeRescansForTest - rescans} times {read}. {problem}");
         }
     }
 
