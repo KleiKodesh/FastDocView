@@ -485,16 +485,24 @@ public static class DocxParagraphEditor
         result.Add(head);
         string Rest(string rest) => afterEnd is not null && HoldsNothing(rest) ? afterEnd(rest) : rest;
         tail = Rest(tail);
+        string Same(string rest) => string.Equals(rest, tail, StringComparison.Ordinal) ? tail : rest;
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split for each rest there is,
         // the styles that follow one another).
         var shapes = new Dictionary<string, ((string Before, string After)? Around, string Next)>(StringComparer.Ordinal);
+        ((string Before, string After)? Around, string Next) shape = default;
+        string? shapeOf = null;     // the rest shape is of: the same string stays while the lines leave it as it is, so a long rest is not looked up (hashed) for each
         for (int i = 1; i < lines.Count - 1; i++)
         {
             string line = lines[i];
             if (IsPlainLine(line))
             {
-                if (!shapes.TryGetValue(tail, out ((string Before, string After)? Around, string Next) shape)) shapes[tail] = shape = (Around(LineTemplate(tail)), Rest(tail));
+                if (!ReferenceEquals(tail, shapeOf))
+                {
+                    RestCharactersLookedUpForTest += tail.Length;
+                    if (!shapes.TryGetValue(tail, out shape)) shapes[tail] = shape = (Around(LineTemplate(tail)), Same(Rest(tail)));
+                    shapeOf = tail;
+                }
                 if (shape.Around is { } filled)
                 {
                     result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
@@ -506,12 +514,15 @@ public static class DocxParagraphEditor
             (int run, int runOffset) = RunAt(withLine, line.Length);
             (string first, string second) = Split(withLine, run, runOffset);
             result.Add(first);
-            tail = Rest(second);
+            tail = Same(Rest(second));
         }
         string lastLine = lines[lines.Count - 1];
         result.Add(lastLine.Length > 0 ? ReplaceText(tail, 0, 0, lastLine) : tail);
         return result;
     }
+
+    /// <summary>For tests: the characters of a pasted range's rest that were hashed to find its shape.</summary>
+    internal static long RestCharactersLookedUpForTest;
 
     private const string LineMarker = "\uE000";
 

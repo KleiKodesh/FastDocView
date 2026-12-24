@@ -275,6 +275,14 @@ public static class DocxParagraphMarkTest
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(3, 1, 3, many));
             TestReport.Check(StylesOf(document.BlockXml(1) + document.BlockXml(2) + document.BlockXml(20_000)) == "Q A A" && document.ParagraphText(20_000) == "line 19999", $"20,000 lines, their styles in turn: {document.LastEditStages}");
             document.Undo();
+            // at the start of a long paragraph the rest stays the same for every line: looked up once, not once a line
+            document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(0, 0, new string('x', 100_000)));
+            DocxParagraphEditor.RestCharactersLookedUpForTest = 0;
+            document.ApplyParagraphEdit(4, new DocxParagraphReplaceRange(0, 4, 0, many[..2_000]));
+            long lookedUp = DocxParagraphEditor.RestCharactersLookedUpForTest;
+            TestReport.Check(lookedUp is > 100_000 and < 110_000 && document.ParagraphText(5) == "line 1" && document.ParagraphText(2_003).StartsWith("line 1999xxx", StringComparison.Ordinal), $"2,000 lines before 100,000 characters: {lookedUp} of them looked up");
+            document.Undo();
+            document.Undo();
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(3, 0, 3, ["one", "two", "three"]));
             left = All();
             document.FlushJournalToDisk();
