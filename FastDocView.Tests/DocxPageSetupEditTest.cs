@@ -54,7 +54,10 @@ public static class DocxPageSetupEditTest
             TestReport.Check(document.BlockXml(document.BlockCount - 1).Contains("<w:pgSz w:w=\"15840\" w:h=\"12240\" w:orient=\"landscape\"/>")
                              && document.Sections[document.Sections.Count - 1].PageWidthTwips == 15840 && document.Sections[0].PageWidthTwips == 12240,
                              "landscape: the turned size and w:orient written for the last section only, as LibreOffice's FormatFrameSize writes it");
-            int? undoneAt = document.Undo();
+            int? undoneAt = document.Undo(out DocxUndoneChange? undone);
+            int end = document.BlockCount - 1;
+            TestReport.Check(undone is { Blocks: [{ IsWhole: false, RenumbersFrom: null, ChangedBlocks: [var from, var to] } told] } && (told.First, told.OldLast, told.NewLast, from, to) == (end, end, end, end, end),
+                             $"the undo tells the w:sectPr block alone, not the document: {undone?.Blocks[0]}");
             TestReport.Check(document.Sections.All(s => s.PageWidthTwips == 12240), "undo: portrait again");
             TestReport.Check(undoneAt == document.BlockCount - 1 && document.LastUndoRedoKind == DocxEditStepKind.PageSetup,
                              $"the undo names the w:sectPr block and the Page Setup step (the host lays out only that section): {undoneAt} {document.LastUndoRedoKind}");

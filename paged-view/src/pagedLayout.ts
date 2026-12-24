@@ -1,6 +1,6 @@
 import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, isTextOffset, placeOffset, sameCarry, sameCells, sameStart, textBeforeStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isTextOffset, keepsWithNext, placeOffset, sameCarry, sameCells, sameStart, textBeforeStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -80,6 +80,13 @@ const MAX_RESTART_DISTANCE_PAGES = 6
 const BLOCK_WEIGHT_OVERHEAD = 40
 /** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
+
+/** Whether the last of `items` keeps with the block after them in a chain that begins above `page`. */
+function chainRunsOn(items: { index: number; html: string }[], page: PageStart): boolean {
+  let first = items.length
+  while (first > 0 && keepsWithNext(items[first - 1]!.html)) if (compareStarts(blockStart(items[--first]!.index), page) < 0) return true
+  return false
+}
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
 
@@ -927,11 +934,11 @@ export class PagedLayout {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) return null                                                  // the index has not reached further yet: try later
       }
-      // no keep-with-next check here: an incomplete pass drops its last page, and the layout never breaks a keep chain that fits on
-      // a page (buildFlow gives a keeping paragraph, and a table that keeps as Word's, break-after / break-inside: avoid), so a chain
-      // that runs on past the pass's last block lies whole on that dropped page and is laid out again, with its end, by the next
-      // pass; a chain the layout breaks (longer than a page) breaks with its end too, as in LibreOffice (SwFlowFrame::
-      // IsKeepFwdMoveAllowed, flowfrm.cxx:124-147, is false once the chain's first frame cannot move on).
+      // an incomplete pass drops its last page, and the layout never breaks a keep chain that fits on a page (buildFlow: break-after /
+      // break-inside: avoid), so one that runs on past the pass's last block lies whole on that dropped page. One longer than a page may not:
+      // where its table goes on alone (tablesApartFromTitles) its first paragraph is moved too, so the pass is laid out with the chain's end
+      // (LibreOffice asks the frames before for each frame that has to move: SwFlowFrame::IsKeepFwdMoveAllowed, flowfrm.cxx:124-147)
+      if (!pass.isComplete && !bounded && end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd && chainRunsOn(items, pass.starts[pass.starts.length - 1]!)) { wanted *= 2; continue }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
       // (a page that passes its bottom margin was laid out at a height of its own, one that breaks anywhere by a rule of its own)
@@ -1028,7 +1035,8 @@ export class PagedLayout {
     const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
     // decided: the note page and every column before it laid out as in the whole pass (its next page's start, 3 blocks
     // inside the flow's end)
-    if (firstNotePage === undefined || firstNotePage + 1 >= pass.starts.length || pass.starts[firstNotePage + 1]!.block + 3 > bound) return null
+    if (firstNotePage === undefined || firstNotePage + 1 >= pass.starts.length || pass.starts[firstNotePage + 1]!.block + 3 > bound
+      || chainRunsOn(items.filter(item => item.index < bound), pass.starts[firstNotePage + 1]!)) return null
     return { pass, end: bound }
   }
 

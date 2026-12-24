@@ -17,7 +17,7 @@
  },
  "mixed": {
   "7000": {
-   "problem": "307 words on no page: w976 w977 w978 w979 w980",
+   "problem": "page 56 shows a part of w3056 (-3..14 of 864)",
    "cause": "not proved"
   },
   "7005": {
@@ -25,7 +25,7 @@
    "cause": "not proved"
   },
   "7006": {
-   "problem": "page 74 shows a part of w3216 (-2..15 of 864)",
+   "problem": "page 75 shows a part of w3216 (-2..15 of 864)",
    "cause": "not proved"
   },
   "7008": {
@@ -70,6 +70,10 @@
  "notes": {
   "7075": {
    "problem": "2 footnote words not on exactly one page: w305 on 3:69 and 15:83, w306 on 3:69 and 15:83",
+   "cause": "not proved"
+  },
+  "9022": {
+   "problem": "other pages in passes of 1: page 6 of 12/12: 12:0@0|173|816x1056:96,96,624x864 12:135@126E|707|816x1056:96,96,624x864 17:0@0|826|816x1056:96,96,624x864 <> 12:0@0|173|816x1056:96,96,624x864 12:135@126E|659|816x1056:96,96,624x864 17:0@0|826|816x1056:96,96,624x864",
    "cause": "not proved"
   }
  },

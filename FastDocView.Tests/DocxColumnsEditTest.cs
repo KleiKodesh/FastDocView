@@ -58,7 +58,10 @@ public static class DocxColumnsEditTest
                              "Left: w:equalWidth=\"0\" with a w:col each, no w:space on w:cols nor on the last w:col (FormatColumns_Impl): " + last);
             TestReport.Check(document.Columns(1) == new DocxColumns(2, 720, false, [new DocxColumn(2880, 720), new DocxColumn(5760, 0)]), "read back: " + document.Columns(1));
             TestReport.Check(document.Sections[document.Sections.Count - 1].ColumnCount == 2, "the layout follows: two columns");
-            int? undoneAt = document.Undo();
+            int? undoneAt = document.Undo(out DocxUndoneChange? undone);
+            int end = document.BlockCount - 1;
+            TestReport.Check(undone is { Blocks: [{ IsWhole: false, RenumbersFrom: null, ChangedBlocks: [var from, var to] } told] } && (told.First, told.OldLast, told.NewLast, from, to) == (end, end, end, end, end),
+                             $"the undo tells the w:sectPr block alone, not the document: {undone?.Blocks[0]}");
             TestReport.Check(undoneAt == document.BlockCount - 1 && document.LastUndoRedoKind == DocxEditStepKind.Columns && document.Columns(1).Count == 3,
                              $"undo: three columns again, the w:sectPr block and the Columns step named: {undoneAt} {document.LastUndoRedoKind}");
             document.Redo();

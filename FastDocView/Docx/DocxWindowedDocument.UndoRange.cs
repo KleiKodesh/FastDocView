@@ -40,7 +40,8 @@ public sealed partial class DocxWindowedDocument
             : new DocxBlocksChange(first, oldLast, newLast)
             {
                 RenumbersFrom = renumbers || !string.Equals(fieldsBefore, OpenFieldsAfter(newLast), StringComparison.Ordinal) ? newLast + 1 : null,
-                ChangedBlocks = newLast == oldLast && !reachesBefore && !reachesAfter ? _undoRedoChangedBlocks : null,
+                ChangedBlocks = newLast == oldLast && !reachesBefore && !reachesAfter
+                    ? _undoRedoChangedBlocks ?? (step.Step.Kind is DocxEditStepKind.PageSetup or DocxEditStepKind.Columns ? [first, newLast] : null) : null,
             };
         return result;
 
@@ -67,7 +68,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// What changing the blocks <paramref name="now"/> to <paramref name="then"/> does outside them.
     /// Whole: a style others are in changed or went (a new or renamed one: none is), or a w:sectPr did - it holds for all the
-    /// blocks before it back to the last one (ECMA-376 17.6.17), so blocks before the range change too.
+    /// blocks before it back to the last one (ECMA-376 17.6.17), so blocks before the range change too. (Not of a Page Setup or Columns step.)
     /// Renumbers: another list place or count of numbered notes in them - the numbers after them move. Fields counted (SEQ) are
     /// compared by their state after the range, by the caller. A note's text, and texts alone (Replace All), do neither.
     /// Before / After: the block beside the range draws otherwise too (<see cref="BesideFactsOf"/>).
@@ -76,6 +77,8 @@ public sealed partial class DocxWindowedDocument
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return (true, true, false, false);
         if (step.IsNoteOnly || step.Texts is not null || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
+        // a page setup or columns: only the pages of the section, which the host lays out again from its sections (its PageSetup / Columns step)
+        if (step.Step.Kind is DocxEditStepKind.PageSetup or DocxEditStepKind.Columns) return (false, false, false, false);
         if (!SameSections(now, then)) return (true, true, false, false);
         if (now.Length + then.Length > Math.Max(ReachScanBytes, live.Length / 2)) return (false, true, true, true);
         if (ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after) return (false, true, true, true);
