@@ -62,7 +62,7 @@ with zipfile.ZipFile('note-cut-control-v1.docx', 'w', zipfile.ZIP_DEFLATED) as z
 # note-every-line-v1.docx: a note of two lines (even lines: of one) on each of 60 body lines; -long: of five lines on each. soffice: libreoffice-pages.txt.
 def every_line(name, case, length):
     lines = range(1, 61)
-    body = ''.join(f'<w:p>{BODY_P}' + text(f'{case} line {i}') + ref(i) + '</w:p>' for i in lines)
+    body = ''.join(f'<w:p>{BODY_P}' + text(f'{case} line {i} ') + ref(i) + '</w:p>' for i in lines)
     sect = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1320" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
     with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', CT); z.writestr('_rels/.rels', RELS); z.writestr('word/_rels/document.xml.rels', DOC_RELS)
