@@ -132,6 +132,18 @@ public static class DocxSwapCrashTest
             }
             TestReport.Check(FirstText(path) == "edited first" && Beside().Length == 0, "and are saved, the old temp file gone: " + Told());
 
+            // asked to rescue first, as the application does: the document was not changed outside, its journal still fits
+            string rescuable = At("rescuable");
+            Kill(rescuable, journals, "aside");
+            bool copied = false;
+            bool rescued = DocxWindowedDocument.RescueEdits(journals, rescuable, _ => copied = true);
+            TestReport.Check(!rescued && !copied && File.Exists(rescuable), "no copy of its own is made of a document set aside: it is put back");
+            using (DocxWindowedDocument document = Open(rescuable))
+            {
+                TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.ParagraphText(0) == "edited first", "and its edits come back");
+                document.DiscardJournal();
+            }
+
             // after them: the new file is there, the original still beside; another program saves the document, then the user deletes it
             foreach (string step in new[] { "in", "in-replace" })
             {
@@ -190,6 +202,7 @@ public static class DocxSwapCrashTest
         using DocxWindowedDocument document = Open(path);
         if (journals is not null) document.AttachJournal(journals);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, typed));
+        if (journals is not null) document.KeepOriginal();
         document.SaveEdits();
     }
 
