@@ -2419,8 +2419,8 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
   - A heading comes before its own fields (seq-in-heading, seq-in-heading-after-captions). LibreOffice's `SwNode::FindOutlineNodeOfLevel` (docnode/node.cxx)
     finds the paragraph itself too, but its import of a .docx reads no \s (DomainMapper_Impl.cxx `CloseFieldCommand`, FIELD_SEQ: "TODO \s isn't handled").
   - \h hides the number, not beside a \* format; MERGEFORMAT and CHARFORMAT are none (seq-hidden). Not measured: \h with Upper, Lower, Caps, FirstCap (shown here).
-  - { SEQ name bookmark } shows the counter at the bookmark and does not count; 0 before the first field of the name, an error without the bookmark
-    (counter-at-bookmark). Measured with a bookmark around the number; around more, the bookmark's end is taken (not measured). LibreOffice reads
+  - { SEQ name bookmark } shows the counter at the bookmark and does not count; 0 before the first field of the name; without the bookmark
+    "Error! Bookmark not defined." (counter-at-bookmark), here only where the file holds no result: Word's Hebrew wording was not seen, a saved result has it. Measured with a bookmark around the number; around more, the bookmark's end is taken (not measured). LibreOffice reads
     "name bookmark" as one name of its own (FIELD_SEQ again).
   - A tracked deletion: a deleted row's fields do not count (seq-in-deleted-row, the changes shown; hidden the case could not read them); a heading whose
     paragraph mark is deleted starts nothing over (seq-after-deleted-heading). Find reads no deleted row, as none is drawn.
@@ -2428,7 +2428,10 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
   Find runs its counters over a piece of 1000 blocks: it is told of the headings in it; before, a number after \s could be found where another was drawn.
   Nothing is told for a name no field outside the edit has, nor for a heading when no field has \s. Extra work left: the count goes on to the end when two
   edits come before it is done (what the blocks show is then not one state), a step a record; the numbers are right.
-  Not told until drawn again: a REF to a bookmark around another REF, a formula or IF naming a bookmark, REF in notes and headers.
+  Known differences: LibreOffice does them all in one idle pass, `UpdateExpFields` (every field in document order), then `UpdateRefFields`; here the walk tells the body's REFs only.
+  - REF in notes and headers: `SwGetRefFieldType::UpdateGetReferences` (reffld.cxx) updates every reference field there is, wherever it stands; here one shows the new number when it is drawn again.
+  - A REF to a bookmark around another REF: the same single loop, each `SwGetRefField::UpdateField` taking the target's text as it is then, no second pass; here it is told only when its own bookmark's block shows another number.
+  - A bookmark in IF or a formula: a formula field is worked out again in `UpdateExpFieldsImpl`, hidden text there too by its condition (`SwHiddenTextField::SetValue`, `Evaluate`); here when it is drawn again.
   A damaged record in the index file: `InvalidDataException`, the index is made again.
 
   Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on

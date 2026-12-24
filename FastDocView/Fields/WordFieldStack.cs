@@ -295,7 +295,7 @@ public sealed class WordFieldStack
                                            || WordFieldEvaluator.IsRecomputedAtPrint(instruction));
         if (!compute) return WordFieldOutput.None;
         WordFieldOutput computed = WordFieldEvaluator.Compute(instruction, Context, counted, field.Form);
-        if (computed.IsEmpty)
+        if (computed.IsEmpty || hasResult && ReferenceEquals(computed.Text, WordFieldEvaluator.BookmarkNotDefined))      // the saved one says it in the document's language
         {
             // nothing computed: a field drawn from its code shows nothing else (its cached result is empty in Word too)
             if (WordFieldEvaluator.IsDrawnFromCode(instruction.Name) && instruction.Name is not "SYMBOL") field.SuppressesResult = hasResult;

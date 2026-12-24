@@ -39,9 +39,10 @@ public readonly record struct WordFieldOutput(string? Text, string? Html, bool I
 /// </summary>
 public static class WordFieldEvaluator
 {
+    /// <summary>Word 16's text for a counter at a bookmark that does not exist (word-automation-probe run 51491980241, case counter-at-bookmark); its Hebrew wording was not
+    /// seen, so it is shown only where the file holds no result (<see cref="WordFieldStack"/>).</summary>
+    public const string BookmarkNotDefined = "Error! Bookmark not defined.";
     /// <summary>Word 16's text when REF names a bookmark that does not exist (Hebrew UI, as written on the dev machine).</summary>
-    /// <summary>Word's "Error! Bookmark not defined." in its Hebrew version.</summary>
-    public const string BookmarkNotDefined = "שגיאה! הסימניה אינה מוגדרת.";
     public const string ReferenceNotFound = "שגיאה! מקור ההפניה לא נמצא.";
 
     public static WordFieldDisplay DisplayOf(string fieldName) => fieldName switch

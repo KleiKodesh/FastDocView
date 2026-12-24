@@ -200,8 +200,8 @@ public static class DocxFieldCountersTest
              + "<w:p><w:pPr><w:pStyle w:val=\"H1\"/><w:rPr><w:del w:id=\"8\" w:author=\"a\"/></w:rPr></w:pPr><w:del w:id=\"9\" w:author=\"a\"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>" + Lines("0:SEQ A \\s 1", "0:SEQ A \\s 1"),
              "1 | 2 |  | 3 | 4");
         string At(string name, int id) => "<w:p>" + Field("SEQ A").Replace("<w:r><w:t>0</w:t></w:r>", $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/><w:r><w:t>0</w:t></w:r><w:bookmarkEnd w:id=\"{id}\"/>") + "</w:p>";
-        Case("counter-at-bookmark", Lines("0:SEQ A") + At("Mark", 1) + Lines("0:SEQ A", "0:SEQ A Mark", "0:SEQ A", "0:SEQ B Mark", "0:SEQ B", "0:SEQ A Late", "0:SEQ A Nowhere", "0:SEQ A") + At("Late", 2),
-             "1 | 2 | 3 | 2 | 4 | 0 | 1 | 6 | שגיאה! הסימניה אינה מוגדרת. | 5 | 6");
+        Case("counter-at-bookmark", Lines("0:SEQ A") + At("Mark", 1) + Lines("0:SEQ A", "0:SEQ A Mark", "0:SEQ A", "0:SEQ B Mark", "0:SEQ B", "0:SEQ A Late", "0:SEQ A Nowhere") + Line("0:SEQ A Nowhere").Replace("<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>OLD</w:t></w:r>", "") + Lines("0:SEQ A") + At("Late", 2),       // no such bookmark: the saved text, Word's where there is none
+             "1 | 2 | 3 | 2 | 4 | 0 | 1 | 6 | OLD | Error! Bookmark not defined. | 5 | 6");
         using DocxWindowedDocument edited = Open("counter-at-bookmark-edited", Counted("SEQ A Mark") + P("a") + P("b") + At("Mark", 1) + Counted("SEQ A"));
         edited.ReplaceBlockXmlForTest(2, Counted("SEQ A"));
         TestReport.Check(TakeTold(edited).Contains(0) && Shown(edited, 0) == "2", "a counter shown at a bookmark follows it: " + Shown(edited, 0));
