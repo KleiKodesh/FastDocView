@@ -38,6 +38,18 @@ function Write-Docx([string]$path, [string]$body, [string]$kind, [int]$mode) {
     'word/settings.xml' = "<w:settings $ns><w:compat><w:compatSetting w:name=`"compatibilityMode`" w:uri=`"http://schemas.microsoft.com/office/word`" w:val=`"$mode`"/></w:compat></w:settings>"
     'word/document.xml' = "<w:document $ns><w:body>$body<w:sectPr>$type$page</w:sectPr></w:body></w:document>"
   }
+  # a comment's and a note's part, only for a body that refers to them
+  $asks = [ordered]@{ comments = 'commentReference'; footnotes = 'footnoteReference' }
+  $contents = @{
+    comments = '<w:comment w:id="0" w:author="a" w:date="2026-01-01T00:00:00Z" w:initials="a"><w:p><w:r><w:t>said</w:t></w:r></w:p></w:comment>'
+    footnotes = '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t>noted</w:t></w:r></w:p></w:footnote>'
+  }
+  foreach ($part in $asks.Keys) {
+    if ($body -notmatch $asks[$part]) { continue }
+    $parts['[Content_Types].xml'] = $parts['[Content_Types].xml'] -replace '</Types>', "<Override PartName=`"/word/$part.xml`" ContentType=`"$main.$part+xml`"/></Types>"
+    $parts['word/_rels/document.xml.rels'] = $parts['word/_rels/document.xml.rels'] -replace '</Relationships>', "<Relationship Id=`"rId-$part`" Type=`"$rel/$part`" Target=`"$part.xml`"/></Relationships>"
+    $parts["word/$part.xml"] = "<w:$part $ns>$($contents[$part])</w:$part>"
+  }
   $zip = [IO.Compression.ZipFile]::Open($path, 'Create')
   try {
     foreach ($name in $parts.Keys) {
@@ -120,6 +132,16 @@ foreach ($holder in $holders.Keys) {
   Case "holds-$holder-bookmark" (Around (Mark "$open$bookmark$close")) 'continuous'
   Case "holds-$holder-bookmark-after-run" (Around (Mark "<w:r/>$open$bookmark$close")) 'continuous'
 }
+# What stands for a character: LibreOffice removes the paragraph with only an equation (appendStarMath does not set bParaChanged)
+$math = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+Case 'sign-equation' (Around (Mark "<m:oMath $math><m:r><m:t>x</m:t></m:r></m:oMath>")) 'continuous'
+Case 'sign-equation-paragraph' (Around (Mark "<m:oMathPara $math><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></m:oMathPara>")) 'continuous'
+Case 'sign-equation-empty' (Around (Mark "<m:oMath $math/>")) 'continuous'
+Case 'sign-comment' (Around (Mark '<w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>')) 'continuous'
+Case 'sign-comment-range-only' (Around (Mark '<w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/>')) 'continuous'
+Case 'sign-note' (Around (Mark '<w:r><w:footnoteReference w:id="1"/></w:r>')) 'continuous'
+Case 'sign-symbol' (Around (Mark '<w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r>')) 'continuous'
+Case 'sign-after-inserted-empty' ((Item 'one') + (Mark '<w:r><w:t>two</w:t></w:r>') + "<w:p><w:pPr>$item<w:rPr><w:ins $who/></w:rPr></w:pPr></w:p>" + (Mark) + (Item 'five')) 'continuous'
 Case 'holds-run-then-bookmark' (Around (Mark "<w:r/>$bookmark")) 'continuous'
 # Which white space of a w:t without xml:space="preserve" Word drops, and where the attribute may stand
 foreach ($space in ([ordered]@{ 'tab' = '&#9;'; 'line-feed' = '&#10;'; 'return' = '&#13;'; 'no-break-space' = '&#160;'; 'ideographic-space' = '&#12288;'; 'em-space' = '&#8195;' }).GetEnumerator()) {
