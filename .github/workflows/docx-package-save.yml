@@ -601,6 +601,11 @@ jobs:
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
+      # Word types Hebrew as a Hebrew writer does (KeyboardBidi) only where there is such a keyboard
+      - name: A Hebrew keyboard
+        shell: powershell
+        run: $list = Get-WinUserLanguageList; $list.Add('he-IL'); Set-WinUserLanguageList $list -Force; (Get-WinUserLanguageList).LanguageTag -join ' '
+
       - name: Word saves the source documents
         timeout-minutes: 5
         shell: pwsh

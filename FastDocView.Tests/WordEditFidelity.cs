@@ -280,7 +280,7 @@ public static class WordEditFidelity
                 string name = testCase.GetProperty("name").GetString()!;
                 if (only is not null && !Regex.IsMatch(name, only)) continue;
                 string words = Path.Combine(output, "case" + variant, name + ".word.docx"), ours = Path.Combine(output, "case" + variant, name + ".ours-word.docx");
-                if (!File.Exists(words) || !File.Exists(ours)) { TestReport.Check(false, $"{name}{variant}: Word wrote no file ({(File.Exists(words) ? "of ours" : "of its own edit")})"); continue; }
+                if (!File.Exists(words) || !File.Exists(ours)) { openNow.Add(name + variant); TestReport.Check(false, NotMade(output, variant, name) ?? $"{name}{variant}: Word wrote no file ({(File.Exists(words) ? "of ours" : "of its own edit")})"); continue; }
                 string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
                 List<string> differences = Differences(words, ours).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).ToList();
                 compared++;
@@ -318,6 +318,13 @@ public static class WordEditFidelity
         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
     }
 
+    /// <summary>Why there is no file of Word's to compare, when it is not the edit's doing: Word was stopped twice on the case, or the run ended before it; null: Word came to it.</summary>
+    private static string? NotMade(string output, string variant, string name)
+    {
+        string of = Path.Combine(output, "case" + variant, name);
+        return File.Exists(of + ".over.txt") ? $"{name}{variant}: not made: time over" : File.Exists(of + ".pages.txt") ? null : $"{name}{variant}: not made: the run ended before it";
+    }
+
     /// <summary>
     /// The service's second turn: the documents it edited and Word then edited and saved (&lt;case&gt;.trip1.docx) opened, edited again and saved
     /// (&lt;case&gt;.trip2.docx); nothing but the document's text may change in what Word wrote.
@@ -326,10 +333,14 @@ public static class WordEditFidelity
     {
         TestReport.Step("Edit fidelity, back and forth: the service's edits on what Word saved after its first ones");
         using JsonDocument next = JsonDocument.Parse("{\"ops\": " + File.ReadAllText(Path.Combine(folder, "trip.json")) + "}");
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        Dictionary<string, string> openTurns = cases.RootElement.EnumerateArray().Where(testCase => testCase.TryGetProperty("openTurns", out _))
+            .ToDictionary(testCase => testCase.GetProperty("name").GetString()!, testCase => testCase.GetProperty("openTurns").GetString()!);
         int made = 0;
         foreach (string held in Directory.GetFiles(Path.Combine(output, "case-word"), "*.trip1.docx").OrderBy(path => path, StringComparer.Ordinal))
         {
             string name = Path.GetFileName(held).Replace(".trip1.docx", "");
+            if (name.StartsWith("~$", StringComparison.Ordinal)) continue;      // Word's lock file of a document it did not close
             if (only is not null && !Regex.IsMatch(name, only)) continue;
             string edited = held.Replace(".trip1.docx", ".trip2.docx");
             File.Copy(held, edited, overwrite: true);
@@ -342,9 +353,11 @@ public static class WordEditFidelity
                     document.SaveEdits();
                 }
                 made++;
+                if (openTurns.ContainsKey(name)) TestReport.Check(false, $"{name}: the second edit works now: take its \"openTurns\" off cases.json");
                 List<string> problems = Untouched(held, edited, next.RootElement);
                 TestReport.Check(problems.Count == 0, $"{name}: nothing Word wrote changed but the text{(problems.Count == 0 ? "" : ": " + string.Join("; ", problems))}");
             }
+            catch (DocxEditRefusedException refused) when (openTurns.TryGetValue(name, out string? reason)) { File.Delete(edited); Console.WriteLine($"   open  {name}: {reason} ({refused.Message})"); }
             catch (Exception exception) { File.Delete(edited); TestReport.Check(false, $"{name}: the second edit failed: {exception.Message}"); }
         }
         TestReport.Check(made > 0, made + " documents edited in turns");
@@ -371,8 +384,8 @@ public static class WordEditFidelity
             if (only is not null && !Regex.IsMatch(name, only)) continue;
             string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
             if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, service", "ours, Word").Concat(PartDifferences(ours, saved)).ToList());
-            if (testCase.TryGetProperty("undo", out _)) continue;
-            if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
+            if (testCase.TryGetProperty("undo", out _) || testCase.TryGetProperty("openTurns", out _)) continue;
+            if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, NotMade(output, "-word", name) ?? $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
             compared++;
             if (testCase.TryGetProperty("open", out _)) { open++; continue; }
             string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
