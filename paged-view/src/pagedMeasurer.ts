@@ -24,6 +24,8 @@ export interface MeasuredNoteReference {
   lineTop: number
   /** The bottom of the reference's line (its run's box). */
   lineBottom: number
+  /** In a table: its line stays on the page wherever its note goes (PagedLayout.footnoteFixpoint). */
+  isInTable: boolean
   /** Where the page may end for the line to go and the lines above it to stay; asked while the pass is laid out. */
   lineStart: () => number
 }
@@ -310,16 +312,20 @@ export class PagedMeasurer {
     // a table that does not fit on a page with its title starts the page after it: each is decided on the
     // layout with the ones before it in place, by the blocks and the page's height alone, so any pass holding them decides the same
     const ownPages = new Set<HTMLElement>()
-    for (const { first, table, lastRow, isWhole } of tablesApartFromTitles(box)) {
+    /** `element` begins a page: as here, or where a break put it at the top already it stays there (a second break would leave an empty page). */
+    const beginsPage = (element: HTMLElement, isAtTop: boolean) => {
+      const block = element.closest<HTMLElement>('.paged-block')!, before = block.previousElementSibling as HTMLElement | null
+      if (element === block && (!before || (isAtTop && (block.matches('.paged-new-page, .paged-break-before') || endsWithBreak(before.firstElementChild))) || block.querySelector('.page-break, .column-break'))) return false
+      element.classList.add('paged-own-page')
+      return true
+    }
+    for (const { first, above, table, lastRow, isWhole } of tablesApartFromTitles(box)) {
       const shown = (element: HTMLElement) => [...this.rectsOf(element)].filter(rect => rect.width > 0 || rect.height > 0)
       const title = shown(first).at(-1), end = shown(lastRow).at(isWhole ? -1 : 0)
       if (!title || !end || columnOf(title) === columnOf(end)) continue
-      // the title too: with its table gone it would go back under the text before it. Where a break put it at the top it stays there
-      // (a second break would leave an empty page)
-      const isAtTop = title.top - boxTop <= 1
-      const before = first.previousElementSibling as HTMLElement | null
-      if (before && !(isAtTop && (first.matches('.paged-new-page, .paged-break-before') || endsWithBreak(before.firstElementChild)))
-          && !first.querySelector('.page-break, .column-break')) first.classList.add('paged-own-page')
+      // the title too: with its table gone it would go back under the text before it. The rows above that keep with it went on with it before that
+      const top = above && shown(above)[0]
+      if (beginsPage(first, title.top - boxTop <= 1) && top) beginsPage(above, top.top - boxTop <= 1)
       table.classList.add('paged-own-page')
       ownPages.add(table)
     }
@@ -369,8 +375,9 @@ export class PagedMeasurer {
       if (breakOnly) { column = Math.max(column, first + 1); continue }
       while (column <= last) {
         const row = start.breaksAnywhere ? null : this.rowToMoveWhole(block, column, columnOf, geometry)
-        const next = row && this.rowStart(row, block, index, sections, geometry)
-        if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); endsEarly = row; break }
+        const from = row && this.chainAbove(row, block, column, columnOf, boxTop, geometry)
+        const next = from && (from.matches('tr') ? this.rowStart(from as HTMLTableRowElement, block, index, sections, geometry) : blockStart(Number(from.dataset.block)))
+        if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); endsEarly = from; break }
         starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0))
         column++
         if (starts.length > bound || beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
@@ -396,7 +403,7 @@ export class PagedMeasurer {
         // (under header rows repeated over a cut row the page's own part begins below them)
         const rest = c === 0 ? reference.closest('.paged-cut-rest') : null, top = rest ? rest.getClientRects()[0] : undefined
         if (c === 0 && lineBottom <= (top ? this.unzoomed(top).top - boxTop : 0) + 1) return
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom, lineStart: () => this.lineStart(reference, rect) - boxTop })
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null, lineStart: () => this.lineStart(reference, rect) - boxTop })
         footnotes.set(c, list)
       })
     }
@@ -514,6 +521,8 @@ export class PagedMeasurer {
     const fragment = block && [...this.rectsOf(block)].find(f => holdsPart(f, rect))
     if (!fragment) return top
     const walker = element.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT), range = element.ownerDocument.createRange()
+    // (the lowest of the line above's text: a reference at its end is a superscript, ending above the line's own text)
+    let above: DOMRect | null = null, bottom = 0
     walker.currentNode = element
     for (let node = walker.previousNode(); node; node = walker.previousNode()) {
       const text = node.textContent ?? ''
@@ -521,10 +530,14 @@ export class PagedMeasurer {
         range.setStart(node, i); range.setEnd(node, i + 1)
         const r = this.rectOf(range)
         if (r.height === 0) continue
-        if (r.left > fragment.right || r.right < fragment.left) return Math.max(top, fragment.top)
-        if ((r.top + r.bottom) / 2 < top) return Math.max(top, r.bottom)
+        const isInFragment = r.left <= fragment.right && r.right >= fragment.left
+        if (above ? !isInFragment || r.bottom <= above.top : !isInFragment) return Math.max(top, above ? bottom : fragment.top)
+        if (!above && (r.top + r.bottom) / 2 >= top) continue
+        above ??= r
+        bottom = Math.max(bottom, r.bottom)
       }
     }
+    if (above) return Math.max(top, bottom)
     return Math.max(top, fragment.top)
   }
 
@@ -935,7 +948,9 @@ export class PagedMeasurer {
         if (known) known.isCut = true; else found.push({ cell: first, up: 0, isCut: true })
       }
     }
-    return { y0, offset, textAbove: Math.max(0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0)), cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
+    // (a row without text: the text above the row, or the start would stand before the rows above it)
+    const textAbove = Math.max(texts.filter(run => cutRow.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0))
+    return { y0, offset, textAbove, cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
   }
 
   /** The cells of the block laid out whole whose contents stand at their tops for cutRowStart, and their own alignment. */
@@ -952,7 +967,7 @@ export class PagedMeasurer {
 
   /**
    * The row cut at the top of `column` that starts the next page whole instead: one that stays whole, or whose cut leaves a cell without a
-   * line above it or nothing below it (isCutInVain), and fits on a page, below another row of its table on the page before. Chromium takes the last of the breaks a chain of keeping rows leaves it, inside such a row too;
+   * line above it or nothing below it (isCutInVain), and fits on a page, below another row of its table on the page before or as the table's first. Chromium takes the last of the breaks a chain of keeping rows leaves it, inside such a row too;
    * Word breaks the chain above it (cases HeaderWhole, HeadersKeep, KeptRowInChain of word-pages.txt). A merged cell running into the
    * row: left to Chromium (not read from Word).
    */
@@ -966,10 +981,38 @@ export class PagedMeasurer {
       if (rects.length === 0) continue
       const first = columnOf(rects[0]!), last = columnOf(rects[rects.length - 1]!)
       if (last < column) { hasRowAbove = last === column - 1; continue }
-      if (first !== column - 1 || !hasRowAbove || spanningCells(row).length > 0 || !(this.staysWhole(row) || this.isCutInVain(row, column, columnOf))) return null
+      if (first !== column - 1 || (!hasRowAbove && row !== table.rows[0]) || spanningCells(row).length > 0 || !(this.staysWhole(row) || this.isCutInVain(row, column, columnOf))) return null
       return rects.reduce((sum, rect) => sum + rect.height, 0) <= geometry.bodyHeight + 0.5 ? row : null
     }
     return null
+  }
+
+  /**
+   * What goes to the next page with `row` (rowToMoveWhole): the rows above that keep with it (tabfrm.cxx SwTabFrame::Split moves the cut back over
+   * them); where no row stays above, the whole table, and the paragraphs that keep with it (Split leaves no table without a row, :1408-1417, and
+   * MakeAll moves it on; flowfrm.cxx SwFlowFrame::CheckKeep). Pages: row-cut-in-vain-v1.fodt in libreoffice-pages.txt. As much of it as stands below the
+   * page's top and fits on a page; `row` alone where that leaves nothing. Null: `row` is what the page begins with.
+   */
+  private chainAbove(row: HTMLTableRowElement, block: HTMLElement, column: number, columnOf: (rect: DOMRect) => number, boxTop: number, geometry: PageGeometry): HTMLElement | null {
+    const rows = [...row.closest('table')!.rows], index = rows.indexOf(row), pieces = (one: Element) => [...this.rectsOf(one)].filter(rect => rect.height > 0)
+    const isOnPage = (one: Element) => { const rects = pieces(one); return rects.length > 0 && columnOf(rects[0]!) === column - 1 }
+    const isAtTop = (one: Element) => pieces(one)[0]!.top - boxTop <= 1
+    let at = index, height = this.heightOf(row)
+    while (at > 0 && rows[at - 1]!.classList.contains('paged-row-keep') && isOnPage(rows[at - 1]!)) height += this.heightOf(rows[--at]!)
+    const alone = index > 0 ? row : null
+    if (height > geometry.bodyHeight + 0.5) return alone
+    if (at > 0) return isOnPage(rows[at - 1]!) ? rows[at]! : alone
+    if (isAtTop(block)) return alone
+    let first = block
+    for (let before = first.previousElementSibling as HTMLElement | null; before?.matches('.paged-block.paged-keep-next') && before.firstElementChild?.tagName !== 'TABLE' && isOnPage(before) && !isAtTop(before);
+         before = first.previousElementSibling as HTMLElement | null) {
+      height += this.heightOf(before)
+      if (height > geometry.bodyHeight + 0.5) return block
+      first = before
+    }
+    // (a title at the page's top, or with a page break in it, stays there: tablesApartFromTitles)
+    const before = first.previousElementSibling as HTMLElement | null
+    return first.querySelector('.page-break, .column-break') || before?.matches('.paged-block.paged-keep-next') && before.firstElementChild?.tagName !== 'TABLE' ? block : first
   }
 
   /**

@@ -183,6 +183,8 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
+.paged-page-body > .paged-columns-of-page { background-size: 0 0 !important; }
+.paged-page-body > .paged-columns-of-page::before { content: ''; position: absolute; inset: 0; background: inherit; background-size: 1px 100%; print-color-adjust: exact; pointer-events: none; }
 `
 
 /** The text width a block inside a section's columns lays out at. */
@@ -260,8 +262,10 @@ export function markRowKeeps(table: HTMLTableElement, isSectionEnd = false): voi
 
 /** A table in a flow after paragraphs that keep with it (its title). */
 export interface TitledTable {
-  /** The first of the paragraphs keeping with each other and with the table. */
+  /** The first of the paragraphs keeping with each other and with the table (a table of the .odt that keeps itself among them). */
   first: HTMLElement
+  /** The rows of a table before `first` that keep with it: the first of them; where they are all of it, its block or the first paragraph keeping with it. */
+  above: HTMLElement | null
   table: HTMLElement
   /** The last row that must stand on the page with the table's first one, `isWhole`: all of it (else its first line). */
   lastRow: HTMLTableRowElement
@@ -274,7 +278,8 @@ export interface TitledTable {
  * with the table, its header rows, the rows from the first one down that keep, and the row after them (its first line where it may be split):
  * tabfrm.cxx SwTabFrame::MakeAll, nMinNumOfLines (:3176-3204) and Split, which cannot leave a table without a row (:1408-1417); the table
  * then moves on (MoveFwd). Not a table that keeps as one: it starts under its title and splits (bEmulateTableKeepSplitAllowed, :3063-3075,
- * and its test tdf91083_tableKeep2). Read from soffice in every compatibility mode (cases Title* of word-pages.txt). The measurer decides which
+ * and its test tdf91083_tableKeep2). The last rows of a table before the title keep with it by their paragraphs alone (IsKeep,
+ * bCheckIfLastRowShouldKeep): they go on with it, and it then goes on once more with its table (titled-by-table-v1.fodt). Read from soffice in every compatibility mode (cases Title* of word-pages.txt). The measurer decides which
  * do not fit (PagedMeasurer.measure) and gives the table's page start `endsPageBefore`. Not in a section of columns (UNSUPPORTED-FEATURES.md).
  */
 export function tablesApartFromTitles(container: HTMLElement): TitledTable[] {
@@ -284,24 +289,41 @@ export function tablesApartFromTitles(container: HTMLElement): TitledTable[] {
   /** The block before `block`, when it is a paragraph that keeps with it. */
   const keeperOf = (block: HTMLElement): HTMLElement | null => {
     const before = block.previousElementSibling as HTMLElement | null
-    return before?.classList.contains('paged-keep-next') && before.firstElementChild?.tagName !== 'TABLE' && !breaksBefore(block) ? before : null
+    return before?.classList.contains('paged-keep-next') && (before.firstElementChild?.tagName !== 'TABLE' || before.firstElementChild.hasAttribute('data-keep-next')) && !breaksBefore(block) ? before : null
+  }
+  /** Up the blocks that keep; one with a page break in it is on two pages itself, what follows its break is what keeps. */
+  const chainFrom = (block: HTMLElement): HTMLElement => {
+    let first = block
+    for (let before = keeperOf(first); before && !breaksInside(first); before = keeperOf(first)) first = before
+    return first
+  }
+  const rowsAbove = (first: HTMLElement): HTMLElement | null => {
+    const block = first.previousElementSibling as HTMLElement | null, table = block?.firstElementChild
+    if (!block || table?.tagName !== 'TABLE' || breaksBefore(first) || breaksInside(first)) return null
+    if (block.classList.contains('paged-keep-next')) return chainFrom(block)
+    const rows = [...(table as HTMLTableElement).rows]
+    let at = rows.length
+    while (at > 0 && rows[at - 1]!.classList.contains('paged-row-keep')) at--
+    return at > 0 && at < rows.length && !isMergedInto(rows, at) ? rows[at]! : null
   }
   for (const block of container.children as Iterable<Element> as Iterable<HTMLElement>) {
     const table = block.firstElementChild
     if (table?.tagName !== 'TABLE') continue
-    let first = keeperOf(block)
-    if (!first) continue
-    // up the paragraphs that keep; one with a page break in it is on two pages itself, the title is what follows its break
-    for (let before = keeperOf(first); before && !breaksInside(first); before = keeperOf(first)) first = before
+    const title = keeperOf(block)
+    if (!title) continue
+    const first = chainFrom(title)
     const rows = [...(table as HTMLTableElement).rows]
     if (rows.length === 0 || keepsAsOne(rows)) continue
     let last = 0
     while (last < rows.length - 1 && (rows[last]!.hasAttribute('data-row-keep') || rows[last]!.hasAttribute('data-header-row'))) last++
     const lastRow = rows[last]!, isWhole = !maySplit(lastRow) || lastRow.hasAttribute('data-row-keep')
-    if (last > 0 || isWhole) found.push({ first, table: block, lastRow, isWhole })
+    if (last > 0 || isWhole) found.push({ first, above: rowsAbove(first), table: block, lastRow, isWhole })
   }
   return found
 }
+
+/** Whether a cell of a row above runs on into row `at`. */
+const isMergedInto = (rows: HTMLTableRowElement[], at: number) => rows.slice(0, at).some((row, i) => [...row.cells].some(cell => cell.rowSpan === 0 || i + cell.rowSpan > at))
 
 /** A block of a flow. `slice`: the rows of its table this flow is for, instead of its html (tableWindow.ts). */
 export interface FlowItem { index: number; html: string; slice?: { table: HTMLTableElement; keepsNext: boolean; before: string | null; after: string | null } }
@@ -367,7 +389,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     if (root) {
       if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && (slice ? slice.keepsNext : keepsWithNext(html)))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
-      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement && !slice) markRowKeeps(root, sections[sectionIndex + 1]?.firstBlockIndex === item.index + 1)
+      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement && !slice) markRowKeeps(root, sections[sectionIndex + 1]?.firstBlockIndex === item.index + 1 || root.hasAttribute('data-section-end'))
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
@@ -503,10 +525,12 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
 /**
  * The lines between a section's columns: in every gap, over the section's height, beside a column without text too (LibreOffice paintfrm.cxx
  * SwLayoutFrame::PaintColLines: each column but the last, the height of the frame's print area). CSS column-rule draws only between two
- * columns that hold something. A background's percentage counts the box less the line's own 1 px.
+ * columns that hold something. The page style's own columns (.odt): the frame is the page's body, so the line runs down all of it (the CSS of
+ * .paged-columns-of-page). A background's percentage counts the box less the line's own 1 px.
  */
-function drawColumnLines(wrapper: HTMLElement, { count, gap }: { count: number; gap: number }): void {
+function drawColumnLines(wrapper: HTMLElement, { count, gap, areOfPage }: { count: number; gap: number; areOfPage: boolean }): void {
   const at = Array.from({ length: count - 1 }, (_, i) => (i + 1) / count)
+  if (areOfPage) wrapper.classList.add('paged-columns-of-page')
   wrapper.style.background = at.map(part => `linear-gradient(currentColor, currentColor) calc(${100 * part}% + ${(1 + gap) * part - gap / 2 - 0.5}px) 0 / 1px 100% no-repeat`).join(', ')
   wrapper.style.setProperty('print-color-adjust', 'exact')
 }
@@ -522,14 +546,14 @@ function drawColumnLines(wrapper: HTMLElement, { count, gap }: { count: number; 
  * - everything above `end` avoids a break after it and inside it: Chromium breaks there only where nothing below fits either;
  * - a row that starts the next page breaks before itself. A block that does is not drawn here at all (pagedView buildPage);
  * - a paragraph or a row cut by the page is cut by the page's height, as it was measured: at the same place under the same content.
- * Not in a section of columns: its columns are filled by what follows the page.
+ * Not a section of columns: its columns are filled by what follows the page.
  */
 function endPageAt(container: HTMLElement, end: PageStart): void {
   const last = container.lastElementChild as HTMLElement | null
-  if (!last || container.querySelector('.paged-columns')) return
+  if (!last || last.matches('.paged-columns')) return
   // (a paragraph of inline blocks runs on into the block the next page starts with)
   const isCut = end.offset > 0 || last.querySelector(`.paged-inline[data-block="${end.block}"]`) !== null
-  for (const child of container.children) if (child !== last || !isCut) child.classList.add('paged-stays')
+  for (const child of container.children) if ((child !== last || !isCut) && !child.matches('.paged-columns')) child.classList.add('paged-stays')
   if (!isCut) return
   const block = last.matches('.paged-block') ? last : null, table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
   if (!block || !table || (table.parentElement !== block && !table.parentElement!.closest('.paged-cut-rest'))) return

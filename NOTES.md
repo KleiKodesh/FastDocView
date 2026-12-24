@@ -5749,7 +5749,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   from the first characters of the next page's first two lines, so a line starting with a run of another size gets the
   gap of that run.
 
-## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
+## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20; no more since 2026-12-24)
 
 - Word's PDFs of test-data/paged-notes/fill-on-{a,b,c}-v1.docx (one-line paragraphs, word-pdf.yml): with a note cut or
   moved on, the body ends at the reference's line (b: line 20, note 2 whole, note 3 on page 2; c: line 24, note 2 cut at
@@ -6614,11 +6614,11 @@ bf84d47a too). Behind the last block it begins no page, as no frame follows ther
 | Before a section with its own paper | The same: the next page | The section's first page carries it, the place found again at the new width by its first character (`PagedMeasurer.notePlaceAt`): the line there can repeat a few words, LibreOffice begins the follow at that character |
 | A first piece higher than the page's room for notes (a picture, a row, a tall line) | Not broken before a page's first footnote's first line while the body is empty (SwTextFrameBreak::IsBreakNow, widorp.cxx): it stays and is clipped | A page that goes on with a note always takes a piece of it, cut where the page ends if it holds no line to cut at; `measurePass` finds a page that shows none, says so in the console and gives it a piece (pages without end before) |
 | The cut | Between two lines; a paragraph leaves two lines above the cut (its own orphans), one without widow control, none is cut that keeps its lines; the rest may be one line, since the part that goes on stands away from its reference (widorp.cxx: IsBreakNowWidAndOrp, FindWidows, the WidowsAndOrphans constructor's bResetFlags) | The same (`PagedMeasurer.noteCut`, mayCut) |
-| A note with no room for its first piece | Its reference's line goes to the next page, the lines above it stay (txtftn.cxx SwTextFormatter::NewFootnotePortion: SetStop) | The same since 2026-12-24 (`lineStart`); before, the body was first made shorter by the note's whole height and the page's foot stayed empty The lines that go are found from the last one up in one layout, not one layout a line: a page with a note on every line ran out of its six (note-every-line-v1.docx, note-every-line-long-v1.docx: soffice's pages) |
-| The place left beside a cut note (two lines have room, its first paragraph is one line) | The body goes on for another line | The body ends at the reference's line (one line fewer: case D2) |
+| A note with no room for its first piece | Its reference's line goes to the next page or stays (txtftn.cxx SwTextFormatter::NewFootnotePortion: SetStop) | The same, see "a footnote with no room for its first piece" below. All of a page's lines are decided in one layout, not one layout a line: a page with a note on every line ran out of its six (note-every-line-v1.docx, note-every-line-long-v1.docx: soffice's pages) |
+| The place left beside a cut note (two lines have room, its first paragraph is one line) | The body goes on for another line | The same |
 
 Checked: randomPagesCheck notes, 60 documents (every footnote word whole on exactly one page). Not read from Word: the last page's rest, and the section with another paper.
-test-data/paged-notes/note-cut-control-v1.docx, 28 cases: the pages of soffice 24.2 in 27 (libreoffice-pages.txt, wordPagesCheck.mjs). A reference in an exact line
+test-data/paged-notes/note-cut-control-v1.docx, 28 cases: the pages of soffice 24.2 (libreoffice-pages.txt, wordPagesCheck.mjs). A reference in an exact line
 lower than its text: the line's bottom was read as the mark's, and no note under it was ever cut (`holdsPart`).
 noteEditCheck.mjs: a picture, a row, a line and text over a picture, 900 and 2,000 px high, with 0, 30 and 42 lines before the reference.
 
@@ -6647,6 +6647,33 @@ rows took four times as long, and a table with header rows never ended.
 - Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs (random-pages.yml; what is still wrong
   is in random-known.json, with its cause).
 
+
+## Paged view: a footnote with no room for its first piece, and the room a cut one gives back (2026-12-24, branch pages-layout-rebased)
+
+LibreOffice core master, read in full: sw/source/core/text/txtftn.cxx, sw/source/core/layout/ftnfrm.cxx, flowfrm.cxx, paintfrm.cxx. Pages: soffice 24.2
+(test-data/paged-notes/libreoffice-pages.txt, read-libreoffice-pages.py). This replaces the sections of 2026-12-03 and 2026-12-05 on the reference's line where
+they differ: those rules were taken from a few Word pages.
+
+| LibreOffice (file:function) | Ours | Difference and reason |
+|---|---|---|
+| txtftn.cxx SwTextFormatter::NewFootnotePortion: the line of a reference whose note got no place goes with it (SetStop) only outside a table, not as the page's first line, and when the page has no notes yet or no other line fits above them (Y + 2 x the line's height). Else the line stays, the note goes on whole | PagedLayout.footnoteFixpoint `plan`, line by line from the top; MeasuredNoteReference.isInTable | Same. (The stop inside a section of columns whose page has notes of its own: not taken over, not checked) |
+| ftnfrm.cxx SwFootnoteContFrame::ShrinkFrame: the notes' area is as high as what it holds; the body takes the rest | `plan`: a cut note counts with what it keeps (noteCut) | Same |
+| ftnfrm.cxx SwFootnoteBossFrame::GetVarSpace: the body keeps a fifth of the page (a twentieth with TAB_OVER_SPACING) | footnoteBodyMinimum | Same |
+| ftnfrm.cxx AppendFootnote, RearrangeFootnotes: notes keep their order; one that goes on takes all after it along | `isFull` | Same |
+| Notes are placed while the lines are formatted, once | Planned on a layout, laid out again until it holds what was planned (at most MAX_FOOTNOTE_PASSES) | Chromium lays out a whole column |
+| flowfrm.cxx SwFlowFrame::IsKeep, bCheckIfLastRowShouldKeep: a table's last row does not keep with text of another section | .odt: OdtBodyBlockScanner.SectionEdges, `data-section-end` on the table, markRowKeeps (`isSectionEnd`) | Same, also where both sections have one layout and are one section in our list. soffice also ends a paragraph's or a table's own keep where a section opens after it, not where its own section closes (section-edge-keep-v1.fodt): no `data-keep-next` there |
+| flowfrm.cxx SwFlowFrame::IsNextContentFullPage: no keep with a paragraph whose drawing covers the page without wrap | None | Drawings are not measured as covering a page; rare (docs/UNSUPPORTED-FEATURES.md) |
+| tabfrm.cxx SwTabFrame::Split (1278-1345), `bKeepNextRow`: a table at the page's top whose first row below the header rows may not split and is higher than a page (or holds such a row) keeps that row, cut off at the page's bottom | PagedLayout.measurePass: a page whose next start would be its own is laid out again breaking anywhere it is full (`breaksAnywhere`) | The rest of the row goes on on the next page, where LibreOffice cuts it off: no text is lost |
+| tabfrm.cxx SwTabFrame::Split with lcl_RecalcSplitLine: a row whose cut leaves nothing below it is not split; the cut moves back over the rows that keep with it, and a table left without a row goes on whole, its title with it (MakeAll, SwFlowFrame::CheckKeep) | PagedMeasurer.rowToMoveWhole, chainAbove | Same (row-cut-in-vain-v1.fodt, nine cases); before, the row went alone, and one that was the table's first was cut |
+| flowfrm.cxx SwFlowFrame::IsKeep, bCheckIfLastRowShouldKeep: a table's last rows keep with a title after it by their paragraphs. Where title and table do not fit on a page, the rows go on with the title, and the title goes on once more with its table: three pages. A table with a keep of its own goes with the title as a paragraph does | tablesApartFromTitles (`above`), PagedMeasurer.measure (beginsPage); PagedLayout.editRestart goes back over all three | Same (titled-by-table-v1.fodt, five cases); before, it depended on where a pass ended |
+| paintfrm.cxx SwLayoutFrame::PaintColLines over the frame's print area: a section's height for a section, the page's body for a page style's columns (.odt) | drawColumnLines; WordDocumentSection.AreColumnsOfPage, `.paged-columns-of-page` | Same (soffice's page-columns-line-v1: 72 to 720 pt of 792) |
+
+- Random check: documents of 60 pages' cases each (make-note-room-fixture.py random_cases: paragraphs of 1 to 5 lines, 3 % to 30 % of the lines with notes of 1 to 9
+  lines, widow control on, off, keep lines, some in tables) against soffice: all as soffice but two of 360. One, R8 of note-random-v1.docx (pinned): a cell of four lines with notes on
+  three; soffice sends the second note on though it has room. The other (seed 22, R45): two notes on one line, the first has room and goes on with the second though the line stays.
+  In both soffice's result comes from the order it formats in; I found no rule for it in the source.
+- Paragraphs of three lines were left out of the random check: with room for two, soffice moves the whole paragraph (widorp.cxx: two lines stay together on each side), Chromium 159 leaves two
+  and sends one line alone, whatever `widows` says (orphans win). Without notes too, so not of this change. Open.
 
 ## Undo and redo tell which blocks they changed (2026-12-23)
 

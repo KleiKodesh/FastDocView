@@ -1,9 +1,9 @@
 // The page of chosen texts in our layout against Word's own (test-data/paged-tables/word-pages.txt, read from word-pdf.yml).
 //   node playwright/wordPagesCheck.mjs [<word pages file>]
-// Without a file: that one, and test-data/paged-notes/libreoffice-pages.txt (soffice's pages, where a note is cut).
+// Without a file: that one, and soffice's pages: test-data/paged-notes/libreoffice-pages.txt (where a note is cut), test-data/paged-tables/libreoffice-pages.txt.
 // A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [ours <kind><n>:<page> ... TAB <reason>], the pages counted from the case's
-// first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (its first
-// line when it has several); the case (document) with the one text pages0 is the document's page count. SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
+// first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (or a line of
+// it, after a w:br); the case (document) with the one text pages0 is the document's page count. SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
 // Word's and why: exactly those pages are asked for, so any other answer (Word's too: take them out then) is a failure as well.
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
@@ -16,7 +16,7 @@ import { createServer } from 'vite'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repository = path.resolve(here, '../..')
 const wordPages = path.join(repository, 'test-data/paged-tables/word-pages.txt')
-const pagesFiles = process.argv[2] ? [path.resolve(process.argv[2])] : [wordPages, path.join(repository, 'test-data/paged-notes/libreoffice-pages.txt')]
+const pagesFiles = process.argv[2] ? [path.resolve(process.argv[2])] : [wordPages, ...['paged-notes', 'paged-tables'].map(folder => path.join(repository, `test-data/${folder}/libreoffice-pages.txt`))]
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const cases = pagesFiles.flatMap(pagesFile => fs.readFileSync(pagesFile, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
   const [name0, name, pages, pinned, reason] = line.split('\t'), file = path.join(path.dirname(pagesFile), name0)
@@ -70,6 +70,21 @@ try {
     if (!isRight) failures++
     console.log(`${isRight ? 'SAME' : 'DIFF'} the dashed rule of a page break before: ${rules.inFlow} in the flow view, ${rules.onPages} on the pages`)
   }
+  // the line between a page style's own columns runs down the whole page body (paintfrm.cxx SwLayoutFrame::PaintColLines)
+  {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+    await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
+    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(path.dirname(wordPages), 'page-columns-line-v1.fodt'))
+    await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 120_000 })
+    const { line, body, own } = await page.evaluate(() => {
+      const columns = document.querySelector('.paged-page-body > .paged-columns'), style = getComputedStyle(columns, '::before')
+      return { line: style.backgroundImage.startsWith('linear-gradient') && style.backgroundSize === '1px 100%' ? parseFloat(style.height) : 0, body: columns.parentElement.clientHeight, own: getComputedStyle(columns).backgroundSize }
+    })
+    await page.close()
+    const isRight = body > 0 && Math.abs(line - body) < 1 && own === '0px 0px'
+    if (!isRight) failures++
+    console.log(`${isRight ? 'SAME' : 'DIFF'} the line between a page style's columns: ${line} px of the page body's ${body}`)
+  }
   for (const file of new Set(cases.map(one => one.file))) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
@@ -98,8 +113,18 @@ try {
           // without its note marks
           const plain = paragraph.cloneNode(true); for (const mark of plain.querySelectorAll('.note-reference')) mark.remove()
           places[plain.textContent.trim()] ??= page
-          // a paragraph of several lines (w:br): its first line
-          if (paragraph.querySelector('br')) { const line = document.createRange(); line.setStart(paragraph, 0); line.setEndBefore(paragraph.querySelector('br')); places[line.toString().trim()] ??= page }
+          // a paragraph of several lines (w:br): each line, without its note marks
+          const breaks = [...paragraph.querySelectorAll('br')]
+          for (let at = 0; at <= breaks.length && breaks.length > 0; at++) {
+            const line = document.createRange()
+            line.selectNodeContents(paragraph)
+            if (at > 0) line.setStartAfter(breaks[at - 1])
+            if (breaks[at]) line.setEndBefore(breaks[at])
+            range.setEnd(line.startContainer, line.startOffset)
+            const lineOffset = range.toString().length
+            const content = line.cloneContents(); for (const mark of content.querySelectorAll('.note-reference')) mark.remove()
+            places[content.textContent.trim()] ??= starts.filter(start => start.block < index || (start.block === index && offsetOf(start) <= lineOffset)).length
+          }
         }
       }
       places['(document)'] = window.__pagedViewTest.pageInfo().total

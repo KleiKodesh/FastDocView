@@ -22,7 +22,7 @@ note-cut-control-v1.docx	C5	line1:0 line46:0 line47:0 line48:1 line49:1 line54:1
 note-cut-control-v1.docx	C6	line1:0 line46:0 line47:0 line48:1 line54:1
 note-cut-control-v1.docx	C7	line1:0 line45:0 line46:0 line47:0 line54:1
 note-cut-control-v1.docx	D1	line1:0 line46:0 line51:0 line52:0 line53:1 line54:1
-note-cut-control-v1.docx	D2	line1:0 line46:0 line50:0 line51:0 line52:0 line54:1	ours line1:0 line46:0 line50:0 line51:0 line52:1 line54:1	the line the cut note leaves room for stays on the page in LibreOffice; ours ends the page at the reference line of a cut note
+note-cut-control-v1.docx	D2	line1:0 line46:0 line50:0 line51:0 line52:0 line54:1
 note-cut-control-v1.docx	D3	line1:0 line46:0 line49:0 line50:0 line51:1 line54:1
 note-cut-control-v1.docx	D4	line1:0 line46:0 line48:0 line49:0 line50:1 line54:1
 note-cut-control-v1.docx	D5	line1:0 line46:0 line47:0 line48:0 line49:1 line54:1
@@ -30,3 +30,109 @@ note-cut-control-v1.docx	D6	line1:0 line46:0 line47:0 line48:1 line54:1
 note-cut-control-v1.docx	D7	line1:0 line45:0 line46:0 line47:0 line54:1
 note-every-line-v1.docx	Each	line1:0 line17:0 line18:1 line33:1 line34:2 line50:2 line51:3 line60:3
 note-every-line-long-v1.docx	Long	line1:0 line8:0 line9:1 line16:1 line17:2 line32:3 line33:4 line48:5 line49:6 line56:6 line57:7 line60:7
+# read-libreoffice-pages.py's rows (first and last line on each page): a note with no room for its first piece, in a table, and 60 random cases.
+note-no-room-v1.docx	E0	line1:0 line51:0 line52:1 line56:1
+note-no-room-v1.docx	E1	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	E2	line1:0 line50:0 line51:1 line56:1
+note-no-room-v1.docx	E3	line1:0 line49:0 line50:1 line56:1
+note-no-room-v1.docx	E4	line1:0 line48:0 line49:1 line56:1
+note-no-room-v1.docx	E5	line1:0 line47:0 line48:1 line56:1
+note-no-room-v1.docx	F0	line1:0 line51:0 line52:1 line56:1
+note-no-room-v1.docx	F1	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	F2	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	F3	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	F4	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	F5	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	G0	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	G1	line1:0 line51:0 line52:1 line56:1
+note-no-room-v1.docx	G2	line1:0 line50:0 line51:1 line56:1
+note-no-room-v1.docx	G3	line1:0 line49:0 line50:1 line56:1
+note-no-room-v1.docx	G4	line1:0 line48:0 line49:1 line56:1
+note-no-room-v1.docx	G5	line1:0 line47:0 line48:1 line56:1
+note-no-room-v1.docx	H0	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	H1	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	H2	line1:0 line52:0 line53:1 line56:1
+note-no-room-v1.docx	H3	line1:0 line50:0 line51:1 line56:1
+note-no-room-v1.docx	H4	line1:0 line49:0 line50:1 line56:1
+note-no-room-v1.docx	H5	line1:0 line48:0 line49:1 line56:1
+note-in-table-v1.docx	T1	line1:0 line54:0 line55:1 line56:1
+note-in-table-v1.docx	T2	line1:0 line54:0 line55:1 line56:1
+note-in-table-v1.docx	T3	line1:0 line54:0 line55:1 line56:1
+note-in-table-v1.docx	T4	line1:0 line54:0 line55:1 line56:1
+note-in-table-v1.docx	T5	line1:0 line54:0 line55:1 line56:1
+note-in-row-v1.docx	U0	line1:0 line49:0 line50:1 line56:1
+note-in-row-v1.docx	U1	line1:0 line48:0 line49:1 line56:1
+note-in-row-v1.docx	U2	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	U3	line1:0 line46:0 line47:1 line56:1
+note-in-row-v1.docx	U4	line1:0 line45:0 line46:1 line56:1
+note-in-row-v1.docx	U5	line1:0 line44:0 line45:1 line56:1
+note-in-row-v1.docx	U6	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	U7	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	V0	line1:0 line50:0 line51:1 line56:1
+note-in-row-v1.docx	V1	line1:0 line49:0 line50:1 line56:1
+note-in-row-v1.docx	V2	line1:0 line48:0 line49:1 line56:1
+note-in-row-v1.docx	V3	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	V4	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	V5	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	V6	line1:0 line47:0 line48:1 line56:1
+note-in-row-v1.docx	V7	line1:0 line47:0 line48:1 line56:1
+note-random-v1.docx	R1	line1:0 line44:0 line45:1 line58:1
+note-random-v1.docx	R2	line1:0 line48:0 line49:1 line58:1
+note-random-v1.docx	R3	line1:0 line38:0 line39:1 line59:1
+note-random-v1.docx	R4	line1:0 line38:0 line39:1 line61:1
+note-random-v1.docx	R5	line1:0 line43:0 line44:1 line58:1
+note-random-v1.docx	R6	line1:0 line32:0 line33:1 line58:1
+note-random-v1.docx	R7	line1:0 line45:0 line46:1 line58:1
+note-random-v1.docx	R8	line1:0 line28:0 line29:1 line53:1 line54:2 line59:2	ours line1:0 line28:0 line29:1 line53:2 line54:2 line59:2	a cell of four lines with notes on three of them: soffice leaves the second note, which has room, to the next page and fills the page with body lines; no rule in txtftn.cxx found for it (NOTES.md)
+note-random-v1.docx	R9	line1:0 line39:0 line40:1 line58:1
+note-random-v1.docx	R10	line1:0 line47:0 line48:1 line58:1
+note-random-v1.docx	R11	line1:0 line54:0 line55:1 line61:1
+note-random-v1.docx	R12	line1:0 line36:0 line37:1 line62:1
+note-random-v1.docx	R13	line1:0 line36:0 line37:1 line58:1
+note-random-v1.docx	R14	line1:0 line46:0 line47:1 line58:1
+note-random-v1.docx	R15	line1:0 line54:0 line55:1 line58:1
+note-random-v1.docx	R16	line1:0 line37:0 line38:1 line58:1
+note-random-v1.docx	R17	line1:0 line38:0 line39:1 line61:1
+note-random-v1.docx	R18	line1:0 line47:0 line48:1 line58:1
+note-random-v1.docx	R19	line1:0 line46:0 line47:1 line58:1
+note-random-v1.docx	R20	line1:0 line46:0 line47:1 line58:1
+note-random-v1.docx	R21	line1:0 line37:0 line38:1 line59:1
+note-random-v1.docx	R22	line1:0 line44:0 line45:1 line58:1
+note-random-v1.docx	R23	line1:0 line36:0 line37:1 line59:1
+note-random-v1.docx	R24	line1:0 line33:0 line34:1 line58:1
+note-random-v1.docx	R25	line1:0 line43:0 line44:1 line58:1
+note-random-v1.docx	R26	line1:0 line26:0 line27:1 line46:1 line47:2 line58:2
+note-random-v1.docx	R27	line1:0 line46:0 line47:1 line60:1
+note-random-v1.docx	R28	line1:0 line24:0 line25:1 line40:1 line41:2 line58:2
+note-random-v1.docx	R29	line1:0 line35:0 line36:1 line56:1 line57:2 line58:2
+note-random-v1.docx	R30	line1:0 line34:0 line35:1 line49:1 line50:2 line58:2
+note-random-v1.docx	R31	line1:0 line47:0 line48:1 line58:1
+note-random-v1.docx	R32	line1:0 line34:0 line35:1 line58:1
+note-random-v1.docx	R33	line1:0 line42:0 line43:1 line58:1
+note-random-v1.docx	R34	line1:0 line41:0 line42:1 line59:1
+note-random-v1.docx	R35	line1:0 line39:0 line40:1 line58:1
+note-random-v1.docx	R36	line1:0 line36:0 line37:1 line57:1 line58:2
+note-random-v1.docx	R37	line1:0 line49:0 line50:1 line60:1
+note-random-v1.docx	R38	line1:0 line29:0 line30:1 line52:1 line53:2 line59:2
+note-random-v1.docx	R39	line1:0 line33:0 line34:1 line44:1 line45:2 line58:2
+note-random-v1.docx	R40	line1:0 line44:0 line45:1 line58:1
+note-random-v1.docx	R41	line1:0 line54:0 line55:1 line59:1
+note-random-v1.docx	R42	line1:0 line47:0 line48:1 line58:1
+note-random-v1.docx	R43	line1:0 line31:0 line32:1 line52:1 line53:2 line58:2
+note-random-v1.docx	R44	line1:0 line35:0 line36:1 line54:1 line55:2 line58:2
+note-random-v1.docx	R45	line1:0 line38:0 line39:1 line58:1
+note-random-v1.docx	R46	line1:0 line54:0 line55:1 line58:1
+note-random-v1.docx	R47	line1:0 line32:0 line33:1 line58:1
+note-random-v1.docx	R48	line1:0 line46:0 line47:1 line59:1
+note-random-v1.docx	R49	line1:0 line37:0 line38:1 line56:1 line57:2 line58:2
+note-random-v1.docx	R50	line1:0 line42:0 line43:1 line58:1
+note-random-v1.docx	R51	line1:0 line36:0 line37:1 line58:1
+note-random-v1.docx	R52	line1:0 line34:0 line35:1 line58:1
+note-random-v1.docx	R53	line1:0 line41:0 line42:1 line58:1
+note-random-v1.docx	R54	line1:0 line35:0 line36:1 line58:1
+note-random-v1.docx	R55	line1:0 line41:0 line42:1 line60:1
+note-random-v1.docx	R56	line1:0 line36:0 line37:1 line58:1
+note-random-v1.docx	R57	line1:0 line54:0 line55:1 line58:1
+note-random-v1.docx	R58	line1:0 line47:0 line48:1 line58:1
+note-random-v1.docx	R59	line1:0 line39:0 line40:1 line58:1
+note-random-v1.docx	R60	line1:0 line43:0 line44:1 line58:1

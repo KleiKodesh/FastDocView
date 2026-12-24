@@ -533,7 +533,10 @@ export class PagedLayout {
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
       // a page ended at the next one's block (endsPageBefore): what it holds may be drawn back with that block, one page further back
+      const at = page
       while (page > 1 && pages.endsPageBeforeAt(page)) page--
+      // (a table apart from its title: the title went on for it, and the rows above that keep with the title before that)
+      if (page < at && page > 1) page--
       const pageIndex = Math.max(0, page - 1)
       // a run starting inside the edited block (an offset in its old text): not a start to measure from
       if (pages.blockAt(pageIndex) === first && pages.offsetAt(pageIndex) > 0) return null
@@ -1146,10 +1149,8 @@ export class PagedLayout {
   /**
    * One page with footnotes, LibreOffice's rules (docs/paged-view/research-libreoffice-pagination.md §3): the notes of the
    * references on the page (after any continued from the page before) come off the body; the body keeps at least
-   * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724); when the notes do not fit, the last reference's line moves to the
-   * next page with its note, unless it is the page's first line (txtftn.cxx:867-919) - then the notes are cut where the
-   * page ends and continue at the next page's foot (ftnfrm.cxx AddChained). Laid out again until the height settles; of the
-   * layouts whose notes fit, the tallest body wins.
+   * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724). `plan` says where the body ends and which references' lines stay;
+   * laid out again until the page holds what was planned. A cut note goes on at the next page's foot (ftnfrm.cxx AddChained).
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
                            isEnd: boolean, firstLayout?: MeasuredPass): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
@@ -1186,95 +1187,65 @@ export class PagedLayout {
       }
       return height
     }
-    let height = Math.max(minimum, full - (carried.length ? this.separatorHeight(geometry.bodyWidth) + carriedNeed : 0))
-    let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    // a page whose last reference line's notes do not all fit (Word's PDFs: test-data/paged-notes/*-v1.docx keep the line and cut
-    // its note, the body ending at that line; hon-yosef.doc page 4 keeps the line, moves the note whose first two lines do not
-    // fit whole to the next page and fills the body on)
-    let cut: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    let cutHeight = -1, cutReference = '', cutPitch = 0, cutLine = 0, cutLimit = 0, orphanTried = false
-    const tried = new Map<number, { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] }>()
-    const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
+    const separator = this.separatorHeight(geometry.bodyWidth)
+    const htmlOf = (note: { block: number; ordinal: number }) => blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
+    /**
+     * Where the body ends with the notes of `references`, line by line from the top. A note takes its place below its line: whole, or cut where a
+     * first piece of it fits (then the notes hold what it keeps and the body takes the rest: SwFootnoteContFrame::ShrinkFrame, ftnfrm.cxx); else
+     * it goes to the next page, and every note after it. Its line goes with it only when the page has no notes yet, or when no other line fits
+     * between it and them; not the page's first line, nor one in a table (txtftn.cxx SwTextFormatter::NewFootnotePortion: SetStop).
+     * `references`: those that stay.
+     */
+    const plan = (references: MeasuredNoteReference[]): { height: number; references: MeasuredNoteReference[] } => {
+      const most = full - minimum                                 // SwFootnoteBossFrame::GetVarSpace
+      let used = carried.length ? Math.min(most, separator + carriedNeed) : 0
+      let isFull = carried.length > 0 && separator + carriedNeed > most + 0.5, bodyEnd = full
+      const staying: MeasuredNoteReference[] = []
+      for (let at = 0; at < references.length;) {
+        const { lineTop } = references[at]!, line: MeasuredNoteReference[] = []
+        while (at < references.length && Math.abs(references[at]!.lineTop - lineTop) < 1) line.push(references[at++]!)
+        const lineBottom = Math.max(...line.map(r => r.lineBottom)), before = used
+        if (lineBottom > full - used + 0.5) break                 // below the notes there are: not on this page
+        let goes = false
+        for (const reference of line) {
+          if (!isFull) {
+            const taken = used > 0 ? used : separator, room = full - Math.max(lineBottom, minimum) - taken, whole = noteHeight(reference.block, reference.ordinal)
+            if (whole <= room + 0.5) { used = taken + whole; continue }
+            isFull = true
+            if (firstLines(reference.block, reference.ordinal) <= room + 0.5) {
+              used = taken + this.measurer.noteCut(htmlOf(reference), geometry.bodyWidth, room)
+              continue
+            }
+          }
+          goes = lineTop > 1 && !reference.isInTable && (used === 0 || 2 * lineBottom - lineTop > full - used + 0.5)
+          if (goes) break
+        }
+        if (goes) { used = before; bodyEnd = Math.min(...line.map(r => r.lineStart())); break }
+        staying.push(...line)
+      }
+      return { height: Math.max(minimum, Math.min(bodyEnd, full - used)), references: staying }
+    }
+    const isSame = (a: MeasuredNoteReference[], b: MeasuredNoteReference[]) => a.length === b.length && a.every((one, i) => one.block === b[i]!.block && one.ordinal === b[i]!.ordinal)
+    let height = Math.max(minimum, full - (carried.length ? separator + carriedNeed : 0))
+    type Laid = { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number }
+    let chosen: Laid | null = null, planned: MeasuredNoteReference[] | null = null
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
       const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
       const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html, undefined, 1)
       if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
-      const references = pass.footnotes.get(0) ?? []
-      const need = needOf(references)
-      last = { height, pass, references }
-      tried.set(Math.round(height), last)
-      if (need <= full - height + 0.5 && (!best || height > best.height)) best = last
-      // the planned height keeps the planned line last (a body never grows past a measured pass here: checked all the same)
-      if (Math.abs(height - cutHeight) < 0.5 && lastReferenceOf(references) === cutReference) { cut = last; break }
-      // the body ending at a cut note's reference line left that line alone - a paragraph's first line, which orphan control
-      // moves on - Word keeps the next line too and cuts the note shorter (its PDF of hon-yosef.doc page 17: notes 39 and 40
-      // on a 4-line paragraph's first line, the body down to its second line, note 39 cut to 8 of 10 lines; one-line
-      // paragraphs - test-data/paged-notes/fill-on-*-v1.docx - end at the reference line)
-      // (only when the line went: another cause keeps it; the line taller stays within the planning pass and leaves the
-      // line's first note its first two lines)
-      const lineGone = !references.some(r => `${r.block}:${r.ordinal}` === cutReference)
-      if (Math.abs(height - cutHeight) < 0.5 && cutPitch > 0 && !orphanTried && lineGone
-          && cutLine + cutPitch > cutHeight + 0.5 && cutLine + cutPitch <= cutLimit + 0.5) {
-        orphanTried = true
-        cutHeight = cutLine + cutPitch
-        height = cutHeight
-        continue
-      }
-      // the lines whose notes have no room go to the next page from the last one up, each asked as the page's last with the ones under it gone,
-      // and the page is laid out once for all of them: one layout a line would use up the passes on a page with a note on every line
-      let target: number | null = null, shown = references, bodyEnd = height
-      while (target === null) {
-        const need = needOf(shown), isLaidOut = shown === references, last = shown[shown.length - 1], lastLine = last?.lineTop ?? 0
-        const onLine = shown.filter(r => Math.abs(r.lineTop - lastLine) < 1)
-        const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
-        // the last reference line stays with all its notes
-        if (need <= full - minimum && (!last || full - need >= lineBottom - 0.5)) {
-          target = Math.max(minimum, isLaidOut ? full - need : Math.min(bodyEnd, full - need))
-          break
-        }
-        const before = shown.filter(r => !onLine.includes(r))
-        const beforeNeed = this.separatorHeight(geometry.bodyWidth) + carriedNeed + before.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
-        // the line stays when its first note gets a place: whole, or its first two lines; then the line's notes fill the notes
-        // area in order, a note cut where at least its first two lines fit (the body ends at the line), else moved whole with
-        // every note after it (the body takes the room the placed notes leave)
-        let room = full - lineBottom - beforeNeed
-        let placed = 0, isCut = false
-        for (const r of onLine) {
-          const whole = noteHeight(r.block, r.ordinal)
-          if (whole <= room + 0.5) { room -= whole; placed++; continue }
-          isCut = firstLines(r.block, r.ordinal) <= room + 0.5
-          break
-        }
-        if (lastLine > 1 && lineBottom <= bodyEnd + 0.5 && (placed > 0 || isCut)) {
-          cutHeight = isCut ? lineBottom : Math.min(bodyEnd, lineBottom + Math.max(0, room))
-          cutLine = lineBottom; cutPitch = lineBottom - lastLine
-          cutLimit = Math.min(bodyEnd, full - beforeNeed - firstLines(onLine[0]!.block, onLine[0]!.ordinal))
-          cutReference = lastReferenceOf(shown)
-          target = cutHeight
-        } else if (!last || lastLine <= 1 || bodyEnd <= minimum) {
-          // no line to move (the page's first one stays): the notes are cut and go on
-          target = need > full - minimum ? bodyEnd : Math.max(minimum, full - need)
-        } else {
-          // the line goes with its notes, the lines above it stay (LibreOffice moves the one line, SwTextFrame::ConnectFootnote with SwTextFormatter::
-          // NewFootnotePortion; soffice 24.2: note-cut-control-v1.docx). Making room for the notes first left the page's foot empty
-          bodyEnd = Math.max(minimum, Math.min(bodyEnd, last.lineStart()))
-          shown = before
-        }
-      }
-      if (Math.abs(target - cutHeight) < 0.5 && Math.abs(target - height) < 0.5 && lastReferenceOf(references) === cutReference) { cut = last; break }
-      if (Math.abs(target - height) < 0.5) break
-      const earlier = tried.get(Math.round(target))
-      if (earlier) {
-        // measured before: it serves as the planned cut when it keeps the planned line last
-        if (Math.abs(target - cutHeight) < 0.5 && lastReferenceOf(earlier.references) === cutReference) cut = earlier
-        break
-      }
-      height = target
+      const laid = { height, pass, references: pass.footnotes.get(0) ?? [] }
+      // laid out as planned; or a line less, moved on by its paragraph's own rules (orphans, keep): the page ends above it, a higher body would bring it back
+      if (planned && (isSame(planned, laid.references) || laid.references.length < planned.length)) { chosen = laid; break }
+      const next = plan(laid.references)
+      if (Math.abs(next.height - height) < 0.5) { chosen = laid; break }
+      chosen = laid
+      // (never up again: a body that grew back would show the line that went)
+      if (planned && next.height > height) break
+      height = next.height
+      planned = next.references
     }
-    let chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number } = cut && (!best || cut.height > best.height) ? cut : best ?? last!
-    chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen!, needOf, full)
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
     const notes: PagedPageNote[] = []
@@ -1288,7 +1259,7 @@ export class PagedLayout {
       if (note.height <= Math.max(0, room) + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
       // cut: the part that fits stays (at least a line's worth, else all of it moves on)
       // (between two lines: a line cut in two stood half on each page)
-      const html = blocks.find(b => b.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
+      const html = htmlOf(note)
       // (a page that goes on with a note takes a piece of it whatever it holds: no page after it has more room. LibreOffice
       // does not break before a page's first footnote's first line either when the body is empty, SwTextFrameBreak::IsBreakNow, widorp.cxx; there it is
       // clipped, here it is cut where the page ends and goes on)
