@@ -35,6 +35,7 @@ internal static class DocxBuiltInStylesTest
         }
         TestReport.Check(true, "every built-in paragraph style is made with its first use, on its undo step");
 
+        RunWithoutTheme();
         CompareWithWord("minimal");
         CompareWithWord("notebook");
 
@@ -111,6 +112,16 @@ internal static class DocxBuiltInStylesTest
             DocxParagraphLooks bullet = document.ParagraphLooks(0), number = document.ParagraphLooks(1);
             TestReport.Check(bullet is { ListKind: "bullet" } && number is { ListKind: "number" } && Shown(0).Contains("margin-inline-start:18pt;text-indent:-18pt") && Shown(1).Contains("margin-inline-start:36pt;text-indent:-18pt"), $"the saved list styles show their lists ({Shown(0)} {Shown(1)})");
         }
+    }
+
+    /// <summary>A theme font in a file without a theme: a plain serif, as LibreOffice (DocxStyleCascade.ThemelessFont), not the font around it.</summary>
+    private static void RunWithoutTheme()
+    {
+        string path = DocxFormatEditTest.WritePackage("theme-font-without-theme.docx", "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/></w:rPr></w:rPrDefault></w:docDefaults>" + Normal,
+            "<w:p><w:r><w:rPr><w:rFonts w:asciiTheme=\"majorHAnsi\" w:hAnsiTheme=\"majorHAnsi\"/></w:rPr><w:t>themed</w:t></w:r></w:p><w:p><w:r><w:t>plain</w:t></w:r></w:p>");
+        using DocxWindowedDocument document = Open(path);
+        string themed = document.RenderBlocks(0, 1)[0].Html, plain = document.RenderBlocks(1, 1)[0].Html;
+        TestReport.Check(themed.Contains("Times New Roman") && !plain.Contains("Times New Roman"), "a theme font without a theme: a serif: " + themed);
     }
 
     /// <summary>Each style put on text, in a document of the defaults Word had it in: as Word wrote it (test-data/word-styles, every style used once).</summary>
