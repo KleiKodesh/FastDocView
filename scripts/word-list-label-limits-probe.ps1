@@ -2,7 +2,7 @@
 #   -Part formats: letter formats at large w:start values: "format value length first-10-characters last-character" (code points in hex)
 #   -Part levels:  a bullet / decimal level whose w:lvlText is missing, empty or without w:val, and a malformed numbering.xml
 # Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-list-label-limits-probe.ps1".
-param([string]$Part = 'all')
+param([ValidateSet('all', 'formats', 'levels')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $out = Join-Path ([IO.Path]::GetTempPath()) 'word-list-label-limits'
@@ -39,12 +39,13 @@ function Write-Docx([string]$name, [string[]]$levels) {
 }
 function Hex([string]$s) { ($s.ToCharArray() | ForEach-Object { '{0:X4}' -f [int]$_ }) -join ' ' }
 
-$word = New-Object -ComObject Word.Application
-$word.Visible = $false; $word.DisplayAlerts = 0
-"Word $($word.Version) build $($word.Build)"
+. "$PSScriptRoot/word-probe-cases.ps1"
 function Read-Labels([string]$path, [scriptblock]$each) {
-    try { $doc = $word.Documents.Open($path, $false, $true) } catch { "OPEN FAILED $([IO.Path]::GetFileName($path)): $($_.Exception.Message)"; return }
-    try { for ($i = 1; $i -le $doc.Paragraphs.Count; $i++) { $format = $doc.Paragraphs.Item($i).Range.ListFormat; & $each $i $format } } finally { $doc.Close(0) }
+    Invoke-WordCase ([IO.Path]::GetFileNameWithoutExtension($path)) {
+        $file = $script:word.Documents.Open($path, $false, $true)
+        for ($i = 1; $i -le $file.Paragraphs.Count; $i++) { $format = $file.Paragraphs.Item($i).Range.ListFormat; & $each $i $format }
+        $file.Close(0)
+    }
 }
 try {
     if ($Part -in 'all', 'formats') {
@@ -76,10 +77,17 @@ try {
         $cases['w:numFmt and w:lvlText missing'] = '<w:start w:val="1"/><w:lvlJc w:val="left"/>'
         $names = @($cases.Keys)
         Read-Labels (Write-Docx 'levels' @($cases.Values)) { param($i, $list) "LEVEL`t$($names[$i - 1])`ttype $($list.ListType)`t[$(Hex ([string]$list.ListString))]" }
-        $doc = $word.Documents.Open((Join-Path $out 'levels.docx'), $false, $true)
-        $doc.SaveAs2((Join-Path $out 'levels.txt'), 7); $doc.Close(0)                                             # as text: the labels as they are drawn
-        Get-Content (Join-Path $out 'levels.txt') -Encoding Unicode | ForEach-Object { "TEXT`t[$(Hex $_)]" }
-        Read-Labels (Write-Docx 'malformed' @('<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1" w:val="%1"/>')) { param($i, $list) "MALFORMED`topened, [$($list.ListString)]" }
+        Invoke-WordCase 'levels as text' {                                                                        # the labels as they are drawn
+            $file = $script:word.Documents.Open((Join-Path $out 'levels.docx'), $false, $true)
+            $file.SaveAs2((Join-Path $out 'levels.txt'), 7); $file.Close(0)
+            Get-Content (Join-Path $out 'levels.txt') -Encoding Unicode | ForEach-Object { "TEXT`t[$(Hex $_)]" }
+        }
+        $path = Write-Docx 'malformed' @('<w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1" w:val="%1"/>')
+        Invoke-WordCase 'malformed' {                                                                             # refused by Word: an answer too
+            try { $file = $script:word.Documents.Open($path, $false, $true) } catch { "MALFORMED`trefused: $($_.Exception.Message)"; return }
+            "MALFORMED`topened, [$($file.Paragraphs.Item(1).Range.ListFormat.ListString)]"; $file.Close(0)
+        }
     }
 }
-finally { $word.Quit(0) }
+finally { Stop-ProbeWord }
+Complete-WordCases
