@@ -79,6 +79,9 @@ internal sealed class DocxBodyBlockScanner
     private string? _currentStyleId;
     private int _currentNumId = -1;
     private int _currentLevel;
+    // the paragraph open now ends a section: counted in its list when something in it is met (CountOpenParagraph)
+    private bool _isCountPutOff;
+    private int _putOffRunDepth = -1;                 // depth of the w:r read last in such a paragraph
 
     // the w:sectPr being read: a body-level paragraph's pPr child (ends the section at that paragraph)
     // or the body's last child (ends the last section); -1 outside one
@@ -394,6 +397,7 @@ internal sealed class DocxBodyBlockScanner
         if (_isInsideFieldInstruction && _fallbackDepth == 0 && _openFields.Count > 0 && !_openFields[_openFields.Count - 1].isSeparated)
             foreach (byte b in text) _openFields[_openFields.Count - 1].instruction.WriteByte(b);      // net48 MemoryStream has no span overload
         if (!_isInsideTextRun || BlockTextLengths.Count == 0) return;
+        if (_isCountPutOff) CountOpenParagraph();
         BlockTextLengths[BlockTextLengths.Count - 1] += text.Length;
         if (_currentHeadingLevel > 0 && _headingText.Length < MaxHeadingTextBytes)
         {
@@ -409,6 +413,7 @@ internal sealed class DocxBodyBlockScanner
         _tag = Classify(_tagName.AsSpan(0, _tagNameLength));
         if (_tag == KnownTag.Other && _sectionDepth >= 0) _tag = ClassifySectionChild(_tagName.AsSpan(0, _tagNameLength));
         if (_isClosingTag || _bodyDepth < 0) return;
+        if (_isCountPutOff && _depth > _bodyDepth) LookForContent(_tagName.AsSpan(0, _tagNameLength));
         // A body-level paragraph's pPr children: <w:pStyle> (depth body+2) and <w:numPr>'s
         // <w:numId>/<w:ilvl> (depth body+3); and note references anywhere inside the body.
         _isCapturingAttributes = _tag switch
@@ -592,6 +597,7 @@ internal sealed class DocxBodyBlockScanner
         _currentStyleId = null;
         _currentNumId = -1;
         _currentLevel = 0;
+        _isCountPutOff = false;
         BlockStarted?.Invoke(BlockStartOffsets.Count - 1, _tagStartOffset);
     }
 
@@ -991,6 +997,28 @@ internal sealed class DocxBodyBlockScanner
     private void OnParagraphPropertiesClosed()
     {
         if (_listLabeller is null || BlockListLabelIds.Count == 0) return;
+        bool endsSection = SectionLastBlocks.Count > 0 && SectionLastBlocks[SectionLastBlocks.Count - 1] == BlockStartOffsets.Count - 1;
+        if (endsSection) { _isCountPutOff = true; _putOffRunDepth = -1; }
+        else CountOpenParagraph();
+    }
+
+    /// <summary>
+    /// A paragraph that holds nothing but the end of its section is no item of its list: not counted, no label. LibreOffice takes
+    /// it out on import, and one that must stay loses its numbering (writerfilter DomainMapper.cxx lcl_utext, bRemove and
+    /// bNoNumbering); something in it - text, a field, a picture (bParaChanged, bParaHadField, bParaWithInlineObject) - keeps it.
+    /// Bookmarks, a run with nothing in it and a tracked change of the paragraph mark are not such a thing.
+    /// </summary>
+    private void LookForContent(ReadOnlySpan<byte> name)
+    {
+        if (name.SequenceEqual("w:r"u8)) { _putOffRunDepth = _depth; return; }
+        bool isInRun = _putOffRunDepth >= 0 && _depth == _putOffRunDepth + 1 && _tag is not (KnownTag.Text or KnownTag.LastRenderedPageBreak)
+                       && !name.SequenceEqual("w:rPr"u8);      // w:t counts by its text (OnText)
+        if (isInRun || _tag == KnownTag.SimpleField || name.StartsWith("m:"u8)) CountOpenParagraph();
+    }
+
+    private void CountOpenParagraph()
+    {
+        _isCountPutOff = false;
 #if !NETFRAMEWORK
         long allocatedBefore = MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;
 #endif

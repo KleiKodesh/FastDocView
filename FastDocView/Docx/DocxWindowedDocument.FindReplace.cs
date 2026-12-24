@@ -686,6 +686,8 @@ public sealed partial class DocxWindowedDocument
         /// <summary><see cref="AddTextOnly(int, ReadOnlySpan{byte}, ReadOnlySpan{byte}, int, DocxBodyBlockScanner?)"/> with what it needs of the old bytes, found before.</summary>
         public void AddTextOnly(int block, int beforeLength, bool beforeMayBeBlank, ReadOnlySpan<byte> after, int textDelta, DocxBodyBlockScanner? scanned = null)
         {
+            // a list paragraph that ends a section and lost its text is no list item: the items after it change
+            if (textDelta < 0 && DocxTextOnlyChanges.EmptiesSectionEnd(after)) { IsTextsOnly = false; return; }
             (string? heading, bool[] pages) = (_recordsAt ??= new DocxBlockRecordTree.HeadingsAndPagesCursor(_records!)).At(block);
             bool isHeading = heading is not null;
             if (isHeading || beforeMayBeBlank)

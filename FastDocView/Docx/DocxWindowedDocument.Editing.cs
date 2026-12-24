@@ -1631,6 +1631,9 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock) return CurrentBlockXmlLocked(block);
     }
 
+    /// <summary>For tests: a labeller of the document's lists, counting from their start.</summary>
+    internal DocxDocumentParts.DocxListLabeller ListLabellerForTest() => _parts.CreateListLabeller();
+
     /// <summary>For tests: whether the document holds a live (edited) body.</summary>
     internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
 
@@ -2078,10 +2081,11 @@ public sealed partial class DocxWindowedDocument
         long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
         CheckTreeBounds(live, blockIndex, blockIndex, start, end, "typing");
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
-        // a field code's text or a section break: the splice path decides (counters, layouts); the fast path keeps the
-        // block's bookmarks and index entries from its own scan
-        if (!SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
-            || (current.Contains("sectPr", StringComparison.Ordinal) && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
+        // a field code's text, a section break or the first letter of (last out of) a paragraph that ends a section: the splice
+        // path decides (counters, layouts); the fast path keeps the block's bookmarks and index entries from its own scan
+        bool endsSection = current.Contains("sectPr", StringComparison.Ordinal);
+        if ((endsSection && DocxTextOnlyChanges.ChangesSectionEndItem(Encoding.UTF8.GetBytes(current), Encoding.UTF8.GetBytes(edited))) || !SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
+            || (endsSection && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
         {
             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
             return;

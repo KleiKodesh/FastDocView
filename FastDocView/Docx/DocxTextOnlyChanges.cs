@@ -83,6 +83,30 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
         }
     }
 
+    /// <summary>
+    /// Whether a paragraph that ends a section holds text before or after a change of texts but not both: it is a list item only with
+    /// something in it (<see cref="DocxBodyBlockScanner"/> LookForContent), so the items after it are numbered again.
+    /// </summary>
+    public static bool ChangesSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
+        HoldsText(before) != HoldsText(after) && after.IndexOf("<w:sectPr"u8) >= 0;
+
+    /// <summary>The same for a change that leaves <paramref name="after"/> of a block that held text.</summary>
+    public static bool EmptiesSectionEnd(ReadOnlySpan<byte> after) => !HoldsText(after) && after.IndexOf("<w:sectPr"u8) >= 0;
+
+    /// <summary>Whether any w:t of the block holds a character (a space too).</summary>
+    private static bool HoldsText(ReadOnlySpan<byte> block)
+    {
+        while (block.IndexOf("<w:t"u8) is var open and >= 0)
+        {
+            block = block.Slice(open);
+            int tagEnd = block.IndexOf((byte)'>') + 1;
+            if (tagEnd == 0) return false;
+            if (OpensText(block.Slice(0, tagEnd)) && tagEnd < block.Length && block[tagEnd] != (byte)'<') return true;
+            block = block.Slice(tagEnd);
+        }
+        return false;
+    }
+
     private static bool OpensText(ReadOnlySpan<byte> tag) =>
         tag.StartsWith("<w:t"u8) && (tag[4] == (byte)'>' || tag[4] == (byte)' ') && tag[tag.Length - 2] != (byte)'/';
 }
