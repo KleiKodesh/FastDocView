@@ -1,0 +1,24 @@
+# Pages view: the checks that need no document and no DevServer, in Edge (the app's engine), on every push that touches the paged view.
+name: Pages view checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, 'wip/**', 'pages-layout*']
+    paths: ['paged-view/**', '.github/workflows/page-checks.yml']
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: paged-view
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
+      # the caret's page kept at the top, the reader at the end: only the pages shown are laid out at once
+      - name: Blocks read again far from the caret
+        if: ${{ !cancelled() }}
+        run: node playwright/farPagesCheck.mjs

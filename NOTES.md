@@ -6291,11 +6291,19 @@ drawn meanwhile far below is numbered from the state before the edit, one too lo
 ranges whose numbers changed. No host called it, so those items kept the old number until the file was opened again. A host now asks for steps
 while `HasListNumberingToFold` says there is work, which includes ranges a read's own fold changed and no step has handed out.
 
+The Pages view and blocks read again while the reader is far from the caret (2026-12-24). LibreOffice does: `SwLayAction::InternalAction` starts at the
+first visible page and skips every page outside the visible area (layact.cxx `IsShortCut`, `bTakeShortcut`); the rest is `SwLayIdle`'s. Ours laid out one
+span from the first page in the DOM to the last, and the caret's page stays in the DOM: with the caret at the top and the end of 50,000 items on the
+screen it laid out 14,000 blocks from the top (2.2 s) and then dropped the end's pages (app run 51542465521). Now each run of adjoining pages is laid out
+on its own (`PagedView.cleanShown`, `shownRanges`: the Layout tab's code, 2a853240, for blocks read again, `blocksRefetched`, too; `shownBlocks` for pages drawn
+later). The pages between stay dirty: laid out when idle, from the view on, or when shown; a page drawn before that already reads the new text
+(`cache.dropRange`). Checks: `paged-view/playwright/farPagesCheck.mjs`, the app's pagedDirtyRanges.test.ts and the live `only_list_numbers`.
+
 | | Later numbers after an edit | Told to the view |
 |---|---|---|
 | VS Code (textModelTokens.ts) | `DefaultBackgroundTokenizer._beginBackgroundTokenization`: steps from a timer until `allStatesValid` | `onDidChangeTokens` |
 | LibreOffice (SwNumberTree.cxx) | `InvalidateChildren` marks, `ValidateHierarchical` counts when a number is asked for | `NotifyInvalidChildren`; frames laid out when idle |
-| Ours | steps of 4 ms the page asks for between edits | the ranges, as a `numbers` change |
+| Ours | steps the page asks for between edits: 4 ms, 24 ms once no edit came for 150 ms | the ranges, as a `numbers` change |
 
 LibreOffice never shows the old number, since it holds every node in memory and counts up to the one asked for. Ours reads the body in windows, so
 it draws first and corrects the number a moment later, as VS Code does with colours. Check: `--list-fold`; the app's live check `only_list_numbers`.
