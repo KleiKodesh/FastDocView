@@ -6398,7 +6398,7 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 
 `DocxSetColumns(Section, Count, Space, HasSeparator, Widths?)` (Docx/DocxSectionEditor.cs) - Word's One / Two / Three / Left / Right
 and the Columns dialog, "Apply to: This section". Copies the page setup pattern: `SetColumnsLocked` splices the w:sectPr block once
-(one undo step, kind `Columns`; a body without a w:sectPr gets one in the same splice), journal code 48, `Columns(section)` read for the
+(one undo step, kind `Columns`; a body without a w:sectPr gets one in the same splice), journal code 56 (the page setup 55; 47 and 48 while on its branch, journals of version 4, which the next version refuses), `Columns(section)` read for the
 dialog. `WithoutPageSetup` also leaves out w:cols, so the section's record is carried locally (no whole rescan; harness `--columns-edit`:
 `WholeRescansForTest` unchanged, `LiveIndexMatchesFreshScan`).
 
