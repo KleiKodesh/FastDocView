@@ -134,8 +134,16 @@ else {
     finally { await page.close() }
   }
   const middleOf = times => times ? [...times].sort((a, b) => a - b)[times.length >> 1] : Infinity, told = times => times ? `${middleOf(times)} ms (${times.join(' ')})` : `not laid out in ${limit / 1000} s`
+  // six rounds of the same nine jumps, the three in another order each round: one page's nine jumps swing by half between runs. One that is not laid out is not tried again
   for (const count of [2000, 4000]) {
-    const mine = await jumpsIn(own, KINDS.headers(count)), theirs = await jumpsIn(other, KINDS.headers(count)), plain = await jumpsIn(own, KINDS.plain(count))
+    const tables = [[own, KINDS.headers(count)], [other, KINDS.headers(count)], [own, KINDS.plain(count)]], all = [[], [], []]
+    for (let round = 0; round < 6; round++) for (let turn = 0; turn < 3; turn++) {
+      const which = (round + turn) % 3
+      if (!all[which]) continue
+      const times = await jumpsIn(...tables[which])
+      if (times) all[which].push(...times); else all[which] = null
+    }
+    const [mine, theirs, plain] = all
     say(middleOf(mine) <= Math.max(50, middleOf(plain)) && (!theirs || middleOf(mine) <= Math.max(50, middleOf(theirs))),
       `a jump in a finished table of ${count} rows under repeated header rows: ${told(mine)}; the other ${told(theirs)}; a table without them ${told(plain)}`)
   }

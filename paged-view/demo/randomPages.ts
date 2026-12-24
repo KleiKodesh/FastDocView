@@ -99,7 +99,7 @@ function tableRows(random: Random, kind: Kind, depth: number, notes: Note[]): Ro
     const keeps = isHeader ? random.oneIn(3) : pattern === 0 || (pattern === 1 && random.oneIn(4)) || (pattern === 2 && i - headers < at) || (pattern === 3 && i - headers !== at)
     // the row's other paragraphs mostly say what its first one does
     const keepsOthers = random.oneIn(5) ? !keeps : keeps
-    // a row's height: at least, or exact, with the cell's text clipped to it (WordTableRowHeight.cs)
+    // a row's height: at least, or exact, with the cell's text clipped to it (WordTableRowHeight.cs) and never split (every renderer writes data-cant-split)
     const height = random.oneIn(12) ? 30 + random.below(60) : 0, isExact = height > 0 && kind !== 'cell-notes' && kind !== 'pictures' && random.oneIn(2) && spans.every(span => span === 0)
     const isWide = columns === 2 && spans.every(span => span === 0) && random.oneIn(12)
     const cells: string[] = []
@@ -115,7 +115,7 @@ function tableRows(random: Random, kind: Kind, depth: number, notes: Note[]): Ro
       isFirst = false
       cells.push(`<td${isWide ? ' colspan="2"' : ''}${span > 1 ? ` rowspan="${span}"` : ''}>${isExact ? `<div style="max-height:${height}pt;overflow:hidden">${html}</div>` : html}</td>`)
     }
-    rows.push({ attributes: `${keepsRow && depth === 0 ? ' data-row-keep' : ''}${height > 0 ? ` style="height:${height}pt"` : ''}${random.oneIn(7) ? ' data-cant-split' : ''}${isHeader ? ' data-header-row' : ''}`, cells })
+    rows.push({ attributes: `${keepsRow && depth === 0 ? ' data-row-keep' : ''}${height > 0 ? ` style="height:${height}pt"` : ''}${random.oneIn(7) || isExact ? ' data-cant-split' : ''}${isHeader ? ' data-header-row' : ''}`, cells })
   }
   return rows
 }

@@ -58,11 +58,15 @@ jobs:
       - name: The failing ones with the base's layout
         if: ${{ !cancelled() && env.BASE != '' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           PAGED_VIEW_BROWSER: chrome
           RANDOM_PAGES_BESIDE: ${{ runner.temp }}/results.txt
           RANDOM_PAGES_NO_PAPER: '1'
         run: |
-          git fetch --depth 1 origin "$BASE" && git worktree add ../base FETCH_HEAD
+          # (git fetch takes a full hash only; the API a short one too, or a branch)
+          full=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE" --jq .sha)
+          git fetch --depth 1 origin "$full"
+          git worktree add ../base FETCH_HEAD
           cp paged-view/demo/{blocks.html,blocks.ts,randomPages.ts} ../base/paged-view/demo/
           cp paged-view/playwright/random* ../base/paged-view/playwright/
           ln -s "$PWD/paged-view/node_modules" ../base/paged-view/node_modules
