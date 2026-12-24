@@ -2378,6 +2378,10 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
   (A 110010011, B 101101101, C 110101011, D 111010111, E 101000101 - Wikipedia "Facing Identification Mark" from the USPS
   Domestic Mail Manual 708.9 / 202); ADVANCE \u / \d raise / lower the paragraph's later runs (position: relative) - \x / \y
   are page positions (paged view TODO).
+  A TOC without a result elsewhere: LibreOffice shows one empty line and builds nothing (.docx: DomainMapper_Impl.cxx handleToc /
+  StartIndexSectionChecked / PopFieldContext; .doc: ww8par5.cxx Read_F_Tox, nLRes < 3; run with 24.2). Word (run 51505431946,
+  scripts/word-toc-without-result-probe.ps1, messages off): the field alone an empty line; with settings.xml w:updateFields the list, built
+  on opening, then an empty paragraph; with w:dirty on the field the same. Ours builds it always.
 - RTF 
  \w walk back at most 4096 blocks and stop at another list's paragraph (\ls per block from the span scans);
   STYLEREF looks at most 4096 blocks each way - every block read is a span rescan (no per-style table in the index).

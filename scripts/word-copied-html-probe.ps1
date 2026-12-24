@@ -38,6 +38,15 @@ try {
         Check 'paragraphs' ($text -match 'w59\|next') $text
       }
       'table' { Check 'one table of 7 rows' ($document.Tables.Count -eq 1 -and $document.Tables.Item(1).Rows.Count -eq 7) $document.Tables.Count }
+      'blanks' {
+        Check 'stays in its line' ($document.Paragraphs.Count -eq 1) $document.Paragraphs.Count
+        Check 'double blanks and the tab' ($text -match "BEFORE  two`tthree  AFTER") ($text -replace "`t", '<tab>')
+        $run = $document.Range(9, 10)
+        Check 'underlined, shaded' ($run.Underline -eq 1) "underline $($run.Underline), shading $($run.Shading.BackgroundPatternColor), highlight $($run.HighlightColorIndex)"
+      }
+      'two-blanks' { Check 'double blanks and the tab' ($text -match "one  two\|three  four`tfive") ($text -replace "`t", '<tab>') }
+      'cell' { Check 'letters in the line, no table' ($document.Tables.Count -eq 0 -and $text -match 'BEFOREowAFTER') "$($document.Tables.Count) $text" }
+      'list-item' { Check 'one line end after the item' ($text -match 'item one\|after') $text }
       'one-page' { Check 'nothing but the text' ($text -match 'BEFOREab\|cd') $text }
     }
     $document.Close(0)
