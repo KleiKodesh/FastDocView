@@ -165,6 +165,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     const holder = document.createElement('div')
     holder.append(template.content)
     previousIsBreakOnly = isBreakOnly(holder)
+    if (previousIsBreakOnly && previousParagraph) previousParagraph.afterPt = 0      // its space after stays on its own page (below)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -230,6 +231,10 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) setSpace(root, 'marginTop', `${Math.max(0, before - previousParagraph.afterPt)}pt`)
     }
+    // a paragraph of a break alone ends its page there: its space after is on that page, never at the next one's top (LibreOffice
+    // flowfrm.cxx SwFlowFrame::CalcUpperSpace counts the space of a frame before it on the same page only). After the break it moved
+    // the next page's text down where a pass ran on through it, and not where a pass began at that page
+    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
     previousEndsWithBreak = rootEndsWithBreak
     previousIsBreakOnly = block.classList.contains('paged-break-only')
@@ -380,6 +385,7 @@ function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: s
  */
 export function removePageDrawing(copy: Element): void {
   for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
+  for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
@@ -392,6 +398,13 @@ export function removePageDrawing(copy: Element): void {
     paragraph.style[side] = paragraph.getAttribute(OWN_SPACE[side])!
     paragraph.removeAttribute(OWN_SPACE[side])
   }
+}
+/** Stands in a block for an object placed on the page (PagedView.placeOnPage): the object itself, in a template - not drawn, no text of the block. */
+export function objectKept(object: HTMLElement): HTMLTemplateElement {
+  const kept = object.ownerDocument.createElement('template')
+  kept.className = 'paged-object-kept'
+  kept.content.append(object.cloneNode(true))
+  return kept
 }
 /** The classes a page puts on the elements inside a block. */
 const PAGE_CLASSES = ['paged-break-done', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden']

@@ -22,7 +22,7 @@ const flowUrl = `/@fs/${path.join(repository, 'paged-view/src/pagedFlow.ts').rep
 
 /** The faults of a document's blocks, laid out three at a time (the block typed into in the middle). */
 const faultsOf = async ([url, html, columnCount]) => {
-  const { buildFlow, removePageDrawing } = await import(url)
+  const { buildFlow, objectKept, removePageDrawing } = await import(url)
   const section = { firstBlockIndex: 0, columnCount, usesLargerParagraphSpacing: true }
   const holderOf = () => { const holder = document.createElement('div'); holder.style.setProperty('--paged-body-height', '900px'); document.body.append(holder); return holder }
   /** A letter before the first letter of `root`'s text at or after `at` (page parts passed over), or false. */
@@ -46,6 +46,8 @@ const faultsOf = async ([url, html, columnCount]) => {
     for (const start of [{ block: near[0], offset: 0, y0: 0 }, { block: index, offset: Math.ceil(length / 2), y0: 5 }, { block: index, offset: 0, y0: 5, repeatsHeader: true }]) {
       const page = holderOf()
       buildFlow(page, near.filter(i => i >= start.block).map(i => ({ index: i, html: html[i] })), [section], start, start.block > 0 ? html[start.block - 1] : undefined)
+      // (as PagedView.placeOnPage)
+      for (const object of page.querySelectorAll('[style*="--page-top:"]')) { object.before(objectKept(object)); object.remove() }
       const block = page.querySelector(`[data-block="${index}"]`)
       for (const at of [0, length]) {
         const drawn = block.cloneNode(true), file = document.createElement('div')
@@ -84,6 +86,7 @@ const WRITTEN = {
   'an empty paragraph': ['<p>a</p>', '<p></p>', '<p>b</p>'],
   'spaces a page changes': ['<p style="margin-bottom:10pt">a</p>', '<p style="margin-top:12pt;margin-bottom:6pt">b</p>', '<p style="margin-top:8pt">c</p>', '<p style="margin-top:calc(-1 * min(2000pt, var(--paged-body-height)))">d</p>'],
   'a negative space after a break': [`<p>a${cut}</p>`, '<p style="margin-top:-10pt">b</p>'],
+  'an object placed on the page': ['<p>a</p>', '<p>b<span class="word-picture" style="--page-left:10;--page-top:20"><img alt="x"></span>c</p>', '<p>d</p>'],
   'a table with a header row': ['<table><tbody><tr data-header-row=""><td><p>h</p></td></tr><tr><td><p>one</p></td></tr><tr><td><p>two</p></td></tr></tbody></table>', '<p>a</p>'],
 }
 let failures = 0, blocks = 0

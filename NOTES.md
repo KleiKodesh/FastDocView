@@ -6471,8 +6471,14 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   from it. So whatever `buildFlow` adds inside a block is taken off by `removePageDrawing` (`pagedFlow.ts`), and a space it changes is noted on the
   paragraph (`setSpace`) and put back; only the cut a break makes in its run or link (`liftBreak`) stays, made again it is the same. A joined break kept its
   mark in a typed drawing before: with the break before it deleted, it stayed hidden. `playwright/pagedDrawingCheck.mjs`: over every break sample, the flow
-  of the typed drawing is the flow of the file's. Outside `buildFlow`, still in such a drawing: a page field's number (`fillFields`; filled again on every page);
-  and an object placed on the page (`placeOnPage`) is taken out of its block, so the typed drawing lacks it until the block is read from the file.
+  of the typed drawing is the flow of the file's. Outside `buildFlow`, still in such a drawing: a page field's number (`fillFields`; filled again on every page,
+  only its width as measured differs until the block is read from the file). An object placed on the page (`placeOnPage`) leaves itself in its block in an
+  undrawn template (`objectKept`), so the typed drawing has it: without that a picture went from a typed paragraph until the file was read.
+- The space after of a paragraph that holds only a break stays on its page, as LibreOffice's: `flowfrm.cxx` `SwFlowFrame::CalcUpperSpace` counts the space of
+  the frame before on the same page only. It stood after the break here and moved the next page's text down, but only where a pass ran on through
+  the break: a page came out otherwise from its own pass (golden file 2, page 3353; test-data/paged-breaks/space-after-break-v1.docx).
+- A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
+  pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
   pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
   `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
