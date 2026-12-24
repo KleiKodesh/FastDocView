@@ -235,7 +235,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         };
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
-        if (_renderer.FieldContext is { } fieldContext) fieldContext.IsRightToLeftText = IsRightToLeft;
+        if (_renderer.FieldContext is { } fieldContext) (fieldContext.IsRightToLeftText, fieldContext.CounterAtBookmark) = (IsRightToLeft, CounterAtBookmark);
         if (WordWindowedDocumentOpener.LoadsEverythingAtOpen) { parts.LoadDeferredNow(); _ = Stylesheet; }
     }
 
@@ -749,34 +749,101 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return null;
     }
 
-    private string? BookmarkText(string name)
+    private string? BookmarkText(string name) => ReadBookmark(name, out _);
+
+    private int? CounterAtBookmark(string counter, string bookmark) => ReadBookmark(bookmark, out var counters) is null ? null : counters?.ValueOf(counter);
+
+    private string? ReadBookmark(string name, out Fields.WordFieldSequenceCounters? counters)
     {
+        counters = null;
         if (KnownBookmark(name) is not { } block) return null;
         XElement? element = null;
+        string? openFields;
         lock (_readLock)
+        {
             foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) element = read;
-        return element is null ? null : BookmarkTextIn(element, name);
+            openFields = _blocks.OpenFieldsAt(block);
+        }
+        return element is null ? null : ReadBookmark(element, name, block, openFields, _renderer.FieldContext, out counters);
     }
 
-    /// <summary>REF's text of bookmark <paramref name="name"/> inside its block: the w:t / w:tab between its start and its end
-    /// (deleted runs left out); "" when the block has no start of that name. Shared with the quick search's read.</summary>
-    internal static string BookmarkTextIn(XElement element, string name)
+    /// <summary>REF's text of bookmark <paramref name="name"/> inside its block (<paramref name="block"/>, <paramref name="openFields"/>: the
+    /// fields open and the counters where it starts): what shows between its start and its end - a caption's number counted, not the saved one
+    /// (LibreOffice updates the number fields before the references that copy their text: DocumentTimerManager.cxx DoIdleJobs, UpdateExpFields
+    /// then UpdateRefFields). Deleted runs are left out; "" when the block has no start of that name. Shared with the quick search's read.</summary>
+    internal static string BookmarkTextIn(XElement element, string name, int block, string? openFields, Fields.WordFieldContext? context)
+        => ReadBookmark(element, name, block, openFields, context, out _);
+
+    /// <summary>As BookmarkTextIn; <paramref name="counters"/>: as they stand at the bookmark's end (or its block's), null when not read.</summary>
+    internal static string ReadBookmark(XElement element, string name, int block, string? openFields, Fields.WordFieldContext? context, out Fields.WordFieldSequenceCounters? counters)
     {
+        counters = null;
         XNamespace w = element.Name.Namespace;
         XElement? start = element.Descendants(w + "bookmarkStart").FirstOrDefault(b => (string?)b.Attribute(w + "name") == name);
         if (start is null) return "";
         string? id = (string?)start.Attribute(w + "id");
         var text = new System.Text.StringBuilder();
-        bool inside = false;
-        foreach (XElement node in element.Descendants())
+        // a bookmark around a reference to itself, or to one around this: the saved text ends the round
+        bool isMetAgain = context is null || context.BookmarksRead.Contains(name);
+        var fields = isMetAgain ? null : new Fields.WordFieldStack(context) { Counters = new Fields.WordFieldSequenceCounters() };
+        fields?.Restore(openFields);
+        bool isInside = false;
+        int? drawnBlock = context?.CurrentBlock;
+        context?.BookmarksRead.Add(name);
+        if (context is not null) context.CurrentBlock = block;
+        try { Read(element); }
+        finally
         {
-            if (node == start) { inside = true; continue; }
-            if (!inside) continue;
-            if (node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) break;
-            if (node.Name == w + "t" && !node.Ancestors(w + "del").Any()) text.Append(node.Value);
-            else if (node.Name == w + "tab") text.Append('	');
+            context?.BookmarksRead.RemoveAt(context.BookmarksRead.Count - 1);
+            if (context is not null) context.CurrentBlock = drawnBlock;
         }
+        counters = fields?.Counters;
         return text.ToString();
+
+        void Show(string shown) { if (isInside && (fields is null || fields.Route(shown) == Fields.WordFieldTextRoute.Visible)) text.Append(shown); }
+        void ShowOutput(Fields.WordFieldOutput output, bool shows) { if (isInside && shows && output.Text is { } computed) text.Append(computed); }
+        void SeparateField() { if (fields!.Separate() is { } output) ShowOutput(output, fields.OutputShows); }
+        void EndField() { if (fields!.End(out _) is { } output) ShowOutput(output, fields.Route() == Fields.WordFieldTextRoute.Visible); }
+
+        // false: the bookmark's end was met
+        bool Read(XElement parent)
+        {
+            foreach (XElement node in parent.Elements())
+            {
+                if (node == start) { isInside = true; continue; }
+                if (isInside && node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) return false;
+                bool isWord = node.Name.Namespace == w;
+                switch (isWord ? node.Name.LocalName : "")
+                {
+                    case "del": case "moveFrom": case "pPr": case "rPr": break;
+                    case "t": Show(node.Value); break;
+                    case "tab": Show("\t"); break;
+                    case "instrText": fields?.AppendInstruction(node.Value); break;
+                    case "fldChar" when fields is not null:
+                        switch ((string?)node.Attribute(w + "fldCharType"))
+                        {
+                            case "begin": fields.Begin(DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "dirty")), DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "fldLock")), DocxBlockHtmlRenderer.FormFieldState(node)); break;
+                            case "separate": SeparateField(); break;
+                            case "end": EndField(); break;
+                        }
+                        break;
+                    case "fldSimple" when fields is not null:
+                        fields.Begin(DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "dirty")), DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "fldLock")));
+                        fields.AppendInstruction((string?)node.Attribute(w + "instr") ?? "");
+                        if (DocxBlockHtmlRenderer.HasSimpleFieldResult(node))
+                        {
+                            SeparateField();
+                            if (!Read(node)) return false;
+                        }
+                        EndField();
+                        break;
+                    default:
+                        if (!Read(node)) return false;
+                        break;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>Page text width per section from the index; while scanning, the sections ended so far.</summary>
@@ -1098,8 +1165,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     _searchText.Fields = _searchFields;
                     long pieceStartOffset = -1;            // a byte piece's start in the part while it is scanned: hit block starts are recorded
                     var pieceHitStarts = new List<long>();  // to verify the scanner's numbering if the piece fails
+                    IEnumerator<(int Block, int Level)>? headings = null;    // of the piece being fed: its counters run on over the blocks
                     void BlockEnded(int blockIndex)
                     {
+                        if (headings?.Current.Block == blockIndex + 1)
+                        {
+                            _searchFields!.Heading(headings.Current.Level);
+                            if (!headings.MoveNext()) headings = null;
+                        }
                         List<string> drawings = mode == DocxSearchTextMode.ReferenceXmlReader ? _referenceDrawingIds : _searchText!.DrawingRelationshipIds;
                         foreach (string drawing in drawings) FeedDrawing(null, drawing, matcher);
                         drawings.Clear();
@@ -1132,9 +1205,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                             matcher.Reset();
                             _searchText.DrawingRelationshipIds.Clear();
                             _searchFields.Restore(_blocks.OpenFieldsAt(scanFrom));      // the fields open where the piece starts
+                            headings = compact.HeadingsIn(scanFrom + 1, pieceEnd).GetEnumerator();
+                            if (!headings.MoveNext()) headings = null;
                             if (_renderer.FieldContext is { } pieceContext) pieceContext.CurrentBlock = scanFrom;
                             WordSearchBlocksResult result = _searchText.FeedBlocks(buffer.AsSpan(start, length), scanFrom, pieceEnd, matcher, BlockEnded, out long stoppedAt);
                             pieceStartOffset = -1;
+                            headings = null;
                             WordSearchPieceVerdict verdict = WordSearchPiece.Judge(result, isEndExact, stoppedAt, length);
                             if (verdict == WordSearchPieceVerdict.FallBackFromFailedBlock)
                             {

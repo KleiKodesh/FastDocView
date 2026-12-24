@@ -40,6 +40,8 @@ public readonly record struct WordFieldOutput(string? Text, string? Html, bool I
 public static class WordFieldEvaluator
 {
     /// <summary>Word 16's text when REF names a bookmark that does not exist (Hebrew UI, as written on the dev machine).</summary>
+    /// <summary>Word's "Error! Bookmark not defined." in its Hebrew version.</summary>
+    public const string BookmarkNotDefined = "שגיאה! הסימניה אינה מוגדרת.";
     public const string ReferenceNotFound = "שגיאה! מקור ההפניה לא נמצא.";
 
     public static WordFieldDisplay DisplayOf(string fieldName) => fieldName switch
@@ -84,7 +86,13 @@ public static class WordFieldEvaluator
 
     /// <summary>Advances the counters for a counted field; returns the value it shows (null when it is not counted).</summary>
     public static int? Count(WordFieldInstruction instruction, WordFieldSequenceCounters counters)
-        => WordFieldCount.Of(instruction) is { } count ? counters.Apply(count) : null;
+    {
+        // captions of one label have one code: read once
+        if (_lastCounted.Code != instruction.Code) _lastCounted = (instruction.Code, WordFieldCount.Of(instruction));
+        return _lastCounted.Count is { } count ? counters.Apply(count) : null;
+    }
+
+    [ThreadStatic] private static (string? Code, WordFieldCount? Count) _lastCounted;
 
     /// <summary>
     /// The page placeholder: "#" in a dotted frame, not searched, titled with the field; a PAGEREF \h still links to its
@@ -165,8 +173,16 @@ public static class WordFieldEvaluator
         }
         if (IsCounted(instruction.Name))
         {
+            if (instruction.Name == "SEQ" && instruction.Arguments.Count > 1)
+            {
+                // the counter at a bookmark: 0 before its first field, an error without the bookmark (Word 16, word-automation-probe run
+                // 51491980241, case counter-at-bookmark); not known here: the saved result stays
+                if (context.CounterAtBookmark is null || context.BookmarkBlock is null) return WordFieldOutput.None;
+                if (context.BookmarkBlock(instruction.Arguments[1]) is null) return context.ReadsCompleteIndex() ? Text(BookmarkNotDefined) : WordFieldOutput.None;
+                countedValue = context.CounterAtBookmark(instruction.Arguments[0], instruction.Arguments[1]);
+            }
             if (countedValue is not { } value) return WordFieldOutput.None;
-            if (instruction.Name == "SEQ" && instruction.Has("\\h")) return WordFieldOutput.None;    // hidden, still counted
+            if (instruction.Name == "SEQ" && WordFieldCount.HidesNumber(instruction)) return WordFieldOutput.None;    // hidden, still counted
             return instruction.Name switch
             {
                 "LISTNUM" => Text(ListNumberLabel(instruction, value)),

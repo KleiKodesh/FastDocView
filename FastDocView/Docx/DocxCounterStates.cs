@@ -19,6 +19,7 @@ internal interface IDocxCounts
 /// TokenizationStateStore keeps one a line). An edit that leaves the counters after it as they were shifts the kept ones; one that moves them
 /// sets those after it aside until the idle count finds where all is as before again (<see cref="AsBeforeFrom"/>). Asked before that, the
 /// fields are walked from the last state that holds: a step a counted field, never the text.
+/// Not safe for two threads: the document asks under its _readLock.
 /// </summary>
 internal sealed class DocxCounterStates(IDocxCounts counts)
 {
@@ -34,10 +35,26 @@ internal sealed class DocxCounterStates(IDocxCounts counts)
     /// <summary>The counters before the <paramref name="at"/>-th counted field; not to be changed by the caller.</summary>
     public WordFieldSequenceCounters Before(int at) => Find(at).State;
 
-    /// <summary>The counters where <paramref name="block"/> starts, as the open-field text holds them (<see cref="WordFieldStack.CountersEntryPrefix"/>); null: nothing counted yet.</summary>
+    /// <summary>The headings in blocks [<paramref name="first"/>, <paramref name="end"/>), in order: a search that runs on over blocks tells its counters of each.</summary>
+    public IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end)
+    {
+        foreach (var (block, count) in counts.CountsFrom(counts.CountsBeforeBlock(first)))
+        {
+            if (block >= end) yield break;
+            if (count.Kind == WordFieldCount.CountKind.Heading) yield return (block, count.Level!.Value);
+        }
+    }
+
+    /// <summary>The counters where <paramref name="block"/> starts - a heading's own fields count after it (Word 16, word-automation-probe run 51491980241, case seq-in-heading; LibreOffice's SwNode::FindOutlineNodeOfLevel, sw/source/core/docnode/node.cxx, finds the paragraph itself too) -, as the open-field text holds them (<see cref="WordFieldStack.CountersEntryPrefix"/>); null: nothing counted yet.</summary>
     public string? TextAt(int block)
     {
-        var (_, state, text) = Find(counts.CountsBeforeBlock(block));
+        int at = counts.CountsBeforeBlock(block);
+        foreach (var (own, count) in counts.CountsFrom(at))
+        {
+            if (own == block && count.Kind == WordFieldCount.CountKind.Heading) at++;
+            break;
+        }
+        var (_, state, text) = Find(at);
         return state.IsEmpty ? null : text;
     }
 

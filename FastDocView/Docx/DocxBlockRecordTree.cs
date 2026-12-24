@@ -667,10 +667,64 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>The first block after the changes made since this was null whose counters are not what they were; null: none.</summary>
     public int? CountersMovedFrom { get; set; }
 
+    /// <summary>
+    /// The references (REF) that may show an old number: those to <c>Names</c> (null: to any bookmark) and every counter at a bookmark (SEQ name bookmark), from the <c>From</c>-th record on. Null: none.
+    /// LibreOffice updates its references after its number fields, in the same idle job (DocumentTimerManager.cxx DocumentTimerManager::DoIdleJobs:
+    /// UpdateExpFields, UpdateTableFields, UpdateRefFields).
+    /// </summary>
+    public (HashSet<string>? Names, int From)? ReferencesToTell { get; set; }
+
+    /// <summary>The bookmarks starting in <paramref name="count"/> blocks from <paramref name="first"/>: their references are to be told.</summary>
+    public void TellReferencesTo(int first, int count, IEnumerable<string>? added = null)
+    {
+        int from = CountsBefore(first).Bookmarks, until = CountsBefore(first + count).Bookmarks;
+        if (from == until && added?.Any() != true) return;
+        HashSet<string>? names = ReferencesToTell is { } waiting ? waiting.Names : new HashSet<string>(StringComparer.Ordinal);
+        if (from < until)
+        {
+            var (node, remainder, _) = NodeAtItem(from, static m => m.Bookmarks);
+            for (; from < until && node != _sentinel; node = node.Next(_sentinel), remainder = 0)
+                for (int i = remainder; i < node.Piece.Sums.Bookmarks && from < until; i++, from++) names?.Add(_buffers[node.Piece.Buffer].Bookmarks[node.Piece.FirstBookmark + i].Name);
+        }
+        foreach (string name in added ?? []) names?.Add(name);
+        ReferencesToTell = (names, 0);
+    }
+
+    // SEQ name -> how many fields the body holds of it, and how many of them with \s; built at the first edit of a counted field (one walk of the records), then kept by Replace
+    private Dictionary<string, (int All, int WithLevel)>? _sequenceUses;
+    private int _countersAtBookmarks;       // how many { SEQ name bookmark }, with it
+
+    private void CountUse(Fields.WordFieldCount count, int delta)
+    {
+        if (count.Kind == Fields.WordFieldCount.CountKind.SequenceAt) _countersAtBookmarks += delta;
+        if (count.Kind != Fields.WordFieldCount.CountKind.Sequence) return;
+        _sequenceUses!.TryGetValue(count.Name, out var uses);
+        _sequenceUses[count.Name] = (uses.All + delta, uses.WithLevel + (count.Level is null ? 0 : delta));
+    }
+
+    private void CountUses()
+    {
+        _sequenceUses = new Dictionary<string, (int, int)>(StringComparer.OrdinalIgnoreCase);
+        _countersAtBookmarks = 0;
+        foreach (var (_, count) in CountsFrom(0)) CountUse(count, 1);
+    }
+
+    /// <summary>Whether no field of SEQ <paramref name="name"/> has \s: a heading changes nothing for it, so the kept states may not know the last ones.</summary>
+    public bool HasNoLevel(string name) => _sequenceUses is not null && _sequenceUses.TryGetValue(name, out var uses) && uses.WithLevel == 0;
+
+    /// <summary>Whether SEQ <paramref name="name"/> is in no other field than the <paramref name="added"/> from <paramref name="at"/> on.</summary>
+    private bool IsOnlyIn(int at, int added, string name)
+        => _sequenceUses is not null && _sequenceUses.TryGetValue(name, out var uses)
+           && CountsFrom(at).Take(added).Count(c => c.Count.Kind == Fields.WordFieldCount.CountKind.Sequence && string.Equals(c.Count.Name, name, StringComparison.OrdinalIgnoreCase)) == uses.All;
+
     /// <summary>Counted fields [<paramref name="at"/>, at + removed) became <paramref name="added"/> others; the counters after them were <paramref name="before"/>, are <paramref name="now"/>.</summary>
     private void MoveNumbers(int at, int removed, int added, Fields.WordFieldSequenceCounters before, Fields.WordFieldSequenceCounters now, int blockAfter)
     {
-        bool isMoved = !before.IsSameAs(now);
+        bool isMoved = !before.IsSameAs(now, null, HasNoLevel);
+        // the counters at bookmarks: shown anywhere, so with the references once the count is through
+        if (isMoved && _countersAtBookmarks > 0) ReferencesToTell = (ReferencesToTell is { } told ? told.Names : [], 0);
+        // a counter no field outside the changed ones has (a new label's) shows nowhere else: nothing to tell, though the states after it hold it
+        if (isMoved && NumbersToTell is null && before.IsSameAs(now, name => IsOnlyIn(at, added, name), HasNoLevel)) { _counterStates?.Replaced(at, removed, added, isMoved); return; }
         if (isMoved) CountersMovedFrom = Math.Min(CountersMovedFrom ?? int.MaxValue, blockAfter);
         _counterStates?.Replaced(at, removed, added, isMoved);
         int after = at + added;
@@ -873,10 +927,18 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         Fields.WordFieldSequenceCounters? countersBefore = null, countersNow = null;
         if ((oldCounts > 0 || newCounts.Count > 0) && !CountsFrom(firstCount).Take(oldCounts).Select(c => c.Count).SequenceEqual(newCounts.Select(c => c.Count)))
         {
+            if (_sequenceUses is null) CountUses();
+            // the first \s of a counter: the states kept so far need not know the headings (HasNoLevel)
+            if (newCounts.Any(c => c.Count.Kind == Fields.WordFieldCount.CountKind.Sequence && c.Count.Level is not null && HasNoLevel(c.Count.Name))) _counterStates = null;
             countersBefore = CounterStates.Before(firstCount).Clone();
             countersNow = countersBefore.Clone();
             foreach (var (_, count) in CountsFrom(firstCount).Take(oldCounts)) countersBefore.Apply(count);
             foreach (var (_, count) in newCounts) countersNow.Apply(count);
+            foreach (var (_, count) in CountsFrom(firstCount).Take(oldCounts)) CountUse(count, -1);
+            foreach (var (_, count) in newCounts) CountUse(count, 1);
+            // the bookmarks around these fields: what the references to them show
+            TellReferencesTo(first, removed, newBookmarks.Select(b => b.Name));
+            if (ReferencesToTell is { } references) ReferencesToTell = (references.Names, 0);
         }
         AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first)?.Copy() : null;     // a copy: the original buffer's facts are never written
         if (kept is not null) newAnchors.Insert(0, (0, kept));
@@ -987,6 +1049,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             // records the failed change appended stay in the change buffer (append-only) but no piece reads them
             _lastChangeBufferPos = change.Count == start ? lastChangeBufferPos : -1;
             _bookmarkCounts = null;
+            _sequenceUses = null;
             Version = version;
             ComputeTotal();
             throw;

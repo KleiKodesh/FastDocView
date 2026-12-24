@@ -19,6 +19,9 @@ public static class DocxFieldCountersTest
         TestReport.Step("Docx counted fields: edits stay local, numbers told where they changed");
         RunLocal();
         RunNumbersMoved();
+        RunReferences();
+        RunRecords();
+        RunWordCases();
         RunKeptStates();
         RunAtRandom();
         RunEdits();
@@ -104,13 +107,121 @@ public static class DocxFieldCountersTest
         TestReport.Check(told == "", "a counter of its own moves no other: " + told);
         document.ReplaceBlockXmlForTest(2, Counted("SEQ B"));
         told = Told(document);
-        TestReport.Check(told == "3 8", "one more B: up to the heading that starts it over: " + told);
+        TestReport.Check(told == "3", "one more B: up to the one after a heading, which starts over: " + told);
         document.ReplaceBlockXmlForTest(2, P("x"));
         document.ReplaceBlockXmlForTest(0, P("a"));
         told = Told(document);
-        TestReport.Check(new[] { 1, 3, 4, 8 }.All(told.Split(' ').Select(int.Parse).Contains), "two edits before the host asked: all it does not know are told: " + told);
+        TestReport.Check(new[] { 1, 3, 4 }.All(told.Split(' ').Select(int.Parse).Contains), "two edits before the host asked: all it does not know are told: " + told);
         TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"the body is not read again for a counted field ({DocxWindowedDocument.WholeRescansForTest - rescans} times)");
         CheckIndex(document, "numbers moved");
+    }
+
+    private static string Marked(string name, string content, int id = 1) => $"<w:p><w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>{content}<w:bookmarkEnd w:id=\"{id}\"/><w:r><w:t>: title</w:t></w:r></w:p>";
+    private static string Run(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+
+    /// <summary>References to a caption show its counted number, not the saved one, and are told when it moves - above the edit too, and no other references.</summary>
+    private static void RunReferences()
+    {
+        string body = Counted("REF Fig \\h", "see ") + P("a") + Counted("REF Other") + Counted("SEQ Figure", "Figure ") + Marked("Other", Run("Figure ") + Field("SEQ Figure")) + P("b")
+                      + Marked("Fig", Run("Figure ") + "<w:fldSimple w:instr=\"SEQ Figure\"><w:r><w:t>0</w:t></w:r></w:fldSimple>") + Counted("REF Fig") + Counted("Fig")
+                      + Marked("Round", Run("a ") + Field("REF Round", "saved")) + Counted("REF Round") + Marked("Outer", Field("REF Fig")) + Counted("REF Outer") + Counted("REF Fig \\p") + P("end");
+        using DocxWindowedDocument document = Open("references", body);
+        string All() => string.Join(" | ", new[] { 0, 2, 7, 8, 10, 12 }.Select(block => Shown(document, block)));
+        TestReport.Check(All() == "see Figure 3 | Figure 2 | Figure 3 | Figure 3 | a a saved | Figure 3", "references show the counted numbers: " + All());
+        int hits = document.Search("Figure 3", WordDocumentSearchOptions.Default, 0, int.MaxValue).HitBlocks.Length;
+        TestReport.Check(hits == 6, $"Find finds the shown numbers in the references: {hits} blocks");
+        document.ReplaceBlockXmlForTest(1, P("aa"));
+        TakeTold(document);
+        document.ReplaceBlockXmlForTest(5, Counted("SEQ Figure"));
+        int[] told = [.. TakeTold(document).OrderBy(block => block)];
+        TestReport.Check(string.Join(" ", told) == "0 6 7 8 11", "a caption put in before one: it, and the references to it, above too: " + string.Join(" ", told));
+        TestReport.Check(All() == "see Figure 4 | Figure 2 | Figure 4 | Figure 4 | a a saved | Figure 4", "they show the new number: " + All());
+        document.ReplaceBlockXmlForTest(4, Marked("Other", Run("Figure ") + Field("SEQ Figure \\r 9")));
+        told = [.. TakeTold(document).OrderBy(block => block)];
+        TestReport.Check(told.Contains(2) && Shown(document, 2) == "Figure 9", $"the caption itself given another number: its reference is told ({string.Join(" ", told)}, {Shown(document, 2)})");
+        document.ReplaceBlockXmlForTest(1, Counted("SEQ Label"));
+        string none = Told(document);
+        TestReport.Check(none.Length == 0 && Shown(document, 1) == "1", $"a label no other field has moves none: '{none}'");
+        document.ReplaceBlockXmlForTest(5, Counted("SEQ Label"));
+        TestReport.Check(Shown(document, 5) == "2", $"the next one of it counts on: {Shown(document, 5)}");
+        document.ReplaceBlockXmlForTest(1, P("a"));
+        TestReport.Check(Shown(document, 5) == "1" && TakeTold(document).Contains(5), "and is told when the first one goes: " + Shown(document, 5));
+        CheckIndex(document, "references");
+    }
+
+    /// <summary>What Word 16 showed in word-automation-probe run 51491980241 (each case by its name there), in the window, in Find and in the quick search.</summary>
+    private static void RunWordCases()
+    {
+        const string Heading3 = "<w:style w:type=\"paragraph\" w:styleId=\"H3\"><w:name w:val=\"heading 3\"/></w:style>";
+        // a line: its heading level (0: none), its fields apart by '#'
+        string Line(string line) => $"<w:p>{(line[0] == '0' ? "" : $"<w:pPr><w:pStyle w:val=\"H{line[0]}\"/></w:pPr>")}{string.Join(Run(","), line.Substring(2).Split('#').Select(code => code.Length == 0 ? Run("h") : Field(code, "OLD")))}</w:p>";
+        void Case(string name, string body, string expected)
+        {
+            string path = DocxFormatEditTest.WritePackage($"field-counters-word-{name}.docx", Styles + Heading3, body + P("end"));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+            document.ScanAhead(int.MaxValue);
+            string[] shown = Texts(document);
+            string got = string.Join(" | ", shown.Take(shown.Length - 2));         // without "end" and the section's end
+            TestReport.Check(got == expected, $"{name} as Word: {got}");
+            // Find reads the numbers drawn: the bytes in one piece, the reference reader block by block
+            foreach (string number in (expected + "9").Where(char.IsDigit).Distinct().Select(digit => digit.ToString()))
+            {
+                int[] drawn = shown.Select((text, block) => (text, block)).Where(b => b.text.Contains(number)).Select(b => b.block).ToArray();
+                int[] found = [.. document.Search(number, WordDocumentSearchOptions.Default, 0, int.MaxValue).HitBlocks];
+                int[] quick = [.. QuickHits(path, number)];
+                TestReport.Check(drawn.SequenceEqual(found) && drawn.SequenceEqual(quick), $"{name}: '{number}' drawn in {string.Join(" ", drawn)}, found in {string.Join(" ", found)}, quickly in {string.Join(" ", quick)}");
+            }
+            document.ReplaceBlockXmlForTest(0, document.BlockXml(0) is { } first && first.StartsWith("<w:tbl", StringComparison.Ordinal) ? P("in") : P("in", "H1"));
+            CheckIndex(document, name);
+        }
+        static List<int> QuickHits(string path, string number)
+        {
+            var hits = new List<int>();
+            WordDocumentQuickSearch.AllHits(path, number, WordDocumentSearchOptions.Default, hit => { if (hit.NoteIndex < 0) hits.Add(hit.BlockIndex); });
+            return hits;
+        }
+        string Lines(params string[] lines) => string.Concat(lines.Select(Line));
+
+        Case("seq-in-heading", Lines("1:SEQ A \\s 1", "0:SEQ A \\s 1", "1:SEQ A \\s 1", "0:SEQ A \\s 1", "0:SEQ A \\s 1"), "1 | 2 | 1 | 2 | 3");
+        Case("seq-in-heading-after-captions", Lines("0:SEQ A \\s 1", "0:SEQ A \\s 1", "1:SEQ A \\s 1#SEQ A \\s 1", "0:SEQ A \\s 1", "1:", "0:SEQ A \\s 1", "0:SEQ A \\s 1"), "1 | 2 | 1,2 | 3 | h | 1 | 2");
+        Case("seq-levels", Lines("1:", "0:SEQ A \\s 1#SEQ B \\s 2", "2:SEQ A \\s 1#SEQ B \\s 2", "0:SEQ A \\s 1#SEQ B \\s 2", "3:", "0:SEQ A \\s 1#SEQ B \\s 2", "1:", "0:SEQ A \\s 1#SEQ B \\s 2"),
+             "h | 1,1 | 2,1 | 3,2 | h | 4,3 | h | 1,1");
+        Case("seq-level-of-one-field", Lines("0:SEQ A \\s 1", "0:SEQ A", "1:", "0:SEQ A", "0:SEQ A \\s 1", "0:SEQ A", "1:", "0:SEQ A \\s 1", "0:SEQ A \\s 1 \\c", "1:", "0:SEQ A \\s 1 \\c", "0:SEQ A \\s 1"),
+             "1 | 2 | h | 3 | 4 | 5 | h | 1 | 2 | h | 1 | 2");
+        string Hidden(string code) => "<w:p>" + Field(code, "") + "</w:p>";
+        Case("seq-hidden", string.Concat(new[] { "SEQ A \\h", "SEQ A \\h \\* ARABIC", "SEQ A \\h \\* MERGEFORMAT", "SEQ A \\* MERGEFORMAT \\h", "SEQ A \\h \\* hebrew1", "SEQ A \\h \\* CHARFORMAT", "SEQ A \\h \\r 9", "SEQ A \\h \\r 20 \\* ARABIC", "SEQ A" }.Select(Hidden)),
+             " | 2 |  |  | ה |  |  | 20 | 21");
+        string Row(string content, string properties = "") => $"<w:tr>{properties}<w:tc><w:tcPr><w:tcW w:w=\"4680\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc></w:tr>";
+        const string DeletedRow = "<w:trPr><w:del w:id=\"7\" w:author=\"a\"/></w:trPr>";
+        string Table(string rows) => $"<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4680\"/></w:tblGrid>{rows}</w:tbl>";
+        // Word kept showing the deleted row, its saved 2; here it is not drawn
+        Case("seq-in-deleted-row", Table(Row(Line("0:SEQ A")) + Row(Line("0:SEQ A") + Table(Row(Line("0:SEQ A"))) + P("9"), DeletedRow) + Row(Line("0:SEQ A"))) + Line("0:SEQ A"), "12 | 3");
+        Case("seq-after-deleted-heading", Lines("0:SEQ A \\s 1", "0:SEQ A \\s 1")
+             + "<w:p><w:pPr><w:pStyle w:val=\"H1\"/><w:rPr><w:del w:id=\"8\" w:author=\"a\"/></w:rPr></w:pPr><w:del w:id=\"9\" w:author=\"a\"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>" + Lines("0:SEQ A \\s 1", "0:SEQ A \\s 1"),
+             "1 | 2 |  | 3 | 4");
+        string At(string name, int id) => "<w:p>" + Field("SEQ A").Replace("<w:r><w:t>0</w:t></w:r>", $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/><w:r><w:t>0</w:t></w:r><w:bookmarkEnd w:id=\"{id}\"/>") + "</w:p>";
+        Case("counter-at-bookmark", Lines("0:SEQ A") + At("Mark", 1) + Lines("0:SEQ A", "0:SEQ A Mark", "0:SEQ A", "0:SEQ B Mark", "0:SEQ B", "0:SEQ A Late", "0:SEQ A Nowhere", "0:SEQ A") + At("Late", 2),
+             "1 | 2 | 3 | 2 | 4 | 0 | 1 | 6 | שגיאה! הסימניה אינה מוגדרת. | 5 | 6");
+        using DocxWindowedDocument edited = Open("counter-at-bookmark-edited", Counted("SEQ A Mark") + P("a") + P("b") + At("Mark", 1) + Counted("SEQ A"));
+        edited.ReplaceBlockXmlForTest(2, Counted("SEQ A"));
+        TestReport.Check(TakeTold(edited).Contains(0) && Shown(edited, 0) == "2", "a counter shown at a bookmark follows it: " + Shown(edited, 0));
+    }
+
+    /// <summary>A counter record of a damaged index file is refused as damaged, never something else.</summary>
+    private static void RunRecords()
+    {
+        const char Apart = '\u0003';
+        foreach (string code in Codes.Append("REF Mark \\h").Append("SEQ A \\r -2"))
+            if (Fields.WordFieldCount.Of(Fields.WordFieldInstruction.Parse(code)) is { } count)
+                TestReport.Check(Fields.WordFieldCount.Parse(count.Serialize()) == count, $"the record of '{code}' comes back");
+        TestReport.Check(Fields.WordFieldCount.Parse(Fields.WordFieldCount.OfHeading(2).Serialize()) == Fields.WordFieldCount.OfHeading(2), "a heading's record comes back");
+        string[] damaged = ["", "X", "H", $"H{Apart}{Apart}{Apart}", $"L{Apart}{Apart}3{Apart}", $"SA{Apart}x{Apart}{Apart}", $"SA{Apart}{Apart}99999999999{Apart}", $"SA{Apart}1.5{Apart}{Apart}", $"H{Apart}1{Apart}{Apart}{Apart}", $"Z{Apart}{Apart}{Apart}", $"H{Apart}r{Apart}{Apart}"];
+        foreach (string text in damaged)
+        {
+            string got = "read";
+            try { Fields.WordFieldCount.Parse(text); } catch (Exception exception) { got = exception.GetType().Name; }
+            TestReport.Check(got == nameof(InvalidDataException), $"damaged record '{text.Replace(Apart, '|')}': {got}");
+        }
     }
 
     /// <summary>10,000 captions on 50,000 paragraphs: how far a question walks, and what is asked while the count still waits.</summary>
@@ -153,10 +264,13 @@ public static class DocxFieldCountersTest
         Console.WriteLine($"   the edit {edit:0.00} ms, the count {watch.Elapsed.TotalMilliseconds:0.0} ms in {steps} steps, the longest {longest:0.0} ms");
         long unmoved = Walked(() => { document.ReplaceBlockXmlForTest(1, P("a", "H1")); Shown(document, end); });
         TestReport.Check(unmoved <= 3 * DocxCounterStates.Span && !document.HasListNumberingToFold, $"a heading put in, no counter starts over at it: the states after it hold ({unmoved} fields walked)");
+        document.ReplaceBlockXmlForTest(5, Counted("SEQ Figure \\s 1"));
+        TestReport.Check(Shown(document, 5) == "1", "the first \\s of a counter starts over at a heading put in before it: " + Shown(document, 5));
+        document.Undo();
         CheckIndex(document, "many captions");
     }
 
-    private static readonly string[] Codes = ["SEQ A", "SEQ B", "seq a", "SEQ A \\c", "SEQ B \\r 3", "SEQ A \\s 1", "SEQ B \\s 2", "SEQ A \\h", "AUTONUM", "LISTNUM", "LISTNUM \\l 2", "LISTNUM \\l 1 \\s 4", "PAGE", "SEQ A Mark", "SEQ"];
+    private static readonly string[] Codes = ["SEQ A", "SEQ B", "seq a", "SEQ A \\c", "SEQ B \\r 3", "SEQ A \\s 1", "SEQ B \\s 2", "SEQ A \\h", "AUTONUM", "LISTNUM", "LISTNUM \\l 2", "LISTNUM \\l 1 \\s 4", "PAGE", "SEQ A Mark", "SEQ", "SEQ A \\s 1 \\c", "SEQ A \\h \\* ARABIC", "SEQ A M1"];
 
     /// <summary>Random counted fields, headings and tables, random edits, undo and redo: at every block the counters a fresh scan finds; every block showing another number is told, no other.</summary>
     private static void RunAtRandom()
@@ -164,8 +278,10 @@ public static class DocxFieldCountersTest
         for (int seed = 1; seed <= 12; seed++)
         {
             var random = new Random(seed);
-            string Paragraph() => random.Next(9) switch
+            string Paragraph() => random.Next(11) switch
             {
+                9 => Marked("M" + random.Next(4), Field(Codes[random.Next(9)])),
+                10 => Counted("REF M" + random.Next(4)),
                 0 => P("Head", "H1"),
                 1 => "<w:p><w:pPr><w:pStyle w:val=\"H2\"/></w:pPr></w:p>",
                 2 => Counted(Codes[random.Next(Codes.Length)], style: random.Next(2) == 0 ? "H1" : "H2"),
@@ -202,9 +318,14 @@ public static class DocxFieldCountersTest
                 HashSet<int> told = [.. TakeTold(document)];
                 string[] now = Texts(document);
                 if (isTold && what is not ("undo" or "redo"))
-                    for (int block = at + now.Length - blocks + 1; block < now.Length && problem.Length == 0; block++)
-                        if ((now[block] != before[block - now.Length + blocks]) != told.Contains(block))
-                            problem = $"step {step}, {what}: block {block} '{before[block - now.Length + blocks]}' -> '{now[block]}', told: {told.Contains(block)}, {document.BlockXml(block)}";
+                    for (int block = 0; block < now.Length && problem.Length == 0; block++)
+                    {
+                        if (block >= at && block <= at + now.Length - blocks) continue;
+                        // a reference may be told though its caption's text is as it was; a changed one always is
+                        bool isAnother = now[block] != before[block < at ? block : block - now.Length + blocks];
+                        if (isAnother != told.Contains(block) && (isAnother || !Regex.IsMatch(document.BlockXml(block), "REF M|SEQ \\w+ M")))
+                            problem = $"step {step}, {what}: block {block} '{before[block < at ? block : block - now.Length + blocks]}' -> '{now[block]}', told: {told.Contains(block)}, {document.BlockXml(block)}";
+                    }
                 before = now;
                 isTold = true;
             }

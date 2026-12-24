@@ -10,33 +10,55 @@ public sealed partial class DocxWindowedDocument
     /// the ranges the host draws again, those next to the edit first; ends where the counters are as they were. LibreOffice updates its
     /// number fields when idle too: an edit only sets a flag, when the changed paragraphs hold a field or are headings
     /// (sw/source/core/doc/DocumentFieldsManager.cxx DocumentFieldsManager::SetFieldsDirty), and DocumentTimerManager.cxx
-    /// DocumentTimerManager::DoIdleJobs then counts every one (DocumentFieldsManager::UpdateExpFields). Returns whether more remain.
+    /// DocumentTimerManager::DoIdleJobs then counts every one (DocumentFieldsManager::UpdateExpFields) and updates the references
+    /// (UpdateRefFields). Here the references to a bookmark whose block shows another number are told after the count, wherever they are.
+    /// Returns whether more remain.
     /// </summary>
     private bool CountOnLocked(double milliseconds, DocxCompactBlockTable table)
     {
-        if (_index?.Records is not { NumbersToTell: { } waiting } records) return false;
-        var (from, shown, now) = waiting;
+        if (_index?.Records is not { } records) return false;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        // the states the edit left out of step come back where the count is as it was, and new ones are kept on the way
-        DocxCounterStates states = records.CounterStates;
-        var changed = new List<(int, int)>();
-        int last = -1, done = 0;
-        bool isAlike = false;
-        foreach (var (block, count) in records.CountsFrom(from))
+        bool IsTimeUp(int done) => done > 0 && done % 64 == 0 && (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds;
+        if (records.NumbersToTell is { } waiting && CountNumbers(waiting)) return true;
+        if (records.ReferencesToTell is not { } references) return false;
+        int at = references.From, walked = 0;
+        foreach (var (block, count) in records.CountsFrom(at))
         {
-            if (done > 0 && done % 64 == 0 && (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > milliseconds) break;
-            done++;
-            int number = now.Apply(count);
-            if ((from + done) % DocxCounterStates.Span == 0) states.Keep(from + done, now);
-            bool isSame = shown is not null && shown.Apply(count) == number;
-            if (!isSame && !count.IsHidden && count.Kind != WordFieldCount.CountKind.Heading && block != last) changed.Add((last = block, 1));
-            if (isSame && shown!.IsSameAs(now)) { isAlike = true; states.AsBeforeFrom(from + done); break; }
+            if (IsTimeUp(walked)) { records.ReferencesToTell = (references.Names, at + walked); return true; }
+            walked++;
+            if (count.Kind == WordFieldCount.CountKind.SequenceAt || count.Kind == WordFieldCount.CountKind.Reference && references.Names?.Contains(count.Name) != false) table.AddPendingChanged([(block, 1)]);
         }
-        table.AddPendingChanged(changed);
-        from += done;
-        records.NumbersToTell = isAlike || from >= records.Total.Counts ? null : (from, shown, now);
-        if (records.NumbersToTell is null) states.AsBeforeFrom(int.MaxValue);        // counted through: nothing waits any more
-        return records.NumbersToTell is not null;
+        records.ReferencesToTell = null;
+        return false;
+
+        bool CountNumbers((int, WordFieldSequenceCounters?, WordFieldSequenceCounters) numbers)
+        {
+            var (from, shown, now) = numbers;
+            // the states the edit left out of step come back where the count is as it was, and new ones are kept on the way
+            DocxCounterStates states = records.CounterStates;
+            var changed = new List<(int, int)>();
+            int last = -1, done = 0;
+            bool isAlike = false;
+            foreach (var (block, count) in records.CountsFrom(from))
+            {
+                if (IsTimeUp(done)) break;
+                done++;
+                int number = now.Apply(count);
+                if ((from + done) % DocxCounterStates.Span == 0) states.Keep(from + done, now);
+                bool isSame = shown is not null && shown.Apply(count) == number;
+                if (!isSame && count.ShowsNumber && block != last)
+                {
+                    changed.Add((last = block, 1));
+                    records.TellReferencesTo(block, 1);
+                }
+                if (isSame && shown!.IsSameAs(now, null, records.HasNoLevel)) { isAlike = true; states.AsBeforeFrom(from + done); break; }
+            }
+            table.AddPendingChanged(changed);
+            from += done;
+            records.NumbersToTell = isAlike || from >= records.Total.Counts ? null : (from, shown, now);
+            if (records.NumbersToTell is null) states.AsBeforeFrom(int.MaxValue);        // counted through: nothing waits any more
+            return records.NumbersToTell is not null;
+        }
     }
 
     private int _wholeRescans;
@@ -54,6 +76,7 @@ public sealed partial class DocxWindowedDocument
         int? from = _index?.Records?.CountersMovedFrom;
         // scanned whole: the counters before the edit are gone, any field may have moved
         if (from is null && _wholeRescans != rescans && _index is { } index && (index.Records?.Total.Counts ?? index.Counts.Length) > 0) from = block + 1;
+        if (_wholeRescans != rescans && _index?.Records is { Total.Counts: > 0 } after) after.ReferencesToTell = (null, 0);
         return from is { } moved && moved < _blocks.BlockCount ? outcome with { RenumbersFrom = moved } : outcome;
     }
 }

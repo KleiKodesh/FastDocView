@@ -19,7 +19,7 @@ internal sealed class DocxBodyBlockScanner
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
-                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback }
+                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -62,6 +62,9 @@ internal sealed class DocxBodyBlockScanner
     // in the Fallback (Word's VML copy of a text box: the same SEQ captions again) are not followed or counted
     private int _fallbackDepth;
     private int _closedChoiceDepth = -1;        // depth of the last mc:Choice closed (its mc:Fallback sibling opens at it)
+    private int _rowDepth = -1, _rowPropertiesDepth = -1;       // the last w:tr begun, its w:trPr while open
+    private int _deletedRowDepth = -1;          // the open w:tr whose deletion is tracked (w:trPr / w:del): not drawn, so its fields are not followed either (counts as deleted content)
+    private bool _isMarkDeleted;                // the paragraph's mark is a tracked deletion (w:pPr / w:rPr / w:del): it is part of the next one
     private int _deletedContentDepth;           // open w:del / w:moveFrom elements: fields inside them are not shown, so not followed
 
     // complex fields (w:fldChar begin / separate / end) open at the current position: instruction bytes + whether separated
@@ -438,6 +441,7 @@ internal sealed class DocxBodyBlockScanner
         switch (name.Length)
         {
             case 3: return name[2] == (byte)'p' ? KnownTag.Paragraph : name[2] == (byte)'t' ? KnownTag.Text : KnownTag.Other;
+            case 4: return name.SequenceEqual("w:tr"u8) ? KnownTag.TableRow : KnownTag.Other;
             case 5:
                 if (name.SequenceEqual("w:pPr"u8)) return KnownTag.ParagraphProperties;
                 if (name.SequenceEqual("w:tbl"u8)) return KnownTag.Table;
@@ -448,6 +452,7 @@ internal sealed class DocxBodyBlockScanner
                 if (name.SequenceEqual("w:body"u8)) return KnownTag.Body;
                 if (name.SequenceEqual("w:ilvl"u8)) return KnownTag.NumberingLevel;
                 if (name.SequenceEqual("w:pgSz"u8)) return KnownTag.PageSize;
+                if (name.SequenceEqual("w:trPr"u8)) return KnownTag.TableRowProperties;
                 return KnownTag.Other;
             case 7:
                 if (name.SequenceEqual("w:numId"u8)) return KnownTag.NumberingId;
@@ -504,7 +509,15 @@ internal sealed class DocxBodyBlockScanner
             _depth--;
             if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
-            else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1) OnParagraphPropertiesClosed();
+            else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1)
+            {
+                // a heading counts before its own fields, a deleted one not at all (Word 16, word-automation-probe run 51491980241, cases
+                // seq-in-heading and seq-after-deleted-heading)
+                if (_currentHeadingLevel > 0 && !_isMarkDeleted) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
+                OnParagraphPropertiesClosed();
+            }
+            else if (_tag == KnownTag.TableRowProperties && _depth == _rowPropertiesDepth) _rowPropertiesDepth = -1;
+            else if (_tag == KnownTag.TableRow && _depth == _deletedRowDepth) { _deletedRowDepth = -1; _deletedContentDepth--; }
             else if (_tag == KnownTag.SectionProperties && _sectionDepth >= 0 && _depth == _sectionDepth) OnSectionPropertiesClosed();
             if (_tag == KnownTag.ParagraphProperties && _depth == _openParagraphPropertiesDepth) _openParagraphPropertiesDepth = -1;
             if (_tag == KnownTag.Table && _bodyDepth >= 0 && _openTables > 0) _openTables--;
@@ -532,6 +545,14 @@ internal sealed class DocxBodyBlockScanner
         {
             if (_tag == KnownTag.ParagraphProperties) _openParagraphPropertiesDepth = _depth;
             else if (_tag == KnownTag.Table) _openTables++;
+            else if (_tag == KnownTag.TableRow) _rowDepth = _depth;
+            else if (_tag == KnownTag.TableRowProperties && _depth == _rowDepth + 1) _rowPropertiesDepth = _depth;
+        }
+        if (_tag == KnownTag.DeletedContent && _bodyDepth >= 0)
+        {
+            // Word 16 counts nothing in a deleted row (word-automation-probe run 51491980241, case seq-in-deleted-row, the changes shown)
+            if (_rowPropertiesDepth >= 0 && _depth == _rowPropertiesDepth + 1 && _deletedRowDepth < 0) { _deletedRowDepth = _rowDepth; _deletedContentDepth++; }
+            else if (_openParagraphPropertiesDepth == _bodyDepth + 1 && _depth == _bodyDepth + 3) _isMarkDeleted = true;
         }
         if (_tag == KnownTag.SectionProperties && _bodyDepth >= 0 && _sectionDepth < 0
             && (_depth == _bodyDepth || (_openTables == 0 && _openParagraphPropertiesDepth >= 0 && _depth == _openParagraphPropertiesDepth + 1)))
@@ -589,6 +610,7 @@ internal sealed class DocxBodyBlockScanner
         BlockListLabelIds.Add(-1);
         BlockOpenFieldIds.Add(OpenFieldStackId());
         _currentHeadingLevel = 0;
+        _isMarkDeleted = false;
         _currentStyleId = null;
         _currentNumId = -1;
         _currentLevel = 0;
@@ -944,6 +966,9 @@ internal sealed class DocxBodyBlockScanner
         => DocxCounterStates.Joined((_counterStates ??= new DocxCounterStates(new DocxCountList(CountBlocks, Counts))).TextAt(block),
                                     BlockOpenFieldIds[block] is var id and >= 0 ? OpenFieldStacks[id] : null);
 
+    /// <summary>The headings in blocks [<paramref name="first"/>, <paramref name="end"/>) (<see cref="DocxCounterStates.HeadingsIn"/>).</summary>
+    internal IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end) => (_counterStates ??= new DocxCounterStates(new DocxCountList(CountBlocks, Counts))).HeadingsIn(first, end);
+
     private void CountField(MemoryStream instruction)
     {
         for (int i = 0; i < _openFields.Count - 1; i++) if (!_openFields[i].isSeparated) return;   // inside another field's code: part of that code
@@ -987,7 +1012,6 @@ internal sealed class DocxBodyBlockScanner
 
     private void CloseHeading()
     {
-        if (_currentHeadingLevel > 0) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
         if (_currentHeadingLevel > 0 && BlockStartOffsets.Count > 0)
         {
             string text = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(_headingText.GetBuffer(), 0, (int)_headingText.Length)).Trim();

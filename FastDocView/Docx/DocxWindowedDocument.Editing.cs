@@ -255,11 +255,18 @@ public sealed partial class DocxWindowedDocument
     public bool FoldListNumbering(double milliseconds = 1, List<(int FirstBlock, int BlockCount)>? changedBlocks = null)
     {
         lock (_readLock)
-            return _index is not null && _blocks is DocxCompactBlockTable table && (CountOnLocked(milliseconds, table) | table.FoldListStatesFor(milliseconds, changedBlocks));
+        {
+            if (_index is null || _blocks is not DocxCompactBlockTable table) return false;
+            // one step for both: the list states get what the count left (each does at least one piece of work)
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool moreCounts = CountOnLocked(milliseconds, table);
+            double left = milliseconds - (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return table.FoldListStatesFor(Math.Max(0, left), changedBlocks) || moreCounts;
+        }
     }
 
     /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.Records?.NumbersToTell is not null || _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.Records is { NumbersToTell: not null } or { ReferencesToTell: not null } || _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
 
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
@@ -1597,8 +1604,15 @@ public sealed partial class DocxWindowedDocument
             { problem = "headings differ from a fresh scan's"; return false; }
             if (!scanned.PageAnchors.SequenceEqual(_index.PageAnchors)) { problem = "saved page breaks differ from a fresh scan's"; return false; }
             // range items: open fields at every block, bookmarks, index entries, sections as a fresh scan finds them
+            // a counter without \s: its headings may be left out of the kept states (DocxBlockRecordTree.HasNoLevel), they change no number
+            string? Told(string? state) => state is null || _index.Records is not { } records ? state
+                : System.Text.RegularExpressions.Regex.Replace(state, "([^\u0001-\u0003]+=-?[0-9]+);[1-9]", match =>
+                {
+                    string name = match.Groups[1].Value.Substring(0, match.Groups[1].Value.LastIndexOf('='));
+                    return records.HasNoLevel(name) || match.Index == 0 && name[0] == Fields.WordFieldStack.CountersEntryPrefix && records.HasNoLevel(name.Substring(1)) ? match.Groups[1].Value : match.Value;
+                });
             for (int block = 0; block < table.BlockCount; block++)
-                if (!string.Equals(scanned.OpenFieldsAt(block), _index.OpenFieldsAt(block), StringComparison.Ordinal))
+                if (!string.Equals(Told(scanned.OpenFieldsAt(block)), Told(_index.OpenFieldsAt(block)), StringComparison.Ordinal))
                 { problem = $"block {block}: open fields '{_index.OpenFieldsAt(block)}', a fresh scan '{scanned.OpenFieldsAt(block)}'"; return false; }
             if (!scanned.BookmarkNames.SequenceEqual(_index.BookmarkNames) || !scanned.BookmarkBlocks.SequenceEqual(_index.BookmarkBlocks)
                 || scanned.BookmarkNames.Any(name => scanned.BlockOfBookmark(name) != _index.BlockOfBookmark(name)))

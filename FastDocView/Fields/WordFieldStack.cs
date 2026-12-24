@@ -121,7 +121,7 @@ public sealed class WordFieldStack
         Counters = counters;
         // a counted field (SEQ) was computed at its separator from the counters there; here they are off, so decide as there
         if (!field.IsLocked && !field.IsPrivateResult && !field.IsInsideInstruction && field.Parsed is { } parsed
-            && WordFieldEvaluator.IsCounted(parsed.Name) && WordFieldEvaluator.IsRecomputedAtPrint(parsed) && !parsed.Has("\\h"))
+            && WordFieldEvaluator.IsCounted(parsed.Name) && WordFieldEvaluator.IsRecomputedAtPrint(parsed) && !WordFieldCount.HidesNumber(parsed))
             field.SuppressesResult = true;
         // its result began in an earlier block: a result that crosses a block holds at least that block's paragraph mark
         field.HasResultContent = true;

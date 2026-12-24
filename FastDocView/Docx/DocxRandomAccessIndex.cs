@@ -552,6 +552,9 @@ public sealed class DocxRandomAccessIndex
 
     private DocxCounterStates CounterStates => _records is not null ? FreshRecords!.CounterStates : _counterStates ??= new DocxCounterStates(new DocxCountList(_countBlocks, _counts));
 
+    /// <summary>The headings in blocks [<paramref name="first"/>, <paramref name="end"/>) (<see cref="DocxCounterStates.HeadingsIn"/>).</summary>
+    public IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end) => CounterStates.HeadingsIn(first, end);
+
     /// <summary>The counters alone where a block starts, serialized; null: nothing counted before it.</summary>
     internal string? CountersAt(int blockIndex) => CounterStates.TextAt(blockIndex)?.Substring(1);
 

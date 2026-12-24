@@ -2397,27 +2397,42 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 - **Paged view TODO**: PAGE / NUMPAGES / SECTION / SECTIONPAGES / PAGEREF placeholders get their numbers when the paged
   view lays out pages.
 - Counted fields (2026-12-23, index format 34): the index keeps one record per SEQ / AUTONUM / LISTNUM field and per heading (an empty one too:
-  it starts SEQ \s over), what it does to the counters (`WordFieldCount`), in body order beside the note and bookmark records
+  it starts SEQ \s over; before its own fields), what it does to the counters (`WordFieldCount`), in body order beside the note and bookmark records
   (DocxBlockRecordTree). Before, every block after the first SEQ held the counters as text in its open-field entry, so each edit of a heading or
   a field paragraph anywhere after one caption read the whole body again.
 
   | | VS Code (textModelTokens.ts, tokenizer states) | LibreOffice (DocumentFieldsManager.cxx) | Ours (DocxCounterStates) |
   |---|---|---|---|
-  | What is kept | the end state of every line (`TokenizationStateStore`) | the sorted list of all number fields, each with its value | a record per counted field; the counters every 256 of them |
+  | What is kept | the end state of every line (`TokenizationStateStore`) | a sorted list of all fields, made again from the field types at every update (docfld.cxx `SwDocUpdateField::MakeFieldList`, called with bAll = true), each field with its value | a record per counted field; the counters every 256 of them |
   | State at a place | the line's | the value in the field | from the last kept state on, at most 256 records; after an edit not counted on yet, the records since it |
   | After an edit | lines after are invalid until an end state equals the old one | `UpdateExpFields`: every field again | the counters after the changed blocks compared with the old: the same = done, the kept states shifted; else as below |
   | The rest | `DefaultBackgroundTokenizer`, when idle, until a state is as before | the idle job (DocumentTimerManager.cxx `DoIdleJobs`), all fields | `CountOnLocked` in `FoldListNumbering`'s idle steps: only blocks whose number changed are told, up to where the counters are as before |
+  | References (REF) | none | after the numbers, all of them, in the same idle job (`DoIdleJobs`: `UpdateExpFields`, `UpdateTableFields`, `UpdateRefFields`) | a record each, moving no counter; after the count, a walk of the records (never the text) tells those to a bookmark in a block whose number changed, above the edit too (`DocxBlockRecordTree.ReferencesToTell`) |
   | How the edit says it | `onDidChangeTokens` with the lines | a flag, set when a changed paragraph holds a field or is a heading (`SetFieldsDirty`) | `DocxEditOutcome.RenumbersFrom` (an undo: `DocxBlocksChange.RenumbersFrom`): from this block on, only when the counters after the edit are others. The host reads the shown blocks again at once; every other one is right when it is read |
 
   LibreOffice does: an edit marks the fields dirty (DocumentFieldsManager.cxx `DocumentFieldsManager::SetFieldsDirty`: looks at the changed nodes only),
   the values are counted when idle (DocumentTimerManager.cxx `DocumentTimerManager::DoIdleJobs`, case IdleJob::Fields -> `UpdateExpFields`).
   SEQ without a name has no counter (Word 16: "Error! No sequence specified.", probe run 51444830166, case counters).
-  Not settled: SEQ with a bookmark after the name counts here as one without. Word 16 (probe run 51444830166, case counters) gave an error for a bookmark
-  that does not exist, and did not count it; one that exists was not measured. LibreOffice reads "name bookmark" as one name of its own
-  (DomainMapper_Impl.cxx `CloseFieldCommand`, case FIELD_SEQ).
+  Word 16 as measured (word-automation-probe run 51491980241, part counting, case by case; `RunWordCases`):
+  - \s belongs to the field that has it: it starts over when a heading of its level or a higher one stands between it and the last SEQ of the name, with \s
+    or without (seq-level-of-one-field, seq-levels). \c beside \s says nothing. A state so holds, per name, the highest heading since its last field.
+  - A heading comes before its own fields (seq-in-heading, seq-in-heading-after-captions). LibreOffice's `SwNode::FindOutlineNodeOfLevel` (docnode/node.cxx)
+    finds the paragraph itself too, but its import of a .docx reads no \s (DomainMapper_Impl.cxx `CloseFieldCommand`, FIELD_SEQ: "TODO \s isn't handled").
+  - \h hides the number, not beside a \* format; MERGEFORMAT and CHARFORMAT are none (seq-hidden). Not measured: \h with Upper, Lower, Caps, FirstCap (shown here).
+  - { SEQ name bookmark } shows the counter at the bookmark and does not count; 0 before the first field of the name, an error without the bookmark
+    (counter-at-bookmark). Measured with a bookmark around the number; around more, the bookmark's end is taken (not measured). LibreOffice reads
+    "name bookmark" as one name of its own (FIELD_SEQ again).
+  - A tracked deletion: a deleted row's fields do not count (seq-in-deleted-row, the changes shown; hidden the case could not read them); a heading whose
+    paragraph mark is deleted starts nothing over (seq-after-deleted-heading). Find reads no deleted row, as none is drawn.
+  - A REF shows its bookmark's number as counted, not as saved, before and after it alike (ref-to-moved-caption).
+  Find runs its counters over a piece of 1000 blocks: it is told of the headings in it; before, a number after \s could be found where another was drawn.
+  Nothing is told for a name no field outside the edit has, nor for a heading when no field has \s. Extra work left: the count goes on to the end when two
+  edits come before it is done (what the blocks show is then not one state), a step a record; the numbers are right.
+  Not told until drawn again: a REF to a bookmark around another REF, a formula or IF naming a bookmark, REF in notes and headers.
+  A damaged record in the index file: `InvalidDataException`, the index is made again.
 
   Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on
-  50,000 paragraphs; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.
+  50,000 paragraphs; Word's cases; references; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.
   Cost of the list (GitHub, Linux, run 51454550856): 10,000 counted fields and 1,000 headings among 50,000 blocks against the same bytes with a field
   that does not count: scan 31.2 / 29.6 ms, held 7566 / 7208 KB, Find 32.6 / 27.2 ms.
 - Harness: `--fields` (seconds; also in `--fidelity`): WordFieldsFidelityTest (switches, formulas, counters, .docx render
