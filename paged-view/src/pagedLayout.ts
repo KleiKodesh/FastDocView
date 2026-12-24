@@ -50,6 +50,16 @@ export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: P
 /** What a measuring pass found: its pages, where the next pass starts (null: the document's end) and the block its flow ended before. */
 interface PassResult { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
 
+/** The number of a section's first page, `following` by the pages before it (w:pgNumType w:start). */
+export function restartedNumber(section: PagedSection, following: number): number {
+  return section.pageNumberStart >= 0 ? section.pageNumberStart : following
+}
+
+/** An odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77). */
+export function needsBlankForSide(section: PagedSection, number: number): boolean {
+  return (section.start === 'OddPage' && number % 2 === 0) || (section.start === 'EvenPage' && number % 2 === 1)
+}
+
 /** A measured change, applied later in one synchronous step (the viewer keeps the reading position around it). */
 export type PagedChange = () => boolean
 
@@ -290,9 +300,10 @@ export class PagedLayout {
     if (run.next === null) return null
     const start = run.next
     const epoch = this.editEpoch
+    const number = this.numberAfterPages(run, run.pages.length)
     const inputs = this.inputCount()
     // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
-    const pass = await this.unlessOvertaken(epoch, this.measurePass(start, false, () => this.isBackground() && this.inputCount() !== inputs))
+    const pass = await this.unlessOvertaken(epoch, this.measurePass(start, number, false, () => this.isBackground() && this.inputCount() !== inputs))
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
@@ -300,7 +311,7 @@ export class PagedLayout {
       if (epoch !== this.editEpoch) return true                                    // measured before an edit: measured again after it
       const index = this.regions.findIndex(region => region.kind === 'run' && region.run === run)
       if (index < 0 || run.next === null || !sameStart(run.next, start)) return false   // changed meanwhile: measure again
-      this.appendPages(index, pass.pages, pass.next)
+      this.appendPages(index, pass.pages, pass.next, number)
       this.calibrate(pass)
       return true
     }
@@ -330,12 +341,14 @@ export class PagedLayout {
     this.version++
     for (const region of this.regions) {
       if (region.kind !== 'run') continue
-      const pages = region.run.pages
+      const pages = region.run.pages, hasKinds = sections.some(section => section.hasEvenAndOddHeaders)
+      let number = hasKinds ? this.numberAfterPages(region.run, 0, sections) : 1
       // both ascending: one walk
       for (let i = 0, k = 0; i < pages.length && k < ranges.length; i++) {
         const block = numbered(pages.blockAt(i))
+        if (hasKinds && i > 0) number = this.numberAfter(number, block, pages.offsetAt(i), pages.blanksBeforeAt(i), sections)
         while (k < ranges.length && ranges[k]!.last < block) k++
-        if (k < ranges.length && block >= ranges[k]!.first) pages.replaceGeometry(i, this.geometryOf({ ...pages.startAt(i), block }, sections))
+        if (k < ranges.length && block >= ranges[k]!.first) pages.replaceGeometry(i, this.geometryOf({ ...pages.startAt(i), block }, number, sections))
       }
     }
   }
@@ -346,7 +359,7 @@ export class PagedLayout {
   editRetries = 0
 
   /** The pages an edit's passes measured replace every page shown after the edit: they meet a page kept, or go past `shownEnd`. */
-  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, isOldPaper: ((block: number) => boolean) | null): boolean {
+  private isEditReplaced(pages: readonly PagedMeasuredPage[], next: PageStart, number: number, first: number, oldLast: number, newLast: number, shownEnd: PageStart | null, untilJoined: boolean, isOldPaper: ((block: number) => boolean) | null): boolean {
     // the edit's last block is on no page yet (the caret goes there after a paste); not waited for when the pages shown end
     // inside the edited blocks (every block read again): only what is shown is measured then
     // a page setup change: the pages after the range were cut for the old paper, so no page start of theirs comes again - the
@@ -354,10 +367,11 @@ export class PagedLayout {
     // (and only that: a page kept or the shown end never ends it early - the old page joined would hold the blocks left out)
     // (pages laid out on the new paper already, those the reader was at, are no old pages: with a new start and their old end they would hold
     // too much or too little for good, as nothing lays them out again. The pass goes on until it meets a start of theirs, or old paper)
-    if (isOldPaper) return this.coversRange(next, newLast) && (isOldPaper(next.block) || this.isKeptStart(next, oldLast, newLast))
+    const nextKey = this.geometryOf(next, this.numberAfterPass(number, pages, next), this.sections).key
+    if (isOldPaper) return this.coversRange(next, newLast) && (isOldPaper(next.block) || this.isKeptStart(next, nextKey, oldLast, newLast))
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
-    if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
+    if (pages.some(page => this.isKeptStart(page.start, page.geometry.key, oldLast, newLast)) || this.isKeptStart(next, nextKey, oldLast, newLast)) return true
     // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
     // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
     // not formatted again, only moved) - never a pass past the shown pages that leaves every page after it to the pump
@@ -370,8 +384,11 @@ export class PagedLayout {
     return compareStarts(next, blockStart(last)) > 0
   }
 
-  /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
-  private isKeptStart(start: PageStart, oldLast: number, newLast: number): boolean {
+  /**
+   * A page after the edited blocks starts at `start` (by the new numbering) already, for a page of the same kind (`key`, its
+   * geometry's): the new pages join the old ones there.
+   */
+  private isKeptStart(start: PageStart, key: string, oldLast: number, newLast: number): boolean {
     if (start.block <= newLast) return false
     const old = { ...start, block: start.block - (newLast - oldLast) }
     for (const region of this.regions) {
@@ -380,7 +397,7 @@ export class PagedLayout {
       let low = 0, high = pages.length - 1
       while (low <= high) {
         const middle = (low + high) >> 1, order = pages.compareStartAt(middle, old)
-        if (order === 0) return true
+        if (order === 0) return this.isSameKind(start.block, key, pages.geometryAt(middle).key)
         if (order < 0) low = middle + 1
         else high = middle - 1
       }
@@ -415,6 +432,7 @@ export class PagedLayout {
     const restart = this.editRestart(first)
     // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
     const inPlace = newLast === oldLast
+    const number = restart ? this.numberAfterPages(restart.run, restart.pageIndex) : 1
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut).
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
@@ -422,9 +440,9 @@ export class PagedLayout {
     if (restart) this.editPasses++
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
-      pass = await this.measurePass(restart.start, inPlace)
+      pass = await this.measurePass(restart.start, number, inPlace)
       if (pass === null) break                                                     // the index has not reached further yet
-      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined, isOldPaper) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
+      for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, number, first, oldLast, newLast, shownEnd, untilJoined, isOldPaper) && (reflows || more < MAX_MORE_EDIT_PASSES) && isNumbered(); more++) {
         // a reflowing step (a paper change, many passes) and an idle step (untilJoined) wait for a frame before every further pass:
         // one pass a frame at most. After the pass, the first further one ran in the same task (run 50657067206: two passes in one
         // Response.arrayBuffer.then task, 100-190 ms frames); a task each still made one frame (29 + 50 ms: 95 ms, run 51044624601)
@@ -432,7 +450,7 @@ export class PagedLayout {
           await (reflows || untilJoined ? this.nextFrame() : this.nextTask())
           if (!isNumbered()) break                                                 // an edit came meanwhile: the loop's own check
         }
-        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, inPlace)
+        const following: Awaited<ReturnType<PagedLayout['measurePass']>> = await this.measurePass(pass.next, this.numberAfterPass(number, pass.pages, pass.next), inPlace)
         if (!following) break
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
       }
@@ -505,7 +523,7 @@ export class PagedLayout {
       this.lastEditPages = null
       if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
         // joined past a gap only when the pass laid out the whole range (else that old page would hold every block left out)
-        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next, reflows && (pass.next === null || this.coversRange(pass.next, newLast)))
+        const isJoined = this.appendPages(cutIndex, pass.pages, pass.next, number, reflows && (pass.next === null || this.coversRange(pass.next, newLast)))
         // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
         if (isJoined) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
       }
@@ -558,7 +576,8 @@ export class PagedLayout {
     if (previous?.kind === 'run' && previous.run.next && previous.run.next.offset > 0 && restart === gap.first) restart = Math.min(gap.end - 1, gap.first + 1)
     if (restart < gap.first || restart >= gap.end) return null
     const epoch = this.editEpoch
-    const pass = await this.unlessOvertaken(epoch, this.measurePass(blockStart(restart)))
+    const number = this.numberInGap(gapIndex, restart)
+    const pass = await this.unlessOvertaken(epoch, this.measurePass(blockStart(restart), number))
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
     return () => {
@@ -569,7 +588,7 @@ export class PagedLayout {
       const run: PagedRun = { pages: new PagedPageList(), next: blockStart(restart) }
       const after: PagedRegion[] = [{ kind: 'gap', gap: { first: restart, end: gap.end } }]
       this.regions.splice(index, 1, ...before, { kind: 'run', run }, ...after)
-      this.appendPages(index + before.length, pass.pages, pass.next)
+      this.appendPages(index + before.length, pass.pages, pass.next, number)
       this.calibrate(pass)
       return true
     }
@@ -684,18 +703,19 @@ export class PagedLayout {
    * Adds measured pages (and the next start) to the run at `index`, eating the gap after it; when the pages reach the run
    * after that gap, its pages before the reached start are dropped (measured from a later restart point, they lose) and the
    * two runs join where a page start is the same in both: true then (the pages from there on are the ones already there).
+   * `number`: the first page's.
    */
-  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null, reflows = false): boolean {
+  private appendPages(index: number, pages: PagedMeasuredPage[], next: PageStart | null, number: number, reflows = false): boolean {
     this.version++
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
-      if (this.joinFollowing(index, page.start)) return true
+      if (this.joinFollowing(index, page.start, page.geometry.key)) return true
       run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
-    if (this.joinFollowing(index, next, reflows)) return true
+    if (this.joinFollowing(index, next, this.geometryOf(next, this.numberAfterPass(number, pages, next), this.sections).key, reflows)) return true
     const following = this.regions[index + 1]
     if (following?.kind === 'gap') {
       following.gap.first = Math.max(following.gap.first, next.block)
@@ -704,8 +724,8 @@ export class PagedLayout {
     return false
   }
 
-  /** If `start` reaches the run after run `index` (past an emptied gap), drops its earlier pages; joins on an equal start. */
-  private joinFollowing(index: number, start: PageStart, reflows = false): boolean {
+  /** If `start` reaches the run after run `index` (past an emptied gap), drops its earlier pages; joins on an equal start of a page of the same kind (`key`). */
+  private joinFollowing(index: number, start: PageStart, key: string, reflows = false): boolean {
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     let followingIndex = index + 1
     if (this.regions[followingIndex]?.kind === 'gap') {
@@ -719,6 +739,8 @@ export class PagedLayout {
     while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
     // (at the same place with the cells of a cut row cut otherwise, or with a note going on from another place: another page, laid out again)
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0 && !(sameCells(pages.cellsAt(0), start.cells) && sameCarry(pages.carryAt(0), start.carry))) pages.dropFirst()
+    // (or laid out for the other side, whose header or footer is not as high; a page setup change lays it out again anyway)
+    else if (!reflows && pages.length > 0 && pages.compareStartAt(0, start) === 0 && !this.isSameKind(start.block, key, pages.geometryAt(0).key)) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it (an island starting there cannot see them)
       // (nor whether the page before ends at it)
@@ -744,7 +766,7 @@ export class PagedLayout {
       const end = followingNext === null ? this.blockCount : followingNext.block + (followingNext.offset > 0 ? 1 : 0)
       const replacement: PagedRegion[] = end > start.block ? [{ kind: 'gap', gap: { first: start.block, end } }] : []
       this.regions.splice(index + 1, followingIndex - index, ...replacement)
-      return this.joinFollowing(index, start)
+      return this.joinFollowing(index, start, key)
     }
     return false
   }
@@ -758,11 +780,112 @@ export class PagedLayout {
     return section.firstBlockIndex === start.block && (start.block === 0 || startsNewPage(section))
   }
 
-  /** The geometry a page from `start` is measured at: its section's page with the body moved by the header and footer. */
-  measuringGeometry(start: PageStart): PageGeometry { return this.geometryOf(start, this.sections) }
+  /** The geometry page `number` from `start` is measured at: its section's page with the body moved by the header and footer of its kind. */
+  private geometryOf(start: PageStart, number: number, sections: PagedSection[]): PageGeometry {
+    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start, sections), number % 2 === 0)
+  }
 
-  private geometryOf(start: PageStart, sections: PagedSection[]): PageGeometry {
-    return this.headers.bodyGeometry(sections[sectionIndexAt(sections, start.block)]!, this.isSectionFirst(start, sections))
+  // ── page numbers: which kind of page (even, odd) a page is ──────────────────────────────────────────────────
+
+  /** Two pages starting in `block` with these geometries hold the same: always, but where a section's odd and even pages differ in height. */
+  private isSameKind(block: number, key: string, other: string): boolean {
+    return key === other || !this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, block)]!)
+  }
+
+  /** The number of the page starting at (`block`, `offset`) after page `previous` and `blanks` empty pages. */
+  private numberAfter(previous: number, block: number, offset: number, blanks: number, sections = this.sections): number {
+    const following = previous + 1 + blanks
+    if (offset !== 0) return following
+    const section = sections[sectionIndexAt(sections, block)]!
+    if (section.firstBlockIndex !== block || (block !== 0 && !startsNewPage(section))) return following
+    const number = restartedNumber(section, following)
+    return needsBlankForSide(section, number) ? number + 1 : number
+  }
+
+  /** The number of the page at `next`, after `pages` whose first is page `number`. */
+  private numberAfterPass(number: number, pages: readonly PagedMeasuredPage[], next: PageStart): number {
+    if (!this.sections.some(section => section.hasEvenAndOddHeaders)) return 1
+    const after = (previous: number, start: PageStart) => this.numberAfter(previous, start.block, start.offset, start.blanksBefore ?? 0)
+    for (let i = 1; i < pages.length; i++) number = after(number, pages[i]!.start)
+    return after(number, next)
+  }
+
+  /**
+   * The number page `count` of `run` has or gets (the one at its next start when it holds `count` pages): the pages before it counted, a
+   * gap by its estimated pages (SwFrame::GetVirtPageNum, trvlfrm.cxx:1906: from the nearest restart before the page). 1 in a document
+   * without different odd and even headers: nothing asks for it there.
+   */
+  private numberAfterPages(run: PagedRun, count: number, sections = this.sections): number {
+    if (!sections.some(section => section.hasEvenAndOddHeaders)) return 1
+    let number = 0
+    for (const region of this.regions) {
+      if (region.kind === 'gap') { number = this.numberAfterGap(number, region.gap); continue }
+      const pages = region.run.pages, end = region.run === run ? Math.min(count, pages.length) : pages.length
+      for (let i = 0; i < end; i++) number = this.numberAfter(number, pages.blockAt(i), pages.offsetAt(i), pages.blanksBeforeAt(i), sections)
+      if (region.run !== run) continue
+      const next = count < pages.length ? pages.startAt(count) : run.next
+      return next ? this.numberAfter(number, next.block, next.offset, next.blanksBefore ?? 0, sections) : number + 1
+    }
+    return number + 1
+  }
+
+  /** The estimated number of the page starting at `block` in the gap at `gapIndex`. */
+  private numberInGap(gapIndex: number, block: number): number {
+    if (!this.sections.some(section => section.hasEvenAndOddHeaders)) return 1
+    let number = 0
+    for (let i = 0; i < gapIndex; i++) {
+      const region = this.regions[i]!
+      if (region.kind === 'gap') { number = this.numberAfterGap(number, region.gap); continue }
+      const pages = region.run.pages
+      for (let k = 0; k < pages.length; k++) number = this.numberAfter(number, pages.blockAt(k), pages.offsetAt(k), pages.blanksBeforeAt(k))
+    }
+    const gap = (this.regions[gapIndex] as { kind: 'gap'; gap: PagedGap }).gap
+    return this.numberAfter(this.numberAfterGap(number, { first: gap.first, end: block }), block, 0, 0)
+  }
+
+  /** The number of the last (estimated) page of `gap`, whose pages follow page `number`: the last restart inside it sets where its numbering ends. */
+  numberAfterGap(number: number, gap: PagedGap): number {
+    const sections = this.sections
+    let restart = -1
+    for (let i = sectionIndexAt(sections, gap.first); i < sections.length && sections[i]!.firstBlockIndex < gap.end; i++) {
+      if (sections[i]!.firstBlockIndex > gap.first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
+    }
+    return restart < 0 ? number + this.estimatedPages(gap)
+      : sections[restart]!.pageNumberStart - 1 + Math.max(1, Math.round(this.weight(sections[restart]!.firstBlockIndex, gap.end) / this.weightPerPage))
+  }
+
+  /**
+   * The pages before moved the numbers of pages kept as they were: from the first page on whose kind is not its number's any more, in a
+   * section whose odd and even pages differ in height, the pages are laid out again. The document's first run ends there and goes on (planExtend)
+   * until a page of the right kind starts where one is, the old pages stay shown until it gets to them. LibreOffice does the same: SwFrame::CheckPageDescs (pagechg.cxx:1274)
+   * walks the pages after a change and gives each whose format is not its side's any more the right one, the text laid out again by
+   * SwLayAction, a page at a time. The first block of those pages, null when every page is right.
+   */
+  cutAtWrongKind(): number | null {
+    const region = this.regions[0]
+    if (region?.kind !== 'run') return null
+    const sections = this.sections
+    const kinds = sections.map(section => this.headers.hasOwnHeightsByKind(section)
+      ? { even: this.headers.bodyGeometry(section, false, true).key, odd: this.headers.bodyGeometry(section, false, false).key } : null)
+    if (!kinds.some(kind => kind !== null)) return null
+    const run = region.run, pages = run.pages
+    for (let i = 0, number = 0, section = 0; i < pages.length; i++) {
+      const block = pages.blockAt(i)
+      number = this.numberAfter(number, block, pages.offsetAt(i), pages.blanksBeforeAt(i))
+      while (section + 1 < sections.length && sections[section + 1]!.firstBlockIndex <= block) section++
+      const kind = kinds[section], key = pages.geometryAt(i).key
+      // (a page of another height, a section's first one with its own header, is right on either side)
+      if (!kind || key !== (number % 2 === 0 ? kind.odd : kind.even)) continue
+      if (sections[section]!.hasTitlePage && this.isSectionFirst({ block, offset: pages.offsetAt(i), y0: 0 })) continue
+      const after = pages.pagesAfter(-1, one => one), next = pages.startAt(i)
+      while (after.length > pages.length - i) after.dropFirst()
+      this.regions.splice(1, 0, { kind: 'run', run: { pages: after, next: run.next } })
+      pages.truncate(i)
+      run.next = next
+      this.version++
+      return block
+    }
+    return null
   }
 
   /**
@@ -774,12 +897,12 @@ export class PagedLayout {
    * wherever it is full, and at last cuts the block at the page's height - each start stored as laid out, so it is drawn the same, and
    * nothing is skipped: the next page starts where this one's content ends.
    */
-  private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<PassResult | null>
-  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<PassResult | null | typeof INTERRUPTED>
-  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
+  private async measurePass(start: PageStart, number: number, boundByOldPages?: boolean): Promise<PassResult | null>
+  private async measurePass(start: PageStart, number: number, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<PassResult | null | typeof INTERRUPTED>
+  private async measurePass(start: PageStart, number: number, boundByOldPages = false, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
     let from = start
     for (;;) {
-      const pass = await this.layOutPass(from, boundByOldPages, isInterrupted)
+      const pass = await this.layOutPass(from, number, boundByOldPages, isInterrupted)
       if (pass === null || pass === INTERRUPTED) return pass
       const follows = (k: number) => {
         const next = k + 1 < pass.pages.length ? pass.pages[k + 1]!.start : pass.next
@@ -792,7 +915,7 @@ export class PagedLayout {
       if (stuck === pass.pages.length) return pass
       if (stuck > 0) return { ...pass, pages: pass.pages.slice(0, stuck), next: pass.pages[stuck]!.start }
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) console.debug('[paged] a page without progress', from)
-      if (from.repeatsHeader) from = this.measurer.withoutHeader(from, this.sections, this.measuringGeometry(from))
+      if (from.repeatsHeader) from = this.measurer.withoutHeader(from, this.sections, this.geometryOf(from, number, this.sections))
       else if (!from.breaksAnywhere) from = { ...from, breaksAnywhere: true }
       else {
         const page = pass.pages[0]!
@@ -827,7 +950,7 @@ export class PagedLayout {
    * in the service): when true nothing is measured and INTERRUPTED comes back, as SwLayAction stops at IsInterrupt between
    * frames. An edit's passes never give way.
    */
-  private async layOutPass(start: PageStart, boundByOldPages: boolean, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
+  private async layOutPass(start: PageStart, number: number, boundByOldPages: boolean, isInterrupted?: () => boolean): Promise<PassResult | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -837,19 +960,23 @@ export class PagedLayout {
     }
     const baseKey = this.geometryAt(start.block).key
     const paper = this.geometryAt(start.block)
-    let wanted = (this.pagesPerPass + 1) * this.weightPerPageOf(baseKey, paper)
+    // a page whose height depends on its number is laid out alone (beginsItsPass): the pass is for that one
+    const startSection = this.sections[sectionIndexAt(this.sections, start.block)]!
+    if (startSection.hasEvenAndOddHeaders) await this.headers.prepare(startSection)
+    const aim = this.headers.hasOwnHeightsByKind(startSection) ? 1 : this.pagesPerPass
+    let wanted = (aim + 1) * this.weightPerPageOf(baseKey, paper)
     let isFirstTry = true
     // the block count is unchanged: the pages laid out before the edit still say where the aimed-at pages end (as LibreOffice's
     // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
     // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
     // that comes out short grows past this bound as without it.
-    const oldEnd = boundByOldPages ? this.oldPagesEnd(start, this.pagesPerPass + 1) : null
+    const oldEnd = boundByOldPages ? this.oldPagesEnd(start, aim + 1) : null
     // the blocks the last passes held a page, for this paper: the first try takes about the aimed pages' worth, so a weight
     // estimate gone stale (a paper change: the new paper has no measured weight per page yet) cannot make a pass lay out several
     // times its aim in one task (a pass aimed at 2 pages laid out 7, 44 ms, KleiKodeshProject run 50716057983) - as SwLayAction
     // formats page by page and checks CheckIdleEnd between pages
     const learned = this.blocksPerPage.get(baseKey)
-    const blockCap = this.fitsPassToBudget && learned !== undefined ? Math.max(4, Math.ceil((this.pagesPerPass + 1) * learned * 1.25)) : null
+    const blockCap = this.fitsPassToBudget && learned !== undefined ? Math.max(4, Math.ceil((aim + 1) * learned * 1.25)) : null
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -898,12 +1025,12 @@ export class PagedLayout {
         performance.measure(`paged pass blocks read ${start.block}-${end}`, { start: reading, end: performance.now() })
       const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
       const isEnd = endsAtBoundary || (reachesEnd && this.source.isIndexComplete())
-      const geometry = this.measuringGeometry(start)
+      const geometry = this.geometryOf(start, number, this.sections)
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
       if (start.carry?.length) {
         // the page holds at most about the blocks of two pages' weight (it loses room to the continued notes): laid out alone
         // over those, not over the whole pass (the fixpoint lays it out up to MAX_FOOTNOTE_PASSES times)
-        const room = 2 * wanted / (this.pagesPerPass + 1)
+        const room = 2 * wanted / (aim + 1)
         let limit = start.block + 1
         while (limit < end && this.weight(start.block, limit) < room) limit++
         limit = Math.min(end, limit + 3)
@@ -930,7 +1057,7 @@ export class PagedLayout {
       }
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim})`, { start: laying, end: performance.now() })
       if (!bounded) this.counted(pass, MeasuredKind.Pass)
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
@@ -975,12 +1102,13 @@ export class PagedLayout {
 
   /**
    * A page that is laid out from its own start, never as a later page of a pass: one with a text area of its own (header rows repeated on
-   * top, another paper), and one that starts inside a table with rows that keep with the next. What such rows do on it depends on the rows above:
+   * top, another paper, a section whose odd and even pages differ in height), and one that starts inside a table with rows that keep with the next. What such rows do on it depends on the rows above:
    * laid out from its start they are above the page (buildFlow keepRowsShownBefore), in a pass from further up they are rows of the page before,
    * and the same page could end at another place - the pages would depend on how many a pass takes.
    */
   private beginsItsPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): boolean {
-    return start.repeatsHeader === true || start.beginsPass === true || this.measuringGeometry(start).key !== geometry.key
+    return start.repeatsHeader === true || start.beginsPass === true
+      || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!) || this.geometryOf(start, 1, this.sections).key !== geometry.key
       || (start.offset > 0 && this.hasKeepingRow(items.find(item => item.index === start.block)?.html ?? ''))
   }
 
@@ -993,7 +1121,8 @@ export class PagedLayout {
 
   /** The pages a pass from `start` is for (PagedMeasurer.measure): one where each is likely to begin its own. */
   private pagesOfPass(start: PageStart, geometry: PageGeometry, items: { index: number; html: string }[]): number {
-    return start.offset > 0 && this.beginsItsPass(start, geometry, items) ? 1 : this.pagesPerPass
+    const hasOwnHeights = this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+    return hasOwnHeights || (start.offset > 0 && this.beginsItsPass(start, geometry, items)) ? 1 : this.pagesPerPass
   }
 
   /** Only the first page of `pass` is laid out as the pages after it would be on their own. */
@@ -1063,7 +1192,7 @@ export class PagedLayout {
                      blocks: { index: number; notes?: { kind: string; html: string }[] }[]): PageStart | null {
     if (page.next || page.carry.length === 0) return page.next ?? nextAfterAll
     if (nextAfterAll) {
-      const width = this.measuringGeometry(nextAfterAll).bodyWidth
+      const width = this.geometryAt(nextAfterAll.block).bodyWidth
       const htmlOf = (note: NoteCarry) => blocks.find(block => block.index === note.block)?.notes?.filter(one => one.kind === 'footnote')[note.ordinal]?.html ?? ''
       return { ...nextAfterAll, carry: width === geometry.bodyWidth ? page.carry
         : page.carry.map(note => note.shown > 0 ? { ...note, shown: this.measurer.notePlaceAt(htmlOf(note), geometry.bodyWidth, note.shown, width) } : note) }

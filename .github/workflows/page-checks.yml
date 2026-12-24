@@ -21,6 +21,10 @@ jobs:
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         run: node playwright/noteEditCheck.mjs
+      # odd and even headers of different heights: each page its own, also after a page break is put in or taken out
+      - name: Odd and even headers of different heights
+        if: ${{ !cancelled() }}
+        run: node playwright/headerHeightsCheck.mjs
       # long tables laid out page by page: every line on one page, the same columns on every page
       - name: Long tables
         if: ${{ !cancelled() }}

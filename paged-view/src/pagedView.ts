@@ -2,8 +2,8 @@ import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyR
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
-import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
-import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
+import { FOOTNOTE_SEPARATOR_HEIGHT, needsBlankForSide, PagedLayout, restartedNumber, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
+import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
 import { blockStart, buildFlow, compareStarts, isInlineBlock, isTextOffset, PAGED_FLOW_CSS, type CutCell, type PageStart } from './pagedFlow'
@@ -1447,8 +1447,25 @@ export class PagedView {
    */
   private apply(change: PagedChange): boolean {
     const changed = change()
+    if (changed) this.layOutOtherKinds()
     if (changed) this.rebuildStrip()
     return changed
+  }
+
+  /**
+   * Pages whose number changed sides in a section whose odd and even headers (or footers) are not as high: laid out again by the background
+   * layout from the first one on (PagedLayout.cutAtWrongKind), the ones shown now (SwLayAction::InternalAction / IsShortCut: the visible area
+   * first). Not while blocks wait to be laid out again: their pages are still counted as they were.
+   */
+  private layOutOtherKinds(): void {
+    if (this.dirty.length > 0 || this.reflowing.length > 0 || this.overtaken !== null) return
+    const from = this.layout.cutAtWrongKind()
+    if (from === null) return
+    this.isStalled = false
+    const shown = this.shownRanges().filter(range => range.end > from)
+    if (shown.length === 0) return
+    void this.layOutInPlace(shown.flatMap(range => [Math.max(range.from, from), range.end - 1]), false)
+      .catch(error => { this.lastError = error; console.error('PagedView: laying out the pages that changed sides failed', error) })
   }
 
   /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
@@ -1735,9 +1752,8 @@ export class PagedView {
           }
           if (isSectionFirst) {
             const setup = sections[section]!
-            if (setup.pageNumberStart >= 0) pageNumber = setup.pageNumberStart
-            // an odd / even page start that lands on the wrong side: Word prints a blank page first (ECMA-376 17.18.77)
-            if ((setup.start === 'OddPage' && pageNumber % 2 === 0) || (setup.start === 'EvenPage' && pageNumber % 2 === 1)) {
+            pageNumber = restartedNumber(setup, pageNumber)
+            if (needsBlankForSide(setup, pageNumber)) {
               strip.add(STRIP_BLANK, y, ordinal, pageNumber, regionIndex, pageIndex, STRIP_NONE)
               y += geometry.pageHeight + this.pageGap
               ordinal++
@@ -1758,13 +1774,7 @@ export class PagedView {
         strip.add(STRIP_GAP, y, ordinal, number + 1, regionIndex, STRIP_NONE, STRIP_NONE)
         y += height + this.pageGap
         ordinal += pages
-        // the last restart inside the gap sets where its numbering ends
-        let restart = -1
-        for (let i = sectionIndexAt(sections, region.gap.first); i < sections.length && sections[i]!.firstBlockIndex < region.gap.end; i++) {
-          if (sections[i]!.firstBlockIndex > region.gap.first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
-        }
-        number = restart < 0 ? number + pages
-          : sections[restart]!.pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart]!.firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
+        number = this.layout.numberAfterGap(number, region.gap)
         width = Math.max(width, geometry.pageWidth)
       }
     }
@@ -2324,7 +2334,9 @@ export class PagedView {
   private pageKey(entry: number): string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndex[entry]!
     // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
-    const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.number[entry]! % 2}` : ''
+    // (and one of a section with different odd and even headers: it takes the other)
+    const section = this.layout.sections[this.entrySection(entry)]
+    const side = section?.hasMirrorMargins || section?.hasEvenAndOddHeaders ? `:${this.strip.number[entry]! % 2}` : ''
     // where the next page starts: the page is drawn up to there (buildFlow endPageAt), and again when that changes
     const isLast = pageIndex + 1 >= pages.length, end = isLast ? this.strip.run(entry)?.next : null
     const cellsKey = (cells: readonly CutCell[] | undefined) => cells ? `(${cells.map(({ cell, up }) => `${cell}-${Math.round(up)}`).join()})` : ''
@@ -2413,7 +2425,7 @@ export class PagedView {
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = first; i < end; i++) {
       const isBlank = strip.isBlank(i), blankIndex = strip.blankIndex(i)
-      const key = isBlank ? `blank:${this.entryBlock(i)}:${this.entryOffset(i)}:${blankIndex !== STRIP_NONE ? blankIndex : 'side'}` : this.pageKey(i)
+      const key = isBlank ? `blank:${this.entryBlock(i)}:${this.entryOffset(i)}:${blankIndex !== STRIP_NONE ? blankIndex : 'side'}${this.layout.sections[this.entrySection(i)]?.hasEvenAndOddHeaders ? `:${strip.number[i]! % 2}` : ''}` : this.pageKey(i)
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
@@ -2696,7 +2708,7 @@ export class PagedView {
       const section = this.layout.sections[sectionIndex]!
       void this.layout.headers.prepare(section).then(() => {
         if (this.isDisposed) return
-        this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry)
+        this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry, number % 2 === 0)
         this.decorate(element)
         this.fillFields(element, number, isExact, sectionIndex)
         delete element.dataset.number          // the next attachRow refreshes the number if it changed while the header loaded
@@ -3093,9 +3105,10 @@ export class PagedView {
    * empty page's: its section's paper), before the mirrored-margins side is applied.
    */
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
-  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry): void {
+  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry,
+                          isEven = this.layout.headers.isEvenPage(this.layout.sections[sectionIndex]!, number, paper)): void {
     const section = this.layout.sections[sectionIndex]!
-    const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
+    const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : isEven && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)

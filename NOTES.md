@@ -6720,3 +6720,23 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## Paged view: odd and even headers of different heights (2026-12-24, branch wip/header-heights)
+
+Before, every page of such a section left room for the taller of the two headers (and footers). The page's number was not known when its text was laid out.
+
+| | LibreOffice | Ours |
+|---|---|---|
+| Which header, how high | Each page frame has the format of its side and that format's header, which moves its own body (SwPageFrame::PrepareHeader, hffrm.cxx:684) | `PagedHeaderFooters.bodyGeometry` by the page's kind: first, even, odd |
+| The side | WannaRightPage (trvlfrm.cxx:1781) by the number, counted from the nearest restart before the page (GetVirtPageNum, :1906) | `PagedLayout.numberAfter`: the pages before counted, restarts and blank pages for a side in it. A gap counts its estimated pages |
+| How many pages at once | A page at a time (SwLayAction::InternalAction, layact.cxx) | Where the two heights differ, a pass is one page (`beginsItsPass`), so a page is the same whatever the pass size. Everywhere else as before |
+| A page more or less before | SwFrame::CheckPageDescs (pagechg.cxx:1274) walks the pages from the change on and gives each one of the wrong side the other format; their text is laid out again, the visible area first (IsShortCut), the rest when idle | `PagedLayout.cutAtWrongKind`: from the first page of the wrong side on, the background layout goes over them and stops at a page that starts the same on the same side. The shown ones are laid out at once (`PagedView.layOutOtherKinds`) |
+| A page not reached yet | Has its new format at once, its text later | Keeps the header it was laid out for until then (`isEvenPage`): the other one could lie over its text |
+
+Per action: an edit that moves no page to the other side lays out nothing more. One that does: the pages after it up to the next number restart, in sections whose
+heights differ only. Finding the first wrong page and counting a number walk the page list (a few numbers a page), only in a document with different odd and even headers.
+
+Also: a page of a section with odd and even headers that only changed sides (same heights) kept the header of its old side; its key holds the side now (`pageKey`).
+
+Checks: test-data/paged-headers (12 cases, the pages of soffice 24.2, wordPagesCheck.mjs); headerHeightsCheck.mjs: a page break put in, taken out and put in
+again, seven kinds of document, at the top and in the middle, against the same document opened that way.

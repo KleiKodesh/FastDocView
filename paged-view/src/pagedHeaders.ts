@@ -59,9 +59,10 @@ export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, st
  * and what they do to the page body. A header taller than the space above the body pushes the body down: body top =
  * max(top margin, header distance + header height), and the same at the foot (Word; LibreOffice grows the header into the
  * body likewise, hffrm.cxx:114-218 - the exact Word rule is from memory, PAGED-VIEW-DESIGN.md Q6).
- * The text of a page is measured at the body of its kind before it is laid out: 'first' for a section's first page with a
- * title page, otherwise the taller of the default and even headers (a page's parity is known only once the pages before it
- * are), so every non-first page of a section lays out alike.
+ * The text of a page is measured at the body of its own kind: 'first' for a section's first page with a title page, else 'even'
+ * or 'default' by its number, as LibreOffice gives every page frame the header of its own page format and so its own height
+ * (SwPageFrame::PrepareHeader, hffrm.cxx:684; which format: SwFrame::CheckPageDescs, pagechg.cxx:1274, by WannaRightPage).
+ * Where the two heights are the same nothing depends on the number (hasOwnHeightsByKind).
  */
 export class PagedHeaderFooters {
   private readonly html = new Map<number, string>()
@@ -106,7 +107,8 @@ export class PagedHeaderFooters {
     const key = `${id}:${width}:${pageHeight}`
     let height = this.heights.get(key)
     if (height === undefined) {
-      const html = this.storyHtml(id)
+      const html = this.html.get(id)
+      if (html === undefined) return 0                           // not fetched yet (prepare): its height is not known to be none
       height = html ? this.measurer.storyHeight(html, width, pageHeight) : 0
       this.heights.set(key, height)
     }
@@ -114,20 +116,15 @@ export class PagedHeaderFooters {
   }
 
   /**
-   * The page geometry with the body moved by the header and footer of a page that is (or is not) the section's first:
-   * the measuring geometry, shared by every page it applies to.
+   * The page geometry with the body moved by the header and footer of a page that is (or is not) the section's first, on an even
+   * page or an odd one: the measuring geometry, shared by every page it applies to.
    */
-  bodyGeometry(section: PagedSection, isSectionFirst: boolean): PageGeometry {
+  bodyGeometry(section: PagedSection, isSectionFirst: boolean, isEvenPage: boolean): PageGeometry {
     const base = pageGeometry(section)
     if (!section.headers) return base
     const width = base.bodyWidth
-    const kinds: PageKind[] = isSectionFirst && section.hasTitlePage ? ['first'] : section.hasEvenAndOddHeaders ? ['default', 'even'] : ['default']
-    let header = 0, footer = 0
-    for (const kind of kinds) {
-      const ids = this.stories(section, kind)
-      header = Math.max(header, this.height(ids.header, width, base.pageHeight))
-      footer = Math.max(footer, this.height(ids.footer, width, base.pageHeight))
-    }
+    const ids = this.stories(section, isSectionFirst && section.hasTitlePage ? 'first' : isEvenPage ? 'even' : 'default')
+    const header = this.height(ids.header, width, base.pageHeight), footer = this.height(ids.footer, width, base.pageHeight)
     const headerDistance = (section.headerDistanceTwips >= 0 ? section.headerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
     const footerDistance = (section.footerDistanceTwips >= 0 ? section.footerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
     const bottomMargin = base.pageHeight - base.bodyTop - base.bodyHeight
@@ -136,6 +133,27 @@ export class PagedHeaderFooters {
     const bodyHeight = Math.max(MIN_BODY_TWIPS * PIXELS_PER_TWIP, base.pageHeight - top - bottom)
     if (top === base.bodyTop && bodyHeight === base.bodyHeight) return base
     return { ...base, key: `${base.key}|${Math.round(top * 100)}/${Math.round(bodyHeight * 100)}`, bodyTop: top, bodyHeight }
+  }
+
+  /**
+   * The body of the section's even pages is not its odd pages': where its pages break then depends on their numbers. (False until the
+   * section's stories are known, prepare.)
+   */
+  hasOwnHeightsByKind(section: PagedSection): boolean {
+    return section.hasEvenAndOddHeaders === true && !!section.headers
+      && this.bodyGeometry(section, false, true).key !== this.bodyGeometry(section, false, false).key
+  }
+
+  /**
+   * Whether a page of `section` laid out at `geometry` takes the even stories: by the number it was laid out for where the heights
+   * differ (its text would lie under the other header until it is laid out again), else by `number`.
+   */
+  isEvenPage(section: PagedSection, number: number, geometry: PageGeometry): boolean {
+    if (this.hasOwnHeightsByKind(section)) {
+      if (geometry.key === this.bodyGeometry(section, false, true).key) return true
+      if (geometry.key === this.bodyGeometry(section, false, false).key) return false
+    }
+    return number % 2 === 0
   }
 
   /** Where a page's header and footer sit (CSS px from the paper's top / bottom edge). */
