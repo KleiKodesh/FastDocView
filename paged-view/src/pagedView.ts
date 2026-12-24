@@ -140,9 +140,9 @@ const IDLE_STEP_FIRST_BLOCKS = 40
 const IDLE_STEP_BUDGET_MS = 25
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
-/** The background layout: how often, and after how long, a pass whose reads an edit overtook is asked again (20 s of typing on). */
-const MAX_SUPERSEDED_TASKS = 100
-const SUPERSEDED_TASK_WAIT_MS = 200
+/** blocksReadAgain and the background layout: how often, and after how long, a read refused because of typing meanwhile is asked again (20 s of typing on). */
+const MAX_READ_AGAIN_TRIES = 100
+const READ_AGAIN_WAIT_MS = 200
 /** A place in the view is the same within this (rows start at whole pixels). */
 const PLACE_TOLERANCE_PX = 1.5
 
@@ -295,6 +295,7 @@ export class PagedView {
     host.appendChild(this.root)
     // the blocks of the pages on screen (and their footnotes) stay while the layout reads on through the document
     this.cache = new PagedBlockCache(source, undefined, undefined, () => this.shownBlockRanges())
+    this.cache.onCorrected = () => this.layOutCorrected()
     this.decorate = options.decorate ?? (() => {})
     this.levelColumnEnds = options.levelColumnEnds ?? false
     this.measurer = new PagedMeasurer(this.root, this.decorate)
@@ -701,7 +702,14 @@ export class PagedView {
       if (this.isDisposed) return
       void this.pump()
     }
-    this.edits = this.edits.then(run, run)
+    // an edit's first paint waits for no block read again: what it may have changed in a block after it follows (blocksReadAgain)
+    const runEdit = kind !== 'edit' ? run : async () => {
+      this.cache.acceptsDoubted++
+      try { await run() } finally { this.cache.acceptsDoubted-- }
+      // a letter typed on: what its pages took in doubt from an edit already in the file
+      if (this.fileNumbering === this.renumberingCount && !this.isDisposed) this.readDoubted().catch(error => { this.lastError = error })
+    }
+    this.edits = this.edits.then(runEdit, runEdit)
     return this.edits.then(async () => {
       // overtaken: told once the edit that lays it out is in (until then the pages carry the numbers from before it)
       if (isOvertaken) do await this.edits; while (this.overtaken !== null && !this.isDisposed)
@@ -752,9 +760,75 @@ export class PagedView {
    * The page count is right once no block is dirty.
    */
   blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    return this.layOutInPlace(pairs, true)
+  }
+
+  /**
+   * An edit the host drew itself is in the file now: the blocks from `first` on may read otherwise there (a list number, a label the
+   * drawn copy left out). Nothing is dropped: those of the pages shown are read again once the edit's pages are drawn, and only the
+   * ones that differ are laid out again; the others when next asked. `isHeld`: blocks with typing the file does not have yet, left
+   * as they are. LibreOffice invalidates the numbered nodes themselves (SwNumberTreeNode::NotifyInvalidChildren) and formats the
+   * visible ones first (SwLayAction::InternalAction); here the host does not say yet which they are.
+   */
+  async blocksReadAgain(first: number, isHeld: (block: number) => boolean = () => false): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed) return null
+    this.cache.doubtFrom(first)
+    this.fileNumbering = this.renumberingCount
+    this.isHeldBlock = isHeld
+    return this.readDoubted()
+  }
+  /** The count of edits that moved the numbering the file had taken in when the host last told (blocksReadAgain). */
+  private fileNumbering = 0
+  private isHeldBlock: (block: number) => boolean = () => false
+
+  /** What the shown pages hold in doubt, and what a layout took: read again until none is, those that differ laid out again. */
+  private async readDoubted(): Promise<{ fromPage: number; toPage: number } | null> {
+    const numbering = this.renumberingCount
+    let changed: { fromPage: number; toPage: number } | null = null
+    const asked = new Set<number>()                               // each block once: the host may leave one out
+    // the edit's pages first (their frame waits for no read)
+    await this.edits
+    await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
+    for (let tries = 1; ; tries++) {
+      // a later edit moved the numbering: the host tells again once that one is in the file
+      if (this.isDisposed || this.renumberingCount !== numbering) return changed
+      // what the edit's layout took in doubt and what the shown pages hold: each run of adjoining blocks on its own
+      const shown = [...this.mounted.values()].flatMap(element => this.pageBlocks.get(element) ?? [])
+      const ranges = this.cache.toReadAgain(block => shown.some(blocks => block >= blocks.from && block < blocks.end), block => asked.has(block) || this.isHeldBlock(block))
+      if (ranges.length === 0) return changed
+      try {
+        const read = await Promise.all(ranges.map(range => this.cache.readAgain(range.first, range.last + 1, this.isHeldBlock)))
+        if (this.isDisposed || this.renumberingCount !== numbering) return changed
+        // (null: a letter came meanwhile, nothing was taken: asked again)
+        for (const [i, range] of ranges.entries()) if (read[i] !== null) for (let block = range.first; block <= range.last; block++) asked.add(block)
+        const pairs = mergeDirtyRanges(mergeDirtyRanges([], read.flatMap(pairs => pairs ?? [])), this.cache.takeCorrected().flatMap(block => [block, block])).flatMap(range => [range.first, range.last])
+        changed = await this.layOutInPlace(pairs, false) ?? changed
+        tries = 0
+      } catch (error) {
+        // typed on meanwhile: the source refused what it read before that (staleFetch); asked again, for as long as typing goes on
+        if (!isSupersededFetchError(error) || tries >= MAX_READ_AGAIN_TRIES) throw error
+        await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve, READ_AGAIN_WAIT_MS))
+      }
+    }
+  }
+
+  /** Blocks taken in doubt that a pass or a page drawn later read, and that differ: laid out again, once the edits under way are in. */
+  private isCorrecting = false
+  private layOutCorrected(): void {
+    if (this.isCorrecting) return
+    this.isCorrecting = true
+    void this.edits.then(() => {
+      this.isCorrecting = false
+      const pairs = mergeDirtyRanges([], this.cache.takeCorrected().flatMap(block => [block, block])).flatMap(range => [range.first, range.last])
+      return this.layOutInPlace(pairs, false)
+    })
+  }
+
+  /** The blocks of `pairs` laid out again, the shown pages now and the rest when idle. `dropsHtml`: they are read again for it. */
+  private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
-    if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
-    for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
+    if (!isOrderedPairs(pairs)) throw new Error('PagedView: the ranges laid out in place are not ascending [first, last] pairs.')
+    if (dropsHtml) for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
     this.rebuildStrip()
     if (this.strip.length > 0) {
@@ -1100,8 +1174,8 @@ export class PagedView {
         try { change = await task() } catch (error) { failure = error; isSuperseded = isSupersededFetchError(error) }
         if (this.isDisposed) return
         // its blocks went with an edit's splice, or their read was refused for an edit not in the file yet: asked again, not a stall
-        if (isSuperseded && ++supersededTasks < MAX_SUPERSEDED_TASKS) {
-          await new Promise(resolve => this.document.defaultView!.setTimeout(resolve, supersededTasks === 1 ? 0 : SUPERSEDED_TASK_WAIT_MS))
+        if (isSuperseded && ++supersededTasks < MAX_READ_AGAIN_TRIES) {
+          await new Promise(resolve => this.document.defaultView!.setTimeout(resolve, supersededTasks === 1 ? 0 : READ_AGAIN_WAIT_MS))
           continue
         }
         if (failure) this.lastError = failure
@@ -2080,6 +2154,7 @@ export class PagedView {
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
+      if (!isThumbnail) { this.cache.drawn(from, end - from); for (const block of noteBlocks) this.cache.drawn(block, 1) }
       buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)

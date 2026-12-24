@@ -6381,3 +6381,19 @@ A jump asked for while an edit waits goes once the edit is in the layout (`whenE
 
 A background pass whose blocks an edit took out of the cache meanwhile (`isSupersededFetchError`) is asked again. It was kept as `lastError` and
 stalled the layout.
+
+## An Enter reads nothing before its page is drawn (2026-12-24)
+
+After an Enter or a join the page dropped every block after the caret from its cache, read them again and then drew; when the file had the
+edit it laid the same pages out a second time. Both were there for list numbers: one paragraph more changes the numbers after it. Now the
+blocks stay and move with the numbering, and only the ones shown are read again, once the file holds the edit.
+
+| | VS Code | LibreOffice | Here |
+|---|---|---|---|
+| Blocks after the edit | `viewLayer.ts RenderedLinesCollection.onLinesInserted` / `onLinesDeleted`: kept, their numbers move | `ndtxt.cxx SwTextNode::SplitContentNode`: one new node, the others untouched | `PagedBlockCache.splice`: kept, their numbers move |
+| What the edit can change in them | nothing (a line's text is its own) | `SwNumberTree.cxx SwNumberTreeNode::NotifyInvalidChildren`: from the last valid child on, the nodes of that list | `PagedView.blocksReadAgain`: the host does not say yet which, so all after the edit are in doubt (`doubtFrom`); of these the shown ones and the ones a layout took are read again |
+| Order of work | the changed lines are drawn, tokens and the rest later | `layact.cxx SwLayAction::InternalAction`: visible pages first | the edit's page drawn, then the reads; only blocks that came back different are laid out again |
+
+A block in doubt that is drawn or measured is always read again (`PagedBlockCache.drawn`, `taken`, `toReadAgain`): a list number is wrong for
+a moment, never for good. Check: `playwright/enterCheck.mjs` (reads under way when the page is drawn; random Enters, joins and deletions
+compared with a layout from nothing, list numbers too).
