@@ -1,6 +1,6 @@
 // The page of chosen texts in our layout against Word's own (test-data/paged-tables/word-pages.txt, read from word-pdf.yml).
 //   node playwright/wordPagesCheck.mjs [<word pages file>]
-// Without a file: that one, and soffice's pages: test-data/paged-notes/libreoffice-pages.txt (where a note is cut), test-data/paged-tables/libreoffice-pages.txt.
+// Without a file: that one, and soffice's pages: test-data/paged-notes/libreoffice-pages.txt (where a note is cut), test-data/paged-tables/libreoffice-pages.txt, test-data/paged-headers/libreoffice-pages.txt.
 // A line of the file: <fixture beside it> TAB <case> TAB <kind><n>:<page> ... TAB [ours <kind><n>:<page> ... TAB <reason>], the pages counted from the case's
 // first text (so one wrong case does not move the ones after it). A text is the paragraph "<case> <kind> <n>" of the fixture (or a line of
 // it, after a w:br); the case (document) with the one text pages0 is the document's page count. SAME / DIFF per case; exit 1 on a DIFF. A case where ours is known to differ gives our own pages beside
@@ -16,7 +16,7 @@ import { createServer } from 'vite'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repository = path.resolve(here, '../..')
 const wordPages = path.join(repository, 'test-data/paged-tables/word-pages.txt')
-const pagesFiles = process.argv[2] ? [path.resolve(process.argv[2])] : [wordPages, ...['paged-notes', 'paged-tables'].map(folder => path.join(repository, `test-data/${folder}/libreoffice-pages.txt`))]
+const pagesFiles = process.argv[2] ? [path.resolve(process.argv[2])] : [wordPages, ...['paged-notes', 'paged-tables', 'paged-headers'].map(folder => path.join(repository, `test-data/${folder}/libreoffice-pages.txt`))]
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const cases = pagesFiles.flatMap(pagesFile => fs.readFileSync(pagesFile, 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#')).map(line => {
   const [name0, name, pages, pinned, reason] = line.split('\t'), file = path.join(path.dirname(pagesFile), name0)
