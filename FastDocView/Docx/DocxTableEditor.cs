@@ -198,6 +198,21 @@ internal static partial class DocxTableEditor
         return xml.Append($"</{p}tbl>").ToString();
     }
 
+    /// <summary>
+    /// The paragraph's own page break before moves to the table put before it (LibreOffice, sw/source/core/docnode/ndtbl.cxx SwDoc::InsertTable: "Move the hard
+    /// PageDesc/PageBreak Attributes if needed"), and a table's is written on its first paragraph (sw/source/filter/ww8/wrtw8nds.cxx MSWordExportBase::OutputTextNode, isFirstInTable).
+    /// Word leaves it on the paragraph and puts it in every cell too: each row on a page of its own.
+    /// </summary>
+    public static (string Table, string Paragraph) WithPageBreakOf(string paragraphXml, string tableXml)
+    {
+        string xml = paragraphXml.TrimStart(), prefix = DocxParagraphPropertyXml.PrefixOf(xml);      // the body's whitespace before a block stays before the paragraph
+        if (DocxParagraphPropertyXml.Child(xml, "pageBreakBefore") is not { } pageBreak
+            || DocxParagraphPropertyXml.Attribute(pageBreak, prefix + "val") is { } value && !DocxOnOff.IsOn(value)) return (tableXml, paragraphXml);
+        int start = tableXml.IndexOf($"<{prefix}p>", StringComparison.Ordinal), end = tableXml.IndexOf($"</{prefix}p>", start, StringComparison.Ordinal) + prefix.Length + 4;
+        string first = DocxParagraphPropertyXml.SetChild(tableXml.Substring(start, end - start), "pageBreakBefore", $"<{prefix}pageBreakBefore/>");
+        return (tableXml.Substring(0, start) + first + tableXml.Substring(end), paragraphXml.Substring(0, paragraphXml.Length - xml.Length) + DocxParagraphPropertyXml.SetChild(xml, "pageBreakBefore", null));
+    }
+
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Single 1/2 pt lines (w:sz in eighths of a point) around and between the cells: Word's "Table Grid".</summary>

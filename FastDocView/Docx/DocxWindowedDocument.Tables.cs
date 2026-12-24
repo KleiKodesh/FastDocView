@@ -141,7 +141,9 @@ public sealed partial class DocxWindowedDocument
         {
             if (DocxParagraphPropertyXml.PrefixOf(current) != "w:") throw new DocxEditRefusedException("The paragraph's markup does not use the w: prefix.");
             bool followsTable = insert.Offset == 0 && FollowsTableLocked(blockIndex);
-            SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current, insert.Offset), followsTable, out _));
+            string table = NewTable(0, current, insert.Offset), after = current;
+            if (insert.Offset == 0) (table, after) = DocxTableEditor.WithPageBreakOf(current, table);
+            SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(after, insert.Offset, table, followsTable, out _));
             if (insert.Offset > 0 || followsTable) caretBlock++;
         }
         return new DocxEditOutcome(true) { CaretBlock = caretBlock, CaretOffset = caretOffset };
@@ -165,8 +167,8 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What a new table takes from the place it is put at. Its cells' paragraphs have the place's paragraph properties, as in the file Word writes (`table-in-*`): the style,
-    /// spacing, alignment and direction, and on their marks the look of the text there; the left indent is the table's. LibreOffice's table has the alignment and the direction
-    /// alone (sw/source/core/docnode/ndtbl.cxx SwDoc::InsertTable), and a page break before moves to it (lcl_transferTableBreaks). A list, or a list's style, is not repeated in each cell.
+    /// spacing, right indent, alignment and direction, and on their marks the look of the text there; the left indent is the table's. LibreOffice's table has the alignment and the direction
+    /// alone (sw/source/core/docnode/ndtbl.cxx SwDoc::InsertTable), and a page break before moves to it (<see cref="DocxTableEditor.WithPageBreakOf"/>). A list, or a list's style, is not repeated in each cell.
     /// </summary>
     private (string Properties, string Look, bool IsRightToLeft, int Indent) CellParagraphOf(string paragraphXml, int offset)
     {
@@ -183,7 +185,10 @@ public sealed partial class DocxWindowedDocument
             : DocxParagraphEditor.WithoutReferenceLook(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[run].start, runs[run].end - runs[run].start)), prefix);
 
         string held = $"<{prefix}p>{DocxParagraphMark.PropertiesOf(xml)}</{prefix}p>";
-        foreach (string own in new[] { "ind", "numPr", "sectPr", "pPrChange", "rPr", "pageBreakBefore", "framePr", "cnfStyle" }) held = DocxParagraphPropertyXml.SetChild(held, own, null);
+        string? rightIndent = indents is null ? null : string.Concat(new[] { "right", "rightChars", "end", "endChars" }
+            .Select(name => DocxParagraphPropertyXml.Attribute(indents, prefix + name) is { } value ? $" {prefix}{name}=\"{DocxEditXmlText.EscapeAttribute(value)}\"" : ""));
+        held = DocxParagraphPropertyXml.SetChild(held, "ind", string.IsNullOrEmpty(rightIndent) ? null : $"<{prefix}ind{rightIndent}/>");
+        foreach (string own in new[] { "numPr", "sectPr", "pPrChange", "rPr", "pageBreakBefore", "framePr", "cnfStyle" }) held = DocxParagraphPropertyXml.SetChild(held, own, null);
         if (styleId is not null && ListOfLocked(styleId, -1, -1).IsList)
         {
             held = DocxParagraphPropertyXml.SetChild(held, "pStyle", null);

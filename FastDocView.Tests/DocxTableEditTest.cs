@@ -233,6 +233,17 @@ public static class DocxTableEditTest
         TestReport.Check(Body(document) == original, "all undone: the first body");
         while (document.CanRedo) document.Redo();
         CheckIndex(document, "all redone");
+
+        string brokenPath = DocxFormatEditTest.WritePackage("table-page-break-v1.docx", RtlDefaults, P("one") + P("two", "<w:pageBreakBefore/><w:ind w:left=\"300\" w:right=\"400\"/>") + P("three", "<w:pageBreakBefore w:val=\"0\"/>"));
+        using DocxWindowedDocument broken = DocxWindowedDocument.Open(brokenPath, InMemory);
+        broken.ScanAhead(int.MaxValue);
+        broken.ApplyParagraphEdit(1, new DocxInsertTable(0, 2, 2));
+        string table = broken.BlockXml(1);
+        TestReport.Check(Regex.IsMatch(table, "^<w:tbl>.*?</w:tcPr><w:p><w:pPr><w:pageBreakBefore/><w:ind w:right=\"400\"/>") && Regex.Matches(table, "pageBreakBefore").Count == 1 && Regex.Matches(table, "<w:ind w:right=\"400\"/>").Count == 4
+                         && broken.ParagraphText(2) == "two" && !broken.BlockXml(2).Contains("pageBreakBefore"), "a page break before the paragraph is the table's put there, on its first paragraph alone; the cells keep the right indent");
+        broken.Undo();
+        broken.ApplyParagraphEdit(2, new DocxInsertTable(0, 1, 1));
+        TestReport.Check(!broken.BlockXml(2).Contains("pageBreakBefore") && broken.BlockXml(3).Contains("<w:pageBreakBefore w:val=\"0\"/>"), "one turned off stays where it is");
         TestReport.Check(Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 0, 2))) && Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 2, 64))), "no rows, or more than 63 columns, are refused");
     }
 
