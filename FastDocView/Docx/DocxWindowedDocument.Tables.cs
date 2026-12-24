@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
@@ -122,10 +123,13 @@ public sealed partial class DocxWindowedDocument
             throw new ArgumentException($"A table of {insert.Rows} x {insert.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
         string current = CurrentBlockXmlLocked(blockIndex);
         string? styleId = BuiltInStyleLocked("Table Grid", "table");
-        string NewTable(int width, string paragraphXml)
+        string NewTable(int width, string paragraphXml, int offset)
         {
-            (string properties, bool isRightToLeft) = CellParagraphOf(paragraphXml);
-            return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, width > 0 ? TableWidthTwips(width, isInCell: true) : TableWidthTwips(TextWidthTwipsLocked(blockIndex)), styleId, isRightToLeft, properties);
+            (string properties, string look, bool isRightToLeft, int indent) = CellParagraphOf(paragraphXml, offset);
+            int wide = width > 0 ? TableWidthTwips(width, isInCell: true) : TableWidthTwips(TextWidthTwipsLocked(blockIndex));
+            // the room left beside the indent; none, or a table in a cell (not measured): no indent
+            if (width > 0 || indent <= 0 || indent >= wide) indent = 0;
+            return DocxTableEditor.NewTable("w:", insert.Rows, insert.Columns, wide - indent, styleId, isRightToLeft, properties, look, indent);
         }
         int caretBlock = blockIndex, caretOffset = 0;
         if (IsTableLocked(blockIndex))
@@ -137,7 +141,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (DocxParagraphPropertyXml.PrefixOf(current) != "w:") throw new DocxEditRefusedException("The paragraph's markup does not use the w: prefix.");
             bool followsTable = insert.Offset == 0 && FollowsTableLocked(blockIndex);
-            SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current), followsTable, out _));
+            SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current, insert.Offset), followsTable, out _));
             if (insert.Offset > 0 || followsTable) caretBlock++;
         }
         return new DocxEditOutcome(true) { CaretBlock = caretBlock, CaretOffset = caretOffset };
@@ -160,25 +164,38 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// What a new table's cells take from the paragraph it is inserted in: its style (not a heading's or a list's: every cell would be one),
-    /// direction and alignment - Word's new cells take the paragraph's formatting (from memory); its lists, borders, indents and
-    /// page breaks are not repeated per cell. And whether the paragraph is right-to-left: the table then is too.
+    /// What a new table takes from the place it is put at. Its cells' paragraphs have the place's paragraph properties, as in the file Word writes (`table-in-*`): the style,
+    /// spacing, alignment and direction, and on their marks the look of the text there; the left indent is the table's. LibreOffice's table has the alignment and the direction
+    /// alone (sw/source/core/docnode/ndtbl.cxx SwDoc::InsertTable), and a page break before moves to it (lcl_transferTableBreaks). A list, or a list's style, is not repeated in each cell.
     /// </summary>
-    private (string Properties, bool IsRightToLeft) CellParagraphOf(string paragraphXml)
+    private (string Properties, string Look, bool IsRightToLeft, int Indent) CellParagraphOf(string paragraphXml, int offset)
     {
         string xml = paragraphXml.TrimStart(), prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-        string? style = DocxParagraphPropertyXml.Child(xml, "pStyle"), bidi = DocxParagraphPropertyXml.Child(xml, "bidi");
-        string? styleId = DocxParagraphPropertyXml.Attribute(style, prefix + "val");
+        string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), bidi = DocxParagraphPropertyXml.Child(xml, "bidi");
         bool isRightToLeft = bidi is null ? _styles.ResolveParagraphStyle(styleId).IsRightToLeft
                                           : DocxParagraphPropertyXml.Attribute(bidi, prefix + "val") is not ("0" or "false" or "off");
-        if (styleId is not null && (_styles.HeadingLevelOf(styleId) is >= 1 and <= 9 || ListOfLocked(styleId, -1, -1).IsList))
+        string? indents = DocxParagraphPropertyXml.Child(xml, "ind");
+        _ = int.TryParse(DocxParagraphPropertyXml.Attribute(indents, prefix + "left") ?? DocxParagraphPropertyXml.Attribute(indents, prefix + "start"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int indent);
+
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
+        int run = DocxParagraphEditor.RunAt(xml, offset).runIndex;
+        string? look = run >= runs.Count ? null
+            : DocxParagraphEditor.WithoutReferenceLook(DocxParagraphEditor.RunPropertiesOf(xml.Substring(runs[run].start, runs[run].end - runs[run].start)), prefix);
+
+        string held = $"<{prefix}p>{DocxParagraphMark.PropertiesOf(xml)}</{prefix}p>";
+        foreach (string own in new[] { "ind", "numPr", "sectPr", "pPrChange", "rPr", "pageBreakBefore", "framePr", "cnfStyle" }) held = DocxParagraphPropertyXml.SetChild(held, own, null);
+        if (styleId is not null && ListOfLocked(styleId, -1, -1).IsList)
         {
-            style = null;
+            held = DocxParagraphPropertyXml.SetChild(held, "pStyle", null);
             // a direction the style gave is kept on the cells themselves
-            if (bidi is null && isRightToLeft != _styles.ResolveParagraphStyle(null).IsRightToLeft) bidi = isRightToLeft ? "<w:bidi/>" : "<w:bidi w:val=\"0\"/>";
+            if (bidi is null && isRightToLeft != _styles.ResolveParagraphStyle(null).IsRightToLeft)
+                held = DocxParagraphPropertyXml.SetChild(held, "bidi", isRightToLeft ? $"<{prefix}bidi/>" : $"<{prefix}bidi {prefix}val=\"0\"/>");
         }
-        string properties = style + bidi + DocxParagraphPropertyXml.Child(xml, "jc");
-        return (properties.Length == 0 ? "" : $"<w:pPr>{properties}</w:pPr>", isRightToLeft);
+        // the marks of a right-to-left paragraph are right-to-left (table-in-rtl)
+        string? marks = !isRightToLeft || look?.Contains($"<{prefix}rtl") == true ? look
+            : look is null ? $"<{prefix}rPr><{prefix}rtl/></{prefix}rPr>"
+            : System.Text.RegularExpressions.Regex.Replace(look, $"(?=(<{prefix}(cs|em|lang|eastAsianLayout|specVanish|oMath)\\b[^>]*>)*</{prefix}rPr>$)", $"<{prefix}rtl/>");
+        return (DocxParagraphMark.SetLook(DocxParagraphMark.PropertiesOf(held), prefix, marks), look ?? "", isRightToLeft, indent);
     }
 
     private DocxEditOutcome EditTableLocked(DocxLiveBody live, int blockIndex, DocxTableEdit edit)
@@ -244,7 +261,7 @@ public sealed partial class DocxWindowedDocument
         }
         else
         {
-            string properties = table.Paragraphs.Count > 0 ? CellParagraphOf(table.XmlOf(table.Paragraphs[0])).Properties : "";
+            string properties = table.Paragraphs.Count > 0 ? CellParagraphOf(table.XmlOf(table.Paragraphs[0]), 0).Properties : "";
             SpliceBlocksLocked(live, blockIndex, blockIndex, $"<w:p>{properties}<w:r></w:r></w:p>");
         }
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = 0 };

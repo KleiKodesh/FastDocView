@@ -6034,7 +6034,8 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
   selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
   row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
-  as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
+  as are selected are put in. Deleting columns keeps the table's width too: their
+  neighbours share the room, half each, at the table's edge all to the one (PrepareDeleteCol; Word makes the table narrower). Only the new or changed
   rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,

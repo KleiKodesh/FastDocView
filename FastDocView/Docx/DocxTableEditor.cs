@@ -169,7 +169,7 @@ internal static partial class DocxTableEditor
     /// each with <paramref name="paragraphProperties"/>; w:tblW auto and w:tblLook 04A0 as Word 16 writes a new table (NOTES.md "Editing tables").
     /// </summary>
     /// <param name="styleId">The table style; null: the borders are written on the table itself.</param>
-    public static string NewTable(string prefix, int rows, int columns, int widthTwips, string? styleId, bool isRightToLeft, string paragraphProperties)
+    public static string NewTable(string prefix, int rows, int columns, int widthTwips, string? styleId, bool isRightToLeft, string paragraphProperties, string look = "", int indentTwips = 0)
     {
         string p = prefix;
         var xml = new StringBuilder();
@@ -177,6 +177,7 @@ internal static partial class DocxTableEditor
         if (styleId is not null) xml.Append($"<{p}tblStyle {p}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>");
         if (isRightToLeft) xml.Append($"<{p}bidiVisual/>");
         xml.Append($"<{p}tblW {p}w=\"0\" {p}type=\"auto\"/>");
+        if (indentTwips > 0) xml.Append($"<{p}tblInd {p}w=\"{Number(indentTwips)}\" {p}type=\"dxa\"/>");
         if (styleId is null) xml.Append(GridBorders(p)).Append(CellMargins(p));
         xml.Append($"<{p}tblLook {p}val=\"04A0\" {p}firstRow=\"1\" {p}lastRow=\"0\" {p}firstColumn=\"1\" {p}lastColumn=\"0\" {p}noHBand=\"0\" {p}noVBand=\"1\"/></{p}tblPr><{p}tblGrid>");
         var widths = new int[columns];
@@ -191,7 +192,7 @@ internal static partial class DocxTableEditor
         {
             xml.Append($"<{p}tr>");
             for (int column = 0; column < columns; column++)
-                xml.Append($"<{p}tc><{p}tcPr><{p}tcW {p}w=\"{Number(widths[column])}\" {p}type=\"dxa\"/></{p}tcPr><{p}p>{paragraphProperties}<{p}r></{p}r></{p}p></{p}tc>");
+                xml.Append($"<{p}tc><{p}tcPr><{p}tcW {p}w=\"{Number(widths[column])}\" {p}type=\"dxa\"/></{p}tcPr><{p}p>{paragraphProperties}<{p}r>{look}</{p}r></{p}p></{p}tc>");
             xml.Append($"</{p}tr>");
         }
         return xml.Append($"</{p}tbl>").ToString();
@@ -209,7 +210,7 @@ internal static partial class DocxTableEditor
 
     /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML and where its first cell's text starts.</summary>
     /// <param name="newTable">The table's XML for the width its cell leaves (twips; 0 when the cell's width is not known) and the paragraph it goes into.</param>
-    public static (string Xml, int CaretOffset) InsertNested(string tableXml, int offset, Func<int, string, string> newTable)
+    public static (string Xml, int CaretOffset) InsertNested(string tableXml, int offset, Func<int, string, int, string> newTable)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(offset)];
@@ -217,7 +218,7 @@ internal static partial class DocxTableEditor
         DocxTableText.Cell cell = paragraph.Cell;
         int width = cell.WidthTwips > 0 ? cell.WidthTwips : cell.Row.Table.Grid.Skip(cell.Column).Take(cell.Span).Sum();
         bool followsTable = table.Tables.Any(t => ReferenceEquals(t.Parent, cell) && t.End <= paragraph.Start && OnlyEmptyMarkup(tableXml.Substring(t.End, paragraph.Start - t.End)));
-        string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(Math.Max(0, width - 2 * CellMarginTwips), held), followsTable, out int tableAt);
+        string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(Math.Max(0, width - 2 * CellMarginTwips), held, offset - paragraph.TextStart), followsTable, out int tableAt);
         string xml = Splice(tableXml, [(paragraph.Start, paragraph.End, inserted)]);
         int tableStart = paragraph.Start + tableAt;
         DocxTableText edited = DocxTableText.Read(xml);
