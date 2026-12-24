@@ -6150,7 +6150,28 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
-- A host must call `FlushJournalToDisk` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s and a fetch of two blocks waited
+  as long. The copy was outside the lock already; the look for one kept before (`File.Exists`, a folder listing, deletes, the file's stamp) and the
+  move at the end were inside it and inside the host's `Use`. The log had one time for all three, so which step stood still is not known. Now
+  the lock is held for the document's own values only, asked again before the move and after it. VS Code (`workingCopyBackupService.ts`
+  `backup`): one queue per backup, the state asked again when its turn comes, a temporary file moved over the backup and deleted on a failure.
+  Its delete (`doDiscardBackup`) waits in the queue; ours does not wait, and the copy that ends too late deletes itself. While the copy is at any step:
+  - an edit, a block fetch, a second flush: the original is kept; the second flush leaves it to the first (`OriginalsUnderWay`) and is answered at once;
+  - an undo of all edits, then new ones, flushed: the original, kept by the first call, which goes round again if it had dropped its copy;
+  - a save, a discard, an undo of all edits: nothing is kept; a save deletes what it finds, what comes later deletes itself (`Generation`);
+  - a discard and a new edit, flushed: the original, kept by the second flush, which waits for the first (`OriginalGateOf`);
+  - a close with unsaved edits: the original, as the journal stays too; when the next opening saves or gives them up meanwhile, the journal is gone and nothing is kept;
+  - the file changed outside: nothing, unless the copy was whole already.
+  - an undo of all edits and then a delete of the notebook: the copy stops at the next megabyte (`CopyWhileWanted`) and the document's file is let go before
+    the disk has the copy, so a delete that wants the file for itself waits for one megabyte's reading at most;
+  - the file away for a moment (a program that saves by deleting and renaming): no error, nothing kept, the next flush asks again;
+  - a call that comes only after another copy of the file saved it: nothing, and the newer original stays (the file's stamp is compared before anything is deleted).
+- The host answers a flush once the journal is on the disk and lets `KeepOriginal` run by itself: a save, a close and the page's next edits wait for no
+  copy (VS Code `workingCopyBackupTracker.ts` `scheduleBackup`: a timer of its own, its error logged).
+- What still waits for the disk under the lock: the file work of a save, a discard and a close themselves; a first read of a part of the package
+  (styles, headers) and the stamp of a big document's file. A disk that does not answer for the document's own file holds those up as before.
+- Checks (`--editing`, `--keep-original`, `DocxEditJournalTest.KeptWhileTheDiskWaits`, `KeptAgainAfterAnUndo`, `KeptTooLate`, `StoppedWhenNotWanted`, `KeptOnceTheFileIsBack`): each step held up, against each case above, held and over the file.
 - Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
   append, a second flush; a flush that fails; the journal's bytes read record by record.
 
@@ -6289,6 +6310,8 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
   `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
   live document had: its journal knows only the typing after the save. Note and style steps never join.
+  A save that fails splits nothing here (`MarkSaved` runs after the file is written); VS Code closes the element before it writes, so there it does.
+- Typing in a paragraph that is no heading leaves the host's outline as it is: `IsHeadingBlock`, asked before and after the edit, says so in O(log n).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 ## Layout and Insert tabs in the Pages view: inventory (branch pages-layout, 2026-12-20)
 

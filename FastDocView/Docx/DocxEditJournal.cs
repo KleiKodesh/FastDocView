@@ -346,6 +346,12 @@ public sealed partial class DocxEditJournal : IDisposable
     private long _changesWritten, _changesOnDisk;
     private bool _isDisposed;
 
+    /// <summary>Counts up when the records are let go of (saved, given up): an original kept for the ones before is not of the ones after.</summary>
+    internal int Generation { get; private set; }
+
+    /// <summary>The document was closed.</summary>
+    internal bool IsClosed => _isDisposed;
+
     /// <summary>Test hook: runs inside a disk flush, before the disk is asked (holds it open, or fails it).</summary>
     internal Action? BeforeDiskFlushForTest;
 
@@ -375,6 +381,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// <summary>After a save: the saved file is the new base (its stamp), the records are gone; a new salt invalidates any left behind.</summary>
     public void Reset(long documentLength, long documentLastWriteTicksUtc)
     {
+        Generation++;
         _documentLength = documentLength;
         _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
         _salt = NewSalt();
