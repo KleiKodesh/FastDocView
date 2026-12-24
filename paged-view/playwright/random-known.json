@@ -1,92 +1,32 @@
 {
- "columns": {
-  "7014": {
-   "problem": "1 words on two pages: w54 on 1,2",
-   "cause": "not proved"
-  },
-  "7045": {
-   "problem": "23 words on two pages: w180 on 3,4, w181 on 3,4, w182 on 3,4, w183 on 3,4",
-   "cause": "not proved"
-  }
- },
- "merged": {
-  "7022": {
-   "problem": "page 15 shows a part of w1076 (-13..4 of 864)",
-   "cause": "not proved"
-  }
- },
  "mixed": {
   "7000": {
    "problem": "page 56 shows a part of w3056 (-3..14 of 864)",
-   "cause": "not proved"
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): master 913182ed gave no answer in 240 s. Reduced: random-reduced/mixed-7000.json"
   },
   "7005": {
    "problem": "page 7 shows a part of w594 (-11..6 of 864)",
-   "cause": "not proved"
-  },
-  "7006": {
-   "problem": "page 75 shows a part of w3216 (-2..15 of 864)",
-   "cause": "not proved"
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): no answer in 240 s. Reduced: random-reduced/mixed-7005.json"
   },
   "7008": {
    "problem": "page 5 shows a part of w567 (-6..11 of 864)",
-   "cause": "not proved"
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): wrong too, a page starts where the one before it did, 278 words on no page (21 here). Reduced: random-reduced/mixed-7008.json"
   },
   "7014": {
-   "problem": "page 10 shows a part of w730 (-8..9 of 864)",
-   "cause": "not proved"
-  },
-  "7020": {
-   "problem": "page 79 shows a part of w5078 (-12..5 of 864)",
-   "cause": "not proved"
+   "problem": "page 9 shows a part of w572 (-3..14 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): wrong too, a page starts above the one before it, 1390 words on no page (465 here). Reduced: random-reduced/mixed-7014.json"
   },
   "7023": {
-   "problem": "page 28 shows a part of w1351 (-9..8 of 864)",
-   "cause": "not proved"
+   "problem": "18 words on no page: w141 w142 w143 w144 w301",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): no answer in 700 s, on the reduced document. Reduced: random-reduced/mixed-7023.json"
   },
   "7026": {
    "problem": "272 words on no page: w5864 w5865 w5869 w5870 w6037",
-   "cause": "not proved"
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): no answer in 240 s. Reduced: random-reduced/mixed-7026.json"
   },
   "7033": {
-   "problem": "page 61 shows a part of w3225 (-7..10 of 864)",
-   "cause": "not proved"
-  }
- },
- "nested": {
-  "7028": {
-   "problem": "page 57 shows a part of w3717 (-9..8 of 864)",
-   "cause": "not proved"
-  },
-  "7038": {
-   "problem": "page 17 shows a part of w1115 (-10..7 of 864)",
-   "cause": "not proved"
-  },
-  "7039": {
-   "problem": "1 words on no page: w1203",
-   "cause": "not proved"
-  }
- },
- "notes": {
-  "7075": {
-   "problem": "2 footnote words not on exactly one page: w305 on 3:69 and 15:83, w306 on 3:69 and 15:83",
-   "cause": "not proved"
-  },
-  "9022": {
-   "problem": "other pages in passes of 1: page 6 of 12/12: 12:0@0|173|816x1056:96,96,624x864 12:135@126E|707|816x1056:96,96,624x864 17:0@0|826|816x1056:96,96,624x864 <> 12:0@0|173|816x1056:96,96,624x864 12:135@126E|659|816x1056:96,96,624x864 17:0@0|826|816x1056:96,96,624x864",
-   "cause": "not proved"
-  }
- },
- "sequences without paper changes": {
-  "7059": {
-   "problem": "a fresh layout gives other pages: page 20 of 65/65: 65:195@780|226|816x1056:96,96,624x864 68:20@80|226|816x1056:96,96,624x864 68:75@300|186|816x1056:96,96,624x864 <> 65:195@780|226|816x1056:96,96,624x864 68:20@80|186|816x1056:96,96,624x864 68:65@260|186|816x1056:96,96,624x864",
-   "cause": "not proved"
-  }
- },
- "sequences-small-passes without paper changes": {
-  "7059": {
-   "problem": "a fresh layout gives other pages: page 20 of 65/65: 65:195@780|226|816x1056:96,96,624x864 68:20@80|226|816x1056:96,96,624x864 68:75@300|186|816x1056:96,96,624x864 <> 65:195@780|226|816x1056:96,96,624x864 68:20@80|186|816x1056:96,96,624x864 68:65@260|186|816x1056:96,96,624x864",
-   "cause": "not proved"
+   "problem": "page 67 shows a part of w3479 (-2..15 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): no answer in 240 s. Reduced: random-reduced/mixed-7033.json"
   }
  }
 }
