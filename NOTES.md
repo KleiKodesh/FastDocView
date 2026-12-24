@@ -6402,7 +6402,7 @@ the file); every block outside what was told is drawn before and after and must 
 - White space (space, tab, line feed, return) at the ends of a w:t or w:delText without xml:space="preserve" on that element is dropped, so alone it is nothing; no-break, em
   and ideographic spaces are text (runs 51682135614, 51682902882). `DocxTextContent`, for the scanner and the edits alike.
 - DIFFERS between the two, ours as Word and as before: only a line break, or only a page break, in it. Word counts it, LibreOffice does not: it puts the
-  break aside (`deferBreak`), finds the paragraph empty and removes it. Open, for the user.
+  break aside (`deferBreak`), finds the paragraph empty and removes it. Decided (2026-12-25): as Word, an import guess is no command (docs/notebook-designs/RULINGS.md of the app, rule 1).
 - docx: at </w:pPr> the scanner knows the paragraph ends a section, not whether content follows: the count waits for it (DocxBodyBlockScanner `LookForContent`,
   `CountOpenParagraph`), so whole scans, span rescans, splices and the search agree. doc: DocBinaryBlockScanner `OnParagraphEnd`; rtf: RtfRandomAccessIndexBuilder
   `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
