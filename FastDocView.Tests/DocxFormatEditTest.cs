@@ -197,14 +197,14 @@ public static class DocxFormatEditTest
         TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("data-word-style=").Length == 2 && html.Split("class=\"fdv-style-1\"").Length == 3
                          && html.Contains("mso-style-name:&quot;Mine&quot;") && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
                          "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
-        document.SaveEdits();
-        TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, document.ParagraphText(0).Length,
             [new DocxPastedParagraph([new DocxPastedRun(" a  b\t\tc "), new DocxPastedRun("d", new DocxRunFormat(Bold: true)), new DocxPastedRun(" e ")])]));
         html = document.SelectionHtml(0, 0, 0, document.ParagraphText(0).Length);
         const string Tab = "<span style=\"mso-tab-count:1\">\t</span>";
         TestReport.Check(html.Contains("white-space:pre-wrap;") && html.Contains($">&nbsp;</span>a<span style=\"mso-spacerun:yes\">&nbsp; </span>b{Tab}{Tab}c <") && html.Contains(">d</span>")
                          && html.Contains(" e<span style=\"mso-spacerun:yes\">&nbsp;</span></"), $"a copy marks the blanks and tabs HTML would lose, as Word does: {html}");
+        document.SaveEdits();
+        TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
     }
 
     /// <summary>A rich paste formatted once per shape writes byte for byte what formatting each paragraph on its own does.</summary>
