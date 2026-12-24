@@ -6,9 +6,10 @@ namespace FastDocView.Html;
 /// Whether Windows has a font family, and the file of its face: asked of DirectWrite's system font collection, which the Windows font cache
 /// service keeps, so no font file is opened. LibreOffice lists the installed fonts from it (vcl/win/gdi/salfont.cxx ImplEnumDWriteSystemFonts,
 /// ImplEnumDWriteCollection), and a browser finds a family in it (Skia, SkFontMgr_win_dw.cpp onMatchFamily: FindFamilyName; not there = no
-/// typeface). Asked here through the GDI names first (IDWriteGdiInterop.CreateFontFromLOGFONT; LibreOffice maps its faces to them with
-/// ConvertFontToLOGFONT): a docx names its fonts by those; then by the family names of the collection LibreOffice asks for (families as the font's
-/// author groups them: "Segoe UI Variable"). A full name ("Arial Bold Italic") of more than 31 letters is found by neither, here as in LibreOffice.
+/// typeface). The GDI names come first here, and that is Windows' rule, not LibreOffice's: Word names its fonts by them ("Yu Gothic Light", one weight as a
+/// family of its own), and IDWriteGdiInterop.CreateFontFromLOGFONT finds them, short full names ("Arial Bold Italic") too. LibreOffice looks for a name
+/// among the families it listed, then by its parts (PhysicalFontCollection.cxx FindFontFamily). What GDI does not find is looked for in the collection
+/// LibreOffice asks for (families as the font's author groups them: "Segoe UI Variable"). A full name of more than 31 letters is found by neither.
 /// A font installed while the program runs is found by its next start (<see cref="WordFontFile"/> keeps each answer).
 /// Called through the interfaces' tables, which needs no COM support of the runtime (the service is compiled ahead of time);
 /// the places and ids compared with Microsoft's dwrite.h to dwrite_3.h (microsoft/win32metadata, RecompiledIdlHeaders/um, 2026-12-24).
@@ -118,21 +119,24 @@ internal static unsafe class WindowsFontFamilies
     {
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) return default;
         IntPtr factory = IntPtr.Zero, factory6 = IntPtr.Zero, interop = IntPtr.Zero, collection = IntPtr.Zero;
+        bool isOpen = false;
         try
         {
             Guid id = new("b859ee5a-d838-4b5b-a2e8-1adc7d93db48");      // IDWriteFactory
             if (DWriteCreateFactory(0, &id, &factory) < 0) return default;
             // IDWriteFactory::GetGdiInterop, GetSystemFontCollection
             if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Method(factory, 17))(factory, &interop) < 0) return default;
-            // as LibreOffice: IDWriteFactory6::GetSystemFontCollection (Windows 10 1803), checkForUpdates false, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC
+            // as LibreOffice: IDWriteFactory6::GetSystemFontCollection (Windows 10 1803), includeDownloadableFonts false, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC
             Guid newer = new("f3744d80-21f7-42eb-b35d-995bc72fc223");
-            if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Method(factory, 0))(factory, &newer, &factory6) >= 0
-                && ((delegate* unmanaged[Stdcall]<IntPtr, int, int, IntPtr*, int>)Method(factory6, 51))(factory6, 0, 0, &collection) >= 0) return (interop, collection);
-            return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int, int>)Method(factory, 3))(factory, &collection, 0) < 0 ? default : (interop, collection);
+            isOpen = ((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Method(factory, 0))(factory, &newer, &factory6) >= 0
+                && ((delegate* unmanaged[Stdcall]<IntPtr, int, int, IntPtr*, int>)Method(factory6, 51))(factory6, 0, 0, &collection) >= 0
+                || ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int, int>)Method(factory, 3))(factory, &collection, 0) >= 0;
+            return isOpen ? (interop, collection) : default;
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) { return default; }
         finally
         {
+            if (!isOpen) Release(interop);
             Release(factory6);
             Release(factory);
         }
