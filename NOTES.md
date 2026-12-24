@@ -6397,3 +6397,8 @@ blocks stay and move with the numbering, and only the ones shown are read again,
 A block in doubt that is drawn or measured is always read again (`PagedBlockCache.drawn`, `taken`, `toReadAgain`): a list number is wrong for
 a moment, never for good. Check: `playwright/enterCheck.mjs` (reads under way when the page is drawn; random Enters, joins and deletions
 compared with a layout from nothing, list numbers too).
+Reads refused for 20 s of typing on are given up: the numbers stay until the next edit is in the file, or their page is drawn again.
+
+Not covered, as before: a page far on whose blocks had left the cache (16 million characters) was laid out with the old numbers and is drawn
+with the new ones; a longer number ("9." to "10.") can then need a line the page has no room for. It takes the host telling which blocks
+changed (`blocksChangedInPlace`) to lay such a page out again.

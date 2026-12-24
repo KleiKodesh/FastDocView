@@ -707,7 +707,11 @@ export class PagedView {
       this.cache.acceptsDoubted++
       try { await run() } finally { this.cache.acceptsDoubted-- }
       // a letter typed on: what its pages took in doubt from an edit already in the file
-      if (this.fileNumbering === this.renumberingCount && !this.isDisposed) this.readDoubted().catch(error => { this.lastError = error })
+      if (this.fileNumbering === this.renumberingCount && !this.isDisposed) this.readDoubted().catch(error => {
+        // the numbers stay as drawn until the next edit is in the file, or their page is drawn again: both read them
+        this.lastError = error
+        console.error('PagedView: reading the blocks after an edit again failed', { first, error })
+      })
     }
     this.edits = this.edits.then(runEdit, runEdit)
     return this.edits.then(async () => {
