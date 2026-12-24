@@ -363,6 +363,13 @@ public static class DocxRangeDeleteTest
         TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("ter")) && document.LiveIndexMatchesFreshScan(out _), $"a content control between goes: {joined}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
+        // forty bookmarks in a paragraph, one of them ends in the next, one began before the range
+        string Start(int id) => $"<w:bookmarkStart w:id=\"{id}\" w:name=\"m{id}\"/>";
+        string End(int id) => $"<w:bookmarkEnd w:id=\"{id}\"/>";
+        using DocxWindowedDocument many = Open(folder, "many.docx", P(Start(99) + R("first")) + P(string.Concat(Enumerable.Range(1, 40).Select(Start)) + R("x") + string.Concat(Enumerable.Range(2, 39).Select(End)))
+            + P(End(1) + End(99) + Start(50) + R("y")) + P(R("last") + End(50)));
+        joined = Deleted(many, 0, 2, 3, 2);
+        TestReport.Check(joined == P(Start(99) + R("fi") + End(99) + Start(50) + R("st") + End(50)), $"of many marks in a paragraph those with both ends in the range go: {joined}");
         using DocxWindowedDocument spaced = Open(folder, "spaced.docx", P(R("first")) + P(R("x")) + "<w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr ><w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("two") + "</w:p>"
             + "<w:p><w:r><w:rPr><w:b/></w:rPr ><w:t>three</w:t></w:r><w:bookmarkStart w:id=\"2\" w:name=\"b\"/></w:p>" + P(R("four")) + P(R("last") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"));
         joined = Deleted(spaced, 0, 2, 5, 2);

@@ -6593,8 +6593,8 @@ Check: `--range-delete` (also in `--editing`). Speed: `.github/bench/EditSpeed`,
 
 ### What a deletion takes beside the text
 
-Which content goes is what the command does: LibreOffice decides. How what stays is written is Word's. LibreOffice: undobj.cxx `DelContentIndex`, `IsDestroyFrameAnchoredAtChar`; docbm.cxx
-`deleteMarks`; ndtxt.cxx `EraseText`; formatcontentcontrol.hxx. Word: 16.0.17932, scripts/word-delete-content-probe.ps1, run 51555235206. Ours: `DocxRangeContent`.
+Which content goes is what the command does: LibreOffice decides. How what stays is written is Word's. LibreOffice: undobj.cxx `DelContentIndex` (bookmarks from line 1140), `IsDestroyFrameAnchoredAtChar` (1693); docbm.cxx
+`deleteMarks` (1094); ndtxt.cxx `EraseText`; DocumentContentOperationsManager.cxx `CalcBreaks` (549); formatcontentcontrol.hxx. Word: 16.0.17932, scripts/word-delete-content-probe.ps1, run 51555235206. Ours: `DocxRangeContent`.
 
 | In or at the range | LibreOffice | Word | Ours before | Ours |
 |---|---|---|---|---|
@@ -6611,9 +6611,18 @@ Which content goes is what the command does: LibreOffice decides. How what stays
 | Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
 | Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
 | Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
+| Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
+| Whole field | goes | not measured here | refused | refused: its own piece |
+| Comment's marks | the comment goes when its end is in the range | not measured | stay | stay: the comments' piece |
 | Bookmark with its ends in two cells of a table that stays | not read | not measured | stays | stays |
+
+LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
+heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
+The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
 An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
 edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
 Find and replace leaves what its match runs over: the match does not show it.
 Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
+The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
+run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.

@@ -700,6 +700,7 @@ public sealed partial class DocxWindowedDocument
     /// The same of blocks <paramref name="first"/>..<paramref name="last"/>, their bytes gone through once, a window at a time: a paragraph of ordinary runs is
     /// passed as it stands there (<see cref="DocxTakenOutParagraphs.Pass"/>), the index asked only for a block that is something else.
     /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(DocxTakenOutParagraphs.CompiledWhole)]
     private void TakeOutBlocksLocked(DocxLiveBody live, int first, int last, DocxTakenOutParagraphs between, StringBuilder gaps)
     {
         if (last < first) return;
