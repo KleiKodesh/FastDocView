@@ -142,7 +142,11 @@ internal sealed class WordFontMetrics
         if (string.IsNullOrWhiteSpace(family)) return null;
         if (DisableStyles) bold = italic = false;
         string key = (bold ? "b" : "") + (italic ? "i" : "") + "|" + family;
-        return ByFamily.GetOrAdd(key, _ => new Lazy<WordFontMetrics?>(() => Load(family!, bold, italic), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        Lazy<WordFontMetrics?> metrics = ByFamily.GetOrAdd(key, _ => new Lazy<WordFontMetrics?>(() => Load(family!, bold, italic), LazyThreadSafetyMode.ExecutionAndPublication));
+        if (metrics.IsValueCreated) return metrics.Value;
+        long from = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return metrics.Value; }
+        finally { WordDrawTimes.Add(WordDrawTimes.Step.Font, from); }
     }
 
     private static WordFontMetrics? Load(string family, bool bold, bool italic)

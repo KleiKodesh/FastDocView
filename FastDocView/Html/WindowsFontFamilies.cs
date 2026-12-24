@@ -22,7 +22,8 @@ internal static unsafe class WindowsFontFamilies
 
     /// <summary>
     /// Has DirectWrite started beside whoever calls, once a process: its first use may wait for the font cache service, and a document's first draw
-    /// asks under the document's lock. A draw that comes before it is done waits for the rest.
+    /// asks under the document's lock. Called where a host makes its document set, before any document (LibreOffice lists the fonts at its start), and at
+    /// an open without one. A draw that comes before it is done waits for the rest.
     /// </summary>
     public static void Begin()
     {

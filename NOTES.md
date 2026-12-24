@@ -6155,7 +6155,9 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
   51506762990, a GitHub Windows machine: 274 files, 1789 ms cold, 44 ms when another process had just read them). Now DirectWrite is asked, whose
   font collection the Windows font cache service keeps; no font file is opened (same run: a family not installed 0.2 ms once DirectWrite had started).
-  DirectWrite's own start is made beside the opening of the first document (`WindowsFontFamilies.Begin`), not in its first draw.
+  A new notebook's own font, "Frank Ruehl Libre", is not one Windows ships, so on a machine without it the first draw of the first notebook paid the scan.
+  DirectWrite's own start is made beside the making of the host's document set (`WindowsFontFamilies.Begin`), not in the first draw. Which step a slow
+  draw stood still in: `WordDrawTimes` (index, reading, fonts), which the app's service writes into its timing line.
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
   SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
 - Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first

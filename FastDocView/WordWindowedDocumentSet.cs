@@ -45,6 +45,7 @@ public sealed class WordWindowedDocumentSet : IDisposable
     /// Default: indexes build on demand, so a first open of a big file returns after its first blocks.</param>
     public WordWindowedDocumentSet(string cacheDirectory, TimeSpan? idleCloseAfter = null, WordIndexPolicy? policy = null)
     {
+        Html.WindowsFontFamilies.Begin();
         Directory.CreateDirectory(cacheDirectory);
         _policy = policy is null
             ? new WordIndexPolicy { CacheDirectory = cacheDirectory, IndexesOnDemand = true }

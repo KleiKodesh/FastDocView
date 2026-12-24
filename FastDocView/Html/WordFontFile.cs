@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 
 namespace FastDocView.Html;
@@ -37,6 +38,7 @@ internal static class WordFontFile
     public static FileStream Open(string path)
     {
         Interlocked.Increment(ref _openedFiles);
+        WordDrawTimes.AddFontFile();
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
@@ -51,7 +53,11 @@ internal static class WordFontFile
     public static (string Path, int Face)? Find(string family, bool bold, bool italic)
     {
         int style = (bold ? 1 : 0) | (italic ? 2 : 0);
-        return Found.GetOrAdd(style + "|" + family, _ => new Lazy<(string, int)?>(() => Locate(family, style), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        Lazy<(string Path, int Face)?> found = Found.GetOrAdd(style + "|" + family, _ => new Lazy<(string, int)?>(() => Locate(family, style), LazyThreadSafetyMode.ExecutionAndPublication));
+        if (found.IsValueCreated) return found.Value;
+        long from = Stopwatch.GetTimestamp();
+        try { return found.Value; }
+        finally { WordDrawTimes.AddLookUp(family, from); }
     }
 
     private static (string Path, int Face)? Locate(string family, int style)
