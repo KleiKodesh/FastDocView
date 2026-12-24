@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using FastDocView.Docx;
 
 namespace FastDocView.Tests;
@@ -433,35 +434,14 @@ public static class DocxEditJournalTest
         }
         using (DocxWindowedDocument document = Open(path, policy))
         {
-            // the copy made outside the document's calls (a host copies while edits go on): planned, an edit meanwhile, then kept
+            // a partial copy a crash left is deleted with the originals
             document.AttachJournal(journals);
             document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
-            DocxWindowedDocument.OriginalCopyPlan? plan = document.PlanOriginalCopy();
-            TestReport.Check(plan is not null && document.PlanOriginalCopy() is null, $"{kind}: one original's copy planned at a time");
-            document.ApplyEdit(block, new DocxRunInsertText(0, 0, "q"));
-            DocxWindowedDocument.CopyOriginal(plan!);
-            document.CompleteOriginalCopy(plan!);
-            document.DropOriginalCopy(plan!);
-            TestReport.Check(Kept() == 1 && File.ReadAllBytes(Directory.GetFiles(journals, "*.original.docx")[0]).AsSpan().SequenceEqual(File.ReadAllBytes(source)),
-                             $"{kind}: the original copied outside the document's calls is kept, as the file was");
-            TestReport.Check(document.PlanOriginalCopy() is null, $"{kind}: nothing more to copy once it is kept");
+            document.KeepOriginal();
+            string partial = Directory.GetFiles(journals, "*.original.docx")[0] + ".part";
+            File.WriteAllBytes(partial, [1, 2, 3]);
             document.DiscardJournal();
-            TestReport.Check(Kept() == 0, $"{kind}: a discard deletes the original kept that way");
-        }
-        using (DocxWindowedDocument document = Open(path, policy))
-        {
-            // a plan made for another journal is not taken; a partial copy a crash left is deleted with the originals
-            document.AttachJournal(journals);
-            document.ApplyEdit(block, new DocxRunInsertText(0, 0, Inserted));
-            DocxWindowedDocument.OriginalCopyPlan plan = document.PlanOriginalCopy()!;
-            DocxWindowedDocument.OriginalCopyPlan other = plan with { JournalPath = Path.Combine(journals, "another.journal") };
-            DocxWindowedDocument.CopyOriginal(other);
-            document.CompleteOriginalCopy(other);
-            TestReport.Check(!File.Exists(plan.Kept) && File.Exists(plan.Partial), $"{kind}: a plan of another journal is not kept");
-            document.DropOriginalCopy(other);
-            File.WriteAllBytes(plan.Partial, [1, 2, 3]);                       // as a crash during the copy leaves it
-            document.DiscardJournal();
-            TestReport.Check(!File.Exists(plan.Partial), $"{kind}: a discard deletes a partial copy a crash left");
+            TestReport.Check(!File.Exists(partial) && Kept() == 0, $"{kind}: a discard deletes a partial copy a crash left");
         }
         using (DocxWindowedDocument document = Open(path, policy))
         {
@@ -768,6 +748,236 @@ public static class DocxEditJournalTest
              $"<w:document xmlns:w=\"{WordMain}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
              + " xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\""
              + " mc:Ignorable=\"w14\"><w:body>" + body + "</w:body></w:document>");
+    }
+
+    /// <summary>
+    /// Each file step of keeping the original held up (a slow disk, a virus scanner), and meanwhile whatever else the document can be asked for: it is
+    /// answered at once, and what is kept in the end is the original of the edits that are still unsaved, or nothing.
+    /// </summary>
+    public static void RunKeepOriginal()
+    {
+        TestReport.Step("Keeping an edited file's original while the disk waits");
+        string source = DocxFormatEditTest.WritePackage("keep-original-v1.docx", "", string.Concat(Enumerable.Range(0, 300).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>")));
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save", "keep-original");
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(folder);
+        foreach (bool big in new[] { false, true })
+            KeptWhileTheDiskWaits(source, folder, new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, CacheDirectory = Path.Combine(folder, "index") }, big ? "big" : "small");
+        KeptTooLate(source, folder);
+        KeptAgainAfterAnUndo(source, folder);
+        StoppedWhenNotWanted(source, folder);
+        KeptOnceTheFileIsBack(source, folder);
+    }
+
+    /// <summary>The edits taken back while the original is copied, so it is dropped; new ones, whose call finds that one still ending: kept after all.</summary>
+    private static void KeptAgainAfterAnUndo(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-again.docx"), journals = Path.Combine(folder, "journals-keep-again");
+        File.Copy(source, path, overwrite: true);
+        using (DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.AttachJournal(journals);
+            int block = FirstEditableParagraph(document), ends = 0;
+            void Type() => document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
+            Type();
+            document.BeforeOriginalStepForTest = step =>
+            {
+                if (step == "look" && ends == 0) document.Undo();
+                if (step != "end" || ends++ > 0) return;
+                Type();
+                Task.Run(() => { document.KeepOriginal(); }).Wait();
+            };
+            document.KeepOriginal();
+            string[] kept = Directory.GetFiles(journals, "*.original.docx*");
+            TestReport.Check(ends == 2 && kept.Length == 1 && File.ReadAllBytes(kept[0]).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
+                $"edits made while a dropped original's copy ends have theirs kept ({ends} copies, {kept.Length} kept)");
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
+    }
+
+    /// <summary>Every edit undone while a long file is copied: the copy stops at the next megabyte, and a delete can have the file for itself.</summary>
+    private static void StoppedWhenNotWanted(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-stopped.docx"), journals = Path.Combine(folder, "journals-keep-stopped");
+        File.Copy(source, path, overwrite: true);
+        var picture = new byte[5 << 20];
+        new Random(1).NextBytes(picture);
+        using (ZipArchive package = ZipFile.Open(path, ZipArchiveMode.Update))
+        using (Stream part = package.CreateEntry("word/media/long.bin", CompressionLevel.NoCompression).Open()) part.Write(picture, 0, picture.Length);
+        foreach (bool isUndone in new[] { false, true })
+        {
+            DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(FirstEditableParagraph(document), new DocxParagraphReplaceText(0, 0, "x"));
+            int pieces = 0;
+            bool isFree = false;
+            document.BeforeOriginalStepForTest = step =>
+            {
+                if (step == "piece" && ++pieces == 1 && isUndone) document.Undo();
+                // the disk has not got the copy yet
+                if (step == "read") isFree = IsFree(path);
+            };
+            document.KeepOriginal();
+            int kept = Directory.GetFiles(journals, "*.original.docx*").Length;
+            TestReport.Check(isFree && (isUndone ? pieces == 1 && kept == 0 : pieces == 6 && kept == 1),
+                $"a 5 MB original{(isUndone ? ", every edit undone after the first piece" : "")}: {pieces} pieces copied, {kept} kept, the file free after them ({isFree})");
+            document.DiscardJournal();
+            document.Dispose();
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
+
+        static bool IsFree(string file)
+        {
+            try { using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None)) return true; }
+            catch (IOException) { return false; }
+        }
+    }
+
+    /// <summary>The file away for a moment (another program saving it): no error, nothing kept; the next call, with the file back, keeps it.</summary>
+    private static void KeptOnceTheFileIsBack(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-away.docx"), journals = Path.Combine(folder, "journals-keep-away");
+        File.Copy(source, path, overwrite: true);
+        using (DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(FirstEditableParagraph(document), new DocxParagraphReplaceText(0, 0, "x"));
+            string error = "";
+            File.Move(path, path + ".away");
+            try { document.KeepOriginal(); }
+            catch (Exception exception) { error = exception.GetType().Name; }
+            int before = Directory.GetFiles(journals, "*.original.docx*").Length;
+            File.Move(path + ".away", path);
+            document.KeepOriginal();
+            TestReport.Check(error.Length == 0 && before == 0 && Directory.GetFiles(journals, "*.original.docx").Length == 1,
+                $"a file away for a moment is no error ({error}); its original is kept once it is back");
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
+    }
+
+    /// <summary>A call for a closed copy that comes only after another copy of the file saved it and was edited again: the newer original stays.</summary>
+    private static void KeptTooLate(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-late.docx"), journals = Path.Combine(folder, "journals-keep-late");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        File.Copy(source, path, overwrite: true);
+        void Type(DocxWindowedDocument into) => into.ApplyParagraphEdit(FirstEditableParagraph(into), new DocxParagraphReplaceText(0, 0, "x"));
+        DocxWindowedDocument closed = Open(path, policy);
+        closed.AttachJournal(journals);
+        Type(closed);
+        closed.Dispose();
+        using (DocxWindowedDocument saving = Open(path, policy))
+        {
+            saving.AttachJournal(journals);
+            saving.SaveEdits();
+        }
+        using (DocxWindowedDocument next = Open(path, policy))
+        {
+            next.AttachJournal(journals);
+            Type(next);
+            next.KeepOriginal();
+            string[] kept = Directory.GetFiles(journals, "*.original.docx*");
+            closed.KeepOriginal();
+            TestReport.Check(kept.Length == 1 && Directory.GetFiles(journals, "*.original.docx*").SequenceEqual(kept) && File.ReadAllBytes(kept[0]).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
+                $"an original asked for too late leaves the newer one ({kept.Length} before, {Directory.GetFiles(journals, "*.original.docx*").Length} after)");
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
+    }
+
+    private static void KeptWhileTheDiskWaits(string source, string folder, WordIndexPolicy policy, string kind)
+    {
+        string path = Path.Combine(folder, $"keep-waits-{kind}.docx"), journals = Path.Combine(folder, "journals-keep-waits-" + kind);
+        string[] Files() => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.original.docx*") : [];
+        foreach (string step in new[] { "look", "copy", "read", "move", "moved" })
+            foreach (string meanwhile in new[] { "edit", "save", "discard", "discard, edit, keep", "undo", "close", "close, open, keep", "close, open, save", "second keep", "undo, edit, keep", "changed outside" })
+            {
+                string what = $"{kind}: {meanwhile} while keeping the original waits at \"{step}\"";
+                File.Copy(source, path, overwrite: true);
+                byte[] original = File.ReadAllBytes(path);
+                DocxWindowedDocument document = Open(path, policy);
+                DocxWindowedDocument? reopened = null;
+                Task? later = null;
+                try
+                {
+                    int block = FirstEditableParagraph(document);
+                    document.AttachJournal(journals);
+                    void Type(DocxWindowedDocument into) => into.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
+                    Type(document);
+                    using var entered = new ManualResetEventSlim();
+                    using var go = new ManualResetEventSlim();
+                    document.BeforeOriginalStepForTest = at => { if (at == step && !entered.IsSet) { entered.Set(); go.Wait(); } };
+                    Task keeping = Task.Run(() => { document.KeepOriginal(); });
+                    if (!entered.Wait(30_000)) throw new TimeoutException($"{what}: the step did not come.");
+                    int expected = 1;
+                    string edited = "";
+                    Task acting = Task.Run(() =>
+                    {
+                        switch (meanwhile)
+                        {
+                            case "edit": Type(document); edited = document.BlockXml(block); break;
+                            case "save": document.SaveEdits(); expected = 0; break;
+                            case "discard": document.DiscardJournal(); expected = 0; break;
+                            case "discard, edit, keep":
+                                document.DiscardJournal();
+                                Type(document);
+                                later = Task.Run(() => { document.KeepOriginal(); });
+                                break;
+                            case "undo": document.Undo(); expected = 0; break;
+                            case "close": edited = document.BlockXml(block); document.Dispose(); break;
+                            case "close, open, keep":
+                                document.Dispose();
+                                reopened = Open(path, policy);
+                                if (reopened.AttachJournal(journals) != DocxEditJournalState.Recoverable) throw new InvalidOperationException($"{what}: the edits were not recovered.");
+                                later = Task.Run(() => { reopened.KeepOriginal(); });
+                                break;
+                            case "close, open, save":
+                                document.Dispose();
+                                reopened = Open(path, policy);
+                                reopened.AttachJournal(journals);
+                                reopened.SaveEdits();
+                                expected = 0;
+                                break;
+                            case "second keep": edited = document.BlockXml(block); document.KeepOriginal(); break;      // the copy under way is enough: answered at once
+                            case "undo, edit, keep": document.Undo(); Type(document); edited = document.BlockXml(block); document.KeepOriginal(); break;
+                            case "changed outside":
+                                File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+                                expected = step is "move" or "moved" ? 1 : 0;      // the copy was whole and checked before
+                                break;
+                        }
+                    });
+                    bool answered = acting.Wait(10_000) && !keeping.IsCompleted;
+                    go.Set();
+                    bool ended = Task.WaitAll(new[] { acting, keeping, later ?? Task.CompletedTask }, 30_000);
+                    string[] files = Files();
+                    bool isIt = files.All(file => !file.EndsWith(".part") && File.ReadAllBytes(file).AsSpan().SequenceEqual(original));
+                    TestReport.Check(answered && ended && files.Length == expected && isIt,
+                        $"{what}: answered at once ({answered}), {expected} kept ({string.Join(", ", files.Select(Path.GetFileName))}{(isIt ? "" : ", not the file as it was")})");
+                    if (edited.Length > 0) Rescued(what);
+
+                    // what is kept brings the edits back after a crash and a change from outside
+                    void Rescued(string of)
+                    {
+                        string copy = path + ".rescued.docx";
+                        document.Dispose();
+                        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+                        bool made = DocxWindowedDocument.RescueEdits(journals, path, rescued => rescued.SaveEditsAsCopy(copy), policy);
+                        using DocxWindowedDocument read = Open(copy, policy);
+                        TestReport.Check(made && read.BlockXml(block) == edited, $"{of}: the edits are rescued with it");
+                    }
+                }
+                finally
+                {
+                    document.Dispose();
+                    reopened?.Dispose();
+                    if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+                    File.Delete(path);
+                    File.Delete(path + ".rescued.docx");
+                }
+            }
     }
 
     private static DocxWindowedDocument Open(string path, WordIndexPolicy policy)
