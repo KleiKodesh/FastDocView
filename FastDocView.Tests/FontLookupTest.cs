@@ -181,11 +181,13 @@ internal static class FontLookupTest
                     Console.WriteLine($"[font] by the file's own names: {family.Key} | {StyleNames[style]}: {other.Path}, variable {itself.IsVariable}: {string.Join("; ", names.Distinct())}");
                     if (names.Any(name => string.Equals(name, family.Key, StringComparison.OrdinalIgnoreCase) || (itself.IsVariable && name.StartsWith(family.Key + " ", StringComparison.OrdinalIgnoreCase)))) given = itself;
                 }
-                bool hasStyle = family.Any(face => face.Style == style);
-                // ID 1 names four styles at most, one face each; ID 16 any number of faces
+                // ID 1 names four styles at most, one face each; ID 16 any number of faces. A name that is some face's ID 1 has the styles of those
+                // faces alone, as GDI groups them: Yu Mincho Demibold is bold by its style, and only its ID 16 is Yu Mincho (scripts/word-font-name-probe.ps1)
+                bool isNamedById1 = family.Any(face => face.Families.Contains(family.Key, StringComparer.OrdinalIgnoreCase));
+                bool hasStyle = family.Any(face => face.Style == style && (!isNamedById1 || face.Families.Contains(family.Key, StringComparer.OrdinalIgnoreCase)));
                 bool isExact = given is not null && (given.Style == style || !hasStyle || !given.Families.Contains(family.Key, StringComparer.OrdinalIgnoreCase));
                 if (isExact) { if (!hasStyle) chosen++; continue; }
-                wrong.Add($"{(found is null ? "none" : given is null ? "another family" : "another style")} | {family.Key} | {StyleNames[style]}: {(found is { } f ? Path.GetFileName(f.Path) + "#" + f.Index : "")}, of {string.Join(", ", family.Select(face => $"{Path.GetFileName(face.Path)}#{face.Index} {StyleNames[face.Style]}").Distinct())}");
+                wrong.Add($"{(found is null ? "none" : given is null ? "another family" : "another style")} | {family.Key} | {StyleNames[style]}: {(found is { } f ? Path.GetFileName(f.Path) + "#" + f.Index : "")}, of {string.Join(", ", family.Select(face => $"{Path.GetFileName(face.Path)}#{face.Index} {StyleNames[face.Style]} (ID 1: {string.Join("; ", face.Families.Distinct())})").Distinct())}");
             }
         Console.WriteLine($"   TIME  {asked} look-ups of installed families: {clock.Elapsed.TotalMilliseconds:0} ms");
         Console.WriteLine($"[font] {chosen} asked for a style the family has not: Windows' own choice");
