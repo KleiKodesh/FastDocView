@@ -1848,7 +1848,7 @@ export class PagedView {
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
-      buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
+      buildFlow(body, items, this.layout.sections, page.start, [this.cache.peek(first - 2)?.html, this.cache.peek(first - 1)?.html])
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
@@ -1864,7 +1864,7 @@ export class PagedView {
     // placed in the document before it is filled: the host's decorate (tab stops, equations) measures what is on screen
     place?.(element)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
-    const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
+    const from = Math.max(0, first - 2)                                    // with the two blocks before: their spaces space the first (buildFlow previousHtml)
     this.pageBlocks.set(element, { from, end, notes: noteBlocks, next: next ?? blockStart(count) })
     if (!isThumbnail) this.shownBlocks(from, end)
     const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())

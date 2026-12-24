@@ -132,7 +132,7 @@ export class PagedMeasurer {
 
   /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
-          bodyHeight = geometry.bodyHeight, previousHtml?: string): MeasuredPass {
+          bodyHeight = geometry.bodyHeight, previousHtml: (string | undefined)[] = []): MeasuredPass {
     const began = performance.now()
     const box = this.box
     this.readZoom(box)
@@ -167,7 +167,8 @@ export class PagedMeasurer {
       const index = Number(block.dataset.block)
       // ...unless it starts a section or breaks before itself: that page start carries the section's restart and parity
       const breakOnly = isBreakOnly(block)
-      if (breakOnly && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
+      // (one with a list item's number shows it: a page of its own)
+      if (breakOnly && !block.querySelector('.list-marker') && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
           && !block.classList.contains('paged-break-before')) continue
       if (first >= column) {
         // columns left empty (two forced breaks in a row) are empty pages, as Word prints them

@@ -1,6 +1,6 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, htmlBefore, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -705,8 +705,8 @@ export class PagedLayout {
       const touched = new Set<number>()
       for (let i = sectionIndexAt(sections, start.block); i < sections.length && sections[i]!.firstBlockIndex < end; i++) touched.add(i)
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
-      // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
-      const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      // from two blocks before the start: the space after of the one before spaces the first block (htmlBefore)
+      const blocks = await this.cache.get(Math.max(0, start.block - 2), end - Math.max(0, start.block - 2))
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -740,7 +740,7 @@ export class PagedLayout {
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
-      const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
+      const previousHtml = htmlBefore(blocks, start.block)
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
@@ -799,7 +799,7 @@ export class PagedLayout {
    * and no section of columns (balanced over all of its blocks). Null: no footnote, or not decided - the whole pass is laid out.
    */
   private noteBoundedPass(geometry: PageGeometry, start: PageStart, items: { index: number; html: string; notes?: { kind: string }[] }[], end: number,
-                          previousHtml: string | undefined): { pass: MeasuredPass; end: number } | null {
+                          previousHtml: (string | undefined)[]): { pass: MeasuredPass; end: number } | null {
     const noteBlock = items.find(item => item.notes?.some(note => note.kind === 'footnote'))?.index
     if (noteBlock === undefined) return null
     // the page after the note page as the pass before saw it (where this pass starts), else about a page of weight on
@@ -885,7 +885,7 @@ export class PagedLayout {
     if (!next || chosen.pass.starts.length < 2) return chosen
     // a page whose notes already fill the notes area (a cut note) has no room for another reference's notes either
     if (needOf(chosen.references) > full - chosen.height + 0.5) return chosen
-    const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
+    const previousHtml = htmlBefore(blocks, start.block)
     const measure = (height: number) => {
       const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
       this.counted(pass, MeasuredKind.LastLineGap)
@@ -966,7 +966,7 @@ export class PagedLayout {
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
       const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
-      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
+      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, htmlBefore(blocks, start.block))
       if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)

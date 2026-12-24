@@ -45,7 +45,7 @@ const faultsOf = async ([url, html, columnCount]) => {
     // drawn from the text's start, from inside it (a page's cut), from below its top, and after its breaks
     for (const start of [{ block: near[0], offset: 0, y0: 0 }, { block: index, offset: Math.ceil(length / 2), y0: 5 }, { block: index, offset: 0, y0: 5, repeatsHeader: true }]) {
       const page = holderOf()
-      buildFlow(page, near.filter(i => i >= start.block).map(i => ({ index: i, html: html[i] })), [section], start, start.block > 0 ? html[start.block - 1] : undefined)
+      buildFlow(page, near.filter(i => i >= start.block).map(i => ({ index: i, html: html[i] })), [section], start, [html[start.block - 2], html[start.block - 1]])
       // (as PagedView.placeOnPage)
       for (const object of page.querySelectorAll('[style*="--page-top:"]')) { object.before(objectKept(object)); object.remove() }
       const block = page.querySelector(`[data-block="${index}"]`)
@@ -57,7 +57,7 @@ const faultsOf = async ([url, html, columnCount]) => {
         removePageDrawing(drawn)
         const flowOf = own => {
           const holder = holderOf()
-          buildFlow(holder, near.map(i => ({ index: i, html: i === index ? own : html[i] })), [section], { block: near[0], offset: 0, y0: 0 }, near[0] > 0 ? html[near[0] - 1] : undefined)
+          buildFlow(holder, near.map(i => ({ index: i, html: i === index ? own : html[i] })), [section], { block: near[0], offset: 0, y0: 0 }, [html[near[0] - 2], html[near[0] - 1]])
           // (which space of its own a paragraph kept is a note of the page's, read by removePageDrawing alone)
           for (const one of holder.querySelectorAll('[data-paged-own-space-before], [data-paged-own-space-after]')) { one.removeAttribute('data-paged-own-space-before'); one.removeAttribute('data-paged-own-space-after') }
           holder.normalize()

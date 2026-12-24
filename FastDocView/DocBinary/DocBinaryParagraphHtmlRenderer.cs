@@ -406,6 +406,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (IsBodyAt(cpStart) && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
+        // nothing but the section mark: the paged view gives it no line (pagedFlow.ts endsSectionOnly)
+        if (cpEnd - cpStart == 1 && IsBodyAt(cpStart) && Array.BinarySearch(SectionBoundaryCps, cpEnd) >= 0)
+            attributes = attributes is null ? "data-section-end" : attributes + " data-section-end";
         int tagStart = html.Length;
         WordParagraphLineBoxes? outerLineBoxes = _lineBoxes;           // a paragraph inside this one (a text box) keeps its own
         _lineBoxes = new WordParagraphLineBoxes(formatting.RunFormatting,

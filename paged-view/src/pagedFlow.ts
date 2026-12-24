@@ -79,6 +79,9 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-break-done { break-before: auto; }
 /* a break after the whole paragraph (.odt fo:break-after): the next block starts the page (buildFlow), the mark draws nothing */
 .paged-block > .paged-break-after.paged-break-after { display: none; }
+/* a paragraph that only ends a section takes no room, its spaces and borders neither (endsSectionOnly) */
+.paged-section-end > :is(p, h1, h2, h3, h4, h5, h6) { height: 0 !important; min-height: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important;
+  border: 0 !important; padding: 0 !important; box-shadow: none !important; }
 /* before a break that begins a paragraph at a page's top (markBreaksWithoutText) */
 .paged-leading-break { display: block; height: 1px; margin-bottom: -1px; font-size: 1px; line-height: 1px; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
@@ -130,7 +133,7 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * the lines after it break as measured.
  */
 export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string): void {
+                          previousHtml: (string | undefined)[] = []): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
@@ -154,11 +157,24 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
-  if (previousHtml) {
-    const template = document.createElement('template')
-    template.innerHTML = previousHtml
+  /** The block before only ends its section (endsSectionOnly): its space after, and what it took back of the space before it (pt value; null: nothing). */
+  let sectionEnd: { afterPt: number; takesBack: string | null } | null = null
+  const sectionEndOf = (root: HTMLElement) => ({ afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), takesBack: takesBack(root) ? root.style.marginTop : null })
+  let previousKeepsNext = false
+  /** The last block before the first one that is laid out: past a paragraph that only ends a section. */
+  let previousIndex = items.length > 0 ? items[0]!.index - 1 : -1
+  let previousTemplate = parsed(document, previousHtml[previousHtml.length - 1])
+  const lastRoot = previousTemplate?.content.firstElementChild
+  if (previousTemplate && lastRoot instanceof HTMLElement && endsSectionOnly(previousTemplate.content, sections, previousIndex)) {
+    sectionEnd = sectionEndOf(lastRoot)
+    previousIndex--
+    previousTemplate = parsed(document, previousHtml[previousHtml.length - 2])
+  }
+  if (previousTemplate) {
+    const template = previousTemplate
     const before = template.content.firstElementChild
-    if (before && joinsBreaks(items[0]!.index - 1)) previousBreakWaits = joinWaitingBreaks(before, false, isFirstOfSection(items[0]!.index - 1))
+    if (before && joinsBreaks(previousIndex)) previousBreakWaits = joinWaitingBreaks(before, false, isFirstOfSection(previousIndex))
+    previousKeepsNext = before?.hasAttribute('data-keep-next') ?? false
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
     previousEndsWithBreak = endsWithBreak(before ?? null)
@@ -179,11 +195,18 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
+    const isSectionEnd = root instanceof HTMLElement && endsSectionOnly(block, sections, item.index)
+    if (isSectionEnd) {
+      // not there: what is kept with the next paragraph is kept with the one after it
+      block.classList.add('paged-section-end')
+      block.classList.toggle('paged-keep-next', previousKeepsNext)
+    }
+    else previousKeepsNext = root?.hasAttribute('data-keep-next') ?? false
     // the breaks stand in the paragraph itself, beside its runs, before anything is put beside them
     const marks = [...block.querySelectorAll('.page-break, .column-break')]
     for (const mark of marks) liftBreak(mark, root)
     const takesWaitingBreak = previousBreakWaits
-    previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
+    if (!isSectionEnd) previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
     // an empty inline element right before a page / column break makes Chromium drop the break (tested in the paged view's
@@ -195,7 +218,8 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
     }
-    if (isBreakOnly(block)) block.classList.add('paged-break-only')
+    if (isSectionEnd) { /* no line of its own */ }
+    else if (isBreakOnly(block)) block.classList.add('paged-break-only')
     // an empty paragraph is one line (LibreOffice SwTextFrame::FormatEmpty, sw/source/core/text/porrst.cxx:422-426: the frame
     // gets EmptyHeight, the font's height), and pages break only between lines (SwTextFrameBreak::IsBreakNow, widorp.cxx:242-278:
     // a first line that does not fit moves the whole paragraph). Here it has no line box, only min-height (1lh), which Chromium
@@ -215,9 +239,20 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
+    // the paragraph after one that only ends a section stands after the one before that (LibreOffice has no paragraph there):
+    // - a section on a new page: the ended paragraph's space after counts for the last paragraph of its section, which only the larger-of rule
+    //   below sees (writerfilter PropertyMap.cxx EmulateSectPrBelowSpacing: not after a table, m_xPreStartingRange);
+    // - contextual spacing took back that paragraph's space after, which is not laid out: what it took back itself is taken back instead
+    if (sectionEnd && root) {
+      const isOnNewPage = startsNewPage(section)
+      if (isOnNewPage && previousParagraph) previousParagraph = { afterPt: sectionEnd.afterPt }
+      if (isParagraph && takesBack(root)) setSpace(root, 'marginTop', isOnNewPage || !previousParagraph ? '0pt' : sectionEnd.takesBack ?? '0pt')
+      sectionEnd = null
+    }
+    if (isSectionEnd) sectionEnd = sectionEndOf(root)
     // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
     // it back on the next, so neither is laid out (Word has no space between the two at all)
-    if (isParagraph && root.style.marginTop.startsWith('calc(')) {
+    if (isParagraph && !isSectionEnd && root.style.marginTop.startsWith('calc(')) {
       setSpace(root, 'marginTop', '0pt')
       if (previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
     }
@@ -239,10 +274,12 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // the next page's text down where a pass ran on through it, and not where a pass began at that page
     // (what the next paragraph's space before loses by it, above, it loses all the same: lcl_PartiallyCollapseUpper there, and Word:
     // hon-yosef.doc's heading after the break stands 6.75 pt down, 16.8 less the 10 after the break's paragraph)
-    previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
+    if (!isSectionEnd) previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
     if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
-    previousEndsWithBreak = rootEndsWithBreak
-    previousIsBreakOnly = block.classList.contains('paged-break-only')
+    if (!isSectionEnd) {
+      previousEndsWithBreak = rootEndsWithBreak
+      previousIsBreakOnly = block.classList.contains('paged-break-only')
+    }
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
     // a break after the block before (.odt fo:break-after) is this block's own break, as LibreOffice breaks before the frame
     // whose predecessor has PageAfter / ColumnAfter (SwFlowFrame::IsPageBreak, IsColBreak: sw/source/core/layout/flowfrm.cxx);
@@ -430,11 +467,44 @@ function isEmptyParagraph(root: HTMLElement): boolean {
     && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
 }
 
+/** A space before that takes back the space after of the paragraph before it (contextual spacing, WordParagraphFormatting.ToCss). */
+const takesBack = (root: HTMLElement) => root.style.marginTop.startsWith('-') || root.style.marginTop.startsWith('calc(')
+
+function parsed(document: Document, html: string | undefined): HTMLTemplateElement | null {
+  if (!html) return null
+  const template = document.createElement('template')
+  template.innerHTML = html
+  return template
+}
+
+/** What `buildFlow` is given of the blocks before `first`: two, as the one before may be a paragraph that only ends its section (endsSectionOnly). */
+export const htmlBefore = (blocks: { index: number; html: string }[], first: number): (string | undefined)[] =>
+  [first - 2, first - 1].map(index => blocks.find(block => block.index === index)?.html)
+
+/**
+ * A paragraph that holds nothing and only ends its section (`content`: the block's drawing). LibreOffice's import takes it out, in .docx "unless that
+ * would remove the whole section": writerfilter DomainMapper.cxx lcl_utext (bRemove, bSingleParagraph), DomainMapper_Impl.cxx RemoveLastParagraph;
+ * .rtf comes to the same there, .doc by a way of its own (measured: NOTES.md). A table before it counts as something in the section. So it has no line
+ * and no spaces on a page; the first of its section keeps its line. (.odt has no such paragraph and says no `hr.section-break`.)
+ * Not one with a page break before: the break would go with it.
+ */
+export function endsSectionOnly(content: ParentNode, sections: PagedSection[], index: number): boolean {
+  const root = content.firstElementChild
+  if (!(root instanceof HTMLElement) || !(root.hasAttribute('data-section-end') || root.nextElementSibling?.matches('hr.section-break'))) return false
+  if (root.hasAttribute('data-page-break-before') || !isEmptyParagraph(root) || root.querySelector('[data-field]')) return false
+  if ([...content.children].some(child => child !== root && !child.matches('hr.section-break'))) return false
+  const at = sectionIndexAt(sections, index)
+  return index > 0 && sections[at]!.firstBlockIndex !== index && sections[at + 1]?.firstBlockIndex === index + 1
+}
+
 /** A block with no text and no picture whose only content is one page / column break (not inside a table cell, where it is
- * ignored). Two or more leave an empty page between them, as in a paragraph with text: markBreaksWithoutText gives each its line. */
+ * ignored). Two or more leave an empty page between them, as in a paragraph with text: markBreaksWithoutText gives each its line.
+ * In a .docx (`data-break-waits`) a list item's number may stand before it: LibreOffice draws it on the page before the break, and the next paragraph
+ * at the next page's top, as without a number. */
 export function isBreakOnly(block: HTMLElement): boolean {
-  if ((block.textContent ?? '').trim().length > 0) return false
-  if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
+  const label = block.querySelector('[data-break-waits]') ? block.querySelector(':scope > * > .list-marker') : null
+  if ((block.textContent ?? '').trim().length > (label?.textContent ?? '').trim().length) return false
+  if ([...block.querySelectorAll('img, svg, canvas, object, table, hr:not(.section-break)')].some(shown => !label?.contains(shown))) return false
   const breaks = [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th'))
   if (breaks.length !== 1) return false
   // blanks or a line break after the break are lines of the next page: the break is not the paragraph's end
