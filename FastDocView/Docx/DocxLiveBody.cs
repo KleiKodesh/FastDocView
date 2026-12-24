@@ -257,6 +257,18 @@ internal sealed partial class DocxLiveBody
         if (steps.Count > 0 && (undone || _joinedStep is null) && !ReferenceEquals(steps.Peek().Taken, taken)) steps.Push(steps.Pop() with { Taken = taken });
     }
 
+    /// <summary>Lets go of what <see cref="KeepTaken"/> kept: the body goes on under another index, which knows none of it.</summary>
+    public void ForgetTaken()
+    {
+        foreach (Stack<Splice> steps in new[] { _undo, _redo })
+        {
+            if (!steps.Any(step => step.Taken is not null)) continue;
+            Splice[] all = steps.ToArray();
+            steps.Clear();
+            for (int i = all.Length - 1; i >= 0; i--) steps.Push(all[i] with { Taken = null });
+        }
+    }
+
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
 

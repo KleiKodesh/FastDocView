@@ -148,6 +148,8 @@ internal sealed class DocxTakenOutParagraphs
                 if (length < 0) return IsCut;
                 // (the properties before a tracked change hold their own w:pPr: what follows it is then no name known here)
                 if (rest.Slice(0, length).IndexOf("sectPr"u8) >= 0) return IsOther;
+                // an end tag may hold white space: then these are not this paragraph's
+                if (rest.Slice(0, length).IndexOf("</w:pPr"u8) >= 0) return IsOther;
                 at += length + 8;
             }
             else if ((found = Tag(xml, ref at, "<w:proofErr"u8, out isEmpty)) != 0)
@@ -199,6 +201,7 @@ internal sealed class DocxTakenOutParagraphs
             {
                 int length = rest.IndexOf("</w:rPr>"u8);
                 if (length < 0) return IsCut;
+                if (rest.Slice(0, length).IndexOf("</w:rPr"u8) >= 0) return IsOther;
                 at += length + 8;
             }
             else if ((found = Tag(xml, ref at, "<w:tab"u8, out isEmpty)) != 0 || (found = Tag(xml, ref at, "<w:br"u8, out isEmpty)) != 0 || (found = Tag(xml, ref at, "<w:cr"u8, out isEmpty)) != 0)

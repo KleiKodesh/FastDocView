@@ -16,11 +16,55 @@ public static class DocxUndoAcrossSaveTest
         RunTypingGoesOn();
         RunIsHeadingBlock();
         RunDeletedText();
+        RunDeletedBlocks();
         RunRandom();
         RunRefusals();
         RunMemory();
         RunUntouched();
         RunAutosaveCost();
+    }
+
+    /// <summary>
+    /// A delete of more blocks than its undo step keeps the index's records of (<see cref="DocxWindowedDocument.KeepsTakenFrom"/>): undone after a save, whose index is another,
+    /// and undone after the journal gave it back.
+    /// </summary>
+    private static void RunDeletedBlocks()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-deleted-blocks-v1.docx", "", Paragraphs(3000)), journals = Fresh("undo-deleted-blocks-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-deleted-blocks-index") };
+            static string TextOf(DocxWindowedDocument document) => string.Join("|", Enumerable.Range(0, document.BlockCount - 1).Select(document.ParagraphText));
+            string before, deleted;
+            DocxEditHistory? kept;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                before = TextOf(document);
+                document.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(3, 1500, 3, [""]));
+                deleted = TextOf(document);
+                document.SaveEdits();
+                kept = document.TakeEditHistory();
+            }
+            string problem = "";
+            using (DocxWindowedDocument saved = Opened(path, policy, journals, kept))
+            {
+                bool isDeleted = TextOf(saved) == deleted;
+                saved.Undo();
+                TestReport.Check(isDeleted && TextOf(saved) == before && saved.LiveIndexMatchesFreshScan(out problem), $"{of}: 1,400 blocks deleted, saved, undone: all back {problem}");
+                saved.Redo();
+                saved.Undo();
+                TestReport.Check(TextOf(saved) == before && saved.LiveIndexMatchesFreshScan(out problem), $"{of}: redone and undone again {problem}");
+                saved.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(3, 1500, 3, [""]));
+                saved.FlushJournalToDisk();
+            }
+            using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+            recovered.ScanAhead(int.MaxValue);
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            bool isReplayed = TextOf(recovered) == deleted;
+            recovered.Undo();
+            TestReport.Check(state == DocxEditJournalState.Recoverable && isReplayed && TextOf(recovered) == before && recovered.LiveIndexMatchesFreshScan(out problem), $"{of}: deleted, given back by the journal, undone: all back {problem}");
+            recovered.DiscardJournal();
+        }
     }
 
     /// <summary>IsHeadingBlock says what the list of headings says, for every block, before and after edits.</summary>
