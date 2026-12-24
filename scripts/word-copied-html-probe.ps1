@@ -12,12 +12,13 @@ function ConvertTo-CfHtml([string]$html) {
   $start = & $size ($head -f 0, 0, 0, 0); $from = $start + (& $size $before); $to = $from + (& $size $html)
   return ($head -f $start, ($to + (& $size $after)), $from, $to) + $before + $html + $after
 }
-$failed = 0
+$failed = 0; $made = 0
+$files = @(Get-ChildItem (Join-Path $PSScriptRoot '../test-data/copied-html') -Filter *.html)
 function Check([string]$name, [bool]$isRight, $was) { if (-not $isRight) { $script:failed++ }; "{0} {1}: {2}" -f $(if ($isRight) { 'ok  ' } else { 'FAIL' }), $name, $was }
 $word = New-Object -ComObject Word.Application
 $word.DisplayAlerts = 0
 try {
-  foreach ($file in Get-ChildItem (Join-Path $PSScriptRoot '../test-data/copied-html') -Filter *.html) {
+  foreach ($file in $files) {
     $document = $word.Documents.Add()
     $document.Range().Text = 'BEFOREAFTER'
     $data = New-Object Windows.Forms.DataObject
@@ -51,9 +52,12 @@ try {
       'cell' { Check 'letters in the line, no table' ($document.Tables.Count -eq 0 -and $text -match 'BEFOREowAFTER') "$($document.Tables.Count) $text" }
       'list-item' { Check 'one line end after the item' ($text -match 'item one\|after  it') $text }
       'one-page' { Check 'nothing but the text' ($text -match 'BEFOREab\|cd') $text }
+      default { Check 'has a check here' $false $file.Name }
     }
     $document.Close(0)
+    $made++
   }
 } finally { $word.Quit(0) }
+"CASES made $made of $($files.Count)"      # (word-probe-made.ps1)
 if ($failed) { "$failed FAILED"; exit 1 }
 'ALL PASSED'
