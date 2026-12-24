@@ -1,6 +1,6 @@
 # What real Word writes for captions, own counters, cross-references and dates (the Hebrew calendar among them), and what it computes for them:
 # NOTES "Putting fields in". Each case is made by Word itself and saved; its body, the bookmarks and the styles used are printed. Asserts nothing.
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-fields-probe.ps1 [-Part names|references|dates] (no quotes): parts captions, names, references, dates.
+# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-fields-probe.ps1 [-Part counting] (no quotes): parts captions, names, counting, references, dates.
 param([string]$Part = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -104,11 +104,44 @@ try {
     foreach ($code in 'SEQ A', 'SEQ A \n', 'SEQ A \c', 'SEQ A \r 7', 'SEQ A', 'SEQ A \h', 'SEQ A \* hebrew1', 'SEQ A \r 0', 'SEQ a', 'SEQ B \c', 'SEQ A \s 1', 'SEQ A \r 3 \c', 'SEQ "A B"', 'SEQ A_B', 'SEQ', 'SEQ A Mark', 'SEQ A \* MERGEFORMAT') {
       $f = $d.Fields.Add($s.Range, -1, $code, $false); [void]$f.Update(); [void]$s.EndKey(6); "[$code] -> '$($f.Result.Text)'"; $s.TypeText(' ') } }
   # SEQ with a bookmark after the name: the bookmark there (on the second A, before and after the asking field), and one that is not; does it move A on?
-  Case 'names' 'counter-at-bookmark' { param($d, $s) foreach ($n in 1..3) { [void]$d.Fields.Add($s.Range, -1, 'SEQ A', $false); [void]$s.EndKey(6); $s.TypeText(' ') }
+  Case 'counting' 'counter-at-bookmark' { param($d, $s) foreach ($n in 1..3) { [void]$d.Fields.Add($s.Range, -1, 'SEQ A', $false); [void]$s.EndKey(6); $s.TypeText(' ') }
     [void]$d.Bookmarks.Add('Mark', $d.Fields.Item(2).Result)
     foreach ($code in 'SEQ A Mark', 'SEQ A', 'SEQ B Mark', 'SEQ B', 'SEQ A Late', 'SEQ A Nowhere', 'SEQ A', 'SEQ A') { [void]$d.Fields.Add($s.Range, -1, $code, $false); [void]$s.EndKey(6); $s.TypeText(' ') }
     [void]$d.Bookmarks.Add('Late', $d.Fields.Item($d.Fields.Count).Result); [void]$d.Fields.Update()
     "$($d.Fields.Count) fields: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # ') }
+  # ---- counting: a body of lines '1:code # code' (style: 0 text, 1 to 3 a heading of that level), all fields updated twice, what each one shows printed by line
+  function Lines($d, $s, [string[]]$lines) {
+    $n = 0
+    foreach ($line in $lines) { $n++; if ($n -gt 1) { $s.TypeParagraph() }
+      $level = [int]$line.Substring(0, 1); $s.Style = $(if ($level) { "Heading $level" } else { 'Normal' }); $s.TypeText("line $n ")
+      foreach ($code in ($line.Substring(2) -split ' # ' | Where-Object { $_ })) { [void]$d.Fields.Add($s.Range, -1, $code, $false); [void]$s.EndKey(6); $s.TypeText(' ') } }
+    Shown $d 'updated'; Shown $d 'updated again' }
+  function Shown($d, [string]$when) { [void]$d.Fields.Update()
+    "${when}: " + (($d.Paragraphs | ForEach-Object { $p = $_; $of = @($p.Range.Fields | ForEach-Object { "$($_.Code.Text.Trim())->'$($_.Result.Text)'" }); if ($of.Count) { "[$($p.Style.NameLocal)] $($of -join ' ')" } }) -join ' # ') }
+  # SEQ \s inside the heading that starts it over, a caption after it; twice
+  Case 'counting' 'seq-in-heading' { param($d, $s) Lines $d $s '1:SEQ A \s 1', '0:SEQ A \s 1', '1:SEQ A \s 1', '0:SEQ A \s 1', '0:SEQ A \s 1' }
+  Case 'counting' 'seq-in-heading-after-captions' { param($d, $s) Lines $d $s '0:SEQ A \s 1', '0:SEQ A \s 1', '1:SEQ A \s 1 # SEQ A \s 1', '0:SEQ A \s 1', '1:', '0:SEQ A \s 1', '0:SEQ A \s 1' }
+  # which levels start it over: \s 1 after a heading 2, \s 2 after a heading 1, 2 and 3
+  Case 'counting' 'seq-levels' { param($d, $s) Lines $d $s '1:', '0:SEQ A \s 1 # SEQ B \s 2', '2:SEQ A \s 1 # SEQ B \s 2', '0:SEQ A \s 1 # SEQ B \s 2', '3:', '0:SEQ A \s 1 # SEQ B \s 2', '1:', '0:SEQ A \s 1 # SEQ B \s 2' }
+  # the \s of one field and another field of the same name without it, on both sides of a heading
+  Case 'counting' 'seq-level-of-one-field' { param($d, $s) Lines $d $s '0:SEQ A \s 1', '0:SEQ A', '1:', '0:SEQ A', '0:SEQ A \s 1', '0:SEQ A', '1:', '0:SEQ A \s 1', '0:SEQ A \s 1 \c', '1:', '0:SEQ A \s 1 \c', '0:SEQ A \s 1' }
+  # \h with a format switch
+  Case 'counting' 'seq-hidden' { param($d, $s) Lines $d $s '0:SEQ A \h', '0:SEQ A \h \* ARABIC', '0:SEQ A \h \* MERGEFORMAT', '0:SEQ A \* MERGEFORMAT \h', '0:SEQ A \h \* hebrew1', '0:SEQ A \h \* CHARFORMAT', '0:SEQ A \h \r 9', '0:SEQ A \h \r 20 \* ARABIC', '0:SEQ A' }
+  # a table row with a counter in it, and a heading, deleted while changes are tracked
+  function Tracked($d, [scriptblock]$delete) { $d.TrackRevisions = $true; & $delete; $d.TrackRevisions = $false; "revisions: $($d.Revisions.Count)"
+    foreach ($view in $true, $false) { $word.ActiveWindow.View.ShowRevisionsAndComments = $view; $word.ActiveWindow.View.RevisionsView = 0; Shown $d "changes shown $view" } }
+  Case 'counting' 'seq-in-deleted-row' { param($d, $s) $t = $d.Tables.Add($s.Range, 3, 1)
+    foreach ($row in 1..3) { $t.Cell($row, 1).Range.Text = "row $row "; $r = $t.Cell($row, 1).Range; [void]$r.MoveEnd(1, -1); $r.Collapse(0); [void]$d.Fields.Add($r, -1, 'SEQ A', $false) }
+    [void]$s.EndKey(6); [void]$d.Fields.Add($s.Range, -1, 'SEQ A', $false); Shown $d 'whole'
+    Tracked $d { $d.Tables.Item(1).Rows.Item(2).Delete() } }
+  Case 'counting' 'seq-after-deleted-heading' { param($d, $s) Lines $d $s '0:SEQ A \s 1', '0:SEQ A \s 1', '1:', '0:SEQ A \s 1', '0:SEQ A \s 1'
+    Tracked $d { [void]$d.Paragraphs.Item(3).Range.Delete() } }
+  # references to a caption's number, one before it and one after, and a caption put in above both: what one update gives, and a second
+  Case 'counting' 'ref-to-moved-caption' { param($d, $s) $s.TypeText('top'); $s.TypeParagraph(); [void]$d.Fields.Add($s.Range, -1, 'REF Cap', $false); [void]$s.EndKey(6); $s.TypeParagraph()
+    $s.TypeText('Figure '); $from = $s.Start; $f = $d.Fields.Add($s.Range, -1, 'SEQ Figure', $false); [void]$s.EndKey(6); [void]$d.Bookmarks.Add('Cap', $d.Range($from - 7, $f.Result.End + 1)); $s.TypeParagraph()
+    [void]$d.Fields.Add($s.Range, -1, 'REF Cap', $false); [void]$s.EndKey(6); [void]$d.Fields.Update(); Shown $d 'before'
+    $r = $d.Range(0, 0); [void]$d.Fields.Add($r, -1, 'SEQ Figure', $false)
+    "not updated: " + (($d.Fields | ForEach-Object { "$($_.Code.Text)->$($_.Result.Text)" }) -join ' # '); Shown $d 'one update'; Shown $d 'a second update' }
   # counter names: which name Word reads from each way of writing it (a name met before goes on counting), and what Word itself writes for such a label
   Case 'names' 'counter-names' { param($d, $s) $g = [char]0x05F4; $open = [char]0x201C; $close = [char]0x201D
     foreach ($code in 'SEQ "My Label"', 'SEQ My_Label', 'SEQ "My Label" \* ARABIC', "SEQ ${open}My Label${close}", 'SEQ My', "SEQ A${g}B", "SEQ `"A${g}B`"", 'SEQ "A\"B"', 'SEQ "A\"B"', 'SEQ "A\\B"', 'SEQ "A\\B"', 'SEQ "AB"', 'SEQ "A"', 'SEQ "A=B"', 'SEQ A=B') {
