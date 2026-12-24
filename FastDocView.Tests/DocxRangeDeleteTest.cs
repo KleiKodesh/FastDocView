@@ -23,7 +23,9 @@ public static class DocxRangeDeleteTest
         PlaceNamed();
         LongParagraphs(folder);
         AfterEmptyParagraph(folder);
+        BetweenTheEnds(folder);
         Local(folder);
+        LetGo(folder);
         Random(folder, edits, seed);
     }
 
@@ -151,6 +153,29 @@ public static class DocxRangeDeleteTest
         TestReport.Check(first.TrimEnd() == P(R("ne")) && second == "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p><!-- c -->", $"joined inside the paragraph's own tags: {first.TrimEnd()} | {second}");
     }
 
+    /// <summary>A mark between two paragraphs, a table and a content control between the ends; tags closed with white space in them.</summary>
+    private static void BetweenTheEnds(string folder)
+    {
+        string table = "<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>" + P(R("cell")) + "</w:tc></w:tr></w:tbl>", control = "<w:sdt><w:sdtContent>" + P(R("held")) + "</w:sdtContent></w:sdt>";
+        using DocxWindowedDocument document = Open(folder, "between.docx", P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("first")) + P(R("two")) + "<w:bookmarkEnd w:id=\"1\"/>" + P(R("three")) + table + P(R("last")) + control + P(R("after")));
+        string[] Blocks() => [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)];
+        string[] before = Blocks();
+        int last = Array.FindIndex(before, xml => xml.Contains("last", StringComparison.Ordinal));
+        string joined = Deleted(document, 0, 2, last, 2), mark = document.BlockXmlForTest(1);
+        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("st")) && mark == "<w:bookmarkEnd w:id=\"1\"/>" && document.LiveIndexMatchesFreshScan(out _),
+                         $"a mark between two paragraphs stays after the joined one, a table between goes: {joined}{mark}");
+        document.Undo();
+        TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
+        bool isRefused = false;
+        try { Deleted(document, 0, 2, before.Length - 2, 2); } catch (DocxEditRefusedException) { isRefused = true; }
+        TestReport.Check(isRefused && Blocks().SequenceEqual(before), "a content control between is refused, nothing changed");
+        using DocxWindowedDocument spaced = Open(folder, "spaced.docx", P(R("first")) + P(R("x")) + "<w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr ><w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("two") + "</w:p>"
+            + "<w:p><w:r><w:rPr><w:b/></w:rPr ><w:t>three</w:t></w:r><w:bookmarkStart w:id=\"2\" w:name=\"b\"/></w:p>" + P(R("four")) + P(R("last") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"));
+        joined = Deleted(spaced, 0, 2, 5, 2);
+        TestReport.Check(joined == P(R("fi") + "<w:bookmarkStart w:id=\"1\" w:name=\"a\"/><w:bookmarkStart w:id=\"2\" w:name=\"b\"/>" + R("st") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"),
+                         $"properties closed with white space in the tag end there, the marks after them are not lost: {joined}");
+    }
+
     /// <summary>A delete of paragraphs of several index spans, its undo, redo and undo again: no scan of the body, the records put back with their anchors.</summary>
     private static void Local(string folder)
     {
@@ -177,11 +202,39 @@ public static class DocxRangeDeleteTest
         }
     }
 
+    /// <summary>What a delete keeps for its undo after many scattered edits, and that a save, whose index is another, lets go of it though the step is still there.</summary>
+    private static void LetGo(string folder)
+    {
+        const int Blocks = 9_000, Edits = 3_000;
+        (DocxEditHistory history, int pieces) = Saved();
+        for (int i = 0; i < 5 && DocxBlockRecordTree.LastHeldForTest!.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        TestReport.Check(pieces > Edits && !DocxBlockRecordTree.LastHeldForTest!.IsAlive,
+                         $"{pieces} pieces kept for the undo ({(long)pieces * System.Runtime.CompilerServices.Unsafe.SizeOf<DocxBlockRecordTree.Piece>() / 1024} KB), let go of by the save");
+        using DocxWindowedDocument again = DocxWindowedDocument.Open(Path.Combine(folder, "let-go.docx"), InMemory);
+        again.AdoptEditHistory(history);
+        again.ScanAhead(int.MaxValue);
+        int blocks = again.BlockCount;
+        again.Undo();
+        TestReport.Check(blocks == 3 && again.BlockCount == Blocks + 1 && again.LiveIndexMatchesFreshScan(out _), $"and the undo after it brings the blocks back ({blocks}, {again.BlockCount})");
+
+        // (a method of its own: nothing of the document is left on this one's stack)
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        (DocxEditHistory, int) Saved()
+        {
+            using DocxWindowedDocument document = Open(folder, "let-go.docx", string.Concat(Enumerable.Repeat(P(R("some ordinary text")), Blocks)));
+            for (int i = 0; i < Edits; i++) document.ApplyParagraphEdit((int)(i * 2_654_435_761L % Blocks), new DocxParagraphReplaceText(0, 0, "t"));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, Blocks - 1, 0, [""]));
+            int count = ((Array)DocxBlockRecordTree.LastHeldForTest!.Target!).Length;
+            document.SaveEdits();
+            return (document.TakeEditHistory()!, count);
+        }
+    }
+
     private static void Random(string folder, int edits, int seed)
     {
         string path = Path.Combine(folder, "random.docx");
         File.Delete(path);
-        DocxListEditStressTest.Write(path, 8000);
+        DocxListEditStressTest.Write(path, 8000, withHeadings: true);
         var random = new Random(seed);
         int keepsFrom = DocxWindowedDocument.KeepsTakenFrom, back = DocxWindowedDocument.BlocksPutBackForTest, made = 0, refused = 0, failures = 0;
         DocxWindowedDocument.KeepsTakenFrom = 1;
@@ -190,6 +243,7 @@ public static class DocxRangeDeleteTest
             using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
             document.ScanAhead(int.MaxValue);
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
+            TestReport.Check(document.Headings.Count > 200 && document.CurrentIndex.PageAnchors.Length > 100, $"headings ({document.Headings.Count}) and page breaks of a last drawing ({document.CurrentIndex.PageAnchors.Length}) are among the blocks");
             for (int edit = 0; edit < edits && failures == 0; edit++)
             {
                 int block = 1 + random.Next(document.BlockCount - 3), kind = random.Next(100);

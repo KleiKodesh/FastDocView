@@ -902,7 +902,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 // (sw/source/core/undo/undobj.cxx SwUndoSaveContent::MoveFromUndoNds): so do the records, whose buffers only grow
                 Node? next = SplitBefore(first);
                 Node? at = null;
-                foreach (Piece piece in back.Pieces)
+                foreach (Piece piece in HeldOf(back)!.Pieces)
                 {
                     Piece now = CreatePiece(piece.Buffer, piece.Start, piece.Count);
                     at = at is not null ? RbInsertRight(at, now) : next is not null ? RbInsertLeft(next, now) : RbInsertRight(_root == _sentinel ? null : Righttest(_root), now);
@@ -943,33 +943,32 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         if (_bookmarkCounts is not null)
             foreach (var (_, name) in newBookmarks) _bookmarkCounts[name] = _bookmarkCounts.TryGetValue(name, out int n) ? n + 1 : 1;
-        // the deleted original records' own facts go (a later edit never puts an original record back: undo appends anew)
+        // the deleted original records' own facts go (an undo that puts the records back brings them again: TakenOut.OwnFacts)
         if (_ownOriginalFacts.Count > 0)
             foreach (Piece piece in removedOriginal)
                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
         if (back is not null)
         {
-            foreach (Piece piece in back.Pieces) CountBookmarks(piece, 1);
-            foreach (var (record, facts) in back.OwnFacts) _ownOriginalFacts[record] = facts;
+            HeldRecords held = HeldOf(back)!;
+            foreach (Piece piece in held.Pieces) CountBookmarks(piece, 1);
+            foreach (var (record, facts) in held.OwnFacts) _ownOriginalFacts[record] = facts;
         }
         ComputeTotal();
     }
 
     /// <summary>
     /// Records an edit takes out, as the pieces that hold them: its undo puts them back (<see cref="PutBack"/>) without reading a block. Only references
-    /// (the buffers are this tree's and only grow); the tree itself is held weakly, so an index made anew lets go of the old one.
+    /// (the buffers are this tree's and only grow), held by the tree for as long as the undo step holds this (<see cref="_taken"/>): an index made anew lets
+    /// go of the old tree and of them, however many edits had cut the records into pieces.
     /// </summary>
-    internal sealed class TakenOut(WeakReference<DocxBlockRecordTree> owner, Piece[] pieces, int blocks, List<(int Record, AnchorFacts Facts)> ownFacts)
+    internal sealed class TakenOut(Piece[] pieces, int blocks)
     {
-        public Piece[] Pieces { get; } = pieces;
         public int Blocks { get; } = blocks;
         public long Bytes { get; } = pieces.Sum(piece => piece.Sums.Bytes);
         public int Notes { get; } = pieces.Sum(piece => piece.Sums.Notes);
         /// <summary>The numbered ones.</summary>
         public int Footnotes { get; } = pieces.Sum(piece => piece.Sums.Footnotes);
         public int Endnotes { get; } = pieces.Sum(piece => piece.Sums.Endnotes);
-        /// <summary>The facts this tree held of its own for original anchors among them.</summary>
-        public List<(int Record, AnchorFacts Facts)> OwnFacts { get; } = ownFacts;
         /// <summary>Whether an anchor stood at the first of them (it stays when they go), and what an anchor right after the last knew of that one (null: none stood there).</summary>
         public bool StartsAtAnchor { get; init; }
         public (WordDocumentBlockKind Kind, string? StyleId)? LastBlock { get; init; }
@@ -977,13 +976,25 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         public byte[]? ListStateInside { get; init; }
         /// <summary>Whether one of them may be a list item: the states after them are then folded again.</summary>
         public bool ListItems { get; init; }
-        public bool IsOf(DocxBlockRecordTree tree) => owner.TryGetTarget(out DocxBlockRecordTree? target) && ReferenceEquals(target, tree);
+        public bool IsOf(DocxBlockRecordTree tree) => tree.HeldOf(this) is not null;
     }
+
+    /// <summary>The pieces of a <see cref="TakenOut"/>, and the facts this tree held of its own for original anchors among them.</summary>
+    private sealed record HeldRecords(Piece[] Pieces, List<(int Record, AnchorFacts Facts)> OwnFacts);
+
+    /// <summary>Those of the steps still there: an entry goes with its step, all of them with the tree.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TakenOut, HeldRecords> _taken = new();
+
+    private HeldRecords? HeldOf(TakenOut taken) => _taken.TryGetValue(taken, out HeldRecords? held) ? held : null;
+
+    /// <summary>For tests: the pieces last taken out.</summary>
+    internal static WeakReference? LastHeldForTest;
 
     /// <summary>The byte lengths of the first and the last block of <paramref name="taken"/>, records of this tree.</summary>
     public (long First, long Last) EndLengthsOf(TakenOut taken)
     {
-        Piece first = taken.Pieces[0], last = taken.Pieces[taken.Pieces.Length - 1];
+        Piece[] pieces = HeldOf(taken)!.Pieces;
+        Piece first = pieces[0], last = pieces[pieces.Length - 1];
         DocxRecordPrefix firsts = _buffers[first.Buffer].BytesBefore, lasts = _buffers[last.Buffer].BytesBefore;
         return (firsts[first.Start + 1] - firsts[first.Start], lasts[last.Start + last.Count] - lasts[last.Start + last.Count - 1]);
     }
@@ -1009,10 +1020,14 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
                 if (_ownOriginalFacts.TryGetValue(_buffers[1].Anchors[i].Record, out AnchorFacts? facts)) own.Add((_buffers[1].Anchors[i].Record, facts));
         }
-        return new TakenOut(new WeakReference<DocxBlockRecordTree>(this), pieces.ToArray(), removed, own)
+        var held = new HeldRecords(pieces.ToArray(), own);
+        var taken = new TakenOut(held.Pieces, removed)
         {
             StartsAtAnchor = AnchorFactsAtBlock(first) is not null, LastBlock = next is null ? null : (next.PreviousBlockKind, next.PreviousStyleId), ListStateInside = state, ListItems = listItems,
         };
+        _taken.Add(taken, held);
+        LastHeldForTest = new WeakReference(held.Pieces);
+        return taken;
     }
 
     /// <summary>

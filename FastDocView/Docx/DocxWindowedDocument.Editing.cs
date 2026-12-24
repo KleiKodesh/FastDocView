@@ -2501,7 +2501,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Whether a local index update pays: it scans the old and the new bytes of the range, the body scanned again reads the
-    /// whole body once - a range of most of the body (select-all) is cheaper scanned with it.
+    /// whole body once. A big delete, which puts in next to nothing, is local without paying (<see cref="IsLocalLocked"/>).
     /// </summary>
     private static bool IsWorthLocal(long bodyLength, long removedBytes, long insertedBytes) => removedBytes + insertedBytes < bodyLength / 2;
 
@@ -3187,6 +3187,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
+            history?.Live?.ForgetTaken();       // (its start of the body still knows this copy's index: that would hold them)
             return history;
         }
     }
