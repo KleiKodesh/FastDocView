@@ -335,6 +335,8 @@ public static class DocxParagraphMarkTest
             string Digits(string flag) => Grown(R("12", Two.Replace("</w:rPr>", $"<w:{flag}/></w:rPr>")));
             TestReport.Check(new[] { "rtl w:val=\"1\"", "cs w:val=\"true\"", "rtl w:val=\"on\"" }.All(flag => Digits(flag).Contains(Size(34, 34))) && new[] { "rtl w:val=\"0\"", "cs w:val=\"false\"" }.All(flag => Digits(flag).Contains(Size(24, 24))),
                              "digits alone: w:rtl and w:cs as they are written, on or off: " + Digits("rtl w:val=\"1\"") + Digits("rtl w:val=\"0\""));
+            TestReport.Check(new[] { "rtl x:other=\"1\" w:val=\"0\"", "rtl w:val=\"0\" x:other=\"1\"", "cs  x:val=\"1\"  w:val = 'off'", "rPrChange w:id=\"1\" w:author=\"a\"><w:rPr><w:rtl/></w:rPr></w:rPrChange><w:lang" }.All(flag => Digits(flag).Contains(Size(24, 24)))
+                             && Digits("rtl x:other=\"0\"").Contains(Size(34, 34)), "with another attribute beside the value too; what a run was before a tracked change does not count: " + Digits("rtl x:other=\"1\" w:val=\"0\""));
             DocxParagraphShapeMemo memo = DocxParagraphShapeMemo.Formatting(grow);
             foreach (string content in new[] { R("ab", Two), R("אב", Two), R("12", Two), R("אב", Two) + R("12", Two) + R("ab", Two), R("גד", Two), R("cd", Two) })
                 TestReport.Check(memo.Apply(P(content)).xml == Grown(content), "a size step on paragraphs of one shape, by their script: " + content);

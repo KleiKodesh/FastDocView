@@ -329,15 +329,15 @@ public static class DocxParagraphFormatter
         return made;
     }
 
-    /// <summary>Whether a run's properties (inside its w:rPr) say w:rtl or w:cs, neither written off.</summary>
+    /// <summary>Whether a run's properties (inside its w:rPr) say w:rtl or w:cs, neither written off; not those it had before a tracked change (w:rPrChange).</summary>
     private static bool IsMarkedComplex(string properties)
     {
-        foreach (Match flag in ComplexFlag.Matches(properties))
-            if (!flag.Groups[1].Success || DocxOnOff.IsOn(flag.Groups[1].Value)) return true;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
+        for (int i = 0; i < tags.Count; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
+            if (tags[i].LocalName is "rtl" or "cs"
+                && (DocxParagraphPropertyXml.Attribute(properties.Substring(tags[i].Start, tags[i].End - tags[i].Start), tags[i].Prefix + "val") is not { } value || DocxOnOff.IsOn(value))) return true;
         return false;
     }
-
-    private static readonly Regex ComplexFlag = new(@"<(?:[\w.-]+:)?(?:rtl|cs)(?:\s+(?:[\w.-]+:)?val\s*=\s*[""']([^""']*)[""']|\s[^<>]*?)?\s*/?>", RegexOptions.CultureInvariant);
 
     /// <summary>The script of the text's first letter: whether a complex one; null for a text without letters.</summary>
     internal static bool? IsComplex(string text)
