@@ -108,6 +108,39 @@ public static class DocxNoteEditTest
         RunNotebook(WordIndexMode.InMemory);
         RunReplayAfterSave(WordIndexMode.Sidecar);
         RunReplayAfterSave(WordIndexMode.InMemory);
+        foreach (WordIndexMode mode in new[] { WordIndexMode.Sidecar, WordIndexMode.InMemory })
+        {
+            RunReplayPastSave(mode, "redone past the save", document =>
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));
+                foreach ((int block, WordDocumentNoteKind kind) in new[] { (2, WordDocumentNoteKind.Footnote), (5, WordDocumentNoteKind.Endnote) })
+                {
+                    document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                    document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of {block}"]));
+                }
+                for (int i = 0; i < 4; i++) document.Undo();
+            }, document => { for (int i = 0; i < 4; i++) document.Redo(); }, "|2: note of 2|5: note of 5|8: new Footnote|9: new Endnote|10: the copied one|11: the copied one");
+            // one step takes out notes of both kinds and the two references to one note; their text is over a record's part, so it goes in several
+            string Long(int block) => $"note of {block} " + new string('n', 300);
+            int partBytes = DocxWindowedDocument.JournalPartBytes;
+            DocxWindowedDocument.JournalPartBytes = 256;
+            try
+            {
+                int journal = RunReplayPastSave(mode, "brought back together, over a part's length", document =>
+                {
+                    foreach ((int block, WordDocumentNoteKind kind) in new[] { (2, WordDocumentNoteKind.Footnote), (3, WordDocumentNoteKind.Endnote), (5, WordDocumentNoteKind.Endnote) })
+                    {
+                        document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                        document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [Long(block)]));
+                    }
+                    document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 11, DocxParagraphReplaceRange.DocumentEdge, [""]));
+                    // the lines the new notes go in stay the same places
+                    document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 1, 0, ["", "", "", "", "", "", "", "", "", "", ""]));
+                }, document => { document.Undo(); document.Undo(); }, $"|2: {Long(2)}|3: {Long(3)}|5: {Long(5)}|8: new Footnote|9: new Endnote|10: the copied one|11: the copied one");
+                TestReport.Check(journal == 1, $"a note two references name is in the journal once ({mode}): {journal}");
+            }
+            finally { DocxWindowedDocument.JournalPartBytes = partBytes; }
+        }
         RunMarks();
     }
 
@@ -162,6 +195,60 @@ public static class DocxNoteEditTest
             TestReport.Check(left.Contains("|5: note of 5|9: note of 9") && replayed == left, $"replayed: each note's id and text as they were ({mode}): {left.Substring(left.IndexOf('|'))} / {(replayed.Contains('|') ? replayed.Substring(replayed.IndexOf('|')) : replayed)}{(replayed.Split('|')[0] == left.Split('|')[0] ? "" : " (other ids)")}");
             document.DiscardJournal();
         }
+    }
+
+    /// <summary>
+    /// What <paramref name="before"/> did is saved, <paramref name="past"/> undoes or redoes it on the next copy, a new footnote and endnote follow, and the
+    /// program ends: the replay gives every note its id and text. Lines 10 and 11 refer to one note (a reference copied). Returns how often its text is in the journal.
+    /// </summary>
+    private static int RunReplayPastSave(WordIndexMode mode, string what, Action<DocxWindowedDocument> before, Action<DocxWindowedDocument> past, string expected)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), path = Path.Combine(folder, $"note-replay-past-{mode}-v1.docx"), journals = Path.Combine(folder, "replay-past-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        WritePackage(path, string.Concat(Enumerable.Range(0, 12).Select(i => $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r>{(i >= 10 ? "<w:r><w:footnoteReference w:id=\"1\"/></w:r>" : "")}</w:p>")),
+                     "<w:footnote w:id=\"1\"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> the copied one</w:t></w:r></w:p></w:footnote>");
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
+        DocxWindowedDocument Opened()
+        {
+            DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+            document.ScanAhead(int.MaxValue);
+            return document;
+        }
+        string State(DocxWindowedDocument document) => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml))
+            + string.Concat(document.CurrentIndex.NoteReferences.OrderBy(note => note.BlockIndex).Select(note => $"|{note.BlockIndex}: {string.Join("/", document.NoteText(note.BlockIndex, 0))}"));
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = Opened())
+        {
+            before(document);
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        string left;
+        using (DocxWindowedDocument document = Opened())
+        {
+            document.AdoptEditHistory(history!);
+            document.AttachJournal(journals);
+            past(document);
+            foreach ((int block, WordDocumentNoteKind kind) in new[] { (8, WordDocumentNoteKind.Footnote), (9, WordDocumentNoteKind.Endnote) })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, ["new " + kind]));
+            }
+            left = State(document);
+            document.FlushJournalToDisk();
+        }
+        int copies = Directory.GetFiles(journals, "*", SearchOption.AllDirectories).Sum(file => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)).Split(new[] { "the copied one" }, StringSplitOptions.None).Length - 1);
+        using (DocxWindowedDocument document = Opened())
+        {
+            bool isRecoverable = document.AttachJournal(journals) == DocxEditJournalState.Recoverable;
+            string replayed;
+            try { replayed = State(document); }
+            catch (Exception exception) { replayed = exception.Message; }
+            static string Notes(string state) => state.Substring(Math.Max(0, state.IndexOf('|')));
+            TestReport.Check(isRecoverable && Notes(left) == expected && replayed == left, $"notes {what}, replayed ({mode}): {Notes(left)} / {(replayed == left ? "the same" : Notes(replayed))}");
+            document.DiscardJournal();
+        }
+        return copies;
     }
 
     /// <summary>Notes made, changed and deleted, saved, and undone past the save: a body over the file (a big document) and one held.</summary>

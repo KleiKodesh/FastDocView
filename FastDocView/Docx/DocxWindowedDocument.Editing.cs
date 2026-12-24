@@ -2985,10 +2985,11 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is not { Notes.Count: > 0 } live || inserted.IndexOf("noteReference"u8, 0) < 0 || ScanRunAlone(inserted, 0) is not { } scanned) yield break;
         var notes = new List<DocxEditJournalNote>();
+        var seen = new HashSet<(WordDocumentNoteKind, int)>();      // a note two references name (one copied in the file) goes in once
         long characters = 0;
         foreach (DocxNoteReference reference in scanned.NoteReferences)
         {
-            if (!live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml)) continue;
+            if (!seen.Add((reference.Kind, reference.NoteId)) || !live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml)) continue;
             notes.Add(new DocxEditJournalNote(reference.Kind, reference.NoteId, xml));
             if ((characters += xml.Length) < JournalPartBytes) continue;
             yield return new DocxEditJournalNotesHeld(notes.ToArray());
