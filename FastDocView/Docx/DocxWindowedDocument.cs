@@ -348,9 +348,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 if (_builder is { } builder)
                 {
+                    long from = System.Diagnostics.Stopwatch.GetTimestamp();
                     builder.AdvanceUntilKnown(firstBlockIndex + count);     // the on-demand scan reopens the released file like any read
                     if (builder.IsBodyScanned) CompleteIndexLocked();
                     else RecordNewNoteReferences();
+                    WordDrawTimes.Add(WordDrawTimes.Step.Scan, from);
                 }
                 // drawing: a span past the first list state still to fold is scanned from a guessed state, never folded up to
                 // synchronously (VS Code tokenizeHeuristically); FoldListNumbering reports the blocks to draw again
@@ -376,7 +378,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         bool IsParagraphBlock(int blockIndex) => blockIndex >= 0 && blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Paragraph;
         int readFirst = IsParagraphBlock(firstBlockIndex - 1) ? firstBlockIndex - 1 : firstBlockIndex;      // one read, one inflate pass
         int readEnd = IsParagraphBlock(firstBlockIndex + count) ? firstBlockIndex + count + 1 : firstBlockIndex + count;
+        long readingFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach ((int blockIndex, XElement element) in _blockReader.ReadBlocks(readFirst, readEnd - readFirst)) elements[blockIndex] = element;
+        WordDrawTimes.Add(WordDrawTimes.Step.Read, readingFrom);
         XElement? ParagraphAt(int blockIndex)
         {
             if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.Paragraph) return null;

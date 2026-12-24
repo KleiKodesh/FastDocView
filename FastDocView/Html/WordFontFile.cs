@@ -48,7 +48,11 @@ internal static class WordFontFile
             foreach (string family in Directory.EnumerateDirectories(Path.Combine(local, "Microsoft", "FontCache", "4", "CloudFonts"))) yield return family;
     }
 
-    public static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    public static FileStream Open(string path)
+    {
+        WordDrawTimes.AddFontFile();
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    }
 
     /// <summary>The file and face of an installed family's regular face; null when no font file has that name.</summary>
     public static (string Path, int Face)? Find(string family) => Find(family, false, false);
@@ -57,7 +61,11 @@ internal static class WordFontFile
     public static (string Path, int Face)? Find(string family, bool bold, bool italic)
     {
         int style = (bold ? 1 : 0) | (italic ? 2 : 0);
-        return Found.GetOrAdd(style + "|" + family, _ => new Lazy<(string, int)?>(() => Locate(family, style), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        Lazy<(string Path, int Face)?> found = Found.GetOrAdd(style + "|" + family, _ => new Lazy<(string, int)?>(() => Locate(family, style), LazyThreadSafetyMode.ExecutionAndPublication));
+        if (found.IsValueCreated) return found.Value;
+        long from = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { return found.Value; }
+        finally { WordDrawTimes.AddLookUp(family, from); }
     }
 
     private static (string Path, int Face)? Locate(string family, int style)
