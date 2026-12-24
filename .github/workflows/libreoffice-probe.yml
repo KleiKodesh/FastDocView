@@ -14,14 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install LibreOffice (Chocolatey)
+        timeout-minutes: 20
         shell: pwsh
-        run: |
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          choco install libreoffice-fresh -y --no-progress | Out-Null
-          "choco exit: $LASTEXITCODE"
-          "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
-          $exe = 'C:\Program Files\LibreOffice\program\soffice.com'
-          if (Test-Path $exe) { "soffice: $((Get-Item 'C:\Program Files\LibreOffice\program\soffice.exe').VersionInfo.ProductVersion)" } else { 'soffice NOT FOUND' }
+        run: ./scripts/install-libreoffice.ps1
       - name: Convert with headless soffice
         shell: pwsh
         run: |

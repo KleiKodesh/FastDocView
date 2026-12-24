@@ -510,10 +510,9 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Install LibreOffice
+        timeout-minutes: 20
         shell: pwsh
-        run: |
-          choco install libreoffice-fresh -y --no-progress | Out-Null
-          "choco exit: $LASTEXITCODE"
+        run: ./scripts/install-libreoffice.ps1
 
       - name: LibreOffice opens the saved package
         shell: pwsh

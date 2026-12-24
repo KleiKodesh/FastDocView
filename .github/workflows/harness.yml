@@ -29,7 +29,7 @@ jobs:
       - name: Install LibreOffice
         timeout-minutes: 20
         shell: pwsh
-        run: choco install libreoffice-fresh -y --no-progress | Out-Null
+        run: ./scripts/install-libreoffice.ps1
       - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
         if: ${{ inputs.fonts }}
         # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
