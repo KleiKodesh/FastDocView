@@ -246,8 +246,18 @@ export class PagedLayout {
     return pageGeometry(sections[sectionIndexAt(sections, block)]!)
   }
 
-  /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
-  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run') && this.source.isIndexComplete() }
+  /** Every block is on a page: no gap and no blocks between two runs, though pages after an edit may still be laid out again (isComplete false). */
+  get isCovered(): boolean {
+    return this.regions.length > 0 && this.source.isIndexComplete() && this.regions.every((region, i) => {
+      if (region.kind !== 'run') return false
+      const after = this.regions[i + 1]
+      return after?.kind !== 'run' || region.run.next === null || after.run.pages.length === 0 || after.run.pages.blockAt(0) <= region.run.next.block
+    })
+  }
+
+  /** True when every region is a run laid out to its end: the whole document is measured (page numbers and the page count are exact). */
+  // no gap is not enough: after an edit the new pages can reach the old ones without meeting them, and the layout goes on
+  get isComplete(): boolean { return this.regions.every(region => region.kind === 'run' && region.run.next === null) && this.source.isIndexComplete() }
 
   /** The footnote body minimum of the source (see PagedDocumentSource.footnoteBodyMinimum). */
   private get footnoteBodyMinimum() { return this.source.footnoteBodyMinimum ?? 0.2 }
@@ -382,14 +392,29 @@ export class PagedLayout {
     if (!isNumbered()) return null
     return () => {
       this.version++
+      this.unlaid = null
       const delta = newLast - oldLast
       const move = (block: number) => block > oldLast ? block + delta : block
-      const moveFirst = (block: number) => block < first ? block : block > oldLast ? block + delta : first
-      const moveEnd = (end: number) => end <= first ? end : end > oldLast + 1 ? end + delta : newLast + 1
+      const moveFirst = (block: number) => inPlace || block < first ? block : block > oldLast ? block + delta : first
+      const moveEnd = (end: number) => inPlace || end <= first ? end : end > oldLast + 1 ? end + delta : newLast + 1
       const endOf = (next: PageStart) => next.block + (next.offset > 0 ? 1 : 0)
       // the cut found again on the regions as they are now (the view measures nothing else meanwhile: the same one)
       const cut = this.editRestart(first)
+      // the old pages from here on stay; null: those after the edited blocks. Blocks changed in place keep their numbers, so the
+      // pages over those the pass did not reach stay too, with the breaks they had, and the blocks go back to the view (unlaid)
+      const isMeasured = pass !== null && restart !== null && cut !== null && sameStart(cut.start, restart.start)
+      const keptFrom = !inPlace ? null
+        : isMeasured ? this.keptInEditFrom(pass!.next, first, oldLast)
+          : restart === null && cut === null ? blockStart(first + 1) : null             // on no page yet: nothing was measured
+      const pagesKept = (pages: PagedPageList) => keptFrom === null ? pages.pagesAfter(oldLast, move) : pages.pagesFrom(keptFrom)
       const regions: PagedRegion[] = []
+      // the gaps this edit makes, for blocks whose pages went (withoutHoles)
+      const made = new Set<PagedRegion>()
+      const addMade = (first: number, end: number) => {
+        const region: PagedRegion = { kind: 'gap', gap: { first, end } }
+        made.add(region)
+        regions.push(region)
+      }
       let cutIndex = -1
       for (const region of this.regions) {
         if (region.kind === 'gap') {
@@ -400,17 +425,16 @@ export class PagedLayout {
         const run = region.run
         if (cut !== null && cut.run === run) {
           const oldNext = run.next
-          const after = run.pages.pagesAfter(oldLast, move)
+          const after = pagesKept(run.pages)
           run.pages.truncate(cut.pageIndex)
           run.next = cut.start
           cutIndex = regions.length
           regions.push(region)
           if (after.length > 0) {
-            const hole = { first: cut.start.block, end: after.blockAt(0) }
-            if (hole.first < hole.end) regions.push({ kind: 'gap', gap: hole })
+            addMade(cut.start.block, after.blockAt(0))
             regions.push({ kind: 'run', run: { pages: after, next: oldNext && { ...oldNext, block: move(oldNext.block) } } })
           } else if (oldNext !== null && cut.start.block < moveEnd(endOf(oldNext))) {
-            regions.push({ kind: 'gap', gap: { first: cut.start.block, end: moveEnd(endOf(oldNext)) } })
+            addMade(cut.start.block, moveEnd(endOf(oldNext)))
           }
           continue
         }
@@ -421,23 +445,84 @@ export class PagedLayout {
           continue
         }
         // a run starting inside the edited blocks: its pages after them stay, what it covered of them becomes a gap
-        const after = run.pages.pagesAfter(oldLast, move)
+        const after = pagesKept(run.pages)
         const gapFirst = moveFirst(run.pages.blockAt(0))
         const gapEnd = after.length > 0 ? after.blockAt(0) : run.next === null ? this.blockCount : moveEnd(runEnd)
-        if (gapFirst < gapEnd) regions.push({ kind: 'gap', gap: { first: gapFirst, end: gapEnd } })
+        if (gapFirst < gapEnd) addMade(gapFirst, gapEnd)
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
-      this.regions = regions
+      const cutRegion = regions[cutIndex]
+      this.regions = this.withoutHoles(regions, made)
+      cutIndex = cutRegion ? this.regions.indexOf(cutRegion) : -1
       this.prefixCount = -1
       this.refreshBlockCount()
       this.lastEditPages = null
-      if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {
+      if (cutIndex >= 0 && pass && isMeasured) {
         const isJoined = this.appendPages(cutIndex, pass.pages, pass.next)
         // joined to the pages after the edit (they were taken into the cut run): only the pass's pages changed
-        if (isJoined) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
+        if (isJoined && keptFrom === null) this.lastEditPages = pass.pages.reduce((sum, page) => sum + 1 + (page.start.blanksBefore ?? 0), 1)
       }
+      if (keptFrom !== null) this.unlaid = this.blocksUnlaid(keptFrom, newLast)
       return true
     }
+  }
+
+  /**
+   * The blocks of an edit in place (the last planBlocksChanged applied) that its pages did not reach, on old pages still: to be laid out
+   * when shown, or when idle. Null: none. LibreOffice: the frames of the changed nodes stay in the layout, invalid, until their page is
+   * formatted (layact.cxx SwLayAction::InternalAction from the first visible page, IsShortCut stops below the visible area, SwLayIdle).
+   */
+  unlaid: { first: number; last: number } | null = null
+
+  /** Where the old pages inside the edited blocks [first, last] stay from, after a pass that ended at `next`; null: none of them do. */
+  private keptInEditFrom(next: PageStart | null, first: number, last: number): PageStart | null {
+    if (next === null || next.block <= first) return null
+    // a page starting inside a changed block was cut in its old text: the pages of that block are made again
+    const from = next.offset === 0 ? next : blockStart(next.block + 1)
+    return from.block <= last ? from : null
+  }
+
+  /** The blocks up to `last` on the pages kept from `from` on: from the first such page's start. */
+  private blocksUnlaid(from: PageStart, last: number): { first: number; last: number } | null {
+    for (const region of this.regions) {
+      if (region.kind !== 'run') continue
+      const pages = region.run.pages
+      let low = 0, high = pages.length
+      while (low < high) { const middle = (low + high) >> 1; if (pages.compareStartAt(middle, from) < 0) low = middle + 1; else high = middle }
+      if (low === pages.length) continue
+      const first = Math.max(from.block, pages.blockAt(low))
+      return first <= last ? { first, last } : null
+    }
+    return null
+  }
+
+  /**
+   * The regions with no gap between two runs that an edit made (`made`), and no two gaps over the same blocks. The pages after an edit
+   * stay in the list while the layout is on its way to them, as LibreOffice's pages below the edit stay, invalid, until they are
+   * formatted (layact.cxx SwLayAction::InternalAction): the run before them goes on from its `next` (PagedView.nextTask) until a page
+   * starts as one of them does (joinFollowing); until then the blocks between are on no page (isCovered false).
+   */
+  private withoutHoles(regions: readonly PagedRegion[], made: ReadonlySet<PagedRegion>): PagedRegion[] {
+    const kept: PagedRegion[] = []
+    for (const region of regions) {
+      const last = kept[kept.length - 1]
+      if (region.kind === 'run') {
+        if (last && made.has(last) && kept[kept.length - 2]?.kind === 'run') kept.pop()
+        kept.push(region)
+        continue
+      }
+      if (last?.kind === 'gap') {
+        // one gap: the older one, when one of them is (it stays a gap)
+        const gap = { first: Math.min(last.gap.first, region.gap.first), end: Math.max(last.gap.end, region.gap.end) }
+        const one = made.has(last) ? region : last
+        one.gap = gap
+        kept[kept.length - 1] = one
+        continue
+      }
+      if (last?.run.next) region.gap.first = Math.max(region.gap.first, last.run.next.block)
+      if (region.gap.first < region.gap.end) kept.push(region)
+    }
+    return kept
   }
 
   /**
@@ -626,8 +711,11 @@ export class PagedLayout {
     if (pages.length === 0) {
       // the following run lay entirely before `start`: it goes; what it covered after `start` becomes a gap to measure
       const followingNext = following.run.next
+      // - or part of the gap after it, or nothing when another run follows (withoutHoles)
       const end = followingNext === null ? this.blockCount : followingNext.block + (followingNext.offset > 0 ? 1 : 0)
-      const replacement: PagedRegion[] = end > start.block ? [{ kind: 'gap', gap: { first: start.block, end } }] : []
+      const next = this.regions[followingIndex + 1]
+      if (next?.kind === 'gap' && end > start.block) next.gap.first = Math.min(next.gap.first, start.block)
+      const replacement: PagedRegion[] = end > start.block && !next ? [{ kind: 'gap', gap: { first: start.block, end } }] : []
       this.regions.splice(index + 1, followingIndex - index, ...replacement)
       return this.joinFollowing(index, start)
     }

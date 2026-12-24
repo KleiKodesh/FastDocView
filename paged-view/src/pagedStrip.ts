@@ -32,6 +32,8 @@ export class PagedStrip {
   pageIndex = new Int32Array(INITIAL_CAPACITY)
   /** The first gap entry (-1: none): entries up to it are exact. */
   firstGap = -1
+  /** The first entry of a run right after another run (-1: none): pages kept after an edit, which the layout has not met yet. */
+  seam = -1
   /** Where each row of a multi-page arrangement starts (rowCount valid); empty for one page a row. */
   rowStarts = new Int32Array(INITIAL_CAPACITY)
   rowCount = 0
@@ -42,6 +44,7 @@ export class PagedStrip {
     this.length = 0
     this.rowCount = 0
     this.firstGap = -1
+    this.seam = -1
     this.blankIndexes.clear()
     this.regions.length = 0
     for (const region of regions) this.regions.push(region)

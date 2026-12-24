@@ -123,6 +123,13 @@ export class PagedPageList {
     return moved
   }
 
+  /** The pages starting at `start` or after it, as a new list (an edit that keeps the numbering leaves them as they are). */
+  pagesFrom(start: PageStart): PagedPageList {
+    const kept = new PagedPageList()
+    for (let i = 0; i < this.length; i++) if (this.compareStartAt(i, start) >= 0) this.copyPageTo(i, kept)
+    return kept
+  }
+
   /** Gives page i another start (its geometry, text height and notes stay). */
   replaceStart(i: number, start: PageStart): void {
     const physical = this.first + i

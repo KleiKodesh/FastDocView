@@ -6360,3 +6360,20 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## The page rows after an edit stay while the layout is on its way to them (2026-12-24)
+
+An edit whose pages did not meet the old ones left a gap before those, and the rows end at the first gap: hundreds of rows after the edit
+went and came back seconds later, and a reader who had jumped there lost the place (live run 51553942999: 672 rows gone, gap [13091, 16886)).
+Blocks read again far past the shown pages dropped every old page inside their range, and an edit inside a gap left gaps over the same blocks.
+
+| | VS Code | LibreOffice | Here |
+|---|---|---|---|
+| Pages (lines) after the edit | `viewLayer.ts RenderedLinesCollection.onLinesInserted`: the lines stay, moved | the page frames stay in the layout, invalid, until formatted (`layact.cxx SwLayAction::InternalAction`) | `planBlocksChanged` -> `withoutHoles`: they follow the new pages with no gap between, and the layout goes on until a page starts as one of them does |
+| Changed blocks not in view | tokenized and drawn when shown | `IsShortCut` stops below the visible area, `SwLayIdle` does the rest | their old pages stay (`keptInEditFrom`), the blocks are dirty (`PagedLayout.unlaid` -> `addDirty`): laid out when shown, else in the idle steps |
+
+Until the layout has met them: the blocks between are on no page (`isCovered` false: a jump waits, the progress shows), the page count is
+that of the pages there are (LibreOffice's too), `isComplete` is false. The place where they follow (`PagedStrip.seam`) in view hurries the
+layout as a gap in view does. Not kept: pages starting inside a block whose text changed (cut in its old text).
+Check: `playwright/rowsAfterEditCheck.mjs` (rows never fewer, regions never overlapping, a jump to the middle stays, random edits one on the
+other against a layout from nothing).

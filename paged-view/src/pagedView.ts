@@ -434,7 +434,7 @@ export class PagedView {
     const isLaidOut = () => {
       this.rebuildStrip()
       const end = shownEntries()
-      return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isComplete
+      return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isCovered
     }
     // an estimate is not a page: wait until the page exists (the layout must reach it)
     await this.waitUntil(isLaidOut)
@@ -469,7 +469,7 @@ export class PagedView {
   }
 
   private isLaidOutTo(block: number): boolean {
-    if (this.layout.isComplete) return true
+    if (this.layout.isCovered) return true
     const first = this.layout.regions[0]
     return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
@@ -480,7 +480,7 @@ export class PagedView {
       if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
     }
     let percent: number | null
-    if (this.layout.isComplete) percent = null
+    if (this.layout.isCovered) percent = null
     else {
       const first = this.layout.regions[0]
       const count = this.layout.blockCount
@@ -647,6 +647,9 @@ export class PagedView {
         }
         const pagesBefore = this.strip.length
         this.apply(change)
+        // blocks of the edit past the pages shown: their old pages stay until they are shown, or the idle steps come to them
+        const { unlaid } = this.layout
+        if (unlaid) { this.addDirty(unlaid.first, unlaid.last); this.scheduleIdleLayout() }
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
         changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
@@ -802,12 +805,12 @@ export class PagedView {
     return this.waiters.length === 0 && !this.isGapShown()
   }
 
-  /** A gap (pages not laid out yet) is in view, or nothing is laid out. */
+  /** A gap (pages not laid out yet) is in view, or the place where the layout goes on after an edit (the pages kept after it follow), or nothing is laid out. */
   private isGapShown(): boolean {
     this.rebuildStrip()
     if (this.strip.length === 0) return true
     const [top, bottom] = this.viewRange()
-    for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isGap(entry)) return true
+    for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isGap(entry) || entry === this.strip.seam) return true
     return false
   }
 
@@ -1335,6 +1338,7 @@ export class PagedView {
       const region = regions[regionIndex]!
       if (region.kind === 'run') {
         const pages = region.run.pages
+        if (strip.seam < 0 && regions[regionIndex - 1]?.kind === 'run') strip.seam = strip.length
         for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
           const block = pages.blockAt(pageIndex), offset = pages.offsetAt(pageIndex), geometry = pages.geometryAt(pageIndex)
           probe.block = block
@@ -1584,7 +1588,7 @@ export class PagedView {
       // the last row ends with its tallest page (and the gap after the strip once the document is laid out whole)
       let lastEnd = 0
       for (let i = rows.first[count - 1]!; i < end; i++) lastEnd = Math.max(lastEnd, strip.y[i]! + this.entryHeight(i))
-      if (end === strip.length && this.layout.isComplete) lastEnd += gap
+      if (end === strip.length && this.layout.isCovered) lastEnd += gap
       // sizes from rounded ends: the rows' sum is the strip's length at the zoom, each row where the strip has it
       for (let row = 0; row < count; row++) {
         const rowEnd = row + 1 < count ? rows.start[row + 1]! : lastEnd
@@ -1631,7 +1635,7 @@ export class PagedView {
 
   /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isCovered })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
