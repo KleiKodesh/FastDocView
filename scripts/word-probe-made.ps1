@@ -1,4 +1,5 @@
-# Fails when a Word probe's output (word-automation-probe.yml) shows a case that was not made: a green run is then a proof that all were.
+# Fails when a Word probe's output (word-automation-probe.yml) shows a case that was not made: a green run then says that every case
+# the probe came to was made (one of the older probes named here: only that it did not stop by an error).
 #   "CASE <name> FAILED" or "CASE <name> try <k> FAILED" fails, unless a line "CASE <name> made" (a later try) comes after it;
 #   a line that starts with "FAILED" or "FAIL" fails too (probes with headings of their own): an answer Word is meant to refuse prints another word;
 #   the output must hold "CASES made <n> of <m>", n = m and m above 0. Only the older probes named here may do without, with a warning.
@@ -6,7 +7,7 @@ param([Parameter(Mandatory)][string]$Log, [string]$Probe = '')
 $ErrorActionPreference = 'Stop'
 $older = @{
   'word-home-probe.ps1'   = 'it prints what Word answers or refuses, without cases, and stops at an error of its own'
-  'word-indent-probe.ps1' = 'it prints what Word answers, without cases, and stops when Word gives no document'
+  'word-indent-probe.ps1' = 'it prints what Word answers, an error as "refused" too, without cases, and stops when Word gives no document'
   'word-indent-check.ps1' = 'it counts its paragraphs itself and stops with an error when one is wrong or missing'
   'openxml-validate.ps1'  = 'it uses no Word, and stops with an error when a file is wrong or none is there'
   'indent-speed-compare.ps1' = 'it uses no Word, it measures; a command that fails stops it'

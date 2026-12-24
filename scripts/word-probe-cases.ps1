@@ -6,6 +6,9 @@
 #   Invoke-WordCase 'name' { ... } -SaveAs $path        the document saved there as .docx when the block is done
 #   Invoke-WordCase 'name' { ... } -Seconds 120         a try that takes longer has its Word closed, and so fails (90 when not said)
 #   Complete-WordCases                                  last line of the probe: closes Word, prints "CASES made n of m", fails when a case was not made
+# m is the cases the probe came to: one that makes them from a list says itself when an entry is missing. No two may have one name.
+# A block reads the probe's variables, but for $SaveAs, $Seconds and the $case... ones used below. A program it runs (not a Word call) does not
+# fail the case by its exit code.
 # A probe that stops before that line has its Word closed when PowerShell ends.
 # $script:word is the Word in use. What Word refuses on purpose is an answer: catch it in the block and print it with another word than FAILED.
 Add-Type -TypeDefinition @'
@@ -41,7 +44,7 @@ public class WaitForWord : IOleMessageFilter {
 '@
 $filter = [WaitForWord]::Register()
 if ($filter -ne 0) { throw "The message filter was not set: $filter (apartment $([Threading.Thread]::CurrentThread.GetApartmentState()))." }
-$script:word = $null; $script:wordId = 0; $script:casesAsked = 0; $script:casesNotMade = @()
+$script:word = $null; $script:wordId = 0; $script:casesAsked = @(); $script:casesMade = 0; $script:casesNotMade = @()
 
 function Start-ProbeWord {
   $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
@@ -68,7 +71,7 @@ function Stop-ProbeWord {   # only the Word started here; returns when its proce
   [WaitForWord]::Limit(0)
   $process = [WaitForWord]::Word
   if ($process -and -not $process.HasExited) {
-    $patience = [WaitForWord]::Patience; [WaitForWord]::Patience = 2000      # a stuck Word is not asked for long
+    $patience = [WaitForWord]::Patience; [WaitForWord]::Patience = 2000      # a Word that turns calls down is not asked for long
     try { $script:word.Quit(0) } catch { } finally { [WaitForWord]::Patience = $patience }
     if (-not $process.WaitForExit(5000)) {
       try { $process.Kill() } catch { }
@@ -77,31 +80,33 @@ function Stop-ProbeWord {   # only the Word started here; returns when its proce
   }
   $script:word = $null; $script:wordId = 0; [WaitForWord]::Word = $null
 }
-function Invoke-WordCase([string]$name, [scriptblock]$make, [string]$SaveAs = '', [int]$Seconds = 90) {
+function Invoke-WordCase([string]$caseName, [scriptblock]$caseBlock, [string]$SaveAs = '', [int]$Seconds = 90) {
   $ErrorActionPreference = 'Stop'      # whatever the probe set: an error in a case is a failed try
-  $script:casesAsked++
-  "================ CASE $name"
-  foreach ($try in 1, 2, 3) {
+  if ($caseName -in $script:casesAsked) { throw "Two cases are named $caseName." }
+  $script:casesAsked += $caseName
+  "================ CASE $caseName"
+  foreach ($caseTry in 1, 2, 3) {
     try {
       if ($null -eq $script:word) { Start-ProbeWord }
       [WaitForWord]::Limit($Seconds)
-      $doc = $script:word.Documents.Add()
-      if ($null -eq $doc) { throw 'Word gave no document' }
-      & $make $doc
-      if ($SaveAs) { $doc.SaveAs2($SaveAs, 16) }
-      $doc.Close(0)
+      $caseDocument = $script:word.Documents.Add()
+      if ($null -eq $caseDocument) { throw 'Word gave no document' }
+      & $caseBlock $caseDocument
+      if ($SaveAs) { $caseDocument.SaveAs2($SaveAs, 16) }
+      $caseDocument.Close(0)
       [WaitForWord]::Limit(0)
-      "CASE $name made"
+      $script:casesMade++
+      "CASE $caseName made"
       return
     } catch {
-      "CASE $name try $try FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"
+      "CASE $caseName try $caseTry FAILED: $($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"
       Stop-ProbeWord
     }
   }
-  $script:casesNotMade += $name
+  $script:casesNotMade += $caseName
 }
 function Complete-WordCases {
   Stop-ProbeWord
-  "CASES made $($script:casesAsked - $script:casesNotMade.Count) of $($script:casesAsked)"
-  if ($script:casesNotMade) { throw "Not made: $($script:casesNotMade -join ', ')" }
+  "CASES made $script:casesMade of $($script:casesAsked.Count)"
+  if ($script:casesMade -ne $script:casesAsked.Count) { throw "Not made: $($script:casesAsked.Count - $script:casesMade) ($($script:casesNotMade -join ', '))" }
 }
