@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       script:
-        description: 'Only this script instead of the probe, with Word installed (e.g. scripts/word-home-probe.ps1 -Part lists)'
+        description: 'This script instead of scripts/word-basic-probe.ps1, with Word installed (e.g. scripts/word-home-probe.ps1 -Part lists)'
         default: ''
       harness:
         description: 'Harness mode run before the script, whose files it reads (e.g. --paragraph-format for scripts/word-indent-check.ps1)'
@@ -64,16 +64,6 @@ jobs:
           "Install took: $([int]$sw.Elapsed.TotalSeconds) s"
           Get-ChildItem 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE' -ErrorAction SilentlyContinue | ForEach-Object { "WINWORD: $($_.VersionInfo.FileVersion)" }
 
-      - name: The script asked for
-        if: ${{ !cancelled() && inputs.script }}   # after a failing harness too: Word on the same files
-        shell: pwsh
-        env:
-          SCRIPT: ${{ inputs.script }}
-        run: |
-          $path, $arguments = $env:SCRIPT -split ' '
-          $named = @{}; for ($i = 0; $i + 1 -lt $arguments.Count; $i += 2) { $named[$arguments[$i].TrimStart('-')] = $arguments[$i + 1] }
-          & "./$path" @named
-
       - name: Licence state
         if: ${{ !inputs.script }}
         shell: pwsh
@@ -82,35 +72,24 @@ jobs:
           $ospp = 'C:\Program Files\Microsoft Office\Office16\OSPP.VBS'
           if (Test-Path $ospp) { cscript //nologo $ospp /dstatus } else { 'OSPP.VBS not found' }
 
-      - name: Word COM automation - create, open existing, save, export PDF
-        if: ${{ !inputs.script }}
+      - name: The script asked for, or the basic probe
+        if: ${{ !cancelled() }}   # after a failing harness too: Word on the same files
         shell: pwsh
+        env:
+          SCRIPT: ${{ inputs.script || 'scripts/word-basic-probe.ps1' }}
         run: |
-          $ErrorActionPreference = 'Continue'
-          $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
-          $sample = (Resolve-Path 'test-data/apache-poi/52288.docx').Path
-          function Step($name, [scriptblock]$body) {
-            $sw = [Diagnostics.Stopwatch]::StartNew()
-            try { & $body; "PASS  $name  ($([int]$sw.Elapsed.TotalMilliseconds) ms)" }
-            catch { "FAIL  $name  ($([int]$sw.Elapsed.TotalMilliseconds) ms): $($_.Exception.Message)" }
+          $words = @($env:SCRIPT.Trim() -split '\s+'); $path = "./$($words[0])"
+          if ($words.Count % 2 -eq 0) { throw "Each parameter needs one value: $env:SCRIPT" }
+          $known = (Get-Command $path).Parameters.Keys; $named = @{}
+          for ($i = 1; $i -lt $words.Count; $i += 2) {
+            $name = $words[$i] -replace '^-', ''
+            if ($words[$i] -notlike '-*' -or $name -notin $known -or $named.ContainsKey($name)) { throw "Not a parameter of $path, or given twice: $($words[$i])" }
+            $named[$name] = $words[$i + 1]
           }
-          $word = $null
-          Step 'start Word.Application' { $script:word = New-Object -ComObject Word.Application; $script:word.Visible = $false; $script:word.DisplayAlerts = 0 }
-          if ($word) {
-            Step 'version' { "  Word version: $($word.Version) build $($word.Build)" | Write-Host }
-            Step 'new document + type text' { $script:d1 = $word.Documents.Add(); $script:d1.Content.Text = 'probe text' }
-            Step 'SaveAs2 .docx (new doc)' { $script:d1.SaveAs2((Join-Path $out 'new.docx'), 16) }
-            Step 'ExportAsFixedFormat PDF (new doc)' { $script:d1.ExportAsFixedFormat((Join-Path $out 'new.pdf'), 17) }
-            Step 'close new doc' { $script:d1.Close(0) }
-            Step 'open existing sample (read-only)' { $script:d2 = $word.Documents.Open($sample, $false, $true) }
-            Step 'SaveAs2 PDF (existing)' { $script:d2.SaveAs2((Join-Path $out 'sample-saveas.pdf'), 17) }
-            Step 'ExportAsFixedFormat PDF (existing)' { $script:d2.ExportAsFixedFormat((Join-Path $out 'sample-export.pdf'), 17) }
-            Step 'SaveAs2 .doc (existing)' { $script:d2.SaveAs2((Join-Path $out 'sample.doc'), 0) }
-            Step 'close existing' { $script:d2.Close(0) }
-            Step 'Quit' { $word.Quit(0) }
-          }
-          "--- output files:"
-          Get-ChildItem $out | ForEach-Object { "{0,10}  {1}" -f $_.Length, $_.Name }
+          $global:LASTEXITCODE = 0
+          & $path @named *>&1 | Tee-Object -FilePath word-probe.log
+          if ($LASTEXITCODE) { throw "The probe ended with exit code $LASTEXITCODE." }
+          & ./scripts/word-probe-made.ps1 word-probe.log -Probe $path
 
       - uses: actions/upload-artifact@v4
         if: always()

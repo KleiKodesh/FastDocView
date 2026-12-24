@@ -140,6 +140,16 @@ public static class DocxNoteEditTest
             TestReport.Check(document.NoteText(20, 0).SequenceEqual([""]), "undo takes the note's text back");
             document.Redo();
             int version = document.NoteVersion;
+            document.ApplyParagraphEdit(20, new DocxParagraphReplaceText(0, 0, "x"));
+            document.Undo();
+            document.Redo();
+            document.Undo();
+            TestReport.Check(document.NoteVersion == version && Numbers(document) == "5:1,20:2,30:3", "typing in a paragraph with a note, undone and made again: the note list is the same, not told as new");
+            document.ApplyParagraphEdit(20, new DocxParagraphSplit(0, 2));
+            TestReport.Check(document.NoteVersion != version && Numbers(document) == "5:1,21:2,31:3", "Enter before a note: its block moved, the list told as new");
+            document.Undo();
+            TestReport.Check(Numbers(document) == "5:1,20:2,30:3", "the Enter undone: the notes back in their blocks");
+            version = document.NoteVersion;
             document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
             TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteVersion > version, "deleting the reference: the note goes, the others numbered again");
             document.Undo();

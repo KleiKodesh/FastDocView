@@ -402,7 +402,19 @@ public sealed class DocxRandomAccessIndex
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
         int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
-        bool notesMoved = inserted.NoteReferences.Count > 0 || notesThrough > notesBefore || (delta != 0 && notesThrough < records.Total.Notes);
+        // (an edit or an undo in a paragraph with a note keeps the list when it holds the same numbered references in the same blocks;
+        // one with a mark of its own is listed again: the mark is text of the paragraph)
+        bool notesMoved = (delta != 0 && notesThrough < records.Total.Notes) || !HoldsSameNotes();
+        bool HoldsSameNotes()
+        {
+            if (inserted.NoteReferences.Count != notesThrough - notesBefore) return false;
+            for (int i = 0; i < inserted.NoteReferences.Count; i++)
+            {
+                DocxNoteReference now = inserted.NoteReferences[i], was = records.NoteAt(notesBefore + i);
+                if (first + now.BlockIndex != was.BlockIndex || now.Kind != was.Kind || now.NoteId != was.NoteId || now.Number == 0 || was.Number == 0) return false;
+            }
+            return true;
+        }
         var byteLengths = new long[added];
         for (int block = 0; block < added; block++)
             byteLengths[block] = (block + 1 < added ? inserted.BlockStartOffsets[block + 1] : oldEnd + byteDelta) - inserted.BlockStartOffsets[block];
@@ -595,6 +607,75 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
     internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
 
+    /// <summary>The headings, note references and saved page breaks in blocks [<paramref name="first"/>, <paramref name="last"/>]; no whole list is made for them.</summary>
+    internal (WordDocumentHeading[] Headings, DocxNoteReference[] Notes, WordDocumentPageAnchor[] Pages) ItemsIn(int first, int last)
+    {
+        if (_records is not null && FreshRecords is { } records) return (records.HeadingsIn(first, last), records.NotesInBlocks(first, last), records.PageAnchorsIn(first, last));
+        return (In(Headings, heading => heading.BlockIndex), In(NoteReferences, note => note.BlockIndex), In(PageAnchors, page => page.BlockIndex));
+
+        T[] In<T>(T[] items, Func<T, int> blockOf)
+        {
+            int from = Before(first), to = Before(last + 1);
+            return items.AsSpan(from, to - from).ToArray();
+
+            int Before(int block)
+            {
+                int low = 0, high = items.Length;
+                while (low < high)
+                {
+                    int middle = (low + high) / 2;
+                    if (blockOf(items[middle]) < block) low = middle + 1; else high = middle;
+                }
+                return low;
+            }
+        }
+    }
+
+    /// <summary>Whether a field elsewhere may show the number of a list item in blocks [<paramref name="first"/>, <paramref name="last"/>]: one holds a bookmark
+    /// (REF) or is a heading (STYLEREF, a caption's chapter number). True when not known.</summary>
+    internal bool MayNumbersBeReferredTo(int first, int last)
+    {
+        if (last < first) return false;
+        if (_records is null || FreshRecords is not { } records) return true;
+        DocxBlockRecordTree.Metrics from = records.CountsBefore(first), to = records.CountsBefore(last + 1);
+        return to.Bookmarks > from.Bookmarks || to.Headings > from.Headings;
+    }
+
+    /// <summary>The blocks from <paramref name="first"/> on that hold a note reference of these kinds, [first, last] pairs, and the block from which on they were
+    /// not looked for (null: none).</summary>
+    internal (List<int> Pairs, int? From) NotesFrom(int first, bool footnotes, bool endnotes)
+    {
+        var pairs = new List<int>();
+        if (_records is null || FreshRecords is not { } records) return (pairs, first);
+        for (int note = records.NotesBefore(first), left = MaxNotesListed; note < records.Total.Notes; note++, left--)
+        {
+            DocxNoteReference reference = records.NoteAt(note);
+            if (left == 0) return (pairs, reference.BlockIndex);
+            if (!(reference.Kind == WordDocumentNoteKind.Footnote ? footnotes : endnotes) || (pairs.Count > 0 && pairs[pairs.Count - 1] == reference.BlockIndex)) continue;
+            if (pairs.Count > 0 && pairs[pairs.Count - 1] == reference.BlockIndex - 1) pairs[pairs.Count - 1]++;
+            else pairs.AddRange([reference.BlockIndex, reference.BlockIndex]);
+        }
+        return (pairs, null);
+    }
+
+    private const int MaxNotesListed = 256;
+
+    /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
+    internal bool IsHeading(int block)
+    {
+        if (block < 0 || block >= BlockCount) return false;
+        if (_records is not null) return FreshRecords!.HeadingAndPagesAt(block).Heading is not null;
+        WordDocumentHeading[] headings = Headings;
+        int low = 0, high = headings.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (headings[middle].BlockIndex < block) low = middle + 1;
+            else high = middle;
+        }
+        return low < headings.Length && headings[low].BlockIndex == block;
+    }
+
     /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
     internal (int footnotes, int endnotes)? NoteReferenceCounts =>
         _records is not null && FreshRecords!.Total is var total ? (total.FootnoteReferences, total.Notes - total.FootnoteReferences) : null;
@@ -638,6 +719,17 @@ public sealed class DocxRandomAccessIndex
             return _estimatedGroupTotal / members;
         }
         return TextLengthGroupTotals[group] / members;
+    }
+
+    /// <summary><see cref="EstimatedTextLength"/> of every block, group by group.</summary>
+    public void EstimatedTextLengths(int[] lengths)
+    {
+        int known = Math.Min(lengths.Length, BlockCount);
+        for (int first = 0; first < known; first += TextLengthGroupSize)
+        {
+            int length = EstimatedTextLength(first);
+            for (int block = first; block < Math.Min(known, first + TextLengthGroupSize); block++) lengths[block] = length;
+        }
     }
 
     private int _estimatedGroup = -1, _estimatedGroupTotal;

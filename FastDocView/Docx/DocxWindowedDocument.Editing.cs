@@ -258,8 +258,18 @@ public sealed partial class DocxWindowedDocument
             return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds, changedBlocks);
     }
 
-    /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+    /// <summary>
+    /// Whether <see cref="FoldListNumbering"/> has work: numbering waits to be folded again (VS Code <c>allStatesValid</c>, negated), or a fold a read
+    /// forced changed labels it has not told yet.
+    /// </summary>
+    public bool HasListNumberingToFold
+    {
+        get
+        {
+            lock (_readLock)
+                return _index is not null && _blocks is DocxCompactBlockTable table && (_index.FirstInvalidListAnchor(int.MaxValue) is not null || table.HasPendingChanged);
+        }
+    }
 
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
@@ -516,7 +526,7 @@ public sealed partial class DocxWindowedDocument
                 StartStages();
                 DocxEditOutcome outcome;
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
-                try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
+                try { outcome = ToldEditLocked(blockIndex, () => ApplyNamedEditLocked(blockIndex, edit)); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
                 Stage("edit");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
@@ -783,6 +793,7 @@ public sealed partial class DocxWindowedDocument
             return;
         }
         _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
+        _listsVersion++;
         _blockReader.Edits = _edits;
     }
 
@@ -1131,6 +1142,12 @@ public sealed partial class DocxWindowedDocument
         _noteHtmlCacheCharacters = 0;
         _noteVersion++;
     }
+
+    /// <summary>
+    /// Whether the block is in the list of headings now (O(log n)). Asked before and after typing in it: when it is not, both times, the
+    /// host's outline holds as it is and need not be read again.
+    /// </summary>
+    public bool IsHeadingBlock(int block) { lock (_readLock) return _index?.IsHeading(block) == true; }
 
     /// <summary>
     /// Counts up whenever the notes as the host lists them may have changed: a reference came, went or moved to another block,
@@ -1515,8 +1532,17 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock) return CurrentBlockXmlLocked(block);
     }
 
+    /// <summary>For tests: the block's number asked for outside a draw, which needs the right one: every list state up to it is folded (VS Code forceTokenization).</summary>
+    internal string? ListLabelForTest(int block) { lock (_readLock) return _blocks.ListLabelOf(block)?.Text; }
+
     /// <summary>For tests: whether the document holds a live (edited) body.</summary>
     internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
+
+    /// <summary>For tests: the bytes edits wrote into the append-only buffer.</summary>
+    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.ChangeBufferLengthForTest ?? 0; } }
+
+    /// <summary>For tests: the block table as it is now.</summary>
+    internal DocxCompactBlockTable LiveTableForTest { get { lock (_readLock) return (DocxCompactBlockTable)_blocks; } }
 
     /// <summary>For tests: how many times the live body was scanned whole again (an edit not kept local).</summary>
     internal static int WholeRescansForTest;
@@ -1721,6 +1747,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = CreateLiveBody(body, opened);
         live.Tree.ChangeLock = _readLock;
         live.StyleSetter = SetCascadeStyle;
+        live.Changing = NoteEditSplice;
         return live;
     }
 
@@ -1766,7 +1793,7 @@ public sealed partial class DocxWindowedDocument
                     if ((got = view.Read(head, read, head.Length - read)) <= 0) throw new EndOfStreamException("The document ended before its body.");
                 _documentHead = head;
             }
-            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner) { Changing = NoteEditSplice };
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
             DocxCarriedHistory? carried = TakeCarriedLocked(_live);
@@ -2677,6 +2704,7 @@ public sealed partial class DocxWindowedDocument
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
     {
+        _listsVersion++;
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
         if (_live is { } seenBy)
@@ -2727,10 +2755,8 @@ public sealed partial class DocxWindowedDocument
         _noteReferences = null;
         _firstNoteIndexById = null;
         _noteReferenceCounts = null;
-        _noteHtmlCache.Clear();
-        _noteHtmlCacheCharacters = 0;
-        _headerFooterHtmlCache.Clear();
-        _headerFooterHtmlCacheCharacters = 0;
+        // what was drawn of the notes, headers and footers stays, but for what a field read in the body (ReadAtVersion)
+        _bodyVersion++;
         _searchFields = null;
     }
 
@@ -2763,8 +2789,8 @@ public sealed partial class DocxWindowedDocument
     private int? UndoLocked()
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Undo();
-        return UndoOrRedoLocked(live, live.NextUndo, undo: true, live.Undo);
+        if (_live is not { } live) return ToldAlone(_edits.Undo());
+        return UndoOrRedoToldLocked(live, live.NextUndo, undo: true, live.Undo);
     }
 
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
@@ -2777,8 +2803,8 @@ public sealed partial class DocxWindowedDocument
     private int? RedoLocked()
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Redo();
-        return UndoOrRedoLocked(live, live.NextRedo, undo: false, live.Redo);
+        if (_live is not { } live) return ToldAlone(_edits.Redo());
+        return UndoOrRedoToldLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
@@ -2803,22 +2829,22 @@ public sealed partial class DocxWindowedDocument
     public int? Undo() => Undo(out _);
 
     /// <summary>
-    /// <see cref="Undo()"/>, and <paramref name="changedBlocks"/>: when the step kept the block count and changed only some blocks
-    /// (a Replace All), those blocks as [first, last] pairs ascending, bounded as <see cref="DocxEditOutcome.ChangedBlocks"/>; else
-    /// null (the step's whole range). VS Code textModel._applyUndo -> _doApplyEdits: an undo tells the same changes as the edit.
+    /// <see cref="Undo()"/>, and what it changed (null: there was nothing to undo). VS Code textModel.ts _applyUndo -> _doApplyEdits:
+    /// an undo tells the same changes as the edit.
     /// </summary>
-    public int? Undo(out int[]? changedBlocks)
+    public int? Undo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undoRedoChange = null;
             StartStages();
             try
             {
                 int? block = UndoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2832,19 +2858,20 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
     public int? Redo() => Redo(out _);
 
-    /// <summary><see cref="Redo()"/>, and the blocks it changed as <see cref="Undo(out int[])"/> tells them.</summary>
-    public int? Redo(out int[]? changedBlocks)
+    /// <summary><see cref="Redo()"/>, and what it changed (null: there was nothing to redo).</summary>
+    public int? Redo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undoRedoChange = null;
             StartStages();
             try
             {
                 int? block = RedoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");
@@ -2909,6 +2936,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
+            if (history is not null) history.ListsVersion = _listsVersion;
             return history;
         }
     }
@@ -2923,6 +2951,8 @@ public sealed partial class DocxWindowedDocument
     {
         try { AdoptHistory(history); }
         catch { history.Dispose(); throw; }
+        // the same body: what a host holds of it goes on
+        lock (_readLock) (_listsVersion, _isListsVersionCarried) = (history.ListsVersion, true);
     }
 
     private void AdoptHistory(DocxEditHistory history)
@@ -2946,6 +2976,7 @@ public sealed partial class DocxWindowedDocument
             _live = held;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
+            _live.Changing = NoteEditSplice;
             CaptureDefaultDirectionLocked();
         }
     }
@@ -3261,6 +3292,8 @@ public sealed class DocxEditHistory : IDisposable
     }
 
     internal DocxLiveBody? Live { get; }
+    /// <summary><see cref="DocxWindowedDocument.ListsVersion"/> of the copy that saved.</summary>
+    internal int ListsVersion { get; set; }
     internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
 
     /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body is written out as a big one's is).</summary>

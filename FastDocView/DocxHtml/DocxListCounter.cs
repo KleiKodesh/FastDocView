@@ -78,6 +78,14 @@ public sealed class DocxListCounter
         return Serialize(lists, overrides);
     }
 
+    /// <summary>Whether a delta (<see cref="DeltaState"/>) counts one of these lists (abstract ids): every item of a list changes its counters or an override.</summary>
+    internal static bool Counts(byte[] delta, HashSet<int> abstractIds, Func<int, int?> abstractIdOf)
+    {
+        if (delta.Length == 0) return false;
+        (Dictionary<int, int[]> lists, HashSet<(int numId, int level)> overrides) = Parse(delta);
+        return lists.Keys.Any(abstractIds.Contains) || overrides.Any(one => abstractIdOf(one.numId) is { } id && abstractIds.Contains(id));
+    }
+
     private static (Dictionary<int, int[]> lists, HashSet<(int numId, int level)> overrides) Parse(byte[] state)
     {
         var lists = new Dictionary<int, int[]>();

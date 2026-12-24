@@ -6151,7 +6151,28 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
-- A host must call `FlushJournalToDisk` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
+- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s and a fetch of two blocks waited
+  as long. The copy was outside the lock already; the look for one kept before (`File.Exists`, a folder listing, deletes, the file's stamp) and the
+  move at the end were inside it and inside the host's `Use`. The log had one time for all three, so which step stood still is not known. Now
+  the lock is held for the document's own values only, asked again before the move and after it. VS Code (`workingCopyBackupService.ts`
+  `backup`): one queue per backup, the state asked again when its turn comes, a temporary file moved over the backup and deleted on a failure.
+  Its delete (`doDiscardBackup`) waits in the queue; ours does not wait, and the copy that ends too late deletes itself. While the copy is at any step:
+  - an edit, a block fetch, a second flush: the original is kept; the second flush leaves it to the first (`OriginalsUnderWay`) and is answered at once;
+  - an undo of all edits, then new ones, flushed: the original, kept by the first call, which goes round again if it had dropped its copy;
+  - a save, a discard, an undo of all edits: nothing is kept; a save deletes what it finds, what comes later deletes itself (`Generation`);
+  - a discard and a new edit, flushed: the original, kept by the second flush, which waits for the first (`OriginalGateOf`);
+  - a close with unsaved edits: the original, as the journal stays too; when the next opening saves or gives them up meanwhile, the journal is gone and nothing is kept;
+  - the file changed outside: nothing, unless the copy was whole already.
+  - an undo of all edits and then a delete of the notebook: the copy stops at the next megabyte (`CopyWhileWanted`) and the document's file is let go before
+    the disk has the copy, so a delete that wants the file for itself waits for one megabyte's reading at most;
+  - the file away for a moment (a program that saves by deleting and renaming): no error, nothing kept, the next flush asks again;
+  - a call that comes only after another copy of the file saved it: nothing, and the newer original stays (the file's stamp is compared before anything is deleted).
+- The host answers a flush once the journal is on the disk and lets `KeepOriginal` run by itself: a save, a close and the page's next edits wait for no
+  copy (VS Code `workingCopyBackupTracker.ts` `scheduleBackup`: a timer of its own, its error logged).
+- What still waits for the disk under the lock: the file work of a save, a discard and a close themselves; a first read of a part of the package
+  (styles, headers) and the stamp of a big document's file. A disk that does not answer for the document's own file holds those up as before.
+- Checks (`--editing`, `--keep-original`, `DocxEditJournalTest.KeptWhileTheDiskWaits`, `KeptAgainAfterAnUndo`, `KeptTooLate`, `StoppedWhenNotWanted`, `KeptOnceTheFileIsBack`): each step held up, against each case above, held and over the file.
 - Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
   append, a second flush; a flush that fails; the journal's bytes read record by record.
 
@@ -6263,6 +6284,43 @@ sw/source/core/txtnode/ndtxt.cxx.
   (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
+## List numbers after an edit: the host must count them on (2026-12-24)
+
+An Enter in the first item of a list of 50,000 leaves the number of every later item to be counted again. The edit counts none of them, and an item
+drawn meanwhile far below is numbered from the state before the edit, one too low. `FoldListNumbering` counts on in short steps and hands out the
+ranges whose numbers changed. No host called it, so those items kept the old number until the file was opened again. A host now asks for steps
+while `HasListNumberingToFold` says there is work, which includes ranges a read's own fold changed and no step has handed out.
+
+The Pages view and blocks read again while the reader is far from the caret (2026-12-24). LibreOffice does: `SwLayAction::InternalAction` starts at the
+first visible page and skips every page outside the visible area (layact.cxx `IsShortCut`, `bTakeShortcut`); the rest is `SwLayIdle`'s. Ours laid out one
+span from the first page in the DOM to the last, and the caret's page stays in the DOM: with the caret at the top and the end of 50,000 items on the
+screen it laid out 14,000 blocks from the top (2.2 s) and then dropped the end's pages (app run 51542465521). Now each run of adjoining pages is laid out
+on its own (`PagedView.cleanShown`, `shownRanges`: the Layout tab's code, 2a853240, for blocks read again, `blocksRefetched`, too; `shownBlocks` for pages drawn
+later). The pages between stay dirty: laid out when idle, from the view on, or when shown; a page drawn before that already reads the new text
+(`cache.dropRange`). Checks: `paged-view/playwright/farPagesCheck.mjs`, the app's pagedDirtyRanges.test.ts and the live `only_list_numbers`.
+
+| | Later numbers after an edit | Told to the view |
+|---|---|---|
+| VS Code (textModelTokens.ts) | `DefaultBackgroundTokenizer._beginBackgroundTokenization`: steps from a timer until `allStatesValid` | `onDidChangeTokens` |
+| LibreOffice (SwNumberTree.cxx) | `InvalidateChildren` marks, `ValidateHierarchical` counts when a number is asked for | `NotifyInvalidChildren`; frames laid out when idle |
+| Ours | steps the page asks for between edits: 4 ms, 24 ms once no edit came for 150 ms | the ranges, as a `numbers` change |
+
+LibreOffice never shows the old number, since it holds every node in memory and counts up to the one asked for. Ours reads the body in windows, so
+it draws first and corrects the number a moment later, as VS Code does with colours. Check: `--list-fold`; the app's live check `only_list_numbers`.
+
+## What an edit no longer does (2026-12-24)
+
+- A block's place, kind, style and text length are read without counting the list numbers before it (`DocxCompactBlockTable.GetSpan`, `needsNumbers`).
+  LibreOffice does: counts an item's number when that is asked for (SwNumberTree.cxx `Validate`). Check: `--list-fold`.
+- The HTML kept of notes, headers and footers outlives an edit, but for a text whose fields read the body (REF, STYLEREF, a list number ...): it holds
+  for the version it was read in (`ReadAtVersion`). A note is also drawn again when its number or its own XML changed, a header when its text column
+  did. LibreOffice does: such a frame stays valid until its own text or a field in it changes (txtfrm.cxx `SwTextFrame::SwClientNotify`). Check: `--headers-docx`.
+- A letter in a long block (a table is one block) writes the letter into the append-only buffer, not the block (`DocxLiveBody.KeptEnds`; VS Code
+  pieceTreeBase.ts `insert`). The undo step still names the whole block, so typing joins, is undone and is replayed as before. A block of more than 64
+  pieces is written whole again, since each undo step refers to every piece. The block is still read, compared and scanned at each letter. Check: `--table-edit`.
+- Left as it is: an edit makes a new block table, so the blocks near the edit are scanned again when drawn. The spans hold offsets into the body, which
+  an edit moves.
+
 ## Undo across a save, for big documents (2026-12-23)
 
 Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
@@ -6287,6 +6345,11 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
 - The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
+  `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
+  live document had: its journal knows only the typing after the save. Note and style steps never join.
+  A save that fails splits nothing here (`MarkSaved` runs after the file is written); VS Code closes the element before it writes, so there it does.
+- Typing in a paragraph that is no heading leaves the host's outline as it is: `IsHeadingBlock`, asked before and after the edit, says so in O(log n).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
 ### Save As, and an older version put back (2026-12-23)
@@ -6319,3 +6382,59 @@ text:start-value="2000000000" made a label of 77 million letters. LibreOffice ha
 a level's is brought into 0..32,767, below 0 is 1 (xmlnumi.cxx); an item's outside it is not taken (XMLTextListItemContext.cxx); a heading's is cut to 16 bits
 (txtparai.cxx), below 0 no start (unoobj.cxx `lcl_SetNodeNumStart`); a note configuration's is brought into 0..32,767 (XMLFootnoteConfigurationImportContext.cxx).
 Ours takes the same values. Check: `--odt-start-values`.
+
+## Undo and redo tell which blocks they changed (2026-12-23)
+
+Before: only an undo of a Replace All told its blocks; after any other the host read the whole document again, and the Pages view laid out
+every page from the first one: at the end of 50,000 paragraphs an undo took 11 to 13 s (the app's docs/COMMAND-SPEED.md).
+
+| Step | VS Code (read 2026-12-23, src/vs/editor) | Ours | Difference and reason |
+| --- | --- | --- | --- |
+| The step undone | textModel.ts `_applyUndo` / `_applyRedo`: the stored `TextChange`s turned round -> `_applyUndoRedoEdits` -> `_doApplyEdits`, the function an edit goes through | `DocxLiveBody.Undo` / `Redo` -> `DocxPieceTree.ReplaceWithRun` | Same: one splice |
+| What changed | `_doApplyEdits`: from the change's own range and line breaks - `ModelRawLineChanged` a line edited, `ModelRawLinesDeleted` / `ModelRawLinesInserted` for the rest | `UndoOrRedoToldLocked`: from the step's own bytes - the tree counts the blocks before them (`BlocksBefore`, O(log n)) and the blocks added -> `DocxBlocksChange` First, OldLast, NewLast | One range instead of a list of lines: a step is one splice. The number of blocks is read from the tree, so it holds whatever way the index follows, and for a step from before a save |
+| Several steps | each its own event (`beginDeferredEmit` / `endDeferredEmit` around one step) | `DocxUndoneChange.Then` (`DocxBlocksChange.Add`): touching ranges and steps in place together, others apart, in order | The host asks for all the steps in one call |
+| The view | viewModelImpl.ts `onDidChangeContentOrInjectedText`: `_lines.onModelLineChanged` / `onModelLinesInserted` / `onModelLinesDeleted`; viewLayer.ts `RenderedLinesCollection`: lines above only shift, only changed ones in the window are drawn | the host's 'blocks' change, the one its own edits tell | Same |
+
+LibreOffice (read 2026-12-23, core e0111ec, sw/source/core) has no list of changed paragraphs either: docundo.cxx `UndoManager::impl_DoUndoRedo`
+puts one action round the step (`UnoActionContext`), and the step edits the nodes as an edit does - unins.cxx `SwUndoInsert::UndoImpl`
+`EraseText`, unspnd.cxx `SwUndoSplitNode::UndoImpl` `JoinNext`, unattr.cxx `SwUndoAttr::UndoImpl` the old attributes put back
+(`TmpRollback`). Each node tells its own frames (txtfrm.cxx `SwTextFrame::SwClientNotify`: `InvalidateRange` for text, `Prepare` for a
+style), so only those are laid out again. A page style's undo is wider there too (SwUndoPageDesc.cxx `UndoImpl` -> `ChgPageDesc`). Ours has no
+frame a paragraph listening for its node, so the range is told instead.
+
+What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
+- A note's text: no body block changed; the range is the block that refers to it.
+- `Renumbered`, [first, last] pairs of later blocks: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old
+  and the new blocks, each scanned alone): the later items of those lists; a counted footnote or endnote more or less: the later blocks with one. They are
+  read again where they are; nothing moves. Typing or bold in a list item changes none of these, nor does an item of a list that shows no number (bullets).
+- `RenumbersFrom`, every block from there on: where the later ones were not looked for one by one. Other field counters after the range
+  (`OpenFieldsAt`: SEQ); a step of more than 1 MB and half the body; past 128 KB of text or 256 notes after the edit; and when a field elsewhere may
+  show one of the changed numbers (the item holds a bookmark or is a heading: REF, STYLEREF).
+- `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
+  before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
+  header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
+  Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
+- A style the step itself made, or a rename: no other block; the step's own range.
+- The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
+  differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
+  LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
+  alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
+An edit tells the same (`DocxEditOutcome.Change`, `ToldEditLocked`), from its own splice before it joins the typing step.
+Texts alone (Replace All, `Splice.Texts`) in a drop cap or before a deleted mark tell the paragraph that draws them too; the blocks are read for it only
+when the bytes hold a frame or a deleted mark, or a style has a drop cap (`MayDrawInNext`).
+The host's lists (lengths, headings, note references, saved page breaks) go with the change: `ListsOf` reads those of the changed blocks alone, `ListsVersion`
+counts every change of them and goes on over a save (`DocxToldChanges`). VS Code: `_increaseVersionId` in `_doApplyEdits`, a view skips a version it has
+(viewModelLines.ts `onModelLinesInserted`). Past `MaxListedBlocks` (4,096), or told whole: the host reads them whole.
+After a list item came or went LibreOffice tells the later items of that list alone, and what is under them (SwNumberTree.cxx `NotifyInvalidChildren`), from a
+tree of its items. Ours has no such tree: `DocxCompactBlockTable.ItemsOfListsFrom` scans the blocks after the edit, and passes over a span farther off when
+the counters kept at the anchor after it say that it counts none of these lists. The last span has no anchor after it: told from there on when not scanned.
+Known gap, for an edit and for its undo:
+- REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
+  drawn again. LibreOffice does: works all reference fields out again when idle, if fields update by themselves and are marked dirty (`GetNextIdleJob`, DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
+Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
+- Undo and redo take 31 to 58 ms from the key to the paint, Monaco 10 to 17 in the same run. What is left is the host's second round trip (it asks for
+  the told blocks again) and its page layout; VS Code's event finds the lines in the same process.
+- In the middle of the document an Enter, its undo and its redo still cost the pages after them: 345 to 2,926 ms (run 51406632619).
+- Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
+Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
+the file); every block outside what was told is drawn before and after and must be the same.

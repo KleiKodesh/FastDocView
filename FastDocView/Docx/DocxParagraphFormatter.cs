@@ -180,6 +180,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// edit's whole range then. Bounded, never the whole document's data.
     /// </summary>
     public int[]? ChangedBlocks { get; init; }
+    /// <summary>Which blocks the edit changed, as an undo of it tells (null: nothing changed).</summary>
+    public DocxBlocksChange? Change { get; init; }
     /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>
     public const int MaxChangedBlockRanges = 4096;
 }

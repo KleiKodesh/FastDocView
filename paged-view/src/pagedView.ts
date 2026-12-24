@@ -1,4 +1,4 @@
-import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import { joinedSpans, mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type BlockSpan, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
@@ -127,6 +127,18 @@ const IDLE_STEP_MAX_BLOCKS = 200
 const IDLE_STEP_MIN_BLOCKS = 8
 /** The first idle step's blocks (about the budget at the cost measured on GitHub: 80-116 ms for 200 blocks). */
 const IDLE_STEP_FIRST_BLOCKS = 40
+/** Rounds of layOutInPlace over the pages in the DOM before the rest is left to the idle steps (SwLayAction::IsShortCut). */
+const MAX_SHOWN_ROUNDS = 6
+
+/** The live test's trace of the layout steps (set by the test rig only, as __pagedViewTimings). */
+function trace(what: string, detail: Record<string, unknown> | (() => Record<string, unknown>)): void {
+  if (!(globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) return
+  console.info('[paged trace]', what, JSON.stringify({ t: Math.round(performance.now()), ...(typeof detail === 'function' ? detail() : detail) }))
+}
+
+/** Frames a page waits for at most before it goes on without one (a hidden window gets none). */
+const FRAME_WAIT_MAX_MS = 100
+
 /**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
@@ -293,7 +305,41 @@ export class PagedView {
     void this.document.fonts.ready.then(() => this.pump())
   }
 
+  /** Waits of afterNextFrame not over yet: each ends (resolves, its frame / timer / listener cancelled) on dispose. */
+  private readonly frameWaits = new Set<() => void>()
+
+  /**
+   * The next task after the window's next rendered frame (the layout is clean then). A hidden window renders no frames: when it is
+   * hidden, or turns hidden while waiting (visibilitychange on the view's own document), or no frame came in FRAME_WAIT_MAX_MS, the
+   * next task. The losing frame / timer / listener is cancelled. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such fallback:
+   * its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
+   * `inFrame`: resolved inside the frame's animation callback instead (the write phase: what the caller writes is laid out and
+   * painted in that very frame); the fallbacks are the same.
+   */
+  private afterNextFrame(inFrame = false): Promise<void> {
+    const view = this.document.defaultView
+    if (!view || this.isDisposed) return Promise.resolve()
+    return new Promise<void>(resolve => {
+      let frame = 0, timer = 0, next = 0
+      const cleanUp = () => {
+        if (frame) view.cancelAnimationFrame(frame)
+        if (timer) view.clearTimeout(timer)
+        this.document.removeEventListener('visibilitychange', onVisibility)
+        this.frameWaits.delete(end)
+      }
+      const end = () => { cleanUp(); if (next) view.clearTimeout(next); resolve() }
+      const go = () => { cleanUp(); next = view.setTimeout(() => { next = 0; this.frameWaits.delete(end); resolve() }); this.frameWaits.add(end) }
+      const onVisibility = () => { if (this.document.visibilityState === 'hidden') go() }
+      this.frameWaits.add(end)
+      if (this.document.visibilityState === 'hidden') { go(); return }
+      frame = view.requestAnimationFrame(() => { frame = 0; if (inFrame) end(); else go() })
+      timer = view.setTimeout(() => { timer = 0; go() }, FRAME_WAIT_MAX_MS)
+      this.document.addEventListener('visibilitychange', onVisibility)
+    })
+  }
+
   dispose(): void {
+    for (const end of [...this.frameWaits]) end()
     this.isDisposed = true
     this.stopInputWatch?.()
     this.stopInputWatch = null
@@ -572,7 +618,9 @@ export class PagedView {
     if (this.isDisposed) return Promise.resolve(null)
     if (kind === 'edit') { this.realEdits++; this.lastRealEditAt = performance.now() }
     const realEditsAtStart = this.realEdits
-    const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
+    // an idle step gives way to a real edit, and to the shown pages' relayout (SwLayAction::InternalAction runs before SwLayIdle:
+    // an idle step from the first page ran 418 ms ahead of a Columns undo's shown pages, shown after 615 ms, run 50717592511)
+    const isGivenUp = () => kind === 'idle' && (this.realEdits !== realEditsAtStart || this.shownRuns > 0)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
@@ -680,23 +728,7 @@ export class PagedView {
    */
   blocksRefetched(first: number, last: number): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || last < first) return Promise.resolve(null)
-    // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
-    this.cache.dropRange(first, last)
-    this.addDirty(first, last)
-    // the pages not shown are laid out when idle too (SwLayIdle): the page count is exact again once none is dirty
-    this.scheduleIdleLayout()
-    this.rebuildStrip()
-    if (this.strip.length > 0) {
-      const fromPage = Math.max(1, this.strip.ordinal[this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))]!)
-      const toPage = Math.max(fromPage, this.strip.ordinal[this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))]!)
-      this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
-    }
-    let from = Number.MAX_SAFE_INTEGER, end = -1
-    for (const element of this.mounted.values()) {
-      const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
-    }
-    return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
+    return this.layOutInPlace([first, last], true)
   }
 
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
@@ -715,9 +747,17 @@ export class PagedView {
    * The page count is right once no block is dirty.
    */
   blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    return this.layOutInPlace(pairs, true)
+  }
+
+  /** Blocks whose sections' paper changed and are not laid out again yet (none until the Layout tab's paper changes). */
+  private reflowing: DirtyRange[] = []
+
+  private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
-    if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
-    for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
+    trace('in place', () => ({ pairs: pairs.slice(0, 6), dropsHtml, editsPending: this.editsPending }))
+    if (!isOrderedPairs(pairs)) throw new Error('PagedView: the ranges laid out in place are not ascending [first, last] pairs.')
+    if (dropsHtml) for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
     this.rebuildStrip()
     if (this.strip.length > 0) {
@@ -728,21 +768,69 @@ export class PagedView {
     this.scheduleIdleLayout()
     // the shown pages' blocks are numbered as laid out: an edit still being laid out (a count change) renumbers them when it is
     // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
+    this.shownRuns++
     return this.edits.then(() => {
       if (this.isDisposed) return null
-      const shown = this.shownSpan()
-      return shown ? this.cleanDirty(shown.from, shown.end - 1) : null
-    })
+      return this.cleanShown(null, 0)
+    }).finally(() => { this.shownRuns-- })
   }
 
-  /** The blocks of the pages in the DOM: [from, end), or null when none is. */
-  private shownSpan(): { from: number; end: number } | null {
-    let from = Number.MAX_SAFE_INTEGER, end = -1
-    for (const element of this.mounted.values()) {
-      const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
+  /** Shown-page relayouts asked for and not finished (layOutInPlace -> cleanShown): idle steps wait for them and give way to them. */
+  private shownRuns = 0
+
+  /**
+   * Lays out the dirty blocks of the pages in the DOM, then reads the pages in the DOM again and goes on while they still cover
+   * dirty blocks: a step can make pages hold more (wider text, smaller margins), so the pages shown after it reach blocks the
+   * first span did not. LibreOffice formats synchronously until the visible area is complete: SwLayAction::InternalAction walks
+   * the pages and stops through SwLayAction::IsShortCut only at a page whose top is at or below the visible area's bottom
+   * (sw/source/core/layout/layact.cxx). Bounded by MAX_SHOWN_ROUNDS; what is left goes to the idle steps (SwLayIdle).
+   */
+  private async cleanShown(acc: { fromPage: number; toPage: number } | null, round: number): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
+    // each run of pages in the DOM on its own, never their union: a page kept mounted far away (the scroller's anchor) made the
+    // union span 20,000 blocks, all laid out at once (run 50657067206: Columns redo shown after 2686 ms, one 2532 ms run)
+    // after the first round only the pages in view (SwLayAction::IsShortCut: formatting stops at the first page below the visible
+    // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
+    // (run 50662314269: six rounds each step, each one page higher)
+    const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
+    if (ranges.length === 0) return acc
+    let merged = acc
+    for (const range of ranges) {
+      // each run in a task of its own: two runs (or the edit's own block and then its section) in one task made a 109-161 ms
+      // frame (run 50658773035), as SwLayAction checks for input between pages
+      // after the frame's own rendering: the redraw before wrote the DOM, and the pass's first read paid its layout inside the
+      // task (69-76 ms forced layout, run 50686141042); after a frame the layout is clean and the pass reads only (read/write split,
+      // VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners, each in its frame)
+      await this.afterNextFrame()
+      if (this.isDisposed) return merged
+      const changed = await this.cleanDirty(range.from, range.end - 1)
+      if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
     }
-    return end > from ? { from, end } : null
+    if (merged === acc) return acc
+    // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
+    // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
+    await this.afterNextFrame()
+    return this.cleanShown(merged, round + 1)
+  }
+
+  /** The blocks of the pages in the DOM (`inViewOnly`: of those in view) as runs of adjoining pages: [from, end) each, ascending. */
+  private shownRanges(inViewOnly = false): { from: number; end: number }[] {
+    const spans: { from: number; end: number }[] = []
+    const inView = inViewOnly ? new Set(this.visibleEntries().map(entry => this.pageKey(entry))) : null
+    for (const [key, element] of this.mounted) {
+      if (inView && !inView.has(key)) continue
+      const blocks = this.pageBlocks.get(element)
+      if (blocks && blocks.end > blocks.from) spans.push({ from: blocks.from, end: blocks.end })
+    }
+    spans.sort((a, b) => a.from - b.from)
+    const runs: { from: number; end: number }[] = []
+    for (const span of spans) {
+      const last = runs[runs.length - 1]
+      if (last && span.from <= last.end) last.end = Math.max(last.end, span.end)
+      else runs.push({ ...span })
+    }
+    return runs
   }
 
   /** An idle step is asked for (requestIdleCallback of the view's own window), or running. */
@@ -829,13 +917,13 @@ export class PagedView {
       const view = this.document.defaultView
       if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, IDLE_QUIET_MS - quietFor); return }
     }
-    if (this.inputSince || this.editsPending > 0) {
+    if (this.inputSince || this.editsPending > 0 || this.shownRuns > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
       this.idleAsked = false
       this.scheduleIdleLayout()
       return
     }
-    const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    const range = nextIdleRange(this.dirty, this.topBlock())
     const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
     const began = performance.now()
     try {
@@ -881,17 +969,16 @@ export class PagedView {
   /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
   private shownBlocks(from: number, end: number): void {
     if (!this.dirty.some(range => range.last >= from && range.first < end)) return
-    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
-    const span = this.shownDirtySpan
-    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
-    if (span) return
+    // the pages drawn in one pass are laid out together where they follow each other: one blocksChanged a group, not one a page
+    this.shownDirty.push({ from, end })
+    if (this.shownDirty.length > 1) return
     queueMicrotask(() => {
-      const taken = this.shownDirtySpan
-      this.shownDirtySpan = null
-      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+      const taken = joinedSpans(this.shownDirty)
+      this.shownDirty = []
+      if (!this.isDisposed) for (const span of taken) void this.cleanDirty(span.from, span.end - 1)
     })
   }
-  private shownDirtySpan: { from: number; end: number } | null = null
+  private shownDirty: BlockSpan[] = []
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {

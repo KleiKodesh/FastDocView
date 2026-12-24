@@ -39,6 +39,28 @@ public sealed class DocxListLabelTable
         return id;
     }
 
+    /// <summary>Whether both tables counted the same list places in the same order (scanned alone: the lists after them then count on alike).</summary>
+    internal bool CountsAs(DocxListLabelTable other) => _records.AsSpan(0, _length).SequenceEqual(other._records.AsSpan(0, other._length));
+
+    /// <summary>The list (its abstract id) whose counters the label shows; null: it shows none (a bullet).</summary>
+    internal int? NumberedListOf(int id)
+    {
+        int position = id;
+        return _labeller!.NumberedListOf((int)Read(ref position), Unzigzag(Read(ref position)));
+    }
+
+    /// <summary>The lists counted here that show numbers at some level.</summary>
+    internal void AddNumberedLists(HashSet<int> lists)
+    {
+        for (int position = 0; position < _length;)
+        {
+            int numId = (int)Read(ref position);
+            Read(ref position);
+            for (int used = (int)Read(ref position); used > 0; used--) Read(ref position);
+            if (_labeller!.NumberedListOf(numId) is { } list) lists.Add(list);
+        }
+    }
+
     /// <summary>The label of the paragraph <see cref="Add"/> gave this id.</summary>
     public DocxListLabel this[int id]
     {

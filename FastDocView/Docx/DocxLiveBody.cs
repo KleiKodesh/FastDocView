@@ -112,6 +112,7 @@ internal sealed partial class DocxLiveBody
     public void AddStylesToLast(StyleChange[] changes)
     {
         _undo.Push(_undo.Pop() with { Styles = changes });
+        LastMade = LastMade with { Styles = changes };
         NoteStyles(changes);
     }
 
@@ -296,7 +297,7 @@ internal sealed partial class DocxLiveBody
     /// <summary>
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="xml"/>; <paramref name="caretBlock"/>
     /// is the block an undo or redo of it returns (where the change is). <paramref name="continuesStep"/>: it joins the
-    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone since), so one undo
+    /// last undo step when that step replaced exactly these bytes (the same block, nothing undone or saved since), so one undo
     /// takes both back: the step keeps the bytes first taken out and now puts in the newest. <paramref name="joinable"/> false:
     /// no later change joins this step (a formatting command is an undo step of its own, typing after it never joins it).
     /// </summary>
@@ -336,13 +337,15 @@ internal sealed partial class DocxLiveBody
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         if (note is { } changed) SeeNoteId(changed.Kind, changed.Id);
+        Changing?.Invoke(start, end - start, bytes.LongLength, caretBlock);
         DocxPieceRun inserted = DocxPieceRun.Empty;
         if (bytes.Length > 0 || end > start)
         {
             // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
             var ends = new int[starts.Length];
             for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : bytes.Length;
-            _tree.Replace(start, end, bytes, starts, ends);
+            if (starts.Length == 1 && KeptEnds(start, end, bytes, removed.Pieces.Length) is { } kept) _tree.Replace(start + kept.First, end - kept.Last, bytes.AsSpan(kept.First, bytes.Length - kept.First - kept.Last), [], []);
+            else _tree.Replace(start, end, bytes, starts, ends);
             _flattened = null;
             // the bytes put in, as the pieces now holding them (the change buffer only appends: they read the same for good)
             inserted = _tree.Slice(start, start + bytes.Length);
@@ -354,6 +357,32 @@ internal sealed partial class DocxLiveBody
         if (bytes.Length > 0 || end > start) SpliceObserver?.Invoke(start, (int)(end - start), bytes);
     }
 
+    /// <summary>A block shorter than this is written whole: a paragraph stays one piece.</summary>
+    private const int ShortBlockBytes = 4096;
+    /// <summary>A block in more pieces than this is written whole again: an undo step keeps a reference to each.</summary>
+    private const int MaxBlockPieces = 64;
+
+    /// <summary>
+    /// How many bytes at the start and at the end of a long block (a table) one version keeps from the other; null: write it whole. Only what lies
+    /// between goes into the append-only buffer, so a letter in a table cell adds a letter there and not the table. The undo step still spans the
+    /// block, whatever was written, so typing joins and is undone as before. VS Code: pieceTreeBase.ts insert, only the typed text is written.
+    /// </summary>
+    private (int First, int Last)? KeptEnds(long start, long end, byte[] bytes, int pieces)
+    {
+        int before = (int)Math.Min(int.MaxValue, end - start), shorter = Math.Min(before, bytes.Length);
+        // one block for one block: the block's own start and end stay in the bytes kept
+        if (shorter < ShortBlockBytes || before == int.MaxValue || pieces > MaxBlockPieces || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return null;
+        byte[] old = _tree.Read(start, before);
+        static bool IsInsideCharacter(byte[] text, int at) => at < text.Length && (text[at] & 0xC0) == 0x80;
+        int first = 0;
+        while (first < shorter && old[first] == bytes[first]) first++;
+        while (IsInsideCharacter(old, first) || IsInsideCharacter(bytes, first)) first--;
+        int last = 0;
+        while (last < shorter - first && old[before - 1 - last] == bytes[bytes.Length - 1 - last]) last++;
+        while (last > 0 && IsInsideCharacter(bytes, bytes.Length - last)) last--;
+        return first == 0 || last == 0 || (first + last == before && first + last == bytes.Length) ? null : (first, last);
+    }
+
     /// <summary>
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with a run a <see cref="NewRunBuilder"/> built (a range
     /// edit: select-all formatting, a paste): one undo step of its own; neither side is copied.
@@ -362,17 +391,26 @@ internal sealed partial class DocxLiveBody
     {
         ThrowIfTooLong(_tree.Length - (end - start) + inserted.Length);
         var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false);
+        Changing?.Invoke(start, end - start, inserted.Length, caretBlock);
         Do(splice);
         Pushed(splice, continuesStep: false, keepRedo: false, applied: true);
     }
+
+    /// <summary>Told right before an edit changes the body: where, how many bytes go and come, and its caret block (not for an undo or a redo).</summary>
+    internal Action<long, long, long, int>? Changing;
+
+    /// <summary>The last change an edit made, alone: not what it joined on the undo stack.</summary>
+    internal Splice LastMade { get; private set; }
 
     /// <summary>A change made pushed on the undo stack (joined into the last step when it continues it).</summary>
     private void Pushed(Splice splice, bool continuesStep, bool keepRedo, bool applied)
     {
         _nextId++;
         _joinedStep = null;
-        // never into the step the file was saved at: an undo comes back to the saved text, as in VS Code (textFileEditorModel.ts doSave: pushStackElement)
-        if (continuesStep && _redo.Count == 0 && NextUndo is { } last && last.Id != _savedId
+        LastMade = splice;
+        // never into the step the file was saved at (VS Code textFileEditorModel.ts doSave: pushStackElement, an undo comes back to the saved
+        // text), nor into one from before the journal: its replay knows only the typing after it
+        if (continuesStep && TopId != _savedId && TopId >= JournalFromId && _redo.Count == 0 && NextUndo is { } last
             && last.Joinable && splice.Joinable && last.CaretBlock == splice.CaretBlock && last.Start == splice.Start && last.Inserted.Length == splice.Removed.Length)
         {
             _joinedStep = _undo.Pop();

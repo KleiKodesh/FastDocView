@@ -93,11 +93,16 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                           Heuristic = heuristic && _index.FirstInvalidListAnchor(anchorIndex) is not null };
     }
 
-    private Span GetSpan(int anchorIndex)
+    /// <param name="needsNumbers">
+    /// The right list numbers are read from the span, so every state before it is folded first (unless drawing). A block's place, kind, style and
+    /// text length do not hang on them. LibreOffice does: counts an item's number when that is asked for (SwNumberTree.cxx Validate), nothing else waits.
+    /// </param>
+    private Span GetSpan(int anchorIndex, bool needsNumbers = true)
     {
-        // a span scanned from a guessed state is used only while drawing and only while its state still waits to be folded
+        bool mayGuess = DrawsHeuristically || !needsNumbers;
+        // a span scanned from a guessed state is used only where the numbers may be guessed, and only while its state still waits to be folded
         if (_spans.TryGetValue(anchorIndex, out Span? cached) && cached.Heuristic
-            && (!DrawsHeuristically || _index.FirstInvalidListAnchor(anchorIndex) is not { } stillInvalid || stillInvalid >= anchorIndex))
+            && (!mayGuess || _index.FirstInvalidListAnchor(anchorIndex) is not { } stillInvalid || stillInvalid >= anchorIndex))
             _spans.Remove(anchorIndex);
         if (!_spans.TryGetValue(anchorIndex, out Span? span))
         {
@@ -108,7 +113,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             }
             // VS Code tokenizeHeuristically: while drawing, a span past the first state still to fold (the viewport does
             // not reach it) is scanned from a guessed state instead of folding every span before it synchronously
-            bool guess = DrawsHeuristically && _index.FirstInvalidListAnchor(anchorIndex) is { } invalid && invalid < anchorIndex;
+            bool guess = mayGuess && _index.FirstInvalidListAnchor(anchorIndex) is { } invalid && invalid < anchorIndex;
             span = NewSpan(anchorIndex, guess);
             _spans[anchorIndex] = span;
         }
@@ -162,6 +167,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         _foldSpan = null;
         return taken;
     }
+
+    /// <summary>Whether a fold changed labels no <see cref="FoldListStatesFor"/> call has handed out yet.</summary>
+    internal bool HasPendingChanged => _pendingChanged.Count > 0;
 
     internal List<(int FirstBlock, int BlockCount)> PendingChangedCopy() => new(_pendingChanged);
 
@@ -286,13 +294,54 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             ListStateAt(lastAnchor);
     }
 
+    /// <summary>How far <see cref="ItemsOfListsFrom"/> scans: 128 KB of the body, the blocks near the edit.</summary>
+    private const int ItemScanBytes = 2 * ChunkSize;
+
+    /// <summary>
+    /// The blocks from <paramref name="block"/> on whose labels show a number of these lists (abstract ids), [first, last] pairs, and from which
+    /// block on others may (null: none). LibreOffice tells an item's later siblings and what is under them (SwNumberTree.cxx NotifyInvalidChildren), kept
+    /// in a tree of its items; here the blocks near are scanned for them, and a span farther off is passed over when the counters kept at
+    /// the anchor after it say that it counts none of these lists.
+    /// </summary>
+    internal (List<int> Pairs, int? From) ItemsOfListsFrom(int block, HashSet<int> lists)
+    {
+        var pairs = new List<int>();
+        int left = ItemScanBytes;
+        DocxDocumentParts.DocxListLabeller? labeller = null;
+        for (int anchor = block < BlockCount ? _index.AnchorIndexOf(block) : AnchorCount, first = anchor; anchor < AnchorCount; anchor++)
+        {
+            if (anchor > first && anchor + 1 < AnchorCount && _index.FirstInvalidListAnchor(anchor + 1) is null
+                && !DocxHtml.DocxListCounter.Counts(AnchorAt(anchor + 1).ListStateDelta, lists, (labeller ??= _labellerFactory()).ListOf)) continue;
+            Span span = GetSpan(anchor, needsNumbers: false);      // which list an item is in does not hang on the counters before it
+            int spanFirst = AnchorAt(anchor).FirstBlock;
+            for (int local = Math.Max(0, block - spanFirst); ; local++)
+            {
+                // the last block started is known whole only once the next one starts or the span ends
+                while (!span.IsComplete && span.Scanner.BlockStartOffsets.Count <= local + 1)
+                {
+                    if (left <= 0) return (pairs, spanFirst + local);
+                    long scanned = span.ScannedTo;
+                    ScanMore(span);
+                    left -= (int)(span.ScannedTo - scanned);
+                }
+                if (local >= span.Scanner.BlockStartOffsets.Count) break;
+                if (span.Scanner.BlockListLabelIds[local] is var id && (id < 0 || span.Scanner.ListLabels.NumberedListOf(id) is not { } list || !lists.Contains(list))) continue;
+                int item = spanFirst + local;
+                if (pairs.Count > 0 && pairs[pairs.Count - 1] == item - 1) pairs[pairs.Count - 1] = item;
+                else if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) return (pairs, item);
+                else pairs.AddRange([item, item]);
+            }
+        }
+        return (pairs, null);
+    }
+
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>
-    private Span EnsureStarted(int blockIndex, out int localIndex)
+    private Span EnsureStarted(int blockIndex, out int localIndex, bool needsNumbers = false)
     {
         if ((uint)blockIndex >= (uint)BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
         int anchorIndex = _index.AnchorIndexOf(blockIndex);
         localIndex = blockIndex - AnchorAt(anchorIndex).FirstBlock;
-        Span span = GetSpan(anchorIndex);
+        Span span = GetSpan(anchorIndex, needsNumbers);
         while (span.Scanner.BlockStartOffsets.Count <= localIndex)
         {
             if (span.IsComplete) throw new InvalidDataException($"Word index: block {blockIndex} not found in its span (the document changed?).");
@@ -302,9 +351,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     }
 
     /// <summary>Scans until the block's own content is complete (the next block started, or the span ended): style, label and text length are final.</summary>
-    private Span EnsureFinished(int blockIndex, out int localIndex)
+    private Span EnsureFinished(int blockIndex, out int localIndex, bool needsNumbers = false)
     {
-        Span span = EnsureStarted(blockIndex, out localIndex);
+        Span span = EnsureStarted(blockIndex, out localIndex, needsNumbers);
         if (localIndex + 1 < SpanBlockCount(span.Anchor))
             while (span.Scanner.BlockStartOffsets.Count <= localIndex + 1) { if (span.IsComplete) throw new InvalidDataException("Word index: span shorter than its block count."); ScanMore(span); }
         else
@@ -446,6 +495,16 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return finished ? span.Scanner.BlockTextLengths[local] : null;
     }
 
+    /// <summary>Puts the exact lengths over the estimates in <paramref name="lengths"/>, for the blocks <see cref="KnownTextLength"/> knows: only the spans held are walked.</summary>
+    public void KnownTextLengths(int[] lengths)
+    {
+        foreach (int anchorIndex in _spans.Keys)
+        {
+            int first = AnchorAt(anchorIndex).FirstBlock, end = Math.Min(lengths.Length, first + SpanBlockCount(anchorIndex));
+            for (int block = first; block < end; block++) if (KnownTextLength(block) is { } length) lengths[block] = length;
+        }
+    }
+
     public string? StyleIdOf(int blockIndex)
     {
         if (IsAnchorPredecessor(blockIndex, out DocxIndexAnchor anchor)) return anchor.PreviousStyleId;
@@ -456,7 +515,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
 
     public DocxListLabel? ListLabelOf(int blockIndex)
     {
-        Span span = EnsureFinished(blockIndex, out int local);
+        Span span = EnsureFinished(blockIndex, out int local, needsNumbers: true);
         int labelIndex = span.Scanner.BlockListLabelIds[local];
         return labelIndex >= 0 ? span.Scanner.ListLabels[labelIndex] : null;
     }

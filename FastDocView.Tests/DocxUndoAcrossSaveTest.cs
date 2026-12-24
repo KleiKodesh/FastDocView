@@ -13,6 +13,8 @@ public static class DocxUndoAcrossSaveTest
     {
         TestReport.Step("Undo across a save: big documents");
         RunBigPaste();
+        RunTypingGoesOn();
+        RunIsHeadingBlock();
         RunDeletedText();
         RunRandom();
         RunRefusals();
@@ -21,6 +23,116 @@ public static class DocxUndoAcrossSaveTest
         RunSaveAs();
         RunTypingOverSave();
         RunAutosaveCost();
+    }
+
+    /// <summary>IsHeadingBlock says what the list of headings says, for every block, before and after edits.</summary>
+    private static void RunIsHeadingBlock()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("is-heading-block-v2.docx",
+                "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>", string.Concat(Enumerable.Range(0, 400).Select(i =>
+                "<w:p>" + (i % 7 == 3 ? "<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>" : "") + (i % 14 == 3 ? "" : $"<w:r><w:t>text {i}</w:t></w:r>") + "</w:p>")));
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("is-heading-block-index") };
+            using DocxWindowedDocument document = Opened(path, policy, Fresh("is-heading-block-journals"), null);
+            string Wrong()
+            {
+                var listed = document.Headings.Select(heading => heading.BlockIndex).ToHashSet();
+                return $"{listed.Count} headings, wrong: " + string.Join(",", Enumerable.Range(-1, document.BlockCount + 2).Where(block => document.IsHeadingBlock(block) != listed.Contains(block)).Take(5));
+            }
+            string opened = Wrong();
+            bool wasHeading = document.IsHeadingBlock(17);
+            document.ApplyParagraphEdit(17, new DocxParagraphReplaceText(0, 0, "typed"));      // an empty one of a heading style: a heading once it has text
+            string typed = Wrong();
+            document.ApplyParagraphEdit(4, new DocxParagraphSplit(0, 2));
+            document.ApplyParagraphEdit(10, new DocxParagraphReplaceText(0, document.ParagraphText(10).Length, ""));
+            string moved = Wrong();
+            TestReport.Check(!opened.StartsWith("0 ") && opened.EndsWith("wrong: ") && typed.EndsWith("wrong: ") && moved.EndsWith("wrong: "), $"{of}: IsHeadingBlock is what the list of headings says (opened {opened}; typed {typed}; moved {moved})");
+            TestReport.Check(!wasHeading && document.IsHeadingBlock(18), $"{of}: an empty paragraph of a heading style becomes a heading with its first letter");
+        }
+    }
+
+    /// <summary>
+    /// Typing that goes on in the same place after a save is a step of its own (VS Code textFileEditorModel.ts doSave: pushStackElement): one
+    /// undo comes back to the saved text, and a journal replayed after a crash gives the text and the steps of the live document.
+    /// </summary>
+    private static void RunTypingGoesOn()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-typing-goes-on-v1.docx", "", Paragraphs(3000));
+            string journals = Fresh("undo-typing-goes-on-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-typing-goes-on-index") };
+            DocxWindowedDocument Typed(DocxEditHistory? history, int at, params string[] keys)
+            {
+                DocxWindowedDocument document = Opened(path, policy, journals, history);
+                foreach (string key in keys) document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(at++, 0, key, ContinuesUndoStep: true));
+                return document;
+            }
+            static DocxEditHistory? Saved(DocxWindowedDocument document)
+            {
+                document.SaveEdits();
+                DocxEditHistory? history = document.TakeEditHistory();
+                document.Dispose();
+                return history;
+            }
+            DocxEditHistory? kept = Saved(Typed(null, 0, "a", "b"));
+            string live;
+            using (DocxWindowedDocument document = Typed(kept, 2, "c", "d"))
+            {
+                TestReport.Check(document.EditSteps(10).Undo.Length == 2, $"{of}: typing after a save is a step of its own ({document.EditSteps(10).Undo.Length} steps)");
+                document.Undo();
+                live = document.ParagraphText(5);
+                TestReport.Check(live == "abparagraph 5 of the text" && !document.HasEdits, $"{of}: one undo comes back to the saved text, nothing unsaved ({live})");
+                document.FlushJournalToDisk();
+            }
+            // the document let go of without a save: its journal is what a crash leaves
+            using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+            {
+                recovered.ScanAhead(int.MaxValue);
+                DocxEditJournalState state = recovered.AttachJournal(journals);
+                TestReport.Check(state == DocxEditJournalState.Recoverable && recovered.ParagraphText(5) == live && !recovered.CanUndo && recovered.EditSteps(10).Redo.Length == 1,
+                    $"{of}: replayed after a crash, the text and the step to redo are the live document's ({state}, {recovered.ParagraphText(5)})");
+                recovered.Redo();
+                TestReport.Check(recovered.ParagraphText(5) == "abcdparagraph 5 of the text", $"{of}: the redo after the replay types it again ({recovered.ParagraphText(5)})");
+                kept = Saved(recovered);
+            }
+            // undone past the save, then typed at that place
+            using (DocxWindowedDocument again = Typed(kept, 4, "e"))
+            {
+                again.Undo();
+                again.Undo();
+                again.ApplyParagraphEdit(5, new DocxParagraphReplaceText(2, 0, "x", ContinuesUndoStep: true));
+                string text = again.ParagraphText(5);
+                TestReport.Check(text == "abxparagraph 5 of the text" && again.EditSteps(10).Undo.Length == 1, $"{of}: undone past the save, then typed: a step of its own ({text}, {again.EditSteps(10).Undo.Length})");
+                again.DiscardJournal();
+            }
+            // a save that fails (the file changed outside, put back after) is no save: typing goes on in the same step
+            using (DocxWindowedDocument unsaved = Typed(null, 4, "e", "f"))
+            {
+                DateTime written = File.GetLastWriteTimeUtc(path);
+                File.SetLastWriteTimeUtc(path, written.AddMinutes(1));
+                bool isRefused = false;
+                try { unsaved.SaveEdits(); } catch (Exception refused) when (refused is WordDocumentSourceChangedException or DocxEditRefusedException) { isRefused = true; }      // the second: a big document
+                File.SetLastWriteTimeUtc(path, written);
+                unsaved.ApplyParagraphEdit(5, new DocxParagraphReplaceText(6, 0, "g", ContinuesUndoStep: true));
+                int held = unsaved.EditSteps(10).Undo.Length;
+                unsaved.Undo();
+                TestReport.Check(isRefused && held == 1 && unsaved.ParagraphText(5) == "abcdparagraph 5 of the text" && !unsaved.HasEdits,
+                    $"{of}: after a save that failed typing goes on in its step (refused {isRefused}, {held} steps, {unsaved.ParagraphText(5)})");
+                unsaved.DiscardJournal();
+            }
+            // typed before a journal is attached: its replay does not know that step, so typing on does not join it
+            using DocxWindowedDocument late = DocxWindowedDocument.Open(path, policy);
+            late.ScanAhead(int.MaxValue);
+            late.ApplyParagraphEdit(5, new DocxParagraphReplaceText(4, 0, "e"));
+            late.AttachJournal(Fresh("undo-typing-goes-on-late-journals"));
+            late.ApplyParagraphEdit(5, new DocxParagraphReplaceText(5, 0, "f", ContinuesUndoStep: true));
+            late.ApplyParagraphEdit(5, new DocxParagraphReplaceText(6, 0, "g", ContinuesUndoStep: true));
+            int steps = late.EditSteps(10).Undo.Length;
+            late.Undo();
+            TestReport.Check(steps == 2 && late.ParagraphText(5) == "abcdeparagraph 5 of the text", $"{of}: typing after a journal is attached does not join the typing before it ({steps} steps, {late.ParagraphText(5)})");
+        }
     }
 
     /// <summary>notebook-live 51193182698: 40,000 paragraphs pasted into a big document, saved, then Ctrl+Z, which did nothing.</summary>
@@ -68,6 +180,13 @@ public static class DocxUndoAcrossSaveTest
     private static string Fresh(string name)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
+        // Windows deletes no file that is open, Linux does: a file an earlier case left open is told on both
+        if (Directory.Exists("/proc/self/fd"))
+        {
+            string[] open = Directory.GetFiles("/proc/self/fd").Select(link => { try { return File.ResolveLinkTarget(link, false)?.FullName ?? ""; } catch (IOException) { return ""; } })
+                .Where(file => file.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)).ToArray();
+            TestReport.Check(open.Length == 0, $"{name}: nothing of an earlier case is open ({string.Join(", ", open.Select(Path.GetFileName))})");
+        }
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         return folder;
     }
