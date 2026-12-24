@@ -35,7 +35,7 @@ try {
       content.style.position = 'relative'
       box.append(content)
       host.append(box)
-      let start = 0, end = 0, tops = [0], isAsked = false
+      let start = 0, end = 0, tops = [0], isAsked = false, held = null
       const count = () => view()?.rowCount ?? 0
       const indexAt = y => { let low = 0, high = tops.length - 2, found = 0; while (low <= high) { const middle = (low + high) >> 1; if (tops[middle] <= y) { found = middle; low = middle + 1 } else high = middle - 1 } return found }
       const patch = () => {
@@ -53,6 +53,8 @@ try {
           row.style.top = `${tops[index]}px`
           view().attachRow(index, row)
         }
+        if (held && held.row < count()) box.scrollTop = tops[held.row] + held.offset
+        held = null
       }
       const ask = () => { if (!isAsked) { isAsked = true; queueMicrotask(patch) } }
       const showAround = () => { start = Math.max(0, indexAt(box.scrollTop) - 1); end = Math.min(count(), indexAt(box.scrollTop + box.clientHeight) + 2); ask() }
@@ -64,6 +66,9 @@ try {
         scrollAcross() {},
         rowsChanged({ at, removed, inserted }) {
           const delta = inserted - removed
+          // the reader's row stays where it is on the screen, as the scroller's anchor holds it
+          held ??= this.firstVisible()
+          if (held && held.row >= at + removed) held = { row: held.row + delta, offset: held.offset }
           if (removed > 0 || inserted > 0) {
             const moved = [...rows].filter(([index]) => index >= at)
             for (const [index] of moved) rows.delete(index)
@@ -175,6 +180,73 @@ try {
     tell(`${where}: ${Object.entries(counts).map(([name, one]) => `${name} ${one.before}>${one.after} rows, ${one.pages} pages drawn${one.came ? `, ${one.came} came` : ''}`).join('; ')}`, bad.length === 0 && wrong === null ? null : { bad: Object.fromEntries(bad), wrong })
   }
 
+  const setup = `const next = random(5), doc = await openText(Array.from({ length: 4000 }, () => ({ words: 4 + Math.floor(next() * 30) })), [plainSection]), starts = await settled(doc.view)`
+  const evaluate = body => page.evaluate(`(async () => { ${setup}\n${body} })()`)
+  // the end of the document deleted under the reader (the caret revealed or not): the last pages shown, never a blank view
+  tell('the reader on the last page, a stretch before the end deleted, taken back, and all but the start deleted', await evaluate(`
+    const wrong = []
+    for (const [first, last] of [[1500, 3990], [3000, 3999], [1, 3999]]) {
+      await doc.viewport.showRow(doc.view.rowCount - 1, 0)
+      const undo = await doc.edit(first, last, [{ words: 5 }])
+      for (const step of ['deleted', 'taken back']) {
+        await settled(doc.view)
+        await new Promise(resolve => setTimeout(resolve, 50))
+        const box = doc.viewport.box.getBoundingClientRect()
+        const shown = [...doc.viewport.box.querySelectorAll('.paged-page:not(.paged-page-loading)')].filter(page => { const r = page.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom })
+        if (shown.length === 0) wrong.push([first, last, step, doc.viewport.rows.size + ' rows'])
+        if (step === 'deleted') await undo()
+      }
+    }
+    const end = await compare(doc)
+    return wrong.length === 0 && end === null ? null : { wrong, end }`))
+  // after an ordinary edit there is a page for every block: no loading bar, and a jump goes at once and ends on its block
+  tell('after an Enter: no layout progress told, a jump waits for nothing and stays on its block', await evaluate(`
+    await doc.viewport.showRow(100, 0)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const told = [], report = doc.view.onLayoutProgress
+    doc.view.onLayoutProgress = percent => { told.push(percent); report(percent) }
+    const at = Number(doc.viewport.box.querySelector('.paged-block[data-block]').dataset.block) + 2
+    await doc.edit(at, at, [{ words: 60 }, { words: 60 }, { words: 60 }])
+    const isGoingOn = !doc.view.layout.isComplete, began = performance.now()
+    await doc.view.jumpToBlock(3500)
+    const waited = performance.now() - began
+    await settled(doc.view)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const row = doc.viewport.firstVisible().row, page = doc.view.rowPositionOf({ block: 3500, offset: 0, delta: 0 }).row
+    const progress = told.filter(percent => percent !== null), end = await compare(doc)
+    return progress.length === 0 && waited < 150 && row === page && end === null ? null : { progress: progress.length, waited, row, page, isGoingOn, end }`))
+  // an edit above what the reader sees (another window's, an undo): their text stays where it is
+  tell('100 paragraphs pasted 30 pages above, and taken back: the reader\'s text stays', await evaluate(`
+    await doc.viewport.showRow(130, 40)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const top = () => doc.viewport.box.getBoundingClientRect().top
+    const line = () => { const reader = doc.view.readerText(); return reader && { block: reader.block, top: reader.top } }
+    const before = line(), at = Number(starts[100].split(':')[0]), told = []
+    const undo = await doc.edit(at, at, Array.from({ length: 101 }, () => ({ words: 20 })))
+    for (const [step, moved] of [['pasted', 100], ['taken back', 0]]) {
+      const soon = line()
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const now = line()
+      for (const [when, one] of [['at once', soon], ['in the end', now]]) if (!one || one.block !== before.block + moved || Math.abs(one.top - before.top) > 2) told.push({ step, when, one, before })
+      if (step === 'pasted') await undo()
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
+  // edits typed on without waiting: a read one overtakes is asked again, no error
+  tell('quick edits not awaited: no error left', await evaluate(`
+    const errors = [], jobs = []
+    for (let k = 0; k < 30; k++) {
+      const at = 20 + Math.floor(next() * 3900)
+      jobs.push(doc.edit(at, at, [{ words: 9 }, { words: 30 }]))
+      if (k % 3 === 0) await new Promise(resolve => setTimeout(resolve, 8))
+      if (doc.view.lastError) errors.push(String(doc.view.lastError) + (doc.view.lastError.stack ?? '').split('\\n').slice(1, 6).join(' '))
+    }
+    await Promise.all(jobs)
+    const end = await compare(doc)
+    if (doc.view.lastError) errors.push(String(doc.view.lastError))
+    return errors.length === 0 && end === null ? null : { errors: errors.slice(0, 2), end }`))
+
   let steps = 0
   const wrong = [], grown = []
   for (let round = 0; round < rounds; round++) {
@@ -194,7 +266,8 @@ try {
           : kind < 0.7 && !isEnd ? [at + 1, [block]] : kind < 0.85 ? [at, [block, ...someBlocks(next, 3)]] : [at, [block.table ? { table: block.table + 1 } : { ...block, words: block.words + 3 }]]
         log.push(`${at}-${last}>${added.length}`)
         const one = await watched(doc, () => doc.edit(at, last, added))
-        if (one.after > one.before + Math.max(0, one.came)) grown.push({ step: log.at(-1), ...one, result: undefined })
+        // one more: the reader's text is held, so another row's edge may come into the view
+        if (one.after > one.before + Math.max(0, one.came) + 1) grown.push({ step: log.at(-1), ...one, result: undefined })
       }
       return { steps: log.length, grown, difference: await compare(doc), log }
     }, firstSeed + round)
@@ -203,7 +276,7 @@ try {
     if (result.grown.length > 0) grown.push({ seed: firstSeed + round, ...result.grown[0] })
   }
   tell(`random edits among columns, footnotes and tables: ${steps} in ${rounds} rounds from seed ${firstSeed}, the pages of a fresh layout`, wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 3) })
-  tell('random edits: no row shown that no page came in for', grown.length === 0 ? null : { count: grown.length, first: grown.slice(0, 3) })
+  tell('random edits: one row more shown at most than pages came in', grown.length === 0 ? null : { count: grown.length, first: grown.slice(0, 3) })
 } finally {
   await browser.close()
   await vite.close()

@@ -6355,3 +6355,17 @@ At the first page: 2 before, 301 after and 301 pages drawn; now 2 and 2.
 
 `PagedLayout.isComplete` said the document was laid out whole while the new pages had reached the old ones without meeting them (two runs side by
 side, the first still going on). The page count was told as exact and the layout was saved too early. Now the last run must end the document.
+`isCovered` (every block is on a page, though pages may still be laid out again) is what a jump, the loading bar and the last row ask: after an
+edit there is a page to go to at once, and nothing is loading.
+
+**The reader's text stays** through an edit above it, a paste or an undo there:
+
+| | VS Code | Here |
+|---|---|---|
+| What is held | `viewModelImpl.ts _captureStableViewport`: the first visible line and the distance into it | `PagedView.readerText`: the first block that starts in view and its distance from the top |
+| Put back | `StableViewport.recoverViewportStart`: at once, every line's height being known | `keepReaderText`: in the next frame, before it is drawn; after each later pass above the reader too (pages after the edit are laid out by passes) |
+| Where rows come in | at the edited line | `PagedRows.keptBefore`: where the kept rows' text moves the least, so most often no scroll is needed |
+| The reader scrolls | `onDidScroll` invalidates the held start | input ends `held` (a jump's place, kept while the layout goes on) |
+
+A background pass whose blocks an edit took out of the cache meanwhile (`isSupersededFetchError`) is asked again. It was kept as `lastError` and
+stalled the layout.

@@ -71,7 +71,9 @@ export class PagedRows {
    * Sets the rows' sizes at the zoom (CSS px, `count` long) and publishes the rebuild: returns the run of rows that are not
    * the rows published before (none: nothing removed or inserted). Rows that kept their identity but changed size or content
    * (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again. Nor are rows whose page starts
-   * elsewhere now (the text moved over the page's end): as many as there were take their place, only the rest came or went.
+   * elsewhere now (the text moved over the page's end): as many as there were take their place, only the rest came or went - where
+   * the rows on both sides of them hold the most nearly the text they held (keptBefore), so the reader's row keeps the reader's text.
+   * VS Code: viewModelImpl.ts StableViewport.recoverViewportStart keeps the first visible line's text through an edit above it.
    */
   publish(sizes: Float64Array): PagedRowsChange {
     const sizesChanged = sizes.length !== this.sizes.length || sizes.some((size, row) => size !== this.sizes[row])
@@ -81,6 +83,8 @@ export class PagedRows {
     while (prefix < before && prefix < after && this.isPublished(prefix, prefix)) prefix++
     let suffix = 0
     while (suffix < before - prefix && suffix < after - prefix && this.isPublished(after - 1 - suffix, before - 1 - suffix)) suffix++
+    const removed = before - prefix - suffix, inserted = after - prefix - suffix, kept = Math.min(removed, inserted)
+    const at = prefix + (removed === inserted ? kept : this.keptBefore(prefix, kept, removed, inserted))
     if (this.publishedTag.length < after) {
       this.publishedTag = new Int32Array(this.first.length)
       this.publishedBlock = new Float64Array(this.first.length)
@@ -90,8 +94,25 @@ export class PagedRows {
     this.publishedBlock.set(this.block.subarray(0, after))
     this.publishedOffset.set(this.offset.subarray(0, after))
     this.publishedCount = after
-    const removed = before - prefix - suffix, inserted = after - prefix - suffix, kept = Math.min(removed, inserted)
-    return { at: prefix + kept, removed: removed - kept, inserted: inserted - kept }
+    return { at, removed: removed - kept, inserted: inserted - kept }
+  }
+
+  /**
+   * How many of the `kept` rows from `prefix` stand before the rows that came or went: where the text the kept rows hold moves the
+   * least in all (the blocks between a row's start before and now, summed). One walk over the changed run.
+   */
+  private keptBefore(prefix: number, kept: number, removed: number, inserted: number): number {
+    const before = removed - kept, now = inserted - kept
+    const position = (block: number, offset: number) => block + offset / (offset + 1000)
+    const moved = (row: number, published: number) =>
+      Math.abs(position(this.block[row]!, this.offset[row]!) - position(this.publishedBlock[published]!, this.publishedOffset[published]!))
+    // from every kept row after them, one row at a time to before them; the last best place (ties: the later one)
+    let cost = 0, least = 0, best = 0
+    for (let i = 0; i < kept; i++) {
+      cost += moved(prefix + i, prefix + i) - moved(prefix + i + now, prefix + i + before)
+      if (cost <= least) { least = cost; best = i + 1 }
+    }
+    return best
   }
 
   /** Row `row` now is the row published at `published`. */

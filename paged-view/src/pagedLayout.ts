@@ -246,7 +246,10 @@ export class PagedLayout {
     return pageGeometry(sections[sectionIndexAt(sections, block)]!)
   }
 
-  /** True when every region is a run: the whole document is measured (page numbers and the page count are exact). */
+  /** Every block is on a page: no gap, though pages after an edit may still be laid out again (isComplete false). */
+  get isCovered(): boolean { return this.regions.length > 0 && this.regions.every(region => region.kind === 'run') && this.source.isIndexComplete() }
+
+  /** True when every region is a run laid out to its end: the whole document is measured (page numbers and the page count are exact). */
   // no gap is not enough: after an edit the new pages can reach the old ones without meeting them, and the layout goes on
   get isComplete(): boolean { return this.regions.every(region => region.kind === 'run' && region.run.next === null) && this.source.isIndexComplete() }
 

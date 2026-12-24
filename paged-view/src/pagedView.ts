@@ -134,6 +134,11 @@ const IDLE_STEP_FIRST_BLOCKS = 40
 const IDLE_STEP_BUDGET_MS = 25
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
+/** The background layout: how often, and after how long, a pass whose reads an edit overtook is asked again (20 s of typing on). */
+const MAX_SUPERSEDED_TASKS = 100
+const SUPERSEDED_TASK_WAIT_MS = 200
+/** An edit above the reader: the longest it waits for the frame its text is put back in (ms). */
+const READER_FRAME_WAIT_MS = 50
 
 const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
@@ -182,6 +187,9 @@ function renumberedRanges(ranges: { first: number; last: number }[], edit: Block
     return out
   })
 }
+
+/** The first block that starts in view, where (px from the view's top), and the first block any of which is in view. */
+interface ReaderText { block: number; top: number; firstShown: number }
 
 /**
  * A paged view of a windowed document. The document is laid out whole in the background (page starts only); only the
@@ -434,7 +442,7 @@ export class PagedView {
     const isLaidOut = () => {
       this.rebuildStrip()
       const end = shownEntries()
-      return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isComplete
+      return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isCovered
     }
     // an estimate is not a page: wait until the page exists (the layout must reach it)
     await this.waitUntil(isLaidOut)
@@ -446,7 +454,10 @@ export class PagedView {
       if (this.strip.ordinal[i]! >= wanted) break
     }
     // shown by its place in the strip: an empty page shares its start with the page after it (an anchor would find that one)
-    if (entry >= 0) await this.showY(this.strip.y[entry]!)
+    if (entry < 0) return
+    const anchor = this.strip.isBlank(entry) ? null : { block: this.entryBlock(entry), offset: this.entryOffset(entry), delta: 0 }
+    await this.showY(this.strip.y[entry]!)
+    this.holdShown(anchor)
   }
 
   /** Resolves once the layout reaches `block` (the page holding it and the one after are laid out) or the whole document is. */
@@ -469,18 +480,19 @@ export class PagedView {
   }
 
   private isLaidOutTo(block: number): boolean {
-    if (this.layout.isComplete) return true
+    // no gap: there is a page to go to; the layout still under way after an edit moves it little, and the block is held (holdShown)
+    if (this.layout.isCovered) return true
     const first = this.layout.regions[0]
     return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
 
-  /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
+  /** Reports the layout's progress to the host (while there are blocks on no page; the passes after an edit are no wait) and releases the jumps that wait for the layout. */
   private reportLayout(): void {
     for (let i = this.waiters.length - 1; i >= 0; i--) {
       if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
     }
     let percent: number | null
-    if (this.layout.isComplete) percent = null
+    if (this.layout.isCovered) percent = null
     else {
       const first = this.layout.regions[0]
       const count = this.layout.blockCount
@@ -589,6 +601,7 @@ export class PagedView {
     this.layout.editStarted()
     let changed: { fromPage: number; toPage: number } | null = null
     let isOvertaken = false
+    let readerAfter: ReaderText | null = null
     const run = async () => {
       try {
         if (this.isDisposed) return
@@ -646,6 +659,9 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        // an edit above what the reader sees: their text stays where it is
+        const reader = kind === 'edit' ? this.readerText() : null
+        if (reader && reader.firstShown > oldLast) readerAfter = { ...reader, block: reader.block + delta }
         this.rowList.renumber(first, oldLast, newLast)
         this.apply(change)
         // a page more or less: every page after it has another number
@@ -664,6 +680,8 @@ export class PagedView {
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       this.rowsDetached = false
       this.isStalled = false
+      if (readerAfter) await this.keepReaderText(readerAfter)
+      if (this.isDisposed) return
       void this.pump()
     }
     this.edits = this.edits.then(run, run)
@@ -1027,6 +1045,7 @@ export class PagedView {
     if (this.isPumping || this.isDisposed) return
     this.isPumping = true
     this.watchInput()
+    let supersededTasks = 0
     try {
       for (;;) {
         // input just now: the next pass waits until input has been quiet IDLE_QUIET_MS, as the idle steps do (SwLayIdle stops at
@@ -1059,11 +1078,25 @@ export class PagedView {
           continue
         }
         let change: PagedChange | null = null
-        try { change = await task() } catch (error) { this.lastError = error }
+        let isSuperseded = false
+        try { change = await task() } catch (error) { isSuperseded = isSupersededFetchError(error); if (!isSuperseded) this.lastError = error }
         if (this.isDisposed) return
+        // its blocks went with an edit's splice, or their read was refused for an edit not in the file yet: asked again, not a stall
+        if (isSuperseded && ++supersededTasks < MAX_SUPERSEDED_TASKS) {
+          await new Promise(resolve => this.document.defaultView!.setTimeout(resolve, supersededTasks === 1 ? 0 : SUPERSEDED_TASK_WAIT_MS))
+          continue
+        }
+        supersededTasks = 0
+        // the passes after an edit move pages the reader may be on: their text stays (the first layout only adds pages after)
+        let from = Number.MAX_SAFE_INTEGER
+        for (const region of this.layout.regions) if (region.kind === 'run' && region.run.next) { from = region.run.next.block; break }
+        const above = change && this.layout.isCovered && !this.held ? this.readerText() : null
+        const reader = above && above.firstShown > from ? above : null
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
         if (!change || !this.apply(change)) this.isStalled = true
         await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
+        if (reader) this.showReaderText(reader)
+        this.keepHeld()
       }
     } finally {
       this.isPumping = false
@@ -1585,7 +1618,7 @@ export class PagedView {
       // the last row ends with its tallest page (and the gap after the strip once the document is laid out whole)
       let lastEnd = 0
       for (let i = rows.first[count - 1]!; i < end; i++) lastEnd = Math.max(lastEnd, strip.y[i]! + this.entryHeight(i))
-      if (end === strip.length && this.layout.isComplete) lastEnd += gap
+      if (end === strip.length && this.layout.isCovered) lastEnd += gap
       // sizes from rounded ends: the rows' sum is the strip's length at the zoom, each row where the strip has it
       for (let row = 0; row < count; row++) {
         const rowEnd = row + 1 < count ? rows.start[row + 1]! : lastEnd
@@ -1627,6 +1660,7 @@ export class PagedView {
   private async showY(y: number): Promise<void> {
     if (!this.viewport || this.isDisposed) return
     const { row, offset } = this.rowPositionAt(y)
+    this.held = null
     await this.viewport.showRow(row, offset)
   }
 
@@ -1635,12 +1669,88 @@ export class PagedView {
     await this.whenLaidOut(anchor.block)
     if (this.isDisposed || !this.viewport) return
     const { row, offset } = this.rowPositionOf(anchor)
+    this.held = null
     await this.viewport.showRow(row, offset)
+    this.holdShown(anchor)
+  }
+
+  /** The first block that starts in view, and where: px from the view's top. Null: none does, or the rows run sideways. */
+  private readerText(): ReaderText | null {
+    const shown = this.stripIsSideways ? null : this.viewport?.firstVisible()
+    if (!shown) return null
+    const container = [...this.attached].find(([, row]) => row === shown.row)?.[0]
+    if (!container) return null
+    const top = container.getBoundingClientRect().top + shown.offset, bottom = top + this.viewport!.size().height
+    let found: ReaderText | null = null, firstShown = Number.MAX_SAFE_INTEGER
+    for (const [element] of [...this.attached].sort((a, b) => a[1] - b[1])) {
+      if (element.getBoundingClientRect().bottom <= top) continue
+      for (const block of element.querySelectorAll<HTMLElement>('.paged-block[data-block]')) {
+        const body = block.closest<HTMLElement>('.paged-page-body')!.getBoundingClientRect(), number = Number(block.dataset.block)
+        if (number < firstShown && [...block.getClientRects()].some(rect => rect.left < body.right && rect.right > body.left && Math.min(rect.bottom, body.bottom) > top + 1 && Math.max(rect.top, body.top) < bottom)) firstShown = number
+        const at = this.blockTop(block)
+        if (at !== null && at >= top - 1 && at < bottom && (!found || at - top < found.top)) found = { block: number, top: at - top, firstShown: number }
+      }
+      if (found) return { ...found, firstShown: Math.min(found.firstShown, firstShown) }
+    }
+    return null
+  }
+
+  /** Where a drawn block starts on the screen; null when that is on another page (the page's flow goes on past its column). */
+  private blockTop(block: HTMLElement): number | null {
+    const body = block.closest<HTMLElement>('.paged-page-body')?.getBoundingClientRect()
+    const rect = block.getClientRects()[0]
+    return !body || !rect || rect.left >= body.right || rect.right <= body.left || rect.top < body.top - 1 || rect.top >= body.bottom ? null : rect.top
+  }
+
+  /** The reader's text back where it was, before the frame that would show it moved. */
+  private async keepReaderText(reader: ReaderText): Promise<void> {
+    const view = this.document.defaultView!
+    // in the frame's own turn, once the host has its rows in place; a hidden window gives no frame
+    await new Promise<void>(resolve => {
+      const timer = view.setTimeout(resolve, READER_FRAME_WAIT_MS)
+      view.requestAnimationFrame(() => { view.clearTimeout(timer); resolve() })
+    })
+    this.showReaderText(reader)
+  }
+
+  private showReaderText(reader: ReaderText): void {
+    const viewport = this.viewport, shown = this.isDisposed ? null : viewport?.firstVisible()
+    const container = shown && [...this.attached].find(([, row]) => row === shown.row)?.[0]
+    if (!viewport || !shown || !container) return
+    const top = container.getBoundingClientRect().top + shown.offset
+    const y = this.rowList.start[shown.row]! + shown.offset / this.zoom
+    for (const element of this.attached.keys()) for (const block of element.querySelectorAll<HTMLElement>(`.paged-block[data-block="${reader.block}"]`)) {
+      const at = this.blockTop(block)
+      if (at === null) continue
+      const moved = at - top - reader.top
+      if (Math.abs(moved) > 1) void this.showY(Math.max(0, y + moved / this.zoom))
+      return
+    }
+    // on a page not drawn: that page
+    void this.showY(this.anchorY({ block: reader.block, offset: 0, delta: 0 }))
+  }
+
+  /** The position a jump showed while the layout goes on (after an edit): shown again when a pass moves it, until the reader moves or the layout is done. */
+  private held: { anchor: ReadingAnchor; inputs: number } | null = null
+  private holdShown(anchor: ReadingAnchor | null): void {
+    if (!anchor || this.isDisposed || this.layout.isComplete) { this.held = null; return }
+    this.watchInput()
+    this.held = { anchor, inputs: this.inputs }
+  }
+
+  /** After a pass was applied and drawn: the held position back at the top if it moved. */
+  private keepHeld(): void {
+    const held = this.held, viewport = this.viewport
+    if (!held || !viewport) return
+    if (this.inputs !== held.inputs) { this.held = null; return }
+    if (this.layout.isComplete) this.held = null
+    const wanted = this.rowPositionOf(held.anchor), shown = viewport.firstVisible()
+    if (!shown || shown.row !== wanted.row || Math.abs(shown.offset - wanted.offset) > 1) void viewport.showRow(wanted.row, wanted.offset)
   }
 
   /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isCovered })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
