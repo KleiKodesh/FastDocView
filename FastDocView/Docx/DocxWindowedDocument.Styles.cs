@@ -171,7 +171,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (otherId == id || (Value(other, "basedOn") != id && Value(other, "next") != id && Value(other, "link") != id)) continue;
             var made = new XElement(other);
-            if (Value(made, "basedOn") == id) DocxStyleUpdate.SetBasedOn(made, Value(style, "basedOn"));
+            if (Value(made, "basedOn") == id) made = DocxStyleUpdate.WithBase(made, style, Value(style, "basedOn"));
             if (Value(made, "next") == id) made.Elements(w + "next").Remove();
             if (Value(made, "link") == id) made.Elements(w + "link").Remove();
             changes.Add(new(otherId, _styles.DefinitionOf(otherId), DocxStyleCascade.TextOf(made)));

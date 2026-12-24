@@ -65,6 +65,25 @@ internal static class DocxStyleUpdate
         return made;
     }
 
+    /// <summary>
+    /// A style whose base is deleted: it gets what the base gave it, list and outline level too, and goes on from the base's own (<paramref name="basedOn"/>), so that no text changes its
+    /// look: as Word (word-edit-fidelity `style-delete-base`), a named difference from LibreOffice, whose dependents are only put on the deleted one's parent and lose the look
+    /// (sw/source/core/attr/format.cxx SwFormat::Destr).
+    /// </summary>
+    public static XElement WithBase(XElement style, XElement deleted, string? basedOn)
+    {
+        if ((string?)style.Attribute(W + "type") is not ("paragraph" or "character"))      // a table's or a list's holds more than a look
+        {
+            SetBasedOn(style, basedOn);
+            return style;
+        }
+        XElement? Held(params string[] path) => new[] { style, deleted }.Select(layer => path.Aggregate(layer.Element(W + "pPr"), (at, name) => at?.Element(W + name))).FirstOrDefault(found => found is not null);
+        var own = new List<XElement>();
+        if (new[] { Held("numPr", "ilvl"), Held("numPr", "numId") }.Where(part => part is not null).ToList() is { Count: > 0 } list) own.Add(new XElement(W + "numPr", list));
+        if (Held("outlineLvl") is { } outline) own.Add(outline);
+        return Updated(style, own, [("", deleted)], style, basedOn);
+    }
+
     /// <summary>w:basedOn set (null: none) in its place: after the name and the aliases.</summary>
     public static void SetBasedOn(XElement style, string? basedOn)
     {

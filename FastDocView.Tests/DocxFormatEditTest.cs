@@ -377,6 +377,9 @@ public static class DocxFormatEditTest
             string styles = StylesXml(path);
             TestReport.Check(!styles.Contains("w:styleId=\"m\"") && styles.Contains("<!-- <w:style> -->") && styles.Contains("w:styleId=\"k\"") && !styles.Contains("w:val=\"m\""),
                              "saved: the style is gone from the part, the one based on it is based on Normal");
+            string child = styles.Substring(styles.IndexOf("w:styleId=\"k\"", StringComparison.Ordinal));
+            child = child.Substring(0, child.IndexOf("</w:style>", StringComparison.Ordinal));
+            TestReport.Check(child.Contains("<w:b />") && child.Contains("w:val=\"C00000\"") && child.Contains("<w:keepNext />") && child.Contains("<w:basedOn w:val=\"a\"") && child.Contains("w:left=\"200\""), "the one based on it holds what the deleted one gave: " + child);
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
