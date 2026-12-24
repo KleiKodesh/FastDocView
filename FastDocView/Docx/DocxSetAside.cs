@@ -41,7 +41,7 @@ namespace FastDocView.Docx
         private static readonly ConcurrentDictionary<string, (long Length, long Ticks)> Replaced = new ConcurrentDictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>For tests: throws as the delete of a replaced original does while another program holds it.</summary>
-        internal static Action? BeforeDeleteForTest;
+        internal static Action? BeforeDeleteForTest = null;       // set: this file is compiled into projects without the tests
 
         public static string OriginalPathFor(string documentPath) => PathFor(documentPath, OriginalExtensions[0]);
         private static string[] OriginalPathsFor(string documentPath) => Array.ConvertAll(OriginalExtensions, extension => PathFor(documentPath, extension));
