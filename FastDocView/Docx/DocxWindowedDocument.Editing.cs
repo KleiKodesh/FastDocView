@@ -726,7 +726,7 @@ public sealed partial class DocxWindowedDocument
                     {
                         // a table without marks leaves nothing: not read
                         ReadOnlySpan<byte> held = blockEnd <= count ? window.AsSpan(done + open, blockEnd - done - open) : default;
-                        if (held.IsEmpty || _blocks.BlockKindOf(block) != WordDocumentBlockKind.Table || held.IndexOf(":bookmark"u8) >= 0 || held.IndexOf(":perm"u8) >= 0)
+                        if (!held.StartsWith("<w:tbl"u8) || held.IndexOf(":bookmark"u8) >= 0 || held.IndexOf(":perm"u8) >= 0)
                             TakeOutBlockLocked(live, block, between, gaps);
                     }
                     done = blockEnd;
