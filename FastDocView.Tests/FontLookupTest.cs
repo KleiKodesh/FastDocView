@@ -25,8 +25,13 @@ internal static class FontLookupTest
         double missing = Milliseconds(() => WordFontFile.Find("Another Such Family 8"));
         double again = Milliseconds(() => WordFontFile.Find(NotInstalled));
         double installed = Milliseconds(() => WordFontFile.Find("Arial"));
+        // an equation's font by step: Windows asked for its file, the file opened, the table directory and three numbers read
+        double equationFile = Milliseconds(() => WordFontFile.Find("Cambria Math"));
+        double equationOpen = WordFontFile.Find("Cambria Math") is { } math ? Milliseconds(() => WordFontFile.Open(math.Path).Dispose()) : 0;
         double equation = Milliseconds(() => WordMathFontReader.LineHeight("Cambria Math"));
-        Console.WriteLine($"   TIME  look-ups after it: another family not installed {missing:0.0} ms, the first one again {again:0.000} ms, Arial {installed:0.0} ms, an equation's font {equation:0.0} ms");
+        double equationAgain = WordFontFile.Find("Cambria Math") is not null ? Milliseconds(() => WordMathFontReader.Variants("Cambria Math")) : 0;
+        double arialMetrics = Milliseconds(() => WordFontMetrics.Of("Arial"));
+        Console.WriteLine($"   TIME  look-ups after it: another family not installed {missing:0.0} ms, the first one again {again:0.000} ms, Arial {installed:0.0} ms, its metrics {arialMetrics:0.0} ms; an equation's font: its file {equationFile:0.0} ms, opened {equationOpen:0.0} ms, its line height read {equation:0.0} ms, its stretched signs {equationAgain:0.0} ms");
         EveryName();
     }
 
