@@ -86,7 +86,7 @@ public sealed class DocxToldChanges(DocxWindowedDocument document)
     public (DocxUndoneChange? Changes, DocxBlockLists[]?[] Lists, int Version) Take()
     {
         if (_changes is { Blocks.Length: > 0 } made)
-            while (_lists.Count < made.Blocks.Length) _lists.Add(_lists.Count == made.Blocks.Length - 1 ? document.ListsOf(made.Blocks[^1]) : null);
+            while (_lists.Count < made.Blocks.Length) _lists.Add(_lists.Count == made.Blocks.Length - 1 ? document.ListsOf(made.Blocks[_lists.Count]) : null);
         return (_changes, _lists.ToArray(), document.ListsVersion);
     }
 }
