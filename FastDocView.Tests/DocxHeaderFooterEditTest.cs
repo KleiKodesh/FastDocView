@@ -277,7 +277,10 @@ public static class DocxHeaderFooterEditTest
         {
             const string opened = "a/a/a foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f";
             TestReport.Check(!document.ApplyParagraphEdit(3, Link(false)).Changed && !document.ApplyParagraphEdit(second, Link(true)).Changed && !document.HasEdits, $"big {big}: the first section has none before it; linked already: nothing changed");
+            string State(int block) => document.HeaderFooterState(block) is var state ? $"{state.Section} {state.HasDifferentFirstPage} {state.HasDifferentOddAndEven} {string.Join("", state.IsLinked.Select(one => one ? 'L' : 'o'))} {state.Shown.HeaderDefault > 0} {state.Shown.HeaderEven > 0}" : "";
+            TestReport.Check(State(0) == "0 False False oLLoLL True False" && State(second) == "1 False False LLLLLL True False", $"what the buttons show ({State(0)} | {State(second)})");
             document.ApplyParagraphEdit(second, Link(false));
+            TestReport.Check(State(second) == "1 False False oLLLLL True False" && State(document.BlockCount - 1).StartsWith("3 "), $"and after it ({State(second)})");
             TestReport.Check(Shown(document) == opened, "not linked: a copy, every section shows what it showed");
             string part = document.HeaderFooterForEditing(document.SectionLayoutsForTest()[1].Headers.HeaderDefault).PartName;
             document.ApplyParagraphEdit(second, new DocxEditHeaderFooter(part, [Replace(0, 0, 0, 1, "own")]));

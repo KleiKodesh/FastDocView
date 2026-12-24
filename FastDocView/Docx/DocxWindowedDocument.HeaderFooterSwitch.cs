@@ -27,6 +27,27 @@ public sealed partial class DocxWindowedDocument
         return _parts.HeaderFooterPartOf(relationshipId);
     }
 
+    /// <summary>What the header and footer commands show of the section of <paramref name="blockIndex"/>: read from its own w:sectPr and the setting.</summary>
+    public DocxHeaderFooterState HeaderFooterState(int blockIndex)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (blockIndex < 0 || blockIndex >= _blocks.BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] ends = _index.SectionLastBlocks;
+                if (ends.Length == 0) return new DocxHeaderFooterState(0, false, HasEvenAndOddLocked(), default, new bool[DocxSectionReferences.Slots]);
+                int section = Array.FindIndex(ends, end => end >= blockIndex);
+                if (section < 0) section = ends.Length - 1;
+                (string?[] references, bool hasTitlePage) = DocxSectionReferenceXml.Read(CurrentBlockXmlLocked(ends[section])) ?? (new string?[DocxSectionReferences.Slots], false);
+                return new DocxHeaderFooterState(section, hasTitlePage, HasEvenAndOddLocked(), _index.SectionLayouts[section].Headers, Array.ConvertAll(references, id => id is null));
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     private DocxEditOutcome SwitchHeaderFooterLocked(DocxLiveBody live, int blockIndex, Func<DocxSectionReferenceState, int, DocxHeaderFooterSwitching> decide)
     {
         if (blockIndex < 0 || blockIndex >= _blocks.BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
