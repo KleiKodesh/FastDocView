@@ -81,7 +81,7 @@ internal sealed class DocxBodyBlockScanner
     private int _currentLevel;
     // the paragraph open now ends a section: counted in its list when something in it is met (CountOpenParagraph)
     private bool _isCountPutOff;
-    private int _putOffRunDepth = -1;                 // depth of the w:r read last in such a paragraph
+    private int _putOffRunDepth = -1;                 // depth of the w:r open now in such a paragraph; -1: none
 
     // the w:sectPr being read: a body-level paragraph's pPr child (ends the section at that paragraph)
     // or the body's last child (ends the last section); -1 outside one
@@ -507,6 +507,7 @@ internal sealed class DocxBodyBlockScanner
             if (_tag == KnownTag.TextBoxContent && _textBoxContentDepth > 0) _textBoxContentDepth--;
             if (_tag == KnownTag.AlternativeFallback && _fallbackDepth > 0) _fallbackDepth--;
             _depth--;
+            if (_depth == _putOffRunDepth) _putOffRunDepth = -1;
             if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
             else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1) OnParagraphPropertiesClosed();
@@ -517,6 +518,7 @@ internal sealed class DocxBodyBlockScanner
         }
 
         if (_depth == 0) _isRootTagDone = true;
+        if (isSelfClosing && _depth == _putOffRunDepth) _putOffRunDepth = -1;       // <w:r/>
 
         if (_bodyDepth >= 0 && _depth == _bodyDepth)
         {
@@ -1003,10 +1005,11 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>
-    /// A paragraph that holds nothing but the end of its section is no item of its list: not counted, no label. LibreOffice takes
-    /// it out on import, and one that must stay loses its numbering (writerfilter DomainMapper.cxx lcl_utext, bRemove and
-    /// bNoNumbering); something in it - text, a field, a picture (bParaChanged, bParaHadField, bParaWithInlineObject) - keeps it.
-    /// Bookmarks, a run with nothing in it and a tracked change of the paragraph mark are not such a thing.
+    /// A paragraph that holds nothing but the end of its section is no item of its list: not counted, no label. A .docx's numbers
+    /// are Word's (scripts/word-section-mark-probe.ps1): anything in a run but its properties, a field and an equation count;
+    /// bookmarks, a run with nothing in it and a tracked change of the paragraph mark do not. LibreOffice mostly agrees: it takes
+    /// the paragraph out on import, or keeps it without its numbering when it is its section's only one (writerfilter
+    /// DomainMapper.cxx lcl_utext, bRemove and bNoNumbering). Where it does not: NOTES.md, the section on such a paragraph.
     /// </summary>
     private void LookForContent(ReadOnlySpan<byte> name)
     {
