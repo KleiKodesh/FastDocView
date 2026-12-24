@@ -85,7 +85,7 @@ internal static class DocxFieldTypingTest
 
     private static void RunRows()
     {
-        const string bold = "<w:rPr><w:b/></w:rPr>";
+        const string bold = "<w:rPr><w:b/><w:bCs/></w:rPr>";
         string picture = "<w:r><w:pict><v:rect xmlns:v=\"urn:schemas-microsoft-com:vml\" style=\"width:10pt;height:10pt\"/></w:pict></w:r>";
         foreach ((string name, string field) in new[]
                  {

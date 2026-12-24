@@ -184,7 +184,12 @@ internal sealed class DocxNoteFields
             string xml = paragraphXml;
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
             int at = tags.FindIndex(tag => tag.LocalName == "hyperlink" && NumberOf(xml, tag) is >= 0 and var one && _fields[one].Shape == FieldShape.Range);
-            if (at < 0) return OthersRestored(xml, tags);
+            if (at < 0)
+            {
+                paragraphXml = OthersRestored(xml, tags);
+                if (paragraphXml == xml) break;
+                continue;      // one of them may hold the stand of a range taken out before it (a simple link to update)
+            }
             int number = NumberOf(xml, tags[at]);
             Field field = _fields[number];
             int close = DocxEditXmlTags.CloseOf(tags, at);

@@ -118,7 +118,7 @@ internal static class DocxLinkEditTest
             document.Undo();
             TestReport.Check(!undone && !redone && !run && All().SequenceEqual(original), $"an undo, a redo and a run's edit let go of what a check made ({undone}, {redone}, {run})");
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 2, 0, [""]));
-            TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 2, "deleted between two links by offsets: both stay");
+            TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 1, "deleted from before a link to before another: the first goes, the other stays");
             document.Undo();
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(edge, 2, edge, [""]));
             TestReport.Check(document.BlockCount == original.Length - 2 && !document.BlockXml(0).Contains("hyperlink") && !document.BlockXml(0).Contains("fldChar"), "select all and Delete: the contents links at the document's edges go: " + document.BlockXml(0));
@@ -157,8 +157,55 @@ internal static class DocxLinkEditTest
                 TestReport.Check(document.BlockXml(0) == selected && selected.Contains(looks.Substring(0, looks.IndexOf("<w:t", StringComparison.Ordinal))), "typed over select all of one formatted paragraph: " + document.BlockXml(0) + " / " + selected);
             });
         // one paragraph between holds half a field: refused by the edit, and told by the check before it
-        On(Write("links-edges-refused-v1.docx", "<w:p>" + T("one") + "</w:p><w:p>" + T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end") + "</w:p><w:p>" + T("two") + "</w:p>"), document =>
+        On(Write("links-edges-refused-v1.docx", "<w:p>" + T("one") + "</w:p><w:p>" + T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + "</w:p><w:p>" + T("two") + "</w:p><w:p>" + Char("end") + T("three") + "</w:p>"), document =>
             TestReport.Check(Refused(() => document.CheckDelete(0, 1, 2, 2)) && Refused(() => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 2, 2, [""]))), "a delete the edit refuses is refused by the check"));
+    }
+
+    /// <summary>
+    /// Rows from when a field counted nothing and a link holding one was left whole: a journal of version 5 is still replayed so (<see cref="DocxNoteFields.CountsNothing"/>). What such text
+    /// does now: <see cref="RunFieldInLink"/>, <see cref="DocxFieldTypingTest"/>.
+    /// </summary>
+    private static void AsBeforeFieldsCounted(Action rows)
+    {
+        DocxNoteFields.CountsNothing = true;
+        try { rows(); }
+        finally { DocxNoteFields.CountsNothing = false; }
+    }
+
+    private static void RunFormatsBesideCodes()
+    {
+        var bold = new DocxRunFormat(Bold: true);
+        string page = P(T("a") + "<w:fldSimple w:instr=\" PAGE \">" + T("7") + "</w:fldSimple>" + T("z"));
+        TestReport.Check(DocxParagraphEditor.Text(page) == "az" && DocxParagraphFormatter.NestedRunCount(page, 0, 2) == 1, "another simple field's result is not text of the paragraph");
+        string pageRef = P("<w:fldSimple w:instr=\" PAGEREF x \\* HYPERLINKED \">" + T("7") + "</w:fldSimple>" + T("z"));
+        TestReport.Check(DocxParagraphEditor.Text(pageRef) == "z", "the word elsewhere in a field's code makes no link");
+
+        // a table of contents' entry: a link holding a field is left whole
+        string entry = P(Link(T("Title") + "<w:r><w:tab/></w:r>" + Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end")));
+        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold).Replace("<w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>", "") == entry && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
+                         "a field inside a link: the link is left as it is, its runs told as unformatted");
+        TestReport.Check(Refused(() => DocxParagraphEditor.ReplaceText(P(T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end")), 0, 0, "x")), "typing in a paragraph with a field's code outside a link is refused");
+    }
+
+    /// <summary>A contents entry: a link holding text and a page number is edited as any link's text, the number one character of it.</summary>
+    private static void RunFieldInLink()
+    {
+        const char number = DocxNoteFields.FieldCharacter;
+        string field = Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end");
+        string line = P(T("see ") + Link(T("Title ") + field) + T(" now"));
+        TestReport.Check(DocxParagraphEditor.Text(line) == $"see Title {number} now" && DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(line), out string? read) == (read is not null) && (read is null || read == $"see Title {number} now"), "its text, the number one character");
+        Same(DocxParagraphEditor.ReplaceText(line, 6, 0, "x"), P(T("see ") + Link(T("Tixtle ") + field) + T(" now")), "typed in its title");
+        Same(DocxParagraphEditor.ReplaceText(line, 11, 0, "x"), P(T("see ") + Link(T("Title ") + field) + T("x now")).Replace(T("x now"), T("x") + T(" now")), "typed after its number: outside the link");
+        Same(DocxParagraphEditor.ReplaceText(line, 10, 1, ""), P(T("see ") + Link(T("Title ")) + T(" now")), "the number deleted alone");
+        TestReport.Check(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 3, 9, "") is var gone && !gone.Contains("hyperlink") && !gone.Contains("PAGEREF") && DocxParagraphEditor.Text(gone) == "seenow", "a deletion over all of it takes the link: " + gone);
+        TestReport.Check(DocxParagraphFind.Replace(line, new System.Text.RegularExpressions.Regex("Title"), new DocxFindOptions("Title"), "Name").Xml is var found && found.Contains(field) && DocxParagraphEditor.Text(found) == $"see Name {number} now", "its title is found and replaced: " + found);
+        foreach ((int from, int to, string taken) in new[] { (4, 11, "Title 7"), (10, 11, "7"), (11, 15, " now"), (0, 4, "see "), (0, 15, "see Title 7 now") })
+        {
+            var html = new DocxClipboardHtml(_ => 0, (_, _, _) => default, _ => false);
+            html.AddParagraph(line, from, to);
+            string htmlText = System.Text.RegularExpressions.Regex.Replace(html.ToString(), "<[^>]*>", "").Replace("&nbsp;", " ").Replace("&#160;", " ").Replace('\u00a0', ' ');
+            TestReport.Check(DocxParagraphFormatter.RangeText(line, from, to) == taken && htmlText == taken, $"a copy of {from}..{to} takes '{DocxParagraphFormatter.RangeText(line, from, to)}', as HTML '{htmlText}'");
+        }
     }
 
     private static void RunFormats()
@@ -190,16 +237,7 @@ internal static class DocxLinkEditTest
         string simple = P(T("a") + Simple(T("link", LinkLook)) + T("z"));
         Same(Shown(DocxParagraphFormatter.FormatRange(simple, 2, 4, bold)), "a[l_*in_*k_]z", "part of a simple HYPERLINK field's result");
         TestReport.Check(DocxParagraphFormatter.FormatRange(simple, 2, 4, bold).Contains("<w:fldSimple w:instr=\" HYPERLINK \\l &quot;place&quot; \">"), "its code is untouched");
-        string page = P(T("a") + "<w:fldSimple w:instr=\" PAGE \">" + T("7") + "</w:fldSimple>" + T("z"));
-        TestReport.Check(DocxParagraphEditor.Text(page) == "az" && DocxParagraphFormatter.NestedRunCount(page, 0, 2) == 1, "another simple field's result is not text of the paragraph");
-        string pageRef = P("<w:fldSimple w:instr=\" PAGEREF x \\* HYPERLINKED \">" + T("7") + "</w:fldSimple>" + T("z"));
-        TestReport.Check(DocxParagraphEditor.Text(pageRef) == "z", "the word elsewhere in a field's code makes no link");
-
-        // a table of contents' entry: a link holding a field is left whole
-        string entry = P(Link(T("Title") + "<w:r><w:tab/></w:r>" + Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end")));
-        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold).Replace("<w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>", "") == entry && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
-                         "a field inside a link: the link is left as it is, its runs told as unformatted");
-        TestReport.Check(Refused(() => DocxParagraphEditor.ReplaceText(P(T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end")), 0, 0, "x")), "typing in a paragraph with a field's code outside a link is refused");
+        AsBeforeFieldsCounted(RunFormatsBesideCodes);
 
         string cased = DocxParagraphFormatter.FormatRange(link, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
         Same(Shown(cased), "SEE [THE _PLACE_] NOW", "a change of case goes through a link");
@@ -291,13 +329,17 @@ internal static class DocxLinkEditTest
         string nested = P(Link(T("a") + Link("<w:r/>" + T("b")) + "<w:hyperlink/>" + T("c") + "<w:ins w:id=\"1\">" + T("no") + "</w:ins>") + "<w:smartTag>" + T("no") + "</w:smartTag>" + T("d")).Replace($"<w:p {W}>", "<w:p>");
         TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(nested), out string? deep) && deep == "abcd" && deep == DocxParagraphEditor.Text(nested), "and of a link in a link: " + deep);
         TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(Simple(T("a")))), out _), "a simple HYPERLINK field is left to the full reader");
-        foreach (string code in new[] { " PAGE ", "PAGEREF x \\* HYPERLINKED", "" })
-            TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out string? beside) && beside == "az", $"another simple field is read past: '{code}'");
+        AsBeforeFieldsCounted(() =>
+        {
+            foreach (string code in new[] { " PAGE ", "PAGEREF x \\* HYPERLINKED", "" })
+                TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out string? beside) && beside == "az", $"another simple field is read past: '{code}'");
+        });
         foreach (string code in new[] { "hyperlink x", " \t Hyperlink &quot;x&quot;" })
             TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P($"<w:fldSimple w:dirty=\"1\" w:instr = '{code}'>" + T("a") + "</w:fldSimple>")), out _), $"a link's code however written: '{code}'");
         string coded = P(Link(Char("begin") + Code("PAGE") + Char("end")) + T("a"));
-        TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out string? besideCoded) && besideCoded == "a", "a link holding a field's code: only the text beside it");
-        RunBesideCodedLinks();
+        AsBeforeFieldsCounted(() => TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out string? besideCoded) && besideCoded == "a", "a link holding a field's code: only the text beside it"));
+        AsBeforeFieldsCounted(RunBesideCodedLinks);
+        RunFieldInLink();
 
         TestReport.Check(DocxParagraphFormatter.RangeText(link, 1, 5) == "bLIN" && DocxParagraphFormatter.RangeText(link, 0, 2) == "ab", "copy takes the characters of the range alone");
         Same(Shown(DocxParagraphEditor.ReplaceEach(link.Replace("<w:p>", $"<w:p {W}>"), [(1, 3, "x"), (4, 5, ""), (7, 9, "z")])), "ax[I_&K_]z", "find and replace: each new text on the side of its first character");
