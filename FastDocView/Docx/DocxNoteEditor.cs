@@ -96,8 +96,13 @@ public static class DocxNoteEditor
         return $"<{prefix}r>{(style is null ? SuperscriptProperties.Replace("w:", prefix) : $"<{prefix}rPr><{prefix}rStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(style)}\"/>{look}</{prefix}rPr>")}<{prefix}{name} {prefix}id=\"{noteId}\"/></{prefix}r>";
     }
 
-    /// <summary>The direct look the element's w:rPr gives (a run's or a paragraph's mark's), without its character style: the reference put there has it too, as Word's.</summary>
-    private static string LookOf(string xml, bool ofMark)
+    /// <summary>
+    /// The look the element's w:rPr gives (a run's or a paragraph's mark's): the reference put there has it too, as Word's. Its character style's look with it, as the reference's own
+    /// (word-edit-fidelity `note-new-styled`, `note-new-link-middle`), since the reference has the notes' style for one; LibreOffice shows the mark so too: the text's
+    /// attributes go on over it, the notes' style on top (sw/source/core/text/txtftn.cxx SwFootnoteSave).
+    /// </summary>
+    /// <param name="lookOfStyle">The w:rPr of a character style with those it is based on; null: styles are left out.</param>
+    private static string LookOf(string xml, bool ofMark, string? style, Func<string, XElement?>? lookOfStyle)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         int properties = 0;
@@ -108,8 +113,16 @@ public static class DocxNoteEditor
             if (properties < 0) return "";
         }
         if (tags[properties].Kind == DocxEditXmlTagKind.Empty) return "";
-        return string.Concat(DocxEditXmlTags.ChildrenOf(tags, properties).Where(child => tags[child].LocalName is not ("rStyle" or "rPrChange") && !DocxParagraphMark.IsRevision(tags[child].LocalName))
-            .Select(child => xml.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start)));
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, properties);
+        string Whole(int child) => xml.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+        string look = string.Concat(children.Where(child => tags[child].LocalName is not ("rStyle" or "rPrChange") && !DocxParagraphMark.IsRevision(tags[child].LocalName)).Select(Whole));
+        if (lookOfStyle is null || children.Where(child => tags[child].LocalName == "rStyle").Select(child => DocxParagraphPropertyXml.Attribute(Whole(child), tags[child].Prefix + "val")).FirstOrDefault() is not { } held
+            || held == style || lookOfStyle(held) is not { } given) return look;
+        string prefix = tags[properties].Prefix;
+        foreach (XElement property in given.Elements())
+            if (property.Name.Namespace == DocxHtml.DocxStyleCascade.W && property.Name.LocalName is not ("rStyle" or "vertAlign") && !children.Any(child => tags[child].LocalName == property.Name.LocalName && tags[child].Prefix == prefix))
+                look = DocxParagraphFormatter.Set(look, prefix, property.Name.LocalName, $"<{prefix}{property.Name.LocalName}{string.Concat(property.Attributes().Where(attribute => attribute.Name.Namespace == property.Name.Namespace).Select(attribute => $" {prefix}{attribute.Name.LocalName}=\"{DocxEditXmlText.EscapeAttribute(attribute.Value)}\""))}/>");
+        return look;
     }
 
     /// <summary>
@@ -117,7 +130,7 @@ public static class DocxNoteEditor
     /// <see cref="DocxParagraphEditor.Text"/> counts): between two runs, or in the middle of a run split there. A paragraph
     /// without runs gets it after its properties.
     /// </summary>
-    public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId, string? style = null)
+    public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId, string? style = null, Func<string, XElement?>? lookOfStyle = null)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
@@ -129,7 +142,7 @@ public static class DocxNoteEditor
         if (offset < 0 || offset > total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
         if (runs.Count == 0)
         {
-            string reference = Reference(LookOf(paragraphXml, ofMark: true));
+            string reference = Reference(LookOf(paragraphXml, ofMark: true, style, lookOfStyle));
             if (tags[0].Kind == DocxEditXmlTagKind.Empty)
             {
                 int slash = paragraphXml.LastIndexOf('/', tags[0].End - 1);
@@ -143,7 +156,7 @@ public static class DocxNoteEditor
         // The run the place ends (typing there continues it); at the paragraph's start before the first run.
         // At a link's edge the mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint puts the note's character in with InsertText).
         List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
-        string LookOfRun(int run) => LookOf(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start), ofMark: false);
+        string LookOfRun(int run) => LookOf(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start), ofMark: false, style, lookOfStyle);
         if (links.Count > 0 && DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex is var besideRun && DocxLinks.OutsideAt(links, besideRun, offset, typedOver: false) is >= 0 and var beside)
             return paragraphXml.Insert(beside, Reference(LookOfRun(besideRun)));
         if (offset == 0) return paragraphXml.Insert(runs[0].start, Reference(LookOfRun(0)));
@@ -153,7 +166,7 @@ public static class DocxNoteEditor
             if (offset <= at + text.Length && offset > at)
             {
                 int within = offset - at;
-                string reference = Reference(LookOf(paragraphXml.Substring(start, end - start), ofMark: false));
+                string reference = Reference(LookOf(paragraphXml.Substring(start, end - start), ofMark: false, style, lookOfStyle));
                 if (within == text.Length) return paragraphXml.Substring(0, end) + reference + paragraphXml.Substring(end);
                 (string first, string second) = DocxRunEditor.SplitRun(paragraphXml.Substring(start, end - start), within);
                 return paragraphXml.Substring(0, start) + first + reference + second + paragraphXml.Substring(end);

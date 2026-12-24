@@ -961,8 +961,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphCreateStyle create:
             {
                 create.Format?.Validate();
-                string definition = NewStyleLocked(blockIndex, create);
-                (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, definition);
+                (string definition, string whole) = NewStyleLocked(blockIndex, create);
+                (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, whole);
                 return PutStyleLocked(live, blockIndex, create.EndBlock, create.Offset, create.EndOffset, newId, made,
                     (xml, inTable) => DocxParagraphFormatter.SetStyle(DocxStyleFromText.WithoutWhatTheStyleGives(xml, definition, inTable), newId))
                     with { JournalAs = create with { StyleId = newId } };      // a replay gives it the same id
@@ -1027,7 +1027,7 @@ public sealed partial class DocxWindowedDocument
                 int noteId = NextNoteIdLocked(kind);
                 string paragraph = CurrentBlockXmlLocked(blockIndex);
                 DocxNoteStyles styles = NoteStylesLocked(kind, make: true);
-                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId, styles.Reference);
+                string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId, styles.Reference, CharacterLookLocked);
                 string note = DocxNoteEditor.NoteXml(kind, noteId, [""], styles);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (kind, noteId, note));
                 ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
@@ -1272,33 +1272,35 @@ public sealed partial class DocxWindowedDocument
     /// The definition of the style <paramref name="create"/> makes, under a free id, from the first paragraph
     /// with text in the range (none: its first); refused for a name that is taken or not Word's. The id is never one given before: text
     /// the editor does not reach (notes, headers) may still name a deleted style, and would take the new one's look.
+    /// Whole: with what the table's style gives the text there.
     /// </summary>
-    private string NewStyleLocked(int blockIndex, DocxParagraphCreateStyle create)
+    private (string OfText, string Whole) NewStyleLocked(int blockIndex, DocxParagraphCreateStyle create)
     {
         string name = create.StyleName;
         ThrowUnlessFreeStyleName(name);
-        (string xml, int offset, bool atCaret) = FirstTextLocked(blockIndex, create.EndBlock, create.Offset, create.EndOffset);
+        (string xml, int offset, bool atCaret, IReadOnlyList<XElement> ofTable) = FirstTextLocked(blockIndex, create.EndBlock, create.Offset, create.EndOffset);
         string? id = create.StyleId;
         // a journal from before ids were in it: numbered, as they were then
         for (int number = 1; _replaying && id is null; number++) if (_styles.StyleTypeOf("UserStyle" + number) is null) id = "UserStyle" + number;
         while (id is null || _styles.StyleTypeOf(id) is not null) id = "UserStyle" + Guid.NewGuid().ToString("N").Substring(0, 12);
-        return DocxStyleFromText.Definition(xml, offset, atCaret, name, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
+        string made = DocxStyleFromText.Definition(xml, offset, atCaret, name, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
+        return (made, ofTable.Count == 0 ? made : DocxStyleCascade.TextOf(InTableLocked(made, ofTable)));
     }
 
-    /// <summary>The paragraphs whose look a range has (not one it only comes to the start of), those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
-    private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
+    /// <summary>The paragraphs whose look a range has (not one it only comes to the start of), those in its tables too (with the table and its number there), each with where the range starts in it; read as they are asked for.</summary>
+    private IEnumerable<(string Xml, int From, DocxTableText? Table, int Index)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
         for (int block = blockIndex; block <= Math.Min(endBlock, _blocks.BlockCount - 1); block++)
         {
             if (block > blockIndex && block == endBlock && endOffset == 0) yield break;
             int from = block == blockIndex ? offset : 0;
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) yield return (CurrentBlockXmlLocked(block).TrimStart(), from);
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) yield return (CurrentBlockXmlLocked(block).TrimStart(), from, null, 0);
             if (!IsTableLocked(block)) continue;
             DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
             if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
             int first = table.ParagraphAt(from), last = block == endBlock && endOffset != int.MaxValue ? table.ParagraphAt(Math.Min(endOffset, table.Text.Length)) : table.Paragraphs.Count - 1;
             if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;
-            for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
+            for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0, table, i);
         }
     }
 
