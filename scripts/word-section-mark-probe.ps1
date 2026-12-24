@@ -32,7 +32,7 @@ function Write-Docx([string]$path, [string]$body, [string]$kind, [int]$mode) {
   $parts = [ordered]@{
     '[Content_Types].xml' = "<Types xmlns=`"http://schemas.openxmlformats.org/package/2006/content-types`"><Default Extension=`"rels`" ContentType=`"application/vnd.openxmlformats-package.relationships+xml`"/><Default Extension=`"png`" ContentType=`"image/png`"/><Override PartName=`"/word/document.xml`" ContentType=`"$main.document.main+xml`"/><Override PartName=`"/word/numbering.xml`" ContentType=`"$main.numbering+xml`"/><Override PartName=`"/word/styles.xml`" ContentType=`"$main.styles+xml`"/><Override PartName=`"/word/settings.xml`" ContentType=`"$main.settings+xml`"/></Types>"
     '_rels/.rels' = "<Relationships xmlns=`"http://schemas.openxmlformats.org/package/2006/relationships`"><Relationship Id=`"rId1`" Type=`"$rel/officeDocument`" Target=`"word/document.xml`"/></Relationships>"
-    'word/_rels/document.xml.rels' = "<Relationships xmlns=`"http://schemas.openxmlformats.org/package/2006/relationships`"><Relationship Id=`"rId1`" Type=`"$rel/numbering`" Target=`"numbering.xml`"/><Relationship Id=`"rId2`" Type=`"$rel/styles`" Target=`"styles.xml`"/><Relationship Id=`"rId3`" Type=`"$rel/image`" Target=`"p.png`"/><Relationship Id=`"rId4`" Type=`"$rel/settings`" Target=`"settings.xml`"/></Relationships>"
+    'word/_rels/document.xml.rels' = "<Relationships xmlns=`"http://schemas.openxmlformats.org/package/2006/relationships`"><Relationship Id=`"rId1`" Type=`"$rel/numbering`" Target=`"numbering.xml`"/><Relationship Id=`"rId2`" Type=`"$rel/styles`" Target=`"styles.xml`"/><Relationship Id=`"rId3`" Type=`"$rel/image`" Target=`"p.png`"/><Relationship Id=`"rId4`" Type=`"$rel/settings`" Target=`"settings.xml`"/><Relationship Id=`"rId5`" Type=`"$rel/hyperlink`" Target=`"https://example.com/`" TargetMode=`"External`"/></Relationships>"
     'word/numbering.xml' = "<w:numbering $ns><w:abstractNum w:abstractNumId=`"1`"><w:multiLevelType w:val=`"multilevel`"/>$levels</w:abstractNum><w:num w:numId=`"1`"><w:abstractNumId w:val=`"1`"/></w:num></w:numbering>"
     'word/styles.xml' = "<w:styles $ns><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=`"Arial`" w:hAnsi=`"Arial`"/><w:sz w:val=`"24`"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/></w:style><w:style w:type=`"paragraph`" w:customStyle=`"1`" w:styleId=`"Counted`"><w:name w:val=`"Counted`"/><w:basedOn w:val=`"Normal`"/><w:pPr>$item</w:pPr></w:style></w:styles>"
     'word/settings.xml' = "<w:settings $ns><w:compat><w:compatSetting w:name=`"compatibilityMode`" w:uri=`"http://schemas.microsoft.com/office/word`" w:val=`"$mode`"/></w:compat></w:settings>"
@@ -103,6 +103,35 @@ Case 'page-break' (Around (Mark '<w:r><w:br w:type="page"/></w:r>')) 'continuous
 Case 'column-break' (Around (Mark '<w:r><w:br w:type="column"/></w:r>')) 'continuous'
 Case 'bookmark' (Around (Mark '<w:bookmarkStart w:id="1" w:name="here"/><w:bookmarkEnd w:id="1"/>')) 'continuous'
 Case 'bookmark-in-link-after-run' (Around (Mark '<w:r/><w:hyperlink w:anchor="here"><w:bookmarkStart w:id="1" w:name="here"/><w:bookmarkEnd w:id="1"/></w:hyperlink>')) 'continuous'
+# What holds no text itself: a link, a simple field, a tag, a content control, a tracked change - empty, holding an empty run or only a bookmark,
+# alone or after an empty run
+$bookmark = '<w:bookmarkStart w:id="1" w:name="here"/><w:bookmarkEnd w:id="1"/>'
+$holders = [ordered]@{
+  'link-anchor' = '<w:hyperlink w:anchor="here">', '</w:hyperlink>'; 'link-address' = '<w:hyperlink r:id="rId5">', '</w:hyperlink>'; 'link-bare' = '<w:hyperlink>', '</w:hyperlink>'
+  'simple-field' = '<w:fldSimple w:instr=" QUOTE &quot;&quot; ">', '</w:fldSimple>'; 'simple-field-blank' = '<w:fldSimple w:instr="">', '</w:fldSimple>'
+  'smart-tag' = '<w:smartTag w:uri="urn:example" w:element="tag">', '</w:smartTag>'; 'custom-xml' = '<w:customXml w:uri="urn:example" w:element="tag">', '</w:customXml>'
+  'content-control' = '<w:sdt><w:sdtPr><w:id w:val="5"/></w:sdtPr><w:sdtContent>', '</w:sdtContent></w:sdt>'
+  'inserted' = "<w:ins $who>", '</w:ins>'; 'moved' = "<w:moveTo $who>", '</w:moveTo>'
+}
+foreach ($holder in $holders.Keys) {
+  $open, $close = $holders[$holder]
+  Case "holds-$holder-empty" (Around (Mark "$open$close")) 'continuous'
+  Case "holds-$holder-run" (Around (Mark "$open<w:r/>$close")) 'continuous'
+  Case "holds-$holder-bookmark" (Around (Mark "$open$bookmark$close")) 'continuous'
+  Case "holds-$holder-bookmark-after-run" (Around (Mark "<w:r/>$open$bookmark$close")) 'continuous'
+}
+Case 'holds-run-then-bookmark' (Around (Mark "<w:r/>$bookmark")) 'continuous'
+# Which white space of a w:t without xml:space="preserve" Word drops, and where the attribute may stand
+foreach ($space in ([ordered]@{ 'tab' = '&#9;'; 'line-feed' = '&#10;'; 'return' = '&#13;'; 'no-break-space' = '&#160;'; 'ideographic-space' = '&#12288;'; 'em-space' = '&#8195;' }).GetEnumerator()) {
+  Case "white-$($space.Key)" (Around (Mark "<w:r><w:t>$($space.Value)</w:t></w:r>")) 'continuous'
+  Case "white-$($space.Key)-around-text" (Around (Mark "<w:r><w:t>$($space.Value)two$($space.Value)</w:t></w:r><w:r><w:t>x</w:t></w:r>")) 'continuous'
+}
+Case 'white-space-default' (Around (Mark '<w:r><w:t xml:space="default"> </w:t></w:r>')) 'continuous'
+Case 'white-space-preserved-on-run' (Around (Mark '<w:r xml:space="preserve"><w:t> </w:t></w:r>')) 'continuous'
+Case 'white-space-inside-text' (Around (Mark '<w:r><w:t>two  x</w:t></w:r>')) 'continuous'
+Case 'white-space-deleted' (Around (Mark "<w:del $who><w:r><w:delText> </w:delText></w:r></w:del>")) 'continuous'
+Case 'white-space-deleted-preserved' (Around (Mark "<w:del $who><w:r><w:delText xml:space=`"preserve`"> </w:delText></w:r></w:del>")) 'continuous'
+Case 'white-tab-preserved' (Around (Mark '<w:r><w:t xml:space="preserve">&#9;</w:t></w:r>')) 'continuous'
 Case 'picture-inline' (Around (Mark $inline)) 'continuous'
 Case 'picture-anchored' (Around (Mark $anchored)) 'continuous'
 Case 'field-empty' (Around (Mark '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>QUOTE ""</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')) 'continuous'
