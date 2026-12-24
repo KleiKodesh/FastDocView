@@ -27,7 +27,11 @@ internal static unsafe class WindowsFontFamilies
     /// </summary>
     public static void Begin()
     {
-        if (Interlocked.Exchange(ref _isBegun, 1) == 0) _ = Task.Run(() => WordFontFile.Find("Times New Roman"));      // (Word's own default font)
+        if (Interlocked.Exchange(ref _isBegun, 1) == 0) _ = Task.Run(() =>
+        {
+            WordFontFile.Find("Times New Roman");      // (Word's own default font)
+            WordFontFile.ReadCloudNames();
+        });
     }
     private static int _isBegun;
 

@@ -19,6 +19,7 @@ internal static class FontLookupTest
         if (Environment.OSVersion.Platform != PlatformID.Win32NT)
         {
             TestReport.Check(WordFontFile.Find(NotInstalled) is null, "not on Windows: no font file, no error");
+            CloudFonts();
             return;
         }
         FirstDraw();
@@ -33,6 +34,66 @@ internal static class FontLookupTest
         double arialMetrics = Milliseconds(() => WordFontMetrics.Of("Arial"));
         Console.WriteLine($"   TIME  look-ups after it: another family not installed {missing:0.0} ms, the first one again {again:0.000} ms, Arial {installed:0.0} ms, its metrics {arialMetrics:0.0} ms; an equation's font: its file {equationFile:0.0} ms, opened {equationOpen:0.0} ms, its line height read {equation:0.0} ms, its stretched signs {equationAgain:0.0} ms");
         EveryName();
+        CloudFonts();
+    }
+
+    /// <summary>Office's cloud fonts, in folders made for it: found by the folder's name, and by the names in the files once those are read.</summary>
+    private static void CloudFonts()
+    {
+        TestReport.Step("Office's cloud fonts: a family by its folder's name and by its name in another language");
+        string cloud = Path.Combine(TestReport.OutputDirectory, "cloud-fonts");
+        if (Directory.Exists(cloud)) Directory.Delete(cloud, recursive: true);
+        string regular = Write("Cloud Mincho T1", "1.ttf", 0, "Cloud Mincho T1", "\u96F2\u660E\u671D"), bold = Write("Cloud Mincho T1", "2.ttf", 1, "Cloud Mincho T1", "\u96F2\u660E\u671D");
+        string second = Write("Cloud Gothic T2", "3.ttf", 0, "Cloud Gothic T2", "\u96F2\u30B4");
+        File.WriteAllText(Path.Combine(cloud, "Cloud Gothic T2", "broken.ttf"), "no font");
+        try
+        {
+            WordFontFile.UseCloudFontsForTest(cloud);
+            TestReport.Check(WordFontFile.Find("Cloud Mincho T1") == (regular, 0) && WordFontFile.Find("cloud mincho t1", true, false) == (bold, 0), "by the folder's name, before the names are read, each style its file");
+            TestReport.Check(WordFontFile.Find("\u96F2\u30B4") is null, "by the other name before they are read: none, and no file searched for it");
+            WordFontFile.ReadCloudNames();
+            TestReport.Check(WordFontFile.Find("\u96F2\u660E\u671D") == (regular, 0) && WordFontFile.Find("\u96F2\u660E\u671D", true, true) == (bold, 0), "by the name in another language, bold italic by the nearest style");
+            TestReport.Check(WordFontFile.Find("Cloud Gothic T2") == (second, 0), "by the folder's name after they are read, a broken file beside it");
+            TestReport.Check(WordFontFile.Find("\u96F2\u30B4") is null, "a name asked for before they were read stays without a file");
+            WordFontFile.UseCloudFontsForTest(null);
+            WordFontFile.ReadCloudNames();
+            TestReport.Check(WordFontFile.Find("Cloud Gothic T3") is null, "no such folder: none, no error");
+        }
+        finally { WordFontFile.UseCloudFontsForTest(null); }
+
+        string Write(string folder, string file, int style, params string[] names)
+        {
+            Directory.CreateDirectory(Path.Combine(cloud, folder));
+            string path = Path.Combine(cloud, folder, file);
+            File.WriteAllBytes(path, FontOf(style, names));
+            return path;
+        }
+    }
+
+    /// <summary>A font file of a head and a name table alone (OpenType 1.9 "Font file"): its family name in English, then in Japanese.</summary>
+    private static byte[] FontOf(int style, string[] names)
+    {
+        var name = new List<byte>();
+        void Word(List<byte> to, int value) { to.Add((byte)(value >> 8)); to.Add((byte)value); }
+        void Long(List<byte> to, int value) { Word(to, value >> 16); Word(to, value & 0xFFFF); }
+        Word(name, 0); Word(name, names.Length); Word(name, 6 + 12 * names.Length);
+        int offset = 0;
+        for (int i = 0; i < names.Length; i++)
+        {
+            int length = names[i].Length * 2;
+            foreach (int value in new[] { 3, 1, i == 0 ? 0x409 : 0x411, 1, length, offset }) Word(name, value);
+            offset += length;
+        }
+        foreach (string one in names) name.AddRange(System.Text.Encoding.BigEndianUnicode.GetBytes(one));
+        var head = new byte[54];
+        head[45] = (byte)style;      // macStyle
+        var font = new List<byte>();
+        Long(font, 0x00010000); Word(font, 2); Word(font, 0); Word(font, 0); Word(font, 0);
+        font.AddRange("head"u8.ToArray()); Long(font, 0); Long(font, 44); Long(font, head.Length);
+        font.AddRange("name"u8.ToArray()); Long(font, 0); Long(font, 44 + head.Length); Long(font, name.Count);
+        font.AddRange(head);
+        font.AddRange(name);
+        return font.ToArray();
     }
 
     /// <summary>The first look-up of a process, alone (nothing of ours compiled or drawn beside it but the look-up): what Windows itself takes.</summary>
