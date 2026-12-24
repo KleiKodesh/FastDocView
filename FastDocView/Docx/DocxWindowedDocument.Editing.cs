@@ -53,7 +53,7 @@ public sealed partial class DocxWindowedDocument
     public (DocxEditStep[] Undo, DocxEditStep[] Redo) EditSteps(int max)
     {
         lock (_readLock) return _live?.Steps(max) ?? (_carried is { } carried
-            ? (carried.Undo.Take(max).Select(splice => splice.Step).ToArray(), carried.Redo.Take(max).Select(splice => splice.Step).ToArray()) : ([], []));
+            ? (DocxLiveBody.StepsOf(carried.Undo).Take(max).ToArray(), DocxLiveBody.StepsOf(carried.Redo).Take(max).ToArray()) : ([], []));
     }
 
     /// <summary>
@@ -137,25 +137,56 @@ public sealed partial class DocxWindowedDocument
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        _stepsUndoneBeforeJournal = 0;
         try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
+        // steps from before the journal were undone and not redone when the program ended: they are lost, and the redo steps after them do not fit
+        if (_stepsUndoneBeforeJournal != 0) _live?.DropRedo();
     }
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
+
+    /// <summary>While replaying: how many steps from before the journal are undone, below the redo steps the journal holds.</summary>
+    private int _stepsUndoneBeforeJournal;
 
     private void ReplayRecordsLocked(DocxEditJournal journal)
     {
         DocxEditJournalBodyChange? inParts = null;      // a change whose parts are being written into the tree's buffers
         DocxPieceRunBuilder? partsRun = null;            // its bytes, part by part as they are read (no part is kept)
         int partsRead = 0;
+        DocxLiveBody? liveBefore = null;                 // the state to go back to when a record, or a change of a step, does not apply
+        DocxLiveBody.State? stateBefore = null;
+        byte[]? fileBody = null;
+        int changesDue = 0;                              // changes to come of a step of several (DocxEditJournalStep)
+        DocxEditJournalStepKind stepKind = default;
         int read = 0, applied = 0;                       // records read from the journal (one at a time), and the first ones that applied
         // the journal cut after the records that applied (a change's parts with it), so it matches the edits held
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
         void KeepOnlyApplied()
         {
+            if (changesDue > 0) TakeBackHalfMade();     // a step is made whole or not at all
             reader.Dispose();       // the journal's read handle closed before the file is cut
             journal.KeepFound(applied);
+        }
+        void TakeBackHalfMade()
+        {
+            changesDue = 0;
+            if (stateBefore is { } state)
+            {
+                _live = liveBefore;
+                liveBefore!.Restore(state);
+                PartsChangedLocked(null);
+                ReindexLiveLocked();
+            }
+            else if (_live is not null && fileBody is not null)
+            {
+                // its first change made the live body: back to one with no change, indexed as the file
+                _live.RestoreStyles([]);
+                _live = NewLiveBodyLocked(fileBody, _openedIndex!);
+                PartsChangedLocked(null);
+                ReindexLiveLocked();
+            }
         }
         while (reader.MoveNext())
         {
@@ -191,9 +222,7 @@ public sealed partial class DocxWindowedDocument
                 KeepOnlyApplied();
                 return;
             }
-            DocxLiveBody? liveBefore = _live;
-            DocxLiveBody.State? stateBefore = _live?.Snapshot();
-            byte[]? fileBody = _live is null ? _blockReader.Body : null;
+            if (changesDue == 0) (liveBefore, stateBefore, fileBody) = (_live, _live?.Snapshot(), _live is null ? _blockReader.Body : null);
             try
             {
                 if (FailNextReplayRecordForTest) { FailNextReplayRecordForTest = false; throw new InvalidDataException("Test: this record does not apply."); }
@@ -211,8 +240,31 @@ public sealed partial class DocxWindowedDocument
                         ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change,
                                                change.Parts > 0 ? partsRun : null);
                         break;
+                    case DocxEditJournalPartsChange change:
+                        ReplayPartsChangeLocked(LiveLocked() ?? throw new InvalidDataException("A change of parts of a document whose body is not held."), change);
+                        break;
+                    case DocxEditJournalPartsHeld held:
+                    {
+                        DocxLiveBody holder = LiveLocked() ?? throw new InvalidDataException("Held parts of a document whose body is not held.");
+                        foreach ((DocxPartKey key, DocxLiveBody.HeldPart heldPart) in held.Parts) holder.Hold(key, heldPart);
+                        break;
+                    }
+                    case DocxEditJournalSettingOutsideUndo setting: SetSettingOutsideUndoAloneLocked(setting.Name, setting.Xml); break;
+                    case DocxEditJournalStep step:
+                        liveBefore = LiveLocked() ?? throw new InvalidDataException("A step of a document whose body is not held.");
+                        stateBefore = liveBefore.Snapshot();
+                        liveBefore.BeginStep();
+                        if (step.Kind == DocxEditJournalStepKind.Made) liveBefore.DropRedo();
+                        (changesDue, stepKind) = (step.Changes, step.Kind);
+                        continue;
                 }
-                applied = read;
+                if (changesDue > 0 && --changesDue == 0)
+                {
+                    _live!.EndStep();
+                    _stepsUndoneBeforeJournal += stepKind switch { DocxEditJournalStepKind.Undone => 1, DocxEditJournalStepKind.Redone => -1, _ => 0 };
+                }
+                if (_live is null or { CanRedo: false }) _stepsUndoneBeforeJournal = 0;       // nothing to redo over them
+                if (changesDue == 0) applied = read;
                 inParts = null;
                 partsRun = null;
             }
@@ -223,19 +275,7 @@ public sealed partial class DocxWindowedDocument
                 // Any record that does not apply (a rule of the reader changed, a bug) ends the replay: what applied is
                 // kept, so the document always opens. A record that failed halfway (the body changed, the index not)
                 // is taken back first, so the body held is exactly what the rewritten journal replays to.
-                if (stateBefore is { } state)
-                {
-                    _live = liveBefore;
-                    liveBefore!.Restore(state);
-                    ReindexLiveLocked();
-                }
-                else if (_live is not null && fileBody is not null)
-                {
-                    // its first change made the live body: back to one with no change, indexed as the file
-                    _live.RestoreStyles([]);
-                    _live = NewLiveBodyLocked(fileBody, _openedIndex!);
-                    ReindexLiveLocked();
-                }
+                TakeBackHalfMade();
                 KeepOnlyApplied();
                 return;
             }
@@ -292,13 +332,15 @@ public sealed partial class DocxWindowedDocument
     /// offsets not applied. Read in batches of blocks, one lock and one file read each: only the result is built. Out-of-range
     /// blocks are clamped; an empty range gives "".
     /// </summary>
-    public string SelectionText(int block, int offset, int endBlock, int endOffset)
+    /// <param name="startsPastNested">At <paramref name="offset"/> stands content the offsets do not count (a link holding a field's code), and the selection starts after it.</param>
+    /// <param name="endsPastNested">Whether the selection takes such content at <paramref name="endOffset"/>; null: not told, taken at the paragraph's end only.</param>
+    public string SelectionText(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
     {
         const int BlocksPerRead = 64;
         var text = new StringBuilder();
         if (block < 0) { block = 0; offset = 0; }
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
-        if (block == endBlock && offset >= endOffset) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -320,10 +362,12 @@ public sealed partial class DocxWindowedDocument
                         string xml = Encoding.UTF8.GetString(bytes, start, length);
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
+                        bool startsPast = current == block && startsPastNested;
+                        bool? endsPast = current == endBlock ? endsPastNested : null;
                         try
                         {
-                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to)).Append('\n');
-                            else foreach (string line in TableLines(xml, from, to)) text.Append(line).Append('\n');
+                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to, startsPast, endsPast)).Append('\n');
+                            else foreach (string line in TableLines(xml, from, to, startsPast, endsPast)) text.Append(line).Append('\n');
                         }
                         catch (DocxEditRefusedException)
                         {
@@ -347,11 +391,11 @@ public sealed partial class DocxWindowedDocument
     /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
     /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
     /// </summary>
-    public string SelectionHtml(int block, int offset, int endBlock, int endOffset)
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
-        if (block == endBlock && offset >= endOffset) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
         string? title, subtitle;
         lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
         var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
@@ -373,10 +417,12 @@ public sealed partial class DocxWindowedDocument
                         string xml = Encoding.UTF8.GetString(bytes, start, length);
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
+                        bool startsPast = current == block && startsPastNested;
+                        bool? endsPast = current == endBlock ? endsPastNested : null;
                         try
                         {
-                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to));
-                            else html.AddParagraph(xml, from, to);
+                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to, startsPast, endsPast));
+                            else html.AddParagraph(xml, from, to, startsPast, endsPast);
                         }
                         catch (DocxEditRefusedException) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
                     }
@@ -531,13 +577,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) becomes
     /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
-    /// formatting and styles are applied to the new paragraphs before the splice (still one change).
+    /// formatting and styles are applied to the new paragraphs before the splice (still one change). <paramref name="checksOnly"/>: only refused as the edit would be.
     /// </summary>
-    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, bool checksOnly = false)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
         ThrowUnlessParagraphOrTable(endBlock);
-        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs);
+        bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
+        if (fromStart) offset = 0;
+        if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
+        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly);
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
@@ -581,10 +630,12 @@ public sealed partial class DocxWindowedDocument
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn, runsOut); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
+        if (checksOnly) return default;
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        else PutNextStyleLocked(replacedParagraphs, lines);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();
@@ -605,6 +656,29 @@ public sealed partial class DocxWindowedDocument
         SpliceRunLocked(live, blockIndex, endBlock, pasted);
         return new DocxEditOutcome(true);
     }
+
+    /// <summary>
+    /// Throws what deleting [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) would throw
+    /// (<see cref="DocxParagraphReplaceRange"/>), and edits nothing: a cut asks before it writes the clipboard.
+    /// </summary>
+    public void CheckDelete(int blockIndex, int offset, int endBlock, int endOffset)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            ThrowIfBigBodyChangedOutside();
+            try
+            {
+                ThrowIfJournalWaiting();
+                ThrowUnlessParagraphOrTable(blockIndex);
+                ReplaceRangeLocked(LiveForEditLocked(), blockIndex, offset, endBlock, endOffset, [""], null, checksOnly: true);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private DocxLiveBody LiveForEditLocked() => LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+        : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
 
     /// <summary>
     /// The rich paste's formatting over the paragraphs <see cref="DocxParagraphEditor.ReplaceRange"/> made: paragraph i holds pasted
@@ -818,8 +892,7 @@ public sealed partial class DocxWindowedDocument
         }
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
-        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
-            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        DocxLiveBody live = LiveForEditLocked();
         switch (edit)
         {
             case DocxInsertTable insertTable: return InsertTableLocked(live, blockIndex, insertTable);
@@ -828,7 +901,9 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, first + second);
+                List<string> halves = [first, second];
+                PutNextStyleLocked(halves, ["", ""]);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, halves[0] + halves[1]);
                 return new DocxEditOutcome(true);
             case DocxParagraphJoinNext:
                 // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
@@ -866,45 +941,63 @@ public sealed partial class DocxWindowedDocument
             {
                 format.Format.Validate();
                 int unformatted = 0;
-                var looks = new DocxParagraphFormatter.RunLooks(format.Format);
+                DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
                 var whole = DocxParagraphShapeMemo.Formatting(looks, format.ResetParagraphs);
                 // tables left as they are, counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
                 int tables = 0;
-                string FormatWhole(string xml)
+                string FormatWhole(string xml, DocxParagraphShapeMemo memo)
                 {
-                    (string formatted, int nested) = whole.Apply(xml);
+                    (string formatted, int nested) = memo.Apply(xml);
                     unformatted += nested;
                     return formatted;
                 }
-                string FormatPart(string xml, int from, int to, int nestedTo)
+                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
                 {
                     int nested = 0;
                     string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, looks, out nested);
                     unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
-                    return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !isUntaken ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
+                int lastTo = format.ToDocumentEnd ? int.MaxValue : format.EndOffset;      // on to the document's end: its last mark too (Ctrl+A)
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
                 {
                     // a change of case reads the text: no paragraph is formatted by its shape
                     // a paragraph the range runs through: formatted whole (paragraphs of one shape formatted once)
-                    if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml);
+                    if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml, whole);
                     int from = block == blockIndex ? format.Offset : 0;
-                    int to = block == format.EndBlock ? format.EndOffset : int.MaxValue;
+                    int to = block == format.EndBlock ? lastTo : int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
-                    return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
-                }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,
-                    block == format.EndBlock ? format.EndOffset : int.MaxValue,
-                    (paragraph, from, to, isWhole) => isWhole && from < to && !format.Format.DependsOnText ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to)));
+                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex);
+                }, countTable: () => tables++, editTable: (block, xml) =>
+                {
+                    // a size step starts from the table style's size too: another table's paragraph of the same shape may grow otherwise
+                    DocxParagraphFormatter.RunLooks tableLooks = format.Format.GrowSteps is null ? looks : LooksLocked(format.Format, xml);
+                    DocxParagraphShapeMemo tableWhole = format.Format.GrowSteps is null ? whole : DocxParagraphShapeMemo.Formatting(tableLooks, format.ResetParagraphs);
+                    bool isFirst = true;
+                    return DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0, block == format.EndBlock ? lastTo : int.MaxValue, (paragraph, from, to, _) =>
+                    {
+                        // one paragraph's text alone takes its mark; the last of several leaves it (the first of several has to == int.MaxValue)
+                        bool isAlone = isFirst || blockIndex != format.EndBlock;
+                        bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start (TakenTo)
+                        isFirst = false;
+                        return from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph, tableWhole)
+                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken);
+                    });
+                });
                 return new DocxEditOutcome(changed, unformatted, tables);
             }
             case DocxParagraphSetStyle style:
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
-                return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => DocxParagraphFormatter.SetStyle(xml, styleId));
+                var values = new Dictionary<(string?, string), string?>();
+                var put = new DocxStylePut(styleId, (of, name) => values.TryGetValue((of, name), out string? value) ? value : values[(of, name)] = DocxStylePut.ValueIn(_styles, of, name));
+                return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => put.Apply(xml));
             }
             case DocxParagraphCreateStyle create:
             {
                 create.Format?.Validate();
+                (int createEnd, int createEndOffset) = TakenTo(blockIndex, create.EndBlock, create.EndOffset);
+                create = create with { EndBlock = createEnd, EndOffset = createEndOffset };
                 string definition = NewStyleLocked(blockIndex, create);
                 (string? newId, XElement? made) = ResolveParagraphStyleLocked(create.StyleName, definition);
                 return PutStyleLocked(live, blockIndex, create.EndBlock, create.Offset, create.EndOffset, newId, made,
@@ -994,6 +1087,9 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             }
             case DocxParagraphEditNote editNote: return EditNoteLocked(live, blockIndex, editNote);
+            case DocxEditHeaderFooter headerFooter: return EditHeaderFooterLocked(live, blockIndex, headerFooter);
+            case DocxSwitchHeaderFooter headerSwitch: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, headerSwitch, section, IsHeaderFooterEmptyLocked));
+            case DocxLinkHeaderFooter link: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, link, section));
             case DocxParagraphDeleteNote delete:
             {
                 DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's
@@ -1015,8 +1111,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome SetNotePropertiesLocked(DocxSetNoteProperties properties)
     {
         properties.ThrowIfInvalid();
-        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
-            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        DocxLiveBody live = LiveForEditLocked();
         int[] sectionEnds = _index!.SectionLastBlocks.ToArray();
         if (sectionEnds.Length == 0) throw new DocxEditRefusedException("The document has no section properties to hold its note settings.");
         bool changed = false;
@@ -1258,6 +1353,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// Whether the block is in the list of headings now (O(log n)). Asked before and after typing in it: when it is not, both times, the
+    /// host's outline holds as it is and need not be read again.
+    /// </summary>
+    public bool IsHeadingBlock(int block) { lock (_readLock) return _index?.IsHeading(block) == true; }
+
+    /// <summary>
     /// Counts up whenever the notes as the host lists them may have changed: a reference came, went or moved to another block,
     /// a number changed, a note's text changed. The host lists the notes again only then (not after typing).
     /// </summary>
@@ -1307,11 +1408,25 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// The range an edit of whole paragraphs (a style, an alignment, a list) takes: one that only comes to a paragraph's start leaves that
+    /// paragraph alone, as Word (docs/EDIT-FIDELITY.md, "select-end-*"); a browser's triple click selects a paragraph so. An end of
+    /// int.MaxValue takes the last one whole, an empty one too: what a selection to the document's end (Ctrl+A) is given as.
+    /// </summary>
+    internal (int LastBlock, int EndOffset) TakenTo(int firstBlock, int lastBlock, int endOffset)
+    {
+        if (lastBlock <= firstBlock || endOffset != 0) return (lastBlock, endOffset);
+        // bookmarks and the like between the blocks are not the range's last either
+        do lastBlock--; while (lastBlock > firstBlock && _blocks.BlockKindOf(lastBlock) is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table));
+        return (lastBlock, int.MaxValue);
+    }
+
+    /// <summary>
     /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs of the range, with the style
     /// <paramref name="added"/> (null: the document has it) known meanwhile and kept when anything changed.
     /// </summary>
     private DocxEditOutcome PutStyleLocked(DocxLiveBody live, int blockIndex, int lastBlock, int offset, int endOffset, string? styleId, XElement? added, Func<string, bool, string> edit)
     {
+        (lastBlock, endOffset) = TakenTo(blockIndex, lastBlock, endOffset);
         if (added is not null) _styles.AddStyle(added);        // known while the paragraphs are drawn and indexed
         bool changed;
         int tables = 0;
@@ -1319,7 +1434,7 @@ public sealed partial class DocxWindowedDocument
         {
             changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++,
                 editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? offset : 0, block == lastBlock ? endOffset : int.MaxValue,
-                    (paragraph, _, _, _) => edit(paragraph, true)));
+                    (paragraph, _, _, _) => edit(paragraph, true), wholeParagraphs: true));
         }
         catch
         {
@@ -1351,7 +1466,7 @@ public sealed partial class DocxWindowedDocument
         return DocxStyleFromText.Definition(xml, offset, atCaret, name, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", create.Format);
     }
 
-    /// <summary>The range's paragraphs, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
+    /// <summary>The paragraphs a range of whole ones (<see cref="TakenTo"/>) takes, those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
     private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
         for (int block = blockIndex; block <= Math.Min(endBlock, _blocks.BlockCount - 1); block++)
@@ -1361,7 +1476,8 @@ public sealed partial class DocxWindowedDocument
             if (!IsTableLocked(block)) continue;
             DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
             if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
-            int first = table.ParagraphAt(from), last = block == endBlock && endOffset < table.Text.Length ? table.ParagraphAt(endOffset) : table.Paragraphs.Count - 1;
+            int first = table.ParagraphAt(from), last = block == endBlock && endOffset != int.MaxValue ? table.ParagraphAt(Math.Min(endOffset, table.Text.Length)) : table.Paragraphs.Count - 1;
+            if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;      // only come to (TakenTo)
             for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
         }
     }
@@ -1714,7 +1830,7 @@ public sealed partial class DocxWindowedDocument
             // the labels as they stand once folded (the host folds them in idle steps; drawn ones may be guesses until then)
             if (_blocks is DocxCompactBlockTable folding) while (folding.FoldListStatesFor(double.MaxValue)) { }
             var view = new MemoryStream(model, writable: false);
-            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
+            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
             if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
@@ -1734,10 +1850,11 @@ public sealed partial class DocxWindowedDocument
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
             for (int i = 0; i < scanned.SectionLayouts.Length; i++)
                 if (_index.SectionLayouts[i].At(0) != scanned.SectionLayouts[i].At(0)) { problem = $"section {i}: {_index.SectionLayouts[i]}, a fresh scan {scanned.SectionLayouts[i]}"; return false; }
+            if (!scanned.HeaderFooterParts.SequenceEqual(_index.HeaderFooterParts)) { problem = "header and footer parts"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
-            if (!scanned.NoteReferences.SequenceEqual(_index.NoteReferences)) { problem = "note references (blocks, numbers) differ from a fresh scan's"; return false; }
+            if (!scanned.NoteReferences.SequenceEqual(_index.NoteReferences)) { problem = $"note references {string.Join(",", _index.NoteReferences.Take(20))}, a fresh scan's {string.Join(",", scanned.NoteReferences.Take(20))}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 89)
                 if (!scanned.NoteReferencesInBlocks(block, block + 40).SequenceEqual(_blocks.NoteReferencesInBlocks(block, block + 40).ToArray()))
                 { problem = $"note references in blocks {block}..{block + 40} differ from a fresh scan's"; return false; }
@@ -1914,7 +2031,7 @@ public sealed partial class DocxWindowedDocument
                         ReplaceLiveBlockLocked(_live, block, BodyBlockXmlLocked(block), xml, continuesUndoStep: false);
                     }
                     // journaled as every change is (all or nothing): a failed write takes the migration back below
-                    if (_journal is not null && !_replaying) _journal.AppendChange([new DocxEditJournalOverlaysTaken()]);
+                    if (_journal is not null && !_replaying) { _journal.AppendChange(WithHeldAtStart([new DocxEditJournalOverlaysTaken()])); _live.MarkHeldJournaled(); }
                 }
                 catch
                 {
@@ -2509,7 +2626,7 @@ public sealed partial class DocxWindowedDocument
     {
         byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         scanner.Feed(blocks, blocks.Length);
         scanner.Finish();
@@ -2520,7 +2637,7 @@ public sealed partial class DocxWindowedDocument
     private DocxBodyBlockScanner? ScanRunAlone(DocxPieceRun run, long from)
     {
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         run.ForEachChunk((chunk, count) => { scanner.Feed(chunk, count); return true; });
         scanner.Finish();
@@ -2612,7 +2729,7 @@ public sealed partial class DocxWindowedDocument
         if (oldSection is { } old)
         {
             if (newSections != 1 || newSectPr is null || scanner.SectionLastBlocks.Count != 1) return null;
-            // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
+            // the same w:sectPr, or one whose note properties, header / footer references or title page alone changed: the record
             // carried with the rules the scan of the new blocks read from it
             bool same = newSectPr.AsSpan().SequenceEqual(old.Bytes);
             if (!same && !SameExceptCarriedProperties(old.Bytes, newSectPr)) return null;
@@ -2642,6 +2759,7 @@ public sealed partial class DocxWindowedDocument
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
+        if (sectionMoved && carried is not null) FollowStoriesLocked(first + scanner.SectionLastBlocks[0]);
         return scanner.BlockStartOffsets.Count;
     }
 
@@ -2712,11 +2830,12 @@ public sealed partial class DocxWindowedDocument
 
     private int? UndoOrRedoBlocksLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
-        if (splice is { IsNoteOnly: true })
+        if (splice is { ChangesNoBlocks: true })
         {
             // a note's text: no block changed, the index stays
             int? noteBlock = apply();
-            NoteContentChangedLocked();
+            if (splice is { Note: not null }) NoteContentChangedLocked();
+            if (splice is { Parts: { } parts }) PartsChangedLocked(parts);
             return noteBlock;
         }
         // a step that kept the block count tells the blocks it changed, whatever way the index follows below
@@ -2752,11 +2871,11 @@ public sealed partial class DocxWindowedDocument
         return result;
     }
 
-    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns.</summary>
+    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns, header / footer references, w:titlePg.</summary>
     private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        static string Kept(byte[] sectPr) => DocxSectionEditor.WithoutPageSetup(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
+        static string Kept(byte[] sectPr) => DocxSectionReferenceXml.Without(DocxSectionEditor.WithoutPageSetup(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr))));
         return Kept(before) == Kept(after);
     }
 
@@ -2792,7 +2911,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = _live!;
         WholeRescansForTest++;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
+        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }
@@ -2909,9 +3028,11 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is { } live)
         {
-            bool noteOnly = live.NextUndo is { IsNoteOnly: true };
-            live.TakeBackLast();
+            DocxLiveBody.Splice[] step = live.NextUndoStep;
+            bool noteOnly = step.All(change => change.ChangesNoBlocks);
+            live.TakeBackLastStep();
             NoteContentChangedLocked();
+            foreach (DocxLiveBody.Splice change in step) if (change.Parts is { } parts) PartsChangedLocked(parts);
             if (!noteOnly) ReindexLiveLocked();     // a note's text alone changed no block
         }
         else _edits.Undo();
@@ -2921,7 +3042,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Undo());
-        return UndoOrRedoToldLocked(live, live.NextUndo, undo: true, live.Undo);
+        return UndoOrRedoStepLocked(live, undo: true);
     }
 
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
@@ -2935,7 +3056,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Redo());
-        return UndoOrRedoToldLocked(live, live.NextRedo, undo: false, live.Redo);
+        return UndoOrRedoStepLocked(live, undo: false);
     }
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
@@ -2973,7 +3094,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
-            _undoRedoChange = null;
+            _undone = null;
             StartStages();
             try
             {
@@ -2981,7 +3102,7 @@ public sealed partial class DocxWindowedDocument
                 int? block = UndoLocked();
                 // the kind of the step really taken (none taken: Other)
                 LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
+                change = block is null ? null : _undone;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -3009,7 +3130,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
-            _undoRedoChange = null;
+            _undone = null;
             StartStages();
             try
             {
@@ -3017,7 +3138,7 @@ public sealed partial class DocxWindowedDocument
                 int? block = RedoLocked();
                 // the kind of the step really taken (none taken: Other)
                 LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
+                change = block is null ? null : _undone;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");
@@ -3034,9 +3155,23 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private IEnumerable<DocxEditJournalRecord> UndoRedoRecord(DocxEditJournalRecord record)
     {
-        if (_live is not { LastAppliedIsJournaled: false, LastApplied: var change })
+        if (_live is not { } live || _applied.Count == 0 || _applied.All(change => change.Id >= live.JournalFromId)) return [record];
+        return RecordsOf(_applied, record is DocxEditJournalUndo ? DocxEditJournalStepKind.Undone : DocxEditJournalStepKind.Redone);
+    }
+
+    /// <summary>A step as the changes it made, in their order: its head record, then each one's.</summary>
+    private static IEnumerable<DocxEditJournalRecord> RecordsOf(IReadOnlyList<DocxLiveBody.AppliedChange> step, DocxEditJournalStepKind kind)
+    {
+        yield return new DocxEditJournalStep(step.Count, kind);
+        foreach (DocxLiveBody.AppliedChange change in step)
+            foreach (DocxEditJournalRecord record in RecordsOf(change)) yield return record;
+    }
+
+    private static IEnumerable<DocxEditJournalRecord> RecordsOf(DocxLiveBody.AppliedChange change)
+    {
+        if (change.Parts is { } partsSet)
         {
-            yield return record;
+            yield return new DocxEditJournalPartsChange(partsSet, change.CaretBlock);
             yield break;
         }
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
@@ -3134,12 +3269,13 @@ public sealed partial class DocxWindowedDocument
     private void JournalOrTakeBack(IEnumerable<DocxEditJournalRecord> records, Action takeBack)
     {
         if (_journal is null) return;
-        try { _journal.AppendChange(records); }
+        try { _journal.AppendChange(WithHeldAtStart(records)); }
         catch
         {
             takeBack();
             throw;
         }
+        _live?.MarkHeldJournaled();
     }
 
     /// <summary>
@@ -3257,7 +3393,7 @@ public sealed partial class DocxWindowedDocument
                     if (overFileStyles is not null) overFileParts[_parts.PartNames.Styles!] = overFileStyles;
                     using NotesSaveParts overFileNotes = NotesPartsForSaveLocked(overFile, opened);
                     foreach (var notesPart in overFileNotes.Replaced) overFileParts[notesPart.Key] = notesPart.Value;
-                    DocxPackageSave.SaveCopy(FilePath, copyPath, overFileParts, now.Length, now.Ticks, overFileNotes.Added);
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, overFileParts, now.Length, now.Ticks, overFileNotes.Added, overFileNotes.Removed);
                     return false;
                 }
                 if (_live is { } live)
@@ -3276,7 +3412,7 @@ public sealed partial class DocxWindowedDocument
                     if (styles is not null) parts[_parts.PartNames.Styles!] = styles;
                     using NotesSaveParts notes = NotesPartsForSaveLocked(live, opened);
                     foreach (var notesPart in notes.Replaced) parts[notesPart.Key] = notesPart.Value;
-                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks, notes.Added);
+                    DocxPackageSave.SaveCopy(FilePath, copyPath, parts, now.Length, now.Ticks, notes.Added, notes.Removed);
                     return false;
                 }
                 if (changed)
@@ -3343,11 +3479,11 @@ public sealed partial class DocxWindowedDocument
         try
         {
             saved = DocxPackageSave.Save(FilePath, parts,
-                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added, notes.Removed);
         }
         catch { carried?.Written?.Dispose(); throw; }       // the history stays with this document
         _savedOver = true;
-        live.MarkSaved();
+        live.MarkSaved(notes.LeftOut);
         if (live.IsOverFile)
         {
             if (carried is not null) live.CompleteCarried(carried);

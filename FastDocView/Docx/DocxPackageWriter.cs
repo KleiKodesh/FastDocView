@@ -42,9 +42,10 @@ public static class DocxPackageWriter
     /// <paramref name="replacedParts"/> (zip entry name, case-insensitive, e.g. "word/document.xml") taking
     /// its content from that stream. Every replaced part must already exist in the source; its stream must
     /// know its length. <paramref name="addedParts"/> are new parts (none of them may exist), written after the others.
+    /// <paramref name="removedParts"/> are left out (each must exist, and be neither replaced nor added).
     /// </summary>
     public static void Write(Stream source, Stream target, IReadOnlyDictionary<string, Stream> replacedParts,
-                             IReadOnlyDictionary<string, Stream>? addedParts = null)
+                             IReadOnlyDictionary<string, Stream>? addedParts = null, IReadOnlyCollection<string>? removedParts = null)
     {
         if (!target.CanSeek) throw new ArgumentException("The target must be seekable.", nameof(target));
         var replacements = new Dictionary<string, Stream>(StringComparer.OrdinalIgnoreCase);
@@ -54,6 +55,12 @@ public static class DocxPackageWriter
         foreach (string name in replacements.Keys)
             if (!entries.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException($"The package has no part '{name}' to replace.");
+        foreach (string name in removedParts ?? [])
+        {
+            if (replacements.ContainsKey(name)) throw new InvalidDataException($"The part '{name}' is both replaced and removed.");
+            if (entries.RemoveAll(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) == 0)
+                throw new InvalidDataException($"The package has no part '{name}' to remove.");
+        }
         int contentTypesIndex = entries.FindIndex(e => string.Equals(e.Name, ContentTypesPartName, StringComparison.OrdinalIgnoreCase));
         if (contentTypesIndex > 0)
         {

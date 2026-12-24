@@ -119,6 +119,10 @@ public static class DocxNoteEditor
             return paragraphXml.Substring(0, insertAt) + reference + paragraphXml.Substring(insertAt);
         }
         // The run the place ends (typing there continues it); at the paragraph's start before the first run.
+        // At a link's edge the mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint puts the note's character in with InsertText).
+        List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
+        if (links.Count > 0 && DocxLinks.OutsideAt(links, DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex, offset, typedOver: false) is >= 0 and var beside)
+            return paragraphXml.Insert(beside, reference);
         if (offset == 0) return paragraphXml.Substring(0, runs[0].start) + reference + paragraphXml.Substring(runs[0].start);
         int at = 0;
         foreach ((int start, int end, string text) in runs)
@@ -349,26 +353,50 @@ public static class DocxNoteEditor
         return xml.Append($"</w:{element}>").ToString();
     }
 
-    /// <summary>The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML.</summary>
+    /// <summary>The element a story edited by these editors is: a note, or a header / footer part's.</summary>
+    internal static bool IsStoryRoot(DocxEditXmlTag tag) => tag.LocalName is "footnote" or "endnote" or "hdr" or "ftr";
+
+    /// <summary>
+    /// The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML. Of a header or footer
+    /// all that stand in no other paragraph, those in its tables and content controls too: headers are often laid out in a table.
+    /// </summary>
     internal static List<(int start, int end)> ParagraphSpans(string noteXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(noteXml);
-        int root = tags.FindIndex(tag => tag.LocalName is "footnote" or "endnote" && tag.Kind == DocxEditXmlTagKind.Open);
+        int root = tags.FindIndex(tag => IsStoryRoot(tag) && tag.Kind == DocxEditXmlTagKind.Open);
         if (root < 0) return [];
+        if (tags[root].LocalName is "hdr" or "ftr")
+        {
+            var spans = new List<(int start, int end)>();
+            for (int i = root + 1; i < tags.Count; i++)
+            {
+                if (tags[i].LocalName != "p" || tags[i].Prefix != tags[root].Prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+                int close = DocxEditXmlTags.CloseOf(tags, i);
+                spans.Add((tags[i].Start, tags[close].End));
+                i = close;
+            }
+            return spans;
+        }
         return DocxEditXmlTags.ChildrenOf(tags, root).Where(child => tags[child].LocalName == "p")
             .Select(child => (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End)).ToList();
     }
 
     /// <summary>
     /// The texts of the note's own paragraphs, as the offsets of <see cref="DocxParagraphEditNote"/> count them (the space after the mark too);
-    /// null for one the editor does not model (a field's code, a tracked deletion): only that paragraph is not edited.
+    /// a field that is one character is <see cref="DocxNoteFields.FieldCharacter"/>;
+    /// null for one the editor does not model (an end of a field over several paragraphs that is no range of text, a tracked deletion): only that paragraph is not edited.
     /// </summary>
-    public static string?[] ParagraphTexts(string noteXml) =>
-        ParagraphSpans(noteXml).Select(span =>
+    public static string?[] ParagraphTexts(string noteXml)
+    {
+        List<(int start, int end)> spans = ParagraphSpans(noteXml);
+        HashSet<int> refused = DocxNoteFields.NotEditedIn(noteXml, spans);
+        return spans.Select((span, i) =>
         {
-            try { return DocxParagraphEditor.Text(noteXml.Substring(span.start, span.end - span.start)); }
+            if (refused.Contains(i)) return null;
+            try { return DocxNoteFields.TextOf(noteXml.Substring(span.start, span.end - span.start)); }
             catch (DocxEditRefusedException) { return null; }
         }).ToArray();
+    }
 
     /// <summary>
     /// The note with the paragraphs <paramref name="first"/>..<paramref name="last"/> changed by <paramref name="edit"/>; refused when

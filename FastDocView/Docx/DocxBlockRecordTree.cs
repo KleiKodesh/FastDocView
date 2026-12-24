@@ -717,6 +717,18 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? SectionOf(node.Piece.Buffer, buffer, at) : null;
     }
 
+    /// <summary>The section ending at <paramref name="block"/> given another layout: what it takes from the section before it changed.</summary>
+    public void SetSectionLayout(int block, WordDocumentSection layout)
+    {
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
+        if (at >= buffer.Sections.Count || buffer.Sections[at].Record != record) throw new InvalidOperationException($"No section ends at block {block}.");
+        if (node.Piece.Buffer == 1) _ownOriginalSections[record] = SectionOf(1, buffer, at) with { Layout = layout };
+        else buffer.Sections[at] = buffer.Sections[at] with { Layout = layout };
+        Version++;
+    }
+
     /// <summary>The section ending at <paramref name="block"/> starts as <paramref name="start"/> (the one before it changed its columns or orientation).</summary>
     public void SetSectionStart(int block, WordDocumentSectionStart start)
     {

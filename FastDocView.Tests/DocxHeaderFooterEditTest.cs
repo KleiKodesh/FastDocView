@@ -1,0 +1,572 @@
+using System.IO.Compression;
+using System.Text;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// The text of headers and footers edited (DocxWindowedDocument.HeaderFooterEditing.cs) in a document of two sections with default, first and even
+/// parts: typing, Enter, joins, bold; in a table, a content control and beside a page number; undo, redo, a crash, a save. Small and big documents.
+/// </summary>
+public static class DocxHeaderFooterEditTest
+{
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    private const string Relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+    private const string ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+    private const string Head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n";
+    private const string PageField = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    private const string Main = "word/header1.xml", First = "word/header2.xml", Even = "word/header3.xml", Foot = "word/footer1.xml";
+
+    public static void Run()
+    {
+        TestReport.Step("Headers and footers edited");
+        RunKeptReferences();
+        foreach (bool big in new[] { false, true })
+        {
+            RunText(big);
+            RunTypingIsOneStep(big);
+            RunCrash(big);
+            RunStyle(big);
+            RunRefused(big);
+            RunSwitches(big);
+            RunCopied(big);
+            RunLinked(big);
+            RunFields(big);
+            RunBreaks(big);
+        }
+        RunForWord();
+    }
+
+    /// <summary>Which references a command adds so that later sections show what they showed. A section is written "start [title] | slot=id ...".</summary>
+    private static void RunKeptReferences()
+    {
+        static DocxSectionReferenceState State(bool even, params string[] sections) => new(sections.Select(text =>
+        {
+            string[] words = text.Split([' '], StringSplitOptions.RemoveEmptyEntries);
+            var ids = new string?[DocxSectionReferences.Slots];
+            foreach (string word in words.Where(word => word.Contains('='))) ids[word[0] - '0'] = word.Substring(2);
+            return new DocxSectionReferenceSet(words.Contains("continuous") ? WordDocumentSectionStart.Continuous : WordDocumentSectionStart.NextPage, words.Contains("title"), ids);
+        }).ToList(), even);
+        static void Check(string what, DocxSectionReferenceState before, int fromBefore, DocxSectionReferenceState after, int fromAfter, string expected)
+        {
+            string added = string.Join(" ", DocxSectionReferences.KeepShown(before, fromBefore, after, fromAfter).Select(one => $"{one.Section}:{one.Slot}={one.Id ?? "empty"}"));
+            TestReport.Check(added == expected, $"{what} ({(added.Length == 0 ? "nothing" : added)})");
+        }
+        // a break between a and b deleted, the section left shows a
+        Check("the section after a deleted break keeps what it showed", State(false, "0=a", "0=b", ""), 2, State(false, "0=a", ""), 1, "1:0=b");
+        Check("a header put on in a section: the one after shows none still, by an empty part", State(false, "", "", ""), 2, State(false, "", "0=n", ""), 2, "2:0=empty");
+        Check("a continuous one goes along, the next one does not", State(false, "0=a", "continuous", "", ""), 1, State(false, "0=n", "continuous", "", ""), 1, "2:0=a");
+        Check("a continuous one with a reference of its own does not go along", State(false, "0=a", "continuous 3=f", ""), 1, State(false, "0=n", "continuous 3=f", ""), 1, "1:0=a");
+        Check("one with its own reference ends the search", State(false, "0=a", "0=b", ""), 1, State(false, "0=n", "0=b", ""), 1, "");
+        Check("a first header changed: only a section that shows one gets it", State(false, "title 1=f", "", "title"), 1, State(false, "title 1=n", "", "title"), 1, "2:1=f");
+        Check("an even header changed with the setting off adds nothing", State(false, "2=e", ""), 1, State(false, "2=n", ""), 1, "");
+        Check("even pages switched on show the default they showed", State(false, "0=a", "0=b"), 1, State(true, "0=a 2=n", "0=b"), 1, "1:2=b");
+        Check("what follows alike needs one reference", State(false, "0=a", "", ""), 1, State(false, "0=n", "", ""), 1, "1:0=a");
+        Check("nothing changed, nothing added", State(true, "title 0=a 1=f 2=e", "title", ""), 1, State(true, "title 0=a 1=f 2=e", "title", ""), 1, "");
+    }
+
+    private static string P(string text) => $"<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+
+    /// <summary>Section 1: default (paragraph, table, content control), first and even header, a footer with the page number. Section 2: none of its own.</summary>
+    private static string Write(string name)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, name);
+        File.Delete(path);
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Entry(string entry, string text) { using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false)); writer.Write(text); }
+        string Type(string part, string type) => $"<Override PartName=\"/word/{part}.xml\" ContentType=\"{ContentType}{type}+xml\"/>";
+        string Relates(int id, string type, string target) => $"<Relationship Id=\"rId{id}\" Type=\"{Relationship}{type}\" Target=\"{target}\"/>";
+        const string Relationships = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        Entry("[Content_Types].xml", Head + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+            + Type("document", "document.main") + Type("styles", "styles") + Type("settings", "settings") + Type("header1", "header") + Type("header2", "header") + Type("header3", "header") + Type("footer1", "footer") + "</Types>");
+        Entry("_rels/.rels", Head + Relationships + Relates(1, "officeDocument", "word/document.xml") + "</Relationships>");
+        Entry("word/_rels/document.xml.rels", Head + Relationships + Relates(1, "styles", "styles.xml") + Relates(2, "settings", "settings.xml") + Relates(3, "header", "header1.xml")
+            + Relates(4, "header", "header2.xml") + Relates(5, "header", "header3.xml") + Relates(6, "footer", "footer1.xml") + "</Relationships>");
+        Entry("word/styles.xml", $"{Head}<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Header\"><w:name w:val=\"header\"/><w:basedOn w:val=\"Normal\"/></w:style></w:styles>");
+        Entry("word/settings.xml", $"{Head}<w:settings {W}><w:evenAndOddHeaders/></w:settings>");
+        Entry(Main, $"{Head}<w:hdr {W}>{P("main top")}<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{P("left cell")}</w:tc>"
+            + $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{P("right cell")}</w:tc></w:tr></w:tbl><w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent>{P("in a control")}</w:sdtContent></w:sdt></w:hdr>");
+        Entry(First, $"{Head}<w:hdr {W}>{P("first top")}</w:hdr>");
+        Entry(Even, $"{Head}<w:hdr {W}>{P("even top")}</w:hdr>");
+        Entry(Foot, $"{Head}<w:ftr {W}><w:p><w:r><w:t xml:space=\"preserve\">page </w:t></w:r>{PageField}<w:r><w:t xml:space=\"preserve\"> end</w:t></w:r></w:p></w:ftr>");
+        string Body(int from, int to) => string.Concat(Enumerable.Range(from, to - from).Select(i => $"<w:p><w:r><w:t>paragraph {i}</w:t></w:r></w:p>"));
+        Entry("word/document.xml", $"{Head}<w:document {W} xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>{Body(0, 1500)}<w:p><w:pPr><w:sectPr>"
+            + "<w:headerReference w:type=\"default\" r:id=\"rId3\"/><w:headerReference w:type=\"first\" r:id=\"rId4\"/><w:headerReference w:type=\"even\" r:id=\"rId5\"/><w:footerReference w:type=\"default\" r:id=\"rId6\"/><w:titlePg/></w:sectPr></w:pPr></w:p>"
+            + $"{Body(1500, 3000)}<w:sectPr/></w:body></w:document>");
+        return path;
+    }
+
+    /// <summary>
+    /// A document of sections, each written "[continuous] [title] main=text first=text even=text": its own headers; a footer "foot=text". 40 paragraphs a section
+    /// (3,000 when <paramref name="big"/>). "none": the body has no section properties at all.
+    /// </summary>
+    private static void WriteSections(string path, bool big, bool even, string mainXml, params string[] sections)
+    {
+        File.Delete(path);
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Entry(string entry, string text) { using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false)); writer.Write(text); }
+        const string Relationships = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        string Type(string part, string type) => $"<Override PartName=\"/word/{part}\" ContentType=\"{ContentType}{type}+xml\"/>";
+        var types = new StringBuilder(Type("document.xml", "document.main") + Type("styles.xml", "styles") + Type("settings.xml", "settings"));
+        var relationships = new StringBuilder($"<Relationship Id=\"rId1\" Type=\"{Relationship}styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"{Relationship}settings\" Target=\"settings.xml\"/>");
+        var body = new StringBuilder();
+        int part = 0;
+        for (int i = 0; i < sections.Length; i++)
+        {
+            int pages = sections[i].Split(' ').FirstOrDefault(word => word.StartsWith("pages=")) is { } count ? int.Parse(count.Substring(6)) : 0;
+            for (int j = 0; j < (pages > 0 ? pages : big ? 3000 : 40); j++)
+                body.Append($"<w:p>{(pages > 0 && j > 0 ? "<w:r><w:br w:type=\"page\"/></w:r>" : "")}<w:r><w:t>section {i} paragraph {j}</w:t></w:r></w:p>");
+            if (sections[i] == "none") break;
+            string references = "", rest = "";
+            foreach (string word in sections[i].Split([' '], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (word == "title") { rest += "<w:titlePg/>"; continue; }
+                if (word.StartsWith("pages=")) continue;
+                if (word is "evenPage" or "oddPage") { rest = $"<w:type w:val=\"{word}\"/>" + rest; continue; }
+                if (word == "continuous") { rest = "<w:type w:val=\"continuous\"/>" + rest; continue; }
+                string[] pair = word.Split('=');
+                string name = pair[0] == "foot" ? "footer" : "header", file = $"{name}{++part}.xml", root = name == "footer" ? "ftr" : "hdr";
+                references += $"<w:{name}Reference w:type=\"{(pair[0] is "main" or "foot" ? "default" : pair[0])}\" r:id=\"rId{part + 10}\"/>";
+                relationships.Append($"<Relationship Id=\"rId{part + 10}\" Type=\"{Relationship}{name}\" Target=\"{file}\"/>");
+                types.Append(Type(file, name));
+                Entry("word/" + file, $"{Head}<w:{root} {W} xmlns:r=\"{Relationship.TrimEnd('/')}\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\">{(pair[0] == "main" && mainXml.Length > 0 ? mainXml : P(pair[1]))}</w:{root}>");
+            }
+            string properties = $"<w:sectPr>{references}{rest}</w:sectPr>";
+            body.Append(i + 1 < sections.Length ? $"<w:p><w:pPr>{properties}</w:pPr></w:p>" : properties);
+        }
+        if (mainXml.Length > 0) Entry("word/_rels/header1.xml.rels", $"{Head}{Relationships}<Relationship Id=\"rId7\" Type=\"{Relationship}hyperlink\" Target=\"https://example.com/a\" TargetMode=\"External\"/><Relationship Id=\"rId8\" Type=\"{Relationship}image\" Target=\"media/dot.png\"/></Relationships>");
+        if (mainXml.Length > 0) using (Stream picture = zip.CreateEntry("word/media/dot.png").Open()) picture.Write(Dot, 0, Dot.Length);
+        Entry("[Content_Types].xml", $"{Head}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/>{types}</Types>");
+        Entry("_rels/.rels", $"{Head}{Relationships}<Relationship Id=\"rId1\" Type=\"{Relationship}officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", $"{Head}{Relationships}{relationships}</Relationships>");
+        Entry("word/styles.xml", $"{Head}<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Header\"><w:name w:val=\"header\"/><w:basedOn w:val=\"Normal\"/></w:style></w:styles>");
+        Entry("word/settings.xml", $"{Head}<w:settings {W}><w:defaultTabStop w:val=\"720\"/>{(even ? "<w:evenAndOddHeaders/>" : "")}</w:settings>");
+        Entry("word/document.xml", $"{Head}<w:document {W} xmlns:r=\"{Relationship.TrimEnd('/')}\"><w:body>{body}</w:body></w:document>");
+    }
+
+    /// <summary>What the pages of each section show: "main/first/even" headers, then the footer's when there is one; "-" none, "0" an empty part.</summary>
+    private static string Shown(DocxWindowedDocument document)
+    {
+        string Text(int id) => id == 0 ? "-" : string.Concat(document.HeaderFooterForEditing(id).Paragraphs) is { Length: > 0 } text ? text : "0";
+        return string.Join(" | ", document.SectionLayoutsForTest().Select(section =>
+        {
+            WordDocumentHeaderFooterSet h = section.Headers;
+            string One(int main, int first, int even) => $"{Text(main)}/{Text(section.HasTitlePage ? first : main)}/{Text(document.HasEvenAndOddHeaders ? even : main)}";
+            string foot = One(h.FooterDefault, h.FooterFirst, h.FooterEven);
+            return One(h.HeaderDefault, h.HeaderFirst, h.HeaderEven) + (foot == "-/-/-" ? "" : " foot " + foot);
+        }));
+    }
+
+    /// <summary>Each switch in a document of its own: what the pages show before and after, the index as a fresh scan has it, undone, redone after a crash, saved.</summary>
+    private static void RunSwitches(bool big)
+    {
+        const DocxHeaderFooterSwitch Header = DocxHeaderFooterSwitch.Header, Footer = DocxHeaderFooterSwitch.Footer, FirstPage = DocxHeaderFooterSwitch.DifferentFirstPage, OddEven = DocxHeaderFooterSwitch.DifferentOddAndEven;
+        int number = 0;
+        void Check(string what, bool even, string[] sections, int section, DocxSwitchHeaderFooter command, string before, string after, bool changes = true)
+        {
+            var sample = new Sample($"switch-{++number}", big);
+            WriteSections(sample.Path, big, even, "", sections);
+            string problem = "";
+            using (DocxWindowedDocument document = sample.Open())
+            {
+                string opened = Shown(document);
+                document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x"));       // the body is held from here on
+                int rescans = DocxWindowedDocument.WholeRescansForTest;
+                bool changed = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command).Changed;
+                string shown = Shown(document);
+                TestReport.Check(opened == before && shown == after && changed == changes, $"big {big}: {what}: {opened} -> {shown}{(changed ? "" : ", nothing changed")}");
+                if (!changed) { TestReport.Check(document.EditSteps(9).Undo.Length == 1, "no undo step"); return; }
+                TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"the index as a fresh scan has it {problem}");
+                TestReport.Check(sections.Contains("none") || DocxWindowedDocument.WholeRescansForTest == rescans, "the body is not scanned again");
+                TestReport.Check(document.Undo() is not null && Shown(document) == before && document.EditSteps(9).Undo.Length == 1 && document.LiveIndexMatchesFreshScan(out problem), $"undone in one step {problem}");
+                document.Redo();
+                TestReport.Check(Shown(document) == after && document.LiveIndexMatchesFreshScan(out problem), $"redone {problem}");
+            }
+            using (DocxWindowedDocument document = sample.Open())
+            {
+                TestReport.Check(Shown(document) == after && document.HasEdits, $"there after a crash: {Shown(document)}");
+                document.SaveEdits();
+            }
+            using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == after, $"saved and read back: {Shown(document)}");
+        }
+        static DocxSwitchHeaderFooter On(DocxHeaderFooterSwitch what, bool whole = false) => new(what, true, whole);
+        static DocxSwitchHeaderFooter Off(DocxHeaderFooterSwitch what, bool whole = false) => new(what, false, whole);
+        // LibreOffice ChangeHeaderOrFooter, on: an empty one, in the section named alone
+        Check("header on in the second of three", false, ["", "", ""], 1, On(Header), "-/-/- | -/-/- | -/-/-", "-/-/- | 0/0/0 | 0/0/0");
+        Check("header on everywhere", false, ["", "", ""], 1, On(Header, true), "-/-/- | -/-/- | -/-/-", "0/0/0 | 0/0/0 | 0/0/0");
+        Check("header on without section properties", false, ["none"], 0, On(Header), "", "0/0/0");
+        Check("header on where one is: kept", false, ["main=a", ""], 1, On(Header), "a/a/a | a/a/a", "a/a/a | a/a/a", false);
+        Check("header on, first page and even pages told apart: all three", true, ["title"], 0, On(Header), "-/-/-", "0/0/0");
+        Check("header on where only the first is missing", false, ["title main=a"], 0, On(Header), "a/-/a", "a/0/a");
+        Check("footer on leaves the headers", false, ["main=a"], 0, On(Footer), "a/a/a", "a/a/a foot 0/0/0");
+        // off: all three go, the sections after keep theirs
+        Check("header off in the first: the others keep it", true, ["title main=a first=b even=c", "title", ""], 0, Off(Header), "a/b/c | a/b/c | a/a/c", "-/-/- | a/b/c | a/a/c");
+        Check("header off in the second: an empty part there, the third keeps it", false, ["main=a", "", ""], 1, Off(Header), "a/a/a | a/a/a | a/a/a", "a/a/a | 0/0/0 | a/a/a");
+        Check("header off everywhere", false, ["title main=a first=b", "main=c foot=f", ""], 1, Off(Header, true), "a/b/a | c/c/c foot f/f/f | c/c/c foot f/f/f", "-/-/- | -/-/- foot f/f/f | -/-/- foot f/f/f");
+        Check("header off where there is none", false, ["foot=f"], 0, Off(Header), "-/-/- foot f/f/f", "-/-/- foot f/f/f", false);
+        // different first page: a copy of the default; one that is there comes back; off leaves it in the file
+        Check("first page on: copies, header and footer", false, ["main=a foot=f", ""], 0, On(FirstPage), "a/a/a foot f/f/f | a/a/a foot f/f/f", "a/a/a foot f/f/f | a/a/a foot f/f/f");
+        Check("first page on: the one there comes back", false, ["main=a first=b", ""], 0, On(FirstPage), "a/a/a | a/a/a", "a/b/a | a/a/a");
+        Check("first page on where nothing is: nothing made", false, ["", ""], 1, On(FirstPage), "-/-/- | -/-/-", "-/-/- | -/-/-");
+        Check("first page off", false, ["title main=a first=b", "title"], 0, Off(FirstPage), "a/b/a | a/b/a", "a/a/a | a/b/a");
+        Check("first page on in the second", false, ["title main=a", "main=b", "title"], 1, On(FirstPage), "a/-/a | b/b/b | b/-/b", "a/-/a | b/b/b | b/0/b");
+        // odd and even, the whole document: each section's own default copied, a section that follows goes on following
+        Check("odd and even on: A and B on even pages", false, ["main=a", "main=b", ""], 0, On(OddEven), "a/a/a | b/b/b | b/b/b", "a/a/a | b/b/b | b/b/b");
+        Check("odd and even on: the ones there come back", false, ["main=a even=c", "main=b"], 0, On(OddEven), "a/a/a | b/b/b", "a/a/c | b/b/c");
+        Check("odd and even off", true, ["main=a even=c", "main=b"], 1, Off(OddEven), "a/a/c | b/b/c", "a/a/a | b/b/b");
+        // a continuous section without references shares the page style
+        Check("header off at a continuous section: its page's", false, ["main=a", "continuous", ""], 1, Off(Header), "a/a/a | a/a/a | a/a/a", "-/-/- | -/-/- | a/a/a");
+    }
+
+    /// <summary>A first page's header copied from the default: its link and bookmark, ids of its own, edited apart from it; the default left as it was.</summary>
+    private static readonly byte[] Dot = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    private static void RunCopied(bool big)
+    {
+        const string main = "<w:p w14:paraId=\"00AB12CD\"><w:bookmarkStart w:id=\"3\" w:name=\"place\"/><w:r><w:t>main</w:t></w:r><w:bookmarkEnd w:id=\"3\"/><w:hyperlink r:id=\"rId7\"><w:r><w:t> link</w:t></w:r></w:hyperlink></w:p>"
+            + "<w:sdt><w:sdtPr><w:id w:val=\"7\"/><w:tag w:val=\"t\"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>control</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+            + Picture
+            + VmlBox;
+        var sample = new Sample("copied", big);
+        WriteSections(sample.Path, big, false, main, "main=m");
+        string part;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.DifferentFirstPage, true));
+            WordDocumentHeaderFooterSet stories = document.SectionLayoutsForTest()[0].Headers;
+            part = document.HeaderFooterForEditing(stories.HeaderFirst).PartName;
+            string copy = document.PartTextForTest(part)!;
+            TestReport.Check(stories.HeaderFirst != stories.HeaderDefault && copy.Contains("w:name=\"place_Copy_1\"") && !copy.Contains("paraId") && !copy.Contains("w:val=\"7\"") && copy.Contains("<w:tag w:val=\"t\"/>")
+                && !copy.Contains("docPr id=\"3\"") && System.Text.RegularExpressions.Regex.IsMatch(copy, "docPr id=\"\\d{9,10}\" name=\"dot\"") && copy.Contains("id=\"_x0000_s2050\" o:spid=\"_x0000_s2050\"") && copy.Contains("type=\"#_x0000_t202\""),
+                $"big {big}: a copy, its bookmark numbered, no paragraph's, control's, picture's or shape's id twice");
+            TestReport.Check(document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains("https://example.com/a"), "its link leads where the default's does");
+            string picture = $"x:{part}#rId8";
+            TestReport.Check(document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains(System.Net.WebUtility.UrlEncode(picture)) || document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains(picture), "its picture is drawn, named by the copy");
+            TestReport.Check(document.ReadPicture(picture)?.Bytes.Length == Dot.Length, "its picture is read");
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(part, [Replace(0, 0, 0, 4, "first")]));
+            TestReport.Check(Shown(document) == "main linkcontrol/first linkcontrol/main linkcontrol", $"edited apart from the default ({Shown(document)})");
+            document.SaveEdits();
+        }
+        Dictionary<string, string> saved = sample.Parts();
+        TestReport.Check(saved["word/header1.xml"].Contains(main) && saved[part].Contains("first") && saved.TryGetValue(DocxPackagePartNames.RelationshipsPartName(part), out string? links) && links == saved["word/_rels/header1.xml.rels"]
+            && saved["[Content_Types].xml"].Contains("/" + part), "saved: the default as it was, the copy with its relationships and content type");
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.Header, false));
+            document.SaveEdits();
+        }
+        saved = sample.Parts();
+        TestReport.Check(!saved.Keys.Any(name => name.Contains("header")) && !saved["[Content_Types].xml"].Contains("header") && !saved["word/_rels/document.xml.rels"].Contains("header"), "taken out and saved: no part, relationship or content type of it left");
+    }
+
+    private const string Picture = "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"914400\" cy=\"457200\"/><wp:docPr id=\"3\" name=\"dot\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+        + "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"3\" name=\"dot\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId8\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"914400\" cy=\"457200\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+    private const string VmlBox = "<w:p><w:r><w:pict xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\"><v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"><v:stroke joinstyle=\"miter\"/><v:path gradientshapeok=\"t\" o:connecttype=\"rect\"/></v:shapetype>"
+        + "<v:shape id=\"_x0000_s2049\" o:spid=\"_x0000_s2049\" type=\"#_x0000_t202\" style=\"width:90pt;height:30pt\"><v:textbox><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>";
+
+    /// <summary>Linked to the section before, or not: an own copy that is edited apart, and back.</summary>
+    private static void RunLinked(bool big)
+    {
+        var sample = new Sample("linked", big);
+        WriteSections(sample.Path, big, false, "", "main=a foot=f", "", "", "continuous");
+        int second = (big ? 3000 : 40) + 1 + 5;
+        DocxLinkHeaderFooter Link(bool isLinked) => new(DocxHeaderFooterKind.Default, false, isLinked);
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            const string opened = "a/a/a foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f";
+            TestReport.Check(!document.ApplyParagraphEdit(3, Link(false)).Changed && !document.ApplyParagraphEdit(second, Link(true)).Changed && !document.HasEdits, $"big {big}: the first section has none before it; linked already: nothing changed");
+            string State(int block) => document.HeaderFooterState(block) is var state ? $"{state.Section} {state.HasDifferentFirstPage} {state.HasDifferentOddAndEven} {string.Join("", state.IsLinked.Select(one => one ? 'L' : 'o'))} {state.Shown.HeaderDefault > 0} {state.Shown.HeaderEven > 0}" : "";
+            TestReport.Check(State(0) == "0 False False oLLoLL True False" && State(second) == "1 False False LLLLLL True False", $"what the buttons show ({State(0)} | {State(second)})");
+            document.ApplyParagraphEdit(second, Link(false));
+            TestReport.Check(State(second) == "1 False False oLLLLL True False" && State(document.BlockCount - 1).StartsWith("3 "), $"and after it ({State(second)})");
+            TestReport.Check(Shown(document) == opened, "not linked: a copy, every section shows what it showed");
+            string part = document.HeaderFooterForEditing(document.SectionLayoutsForTest()[1].Headers.HeaderDefault).PartName;
+            document.ApplyParagraphEdit(second, new DocxEditHeaderFooter(part, [Replace(0, 0, 0, 1, "own")]));
+            const string own = "a/a/a foot f/f/f | own/own/own foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f";
+            TestReport.Check(Shown(document) == own && document.LiveIndexMatchesFreshScan(out _), $"edited alone, footer still linked ({Shown(document)})");
+            document.ApplyParagraphEdit(second, Link(true));
+            TestReport.Check(Shown(document) == opened && document.PartTextForTest(part) is null && document.LiveIndexMatchesFreshScan(out _), "linked again: the part goes");
+            document.Undo(out DocxUndoneChange? linked);
+            TestReport.Check(Shown(document) == own, "undone: the own text is back");
+            document.Undo(out DocxUndoneChange? typed);
+            document.Undo(out DocxUndoneChange? unlinked);
+            TestReport.Check(linked is { Blocks: [{ IsWhole: false, RenumbersFrom: null } one], Parts: [var back] } && one.First == one.NewLast && back == part && typed is { Blocks: [], Parts: [var edited] } && edited == part
+                && unlinked is { Blocks: [{ IsWhole: false }], Parts: [var gone] } && gone == part, $"an undo tells the part, and the block of the section's end alone ({string.Join(" ", linked?.Blocks ?? [])})");
+            TestReport.Check(Shown(document) == opened && !document.HasEdits, "all undone");
+            document.Redo(); document.Redo(); document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            TestReport.Check(Shown(document).Contains("own/own/own"), "there after a crash");
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == "a/a/a foot f/f/f | own/own/own foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f", "saved and read back");
+    }
+
+    /// <summary>A field put into a header: page number, number of pages, date and time.</summary>
+    private static void RunFields(bool big)
+    {
+        var sample = new Sample("fields", big);
+        const char Field = DocxNoteFields.FieldCharacter;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            int id = document.Sections[0].Headers.HeaderDefault;
+            void Put(int paragraph, int offset, string code, string result, int endOffset = -1) => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(paragraph, new DocxInsertField(offset, code, result, endOffset < 0 ? -1 : paragraph, Math.Max(endOffset, 0)))]));
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 4, new DocxRunFormat { Bold = true }))]));
+            Put(0, 2, "PAGE  \\* MERGEFORMAT", "1");
+            string xml = document.PartTextForTest(Main)!;
+            TestReport.Check(Texts(document, id).StartsWith($"ma{Field}in top|") && System.Text.RegularExpressions.Regex.Matches(xml, "<w:r><w:rPr><w:b/>(<w:bCs/>)?</w:rPr><w:(fldChar|instrText)").Count == 4, $"big {big}: a page number in a bold word, bold itself, one character ({Texts(document, id)})");
+            Put(0, 3, "NUMPAGES", "7");
+            TestReport.Check(Texts(document, id).StartsWith($"ma{Field}{Field}in top|"), "the number of pages right after it");
+            Put(1, 0, "DATE \\@ \"d/M/yyyy\"", "24/12/2026", 4);
+            TestReport.Check(Texts(document, id).Contains($"|{Field} cell|"), "a date in place of a word, in a table cell");
+            Put(3, 2, "TIME", "4:00 AM");
+            TestReport.Check(document.RenderHeaderFooter(id)!.Html.Contains("page-field") || document.RenderHeaderFooter(id)!.Html.Contains("PAGE"), "the page number is drawn as one the page fills in");
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxInsertField(0, "PAGE"))]))) && Throws<DocxEditRefusedException>(() => Put(0, 0, " ", "x")) , "refused: a field without a result, one without a code");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 2, 0, 3, "")]));
+            TestReport.Check(Texts(document, id).StartsWith($"ma{Field}in top|") && document.EditSteps(20).Undo.Length == 6, "deleted as one character");
+            document.Undo();
+            xml = document.PartTextForTest(Main)!;
+            document.FlushJournalToDisk();
+            using DocxWindowedDocument _ = document;
+            TestReport.Check(Texts(document, id).StartsWith($"ma{Field}{Field}in top|"), "undone");
+            for (int i = 0; i < 5; i++) document.Undo();
+            TestReport.Check(!document.HasEdits, "all undone");
+            for (int i = 0; i < 5; i++) document.Redo();
+            TestReport.Check(document.PartTextForTest(Main) == xml, "redone, byte for byte");
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            string text = Texts(document, document.Sections[0].Headers.HeaderDefault);
+            TestReport.Check(text == $"ma{Field}{Field}in top|{Field} cell|right cell|in{Field} a control", $"there after a crash ({text})");
+            document.SaveEdits();
+        }
+    }
+
+    /// <summary>
+    /// A page break in a header (Word's break character, and its "page break before"): kept, edited beside, taken along by a copy. It starts no page:
+    /// LibreOffice flowfrm.cxx SwFlowFrame::IsPageBreak needs IsInDocBody; Word keeps one page too (run 51456381298).
+    /// </summary>
+    private static void RunBreaks(bool big)
+    {
+        const string main = "<w:p><w:r><w:t>before</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>after</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>next</w:t></w:r></w:p>";
+        var sample = new Sample("breaks", big);
+        WriteSections(sample.Path, big, false, main, "main=m", "");
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            string[] Broken() => document.HeaderFooterForEditing(document.SectionLayoutsForTest()[0].Headers.HeaderDefault).Paragraphs!;
+            string before = Broken()[0];
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(Main, [Replace(0, 0, 0, 6, "text"), Replace(0, 4, 0, 4, "", "")]));
+            TestReport.Check(before.StartsWith("before") && Broken().Length == 3 && Broken()[0] == "text" && Broken()[1].EndsWith("after"), $"big {big}: typed and Enter beside the break ({string.Join("|", Broken())})");
+            string xml = document.PartTextForTest(Main)!;
+            TestReport.Check(xml.Contains("<w:br w:type=\"page\"/>") && xml.Contains("<w:pageBreakBefore/>"), "both breaks kept");
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.DifferentFirstPage, true));
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.DifferentOddAndEven, true));
+            string first = document.PartTextForTest(document.HeaderFooterForEditing(document.SectionLayoutsForTest()[0].Headers.HeaderFirst).PartName)!;
+            TestReport.Check(first.Contains("<w:br w:type=\"page\"/>") && first.Contains("<w:pageBreakBefore/>") && document.LiveIndexMatchesFreshScan(out _), "a copy takes them along");
+            document.SaveEdits();
+        }
+        File.Copy(sample.Path, WordFolder($"headers-break-{(big ? "big" : "small")}.docx"), overwrite: true);
+    }
+
+    private static string WordFolder(string name)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "headers-word");
+        Directory.CreateDirectory(folder);
+        return Path.Combine(folder, name);
+    }
+
+    /// <summary>Files for real Word and LibreOffice (scripts/word-headers-check.ps1), with what each page's header and footer must show: headers-expected.txt.</summary>
+    private static void RunForWord()
+    {
+        const DocxHeaderFooterSwitch Header = DocxHeaderFooterSwitch.Header, Footer = DocxHeaderFooterSwitch.Footer, FirstPage = DocxHeaderFooterSwitch.DifferentFirstPage, OddEven = DocxHeaderFooterSwitch.DifferentOddAndEven;
+        var expected = new List<string>();
+        int[] ends = [];      // each section's last block
+        void Make(string name, string mainXml, string[] sections, Action<DocxWindowedDocument> edit, params string[] pages)
+        {
+            string path = WordFolder(name + ".docx");
+            WriteSections(path, false, false, mainXml, sections);
+            int block = -1;      // the pages' paragraphs, and one that holds the section's properties, but for the last
+            ends = sections.Select(section => block += int.Parse(section.Substring(6).Split(' ')[0]) + 1).ToArray();
+            ends[ends.Length - 1]--;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory })) { edit(document); document.SaveEdits(); }
+            expected.Add(name + ".docx|" + string.Join("|", pages));
+        }
+        int BlockOf(int section) => ends[section];
+        void Write(DocxWindowedDocument document, int section, Func<WordDocumentHeaderFooterSet, int> of, string text, int length) =>
+            document.ApplyParagraphEdit(BlockOf(section), new DocxEditHeaderFooter(document.HeaderFooterForEditing(of(document.SectionLayoutsForTest()[section].Headers)).PartName, [Replace(0, 0, 0, length, text)]));
+        void Switch(DocxWindowedDocument document, int section, DocxHeaderFooterSwitch what, bool isOn = true, bool whole = false) => document.ApplyParagraphEdit(BlockOf(section), new DocxSwitchHeaderFooter(what, isOn, whole));
+
+        // three sections with page breaks: A and B on their even pages, a first page of its own in the second, "page n of 11" below
+        Make("headers-odd-even", "", ["pages=4 main=headA", "pages=4 main=headB", "pages=3"], document =>
+        {
+            Switch(document, 0, OddEven);
+            Write(document, 0, set => set.HeaderEven, "evenA", 5);
+            Switch(document, 1, FirstPage);
+            Write(document, 1, set => set.HeaderFirst, "firstB", 5);
+            Write(document, 1, set => set.HeaderEven, "evenB", 5);
+            Switch(document, 0, Footer, whole: true);
+            WordDocumentHeaderFooterSet[] sets = document.SectionLayoutsForTest().Select(layout => layout.Headers).ToArray();
+            foreach (int id in sets.SelectMany(set => new[] { set.FooterDefault, set.FooterFirst, set.FooterEven }).Where(id => id > 0).Distinct())
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(document.HeaderFooterForEditing(id).PartName,
+                    [Replace(0, 0, 0, 0, "foot  of "), new DocxNoteStep(0, new DocxInsertField(9, "NUMPAGES  \\* MERGEFORMAT", "1")), new DocxNoteStep(0, new DocxInsertField(5, "PAGE  \\* MERGEFORMAT", "1"))]));
+        }, "headA foot 1 of 11", "evenA foot 2 of 11", "headA foot 3 of 11", "evenA foot 4 of 11", "firstB foot 5 of 11", "evenB foot 6 of 11", "headB foot 7 of 11", "evenB foot 8 of 11", "headB foot 9 of 11", "evenB foot 10 of 11", "headB foot 11 of 11");
+        Make("headers-off-in-second", "", ["pages=1 main=headA", "pages=2", "pages=1"], document => Switch(document, 1, Header, isOn: false), "headA", "-", "-", "headA");
+        Make("headers-own-in-second", "", ["pages=1 main=headA", "pages=1", "pages=1"], document =>
+        {
+            document.ApplyParagraphEdit(BlockOf(1), new DocxLinkHeaderFooter(DocxHeaderFooterKind.Default, false, false));
+            Write(document, 1, set => set.HeaderDefault, "headB", 5);
+        }, "headA", "headB", "headA");
+        Make("headers-even-page-start", "", ["pages=1 main=headA", "pages=2 evenPage main=headB"], document =>
+        {
+            Switch(document, 0, OddEven);
+            Write(document, 1, set => set.HeaderEven, "evenB", 5);
+        }, "headA", "evenB", "headB");
+        // a picture and a text box in the default header, copied for the first and the even pages: no id twice, opened without repair
+        const string picture = "<w:p><w:r><w:t>headA</w:t></w:r></w:p>" + Picture + VmlBox;
+        Make("headers-drawings", picture, ["pages=3 main=m"], document =>
+        {
+            Switch(document, 0, FirstPage);
+            Switch(document, 0, OddEven);
+        }, "headA boxed", "headA boxed", "headA boxed");
+        // breaks in a header start no page
+        Make("headers-breaks", "<w:p><w:r><w:t>headA</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>firstB</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>evenB</w:t></w:r></w:p>", ["pages=2 main=m"],
+            document => Switch(document, 0, FirstPage), "headA firstB evenB", "headA firstB evenB");
+        File.WriteAllLines(WordFolder("headers-expected.txt"), expected);
+        TestReport.Check(expected.Count == 6, "files for Word and LibreOffice written");
+    }
+
+    private sealed class Sample
+    {
+        private readonly WordIndexPolicy _policy;
+        public string Path { get; }
+        private readonly string _journals;
+
+        public Sample(string check, bool big)
+        {
+            string name = $"header-edit-{check}-{(big ? "big" : "small")}";
+            Path = Write(name + "-v1.docx");
+            string Fresh(string folder)
+            {
+                folder = System.IO.Path.Combine(TestReport.OutputDirectory, "package-save", folder);
+                if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+                return folder;
+            }
+            _policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh(name + "-index") };
+            _journals = Fresh(name + "-journals");
+        }
+
+        public DocxWindowedDocument Open()
+        {
+            DocxWindowedDocument document = DocxWindowedDocument.Open(Path, _policy);
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(_journals);
+            return document;
+        }
+
+        public Dictionary<string, string> Parts()
+        {
+            using ZipArchive zip = ZipFile.OpenRead(Path);
+            return zip.Entries.ToDictionary(entry => entry.FullName, entry => { using var reader = new StreamReader(entry.Open()); return reader.ReadToEnd(); });
+        }
+    }
+
+    private static bool Throws<T>(Action action) where T : Exception { try { action(); return false; } catch (T) { return true; } }
+    private static DocxNoteStep Replace(int paragraph, int offset, int endParagraph, int endOffset, params string[] lines) => new(paragraph, new DocxParagraphReplaceRange(offset, endParagraph, endOffset, lines));
+    private static string Texts(DocxWindowedDocument document, int id) => string.Join("|", document.HeaderFooterForEditing(id).Paragraphs.Select(text => text ?? "(not edited)"));
+
+    private static void RunText(bool big)
+    {
+        var sample = new Sample("text", big);
+        Dictionary<string, string> file = sample.Parts();
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            WordDocumentHeaderFooterSet stories = document.Sections[0].Headers;
+            const string before = "main top|left cell|right cell|in a control";
+            TestReport.Check(Texts(document, stories.HeaderDefault) == before && document.HeaderFooterForEditing(stories.HeaderDefault).PartName == Main, $"big {big}: a header's paragraphs, in its table and content control too");
+            TestReport.Check(Texts(document, stories.FooterDefault) == $"page {DocxNoteFields.FieldCharacter} end", "a page number counts as one character");
+            string drawn = document.RenderHeaderFooter(stories.HeaderDefault)!.Html, body = document.RenderBlocks(3, 1)[0].Html;
+
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(Main, [Replace(0, 4, 0, 4, " new"), Replace(1, 4, 1, 4, "", "")]));
+            TestReport.Check(Texts(document, stories.HeaderDefault) == "main new top|left| cell|right cell|in a control", "text typed, and Enter in a cell");
+            TestReport.Check(document.RenderHeaderFooter(stories.HeaderDefault)!.Html is var html && html.Contains("main new top") && html != drawn && document.RenderBlocks(3, 1)[0].Html == body, "the header is drawn anew, the body as before");
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(Main, [Replace(1, 4, 2, 0, "")]));
+            TestReport.Check(Texts(document, stories.HeaderDefault) == "main new top|left cell|right cell|in a control", "joined again");
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(Main, [new DocxNoteStep(3, new DocxParagraphFormatRange(0, 3, 2, new DocxRunFormat { Bold = true }))]));
+            TestReport.Check(document.PartTextForTest(Main)!.Contains("<w:b/>"), "bold in a content control");
+            document.ApplyParagraphEdit(1700, new DocxEditHeaderFooter(Foot, [Replace(0, 6, 0, 10, " of the book")]));
+            TestReport.Check(Texts(document, stories.FooterDefault) == $"page {DocxNoteFields.FieldCharacter} of the book" && document.PartTextForTest(Foot)!.Contains(PageField), "typed after the page number, which stays as it was");
+            TestReport.Check(document.Sections[1].Headers.HeaderDefault == stories.HeaderDefault, "the section after shows the same part");
+            TestReport.Check(document.EditSteps(10).Undo.Length == 4 && document.EditSteps(1).Undo[0].Kind == DocxEditStepKind.HeaderFooter, "each edit one step, named");
+            TestReport.Check(document.Undo() == 1700 && Texts(document, stories.FooterDefault) == $"page {DocxNoteFields.FieldCharacter} end", "undone, back to its page");
+            document.Undo(); document.Undo(); document.Undo();
+            TestReport.Check(!document.HasEdits && document.RenderHeaderFooter(stories.HeaderDefault)!.Html == drawn, "all undone: drawn as at first, nothing to save");
+            document.Redo(); document.Redo(); document.Redo(); document.Redo();
+            document.SaveEdits();
+        }
+        Dictionary<string, string> saved = sample.Parts();
+        TestReport.Check(saved[Main].Contains("main new top") && saved[Foot].Contains(" of the book"), "redone and saved");
+        TestReport.Check(file.All(part => part.Key is Main or Foot || saved[part.Key] == part.Value) && saved.Count == file.Count, "every other part byte for byte, the first and even headers too");
+        using (DocxWindowedDocument document = sample.Open())
+            TestReport.Check(Texts(document, document.Sections[1].Headers.HeaderDefault) == "main new top|left cell|right cell|in a control", "read back, by the section after");
+    }
+
+    private static void RunTypingIsOneStep(bool big)
+    {
+        var sample = new Sample("typing", big);
+        using DocxWindowedDocument document = sample.Open();
+        int id = document.Sections[0].Headers.HeaderEven;
+        for (int i = 0; i < 5; i++) document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(Even, [Replace(0, 4 + i, 0, 4 + i, "x")], ContinuesUndoStep: i > 0));
+        document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(First, [Replace(0, 0, 0, 0, "y")], ContinuesUndoStep: true));
+        TestReport.Check(document.EditSteps(10).Undo.Length == 2, $"big {big}: typing is one step, in another header a new one");
+        document.Undo();
+        document.Undo();
+        TestReport.Check(Texts(document, id) == "even top" && !document.CanUndo, "undone at once");
+        document.Redo();
+        TestReport.Check(Texts(document, id) == "evenxxxxx top", "and redone");
+    }
+
+    private static void RunCrash(bool big)
+    {
+        var sample = new Sample("crash", big);
+        string first, even;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(Even, [Replace(0, 0, 0, 4, "a")]));
+            document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(Even, [Replace(0, 1, 0, 1, "b", "c")], ContinuesUndoStep: true));
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(First, [new DocxNoteStep(0, new DocxParagraphFormatRange(0, 0, 5, new DocxRunFormat { Italic = true }))]));
+            (first, even) = (document.PartTextForTest(First)!, document.PartTextForTest(Even)!);
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            TestReport.Check(document.PartTextForTest(First) == first && document.PartTextForTest(Even) == even && document.EditSteps(10).Undo.Length == 2, $"big {big}: after a crash the headers are as they were, in the same steps");
+            document.Undo(); document.Undo();
+            TestReport.Check(!document.HasEdits && Texts(document, document.Sections[0].Headers.HeaderEven) == "even top", "and are undone");
+        }
+    }
+
+    private static void RunStyle(bool big)
+    {
+        var sample = new Sample("style", big);
+        using DocxWindowedDocument document = sample.Open();
+        document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(1, new DocxParagraphSetStyle(1, null)), new DocxNoteStep(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }))]));
+        string text = document.PartTextForTest(Main)!;
+        TestReport.Check(text.Split(["pStyle"], StringSplitOptions.None).Length == 4 && text.Contains("<w:jc w:val=\"center\"/>"), $"big {big}: a cell's paragraph loses its style, the first one is centred, in one step");
+        TestReport.Check(document.HeaderFooterParagraphLooks(Main, 0).Alignment == "center" && document.EditSteps(5).Undo.Length == 1, "its look is told");
+        document.Undo();
+        TestReport.Check(!document.HasEdits, "undone");
+    }
+
+    private static void RunRefused(bool big)
+    {
+        var sample = new Sample("refused", big);
+        using DocxWindowedDocument document = sample.Open();
+        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header9.xml", [Replace(0, 0, 0, 0, "x")]))), $"big {big}: a part no section shows is refused");
+        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(1, 0, 2, 0, "x")]))), "text over two cells is refused");
+        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(First, [Replace(0, 0, 0, 0, "x"), Replace(5, 0, 5, 0, "x")]))), "a paragraph it does not have is refused");
+        TestReport.Check(!document.HasEdits && !document.CanUndo, "and nothing is changed, the step before the refused one neither");
+    }
+}

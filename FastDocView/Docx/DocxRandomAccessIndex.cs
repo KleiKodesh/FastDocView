@@ -495,6 +495,15 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
+    /// <summary>The section ending at <paramref name="block"/> given another layout in the records (an index over them alone).</summary>
+    internal void SetSectionLayout(int block, WordDocumentSection layout)
+    {
+        DocxBlockRecordTree records = FreshRecords!;
+        records.SetSectionLayout(block, layout);
+        _recordsVersion = records.Version;      // this index goes with the change; an older one refuses to answer
+        _rangeItemsInRecords |= RangeItems.Sections;
+    }
+
     internal DocxRandomAccessIndex WithHeaderFooterParts(string[] parts)
     {
         HeaderFooterParts = parts;
@@ -596,6 +605,22 @@ public sealed class DocxRandomAccessIndex
 
     /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
     internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
+
+    /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
+    internal bool IsHeading(int block)
+    {
+        if (block < 0 || block >= BlockCount) return false;
+        if (_records is not null) return FreshRecords!.HeadingAndPagesAt(block).Heading is not null;
+        WordDocumentHeading[] headings = Headings;
+        int low = 0, high = headings.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (headings[middle].BlockIndex < block) low = middle + 1;
+            else high = middle;
+        }
+        return low < headings.Length && headings[low].BlockIndex == block;
+    }
 
     /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
     internal (int footnotes, int endnotes)? NoteReferenceCounts =>

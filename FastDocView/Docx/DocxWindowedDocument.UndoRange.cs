@@ -6,6 +6,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>What the last undo / redo changed (set under the lock, read by its caller there); null: nothing.</summary>
     private DocxBlocksChange? _undoRedoChange;
 
+    /// <summary>What the last step undone / redone changed, all its changes (set under the lock, read by its caller there).</summary>
+    private DocxUndoneChange? _undone;
+
     /// <summary>
     /// Undoes / redoes <paramref name="splice"/>, and keeps what it changed in <see cref="_undoRedoChange"/>. The range is read from the
     /// step's own bytes: the piece tree counts the blocks before them (O(log n)) and how many blocks the step added - whatever way
@@ -58,7 +61,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A step of block overlays (no edited body yet): one block, its texts.</summary>
     private int? ToldAlone(int? block)
     {
-        _undoRedoChange = block is { } changed ? new DocxBlocksChange(changed, changed, changed) : null;
+        _undone = block is { } changed ? new DocxUndoneChange([new DocxBlocksChange(changed, changed, changed)], []) : null;
         return block;
     }
 
@@ -76,7 +79,7 @@ public sealed partial class DocxWindowedDocument
     private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return (true, true, false, false);
-        if (step.IsNoteOnly || step.Texts is not null || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
+        if (step.ChangesNoBlocks || step.Texts is not null || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
         // a page setup or columns: only the pages of the section, which the host lays out again from its sections (its PageSetup / Columns step)
         if (step.Step.Kind is DocxEditStepKind.PageSetup or DocxEditStepKind.Columns) return (false, false, false, false);
         if (!SameSections(now, then)) return (true, true, false, false);
@@ -139,22 +142,29 @@ public sealed partial class DocxWindowedDocument
         return (facts.ToString(), isFrame || isMarkDeleted);
     }
 
+    private static readonly System.Text.RegularExpressions.Regex HeaderReferences = new(@"<(\w+:)?(headerReference|footerReference|titlePg)\b[^>]*/>");
+
     /// <summary>Paragraph properties no paragraph beside it draws by. LibreOffice: RES_PARATR_TABSTOP repaints the paragraph alone, w:jc and
     /// the rest go the default way (UpdateAttr_); a page break moves the ones after it, which the page layout sees to.</summary>
     private static readonly string[] OwnParagraphProperties =
         ["jc", "tabs", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers", "suppressAutoHyphens", "outlineLvl", "textAlignment", "sectPr", "pPrChange"];
 
-    /// <summary>Whether two runs hold the same w:sectPr elements, byte for byte, in the same order.</summary>
+    /// <summary>
+    /// Whether two runs hold the same w:sectPr elements, byte for byte, in the same order - but for which headers and footers they show: those change
+    /// no block (the parts and the step's kind tell of them).
+    /// </summary>
     private static bool SameSections(DocxPieceRun one, DocxPieceRun other)
     {
         long at = NextSection(one, 0, out byte[]? a), otherAt = NextSection(other, 0, out byte[]? b);
         while (at >= 0 && otherAt >= 0)
         {
-            if (a is null || b is null || !a.AsSpan().SequenceEqual(b)) return false;
+            if (a is null || b is null || !a.AsSpan().SequenceEqual(b) && WithoutHeaders(a) != WithoutHeaders(b)) return false;
             at = NextSection(one, at + 1, out a);
             otherAt = NextSection(other, otherAt + 1, out b);
         }
         return at < 0 && otherAt < 0;
+
+        static string WithoutHeaders(byte[] section) => HeaderReferences.Replace(System.Text.Encoding.UTF8.GetString(section), "");
 
         // where the next one starts (-1: none), and its bytes (null: no end found)
         static long NextSection(DocxPieceRun run, long from, out byte[]? bytes)

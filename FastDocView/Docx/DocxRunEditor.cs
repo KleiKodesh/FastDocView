@@ -12,8 +12,8 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxEditRefusedException"/>): a block that is not a paragraph, and runs holding field codes or
 /// tracked deletions (<c>w:fldChar</c>, <c>w:instrText</c>, <c>w:delText</c>, <c>w:delInstrText</c>) - but not by an
 /// edit of the runs' look alone (<c>keepsCodes</c>): there they are content without length, kept as it is. Runs
-/// nested in hyperlinks, fields, content controls or revisions are not direct children, so they are not
-/// addressable yet.
+/// inside a link (w:hyperlink, a HYPERLINK w:fldSimple) are the paragraph's as its direct ones (<see cref="DocxLinks"/>); those
+/// nested in other fields, content controls or revisions are not addressable yet.
 /// </summary>
 public static class DocxRunEditor
 {
@@ -64,7 +64,7 @@ public static class DocxRunEditor
     internal static List<RunRead> ReadRuns(string paragraphXml, List<DocxEditXmlTag> tags, bool keepsCodes)
     {
         var runs = new List<RunRead>();
-        foreach (int index in RunIndexes(tags))
+        foreach (int index in RunIndexes(paragraphXml, tags))
         {
             DocxEditXmlTag open = tags[index];
             int close = DocxEditXmlTags.CloseOf(tags, index);
@@ -118,10 +118,11 @@ public static class DocxRunEditor
     }
 
     /// <summary>One run's text (<paramref name="runXml"/> is a whole w:r element): text, a tab as '\t', a break as '\n'.</summary>
-    internal static string RunText(string runXml)
+    /// <param name="keepsCodes">A field's code or a tracked deletion in the run is no text (a copy of nested content); else refused.</param>
+    internal static string RunText(string runXml, bool keepsCodes = false)
     {
         var builder = new StringBuilder();
-        foreach (Segment segment in Segments(runXml, out _, out _))
+        foreach (Segment segment in Segments(runXml, out _, out _, keepsCodes))
             builder.Append(segment.Kind switch { SegmentKind.Text => segment.Text, SegmentKind.Tab => "\t", SegmentKind.Break => "\n", _ => "" });
         return builder.ToString();
     }
@@ -186,15 +187,15 @@ public static class DocxRunEditor
     }
 
     /// <summary>
-    /// Typing into a paragraph without runs (an empty line): a new run after the paragraph properties, with no run
-    /// properties of its own (it takes the paragraph style's).
+    /// Typing into a paragraph without runs (an empty line): a new run after the paragraph properties, with the look of the
+    /// paragraph's mark, as Word types there (<see cref="DocxParagraphMark.LookOf"/>).
     /// </summary>
     private static string WithFirstRun(string paragraphXml, string text)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         DocxEditXmlTag open = tags[0];
         string prefix = open.Prefix;
-        string run = $"<{prefix}r>{Pieces(prefix, ValidText(text))}</{prefix}r>";
+        string run = $"<{prefix}r>{DocxParagraphMark.LookOf(paragraphXml, tags)}{Pieces(prefix, ValidText(text))}</{prefix}r>";
         if (open.Kind == DocxEditXmlTagKind.Empty)
         {
             int slash = paragraphXml.LastIndexOf('/', open.End - 1);
@@ -209,18 +210,17 @@ public static class DocxRunEditor
     private static List<(int start, int end)> RunRanges(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        return RunIndexes(tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
+        return RunIndexes(paragraphXml, tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
     }
 
-    /// <summary>The paragraph's direct runs as indexes of their tags.</summary>
-    internal static List<int> RunIndexes(List<DocxEditXmlTag> tags)
+    /// <summary>The paragraph's runs, its links' in their place, as indexes of their tags.</summary>
+    internal static List<int> RunIndexes(string paragraphXml, List<DocxEditXmlTag> tags)
     {
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Only paragraphs are edited.");
         var runs = new List<int>();
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return runs;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if (tags[child].LocalName == "r" && tags[child].Prefix == tags[0].Prefix) runs.Add(child);
+        DocxLinks.AddRuns(paragraphXml, tags, 0, runs);
         return runs;
     }
 
@@ -416,7 +416,7 @@ public static class DocxRunEditor
     /// The text as it can be written: "\r\n" and "\r" become a break ('\n'; a raw CR in w:t would read back as LF, XML 1.0 §2.11);
     /// a character XML 1.0 forbids (§2.2: controls other than tab / LF, U+FFFE / U+FFFF, a lone surrogate) is refused.
     /// </summary>
-    private static string ValidText(string text)
+    internal static string ValidText(string text)
     {
         text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         for (int i = 0; i < text.Length; i++)
@@ -473,7 +473,7 @@ public static class DocxRunEditor
            : $"<{prefix}t>{DocxEditXmlText.Escape(text)}</{prefix}t>";
 
     /// <summary>New run content for <paramref name="text"/>: text elements, w:tab for '\t', w:br for '\n'.</summary>
-    private static string Pieces(string prefix, string text)
+    internal static string Pieces(string prefix, string text)
     {
         var builder = new StringBuilder();
         int start = 0;

@@ -525,7 +525,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             int hash = pictureId.LastIndexOf('#');
             if (hash < 3) return null;
             string sourcePart = pictureId.Substring(2, hash - 2), relationshipId = pictureId.Substring(hash + 1);
-            if (!RelatedPartsOf(null).Values.Any(p => p.PartName == sourcePart)
+            if (!RelatedPartsOf(null).Values.Any(p => p.PartName == sourcePart) && !IsHeaderFooterMadeByEdit(sourcePart)
                 || !RelationshipsOf(sourcePart).TryGetValue(relationshipId, out var target) || !target.Type.EndsWith("/image", StringComparison.OrdinalIgnoreCase)) return null;
             lock (_readLock)
             {
@@ -607,10 +607,25 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         lock (_readLock)
         {
+            if (IsRelationshipsHeldLocked(partName, out System.Xml.Linq.XElement? held)) return DocxDocumentParts.RelatedPartsIn(held, partName);
             if (_partRelationshipsCache.TryGetValue(partName, out var relationships)) return relationships;
             if (_partRelationshipsCache.Count >= RelatedPartCacheLimit) _partRelationshipsCache.Clear();
             return _partRelationshipsCache[partName] = _parts.ReadRelationshipsOf(partName);
         }
+    }
+
+    private bool IsHeaderFooterMadeByEdit(string partName)
+    {
+        lock (_readLock) return _live is not null && _index is { } index && Array.IndexOf(index.HeaderFooterParts, partName) >= 0;
+    }
+
+    /// <summary>Whether an edit made or changed the part's relationships (a header copied for the first page): those then stand, not the file's.</summary>
+    private bool IsRelationshipsHeldLocked(string partName, out System.Xml.Linq.XElement? root)
+    {
+        root = null;
+        if (_live is not { } live || !live.Parts.TryGetValue(new DocxPartKey(DocxPackagePartNames.RelationshipsPartName(partName)), out DocxLiveBody.HeldPart? held)) return false;
+        if (held.Now is { } text) root = System.Xml.Linq.XElement.Parse(text);
+        return true;
     }
 
     /// <summary>A picture's id when it is named by another part (a diagram drawing): "x:" part name "#" r:id; null unless a browser can show it.</summary>
@@ -839,8 +854,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     // ── headers and footers (the paged view): one story read and rendered on its own when asked for ──
 
     /// <inheritdoc/>
-    /// <remarks>settings.xml w:evenAndOddHeaders (<see cref="DocxCompatibilitySettings.HasEvenAndOddHeaders"/>), read at open.</remarks>
-    public bool HasEvenAndOddHeaders => _parts.Compatibility.HasEvenAndOddHeaders;
+    /// <remarks>settings.xml w:evenAndOddHeaders (<see cref="DocxCompatibilitySettings.HasEvenAndOddHeaders"/>), read at open, or as an edit set it.</remarks>
+    public bool HasEvenAndOddHeaders { get { lock (_readLock) return HasEvenAndOddLocked(); } }
 
     /// <inheritdoc/>
     /// <remarks>settings.xml w:mirrorMargins (<see cref="DocxCompatibilitySettings.HasMirrorMargins"/>), read at open.</remarks>
@@ -905,11 +920,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 // drawings collapsed to their layout first, as a body block's or a note's bytes are (DocxXmlFragment.Parse); a malformed part keeps what precedes its first error
                 XElement? root = null;
-                if (_parts.ReadPartBytes(partName) is { } bytes)
-                {
-                    ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
-                    root = WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
-                }
+                if (HeaderFooterBytesNowLocked(partName) is { } bytes) root = StoryRoot(bytes);
                 (string html, bool isProvisional) = root is null ? ("", false) : RenderStory(partName, root, StorySection(id));
                 if (!isProvisional)
                 {
@@ -923,7 +934,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         }
     }
 
-    /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
+    private static XElement? StoryRoot(byte[] bytes)
+    {
+        ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
+        return WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
+    }
+
     /// <summary>The first section showing story <paramref name="id"/>: its text column is the one a floating object in the story is placed against.</summary>
     private WordDocumentSection StorySection(int id)
     {
@@ -936,10 +952,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return sections[0];
     }
 
+    /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
     /// <param name="section">The section whose text column the story is laid out in.</param>
     private (string html, bool isProvisional) RenderStory(string partName, XElement root, WordDocumentSection section)
     {
-        IReadOnlyDictionary<string, string> hyperlinks = _parts.ReadHyperlinkTargetsOf(partName);
+        IReadOnlyDictionary<string, string> hyperlinks = IsRelationshipsHeldLocked(partName, out XElement? held) ? DocxDocumentParts.HyperlinkTargetsIn(held) : _parts.ReadHyperlinkTargetsOf(partName);
         var renderer = new DocxBlockHtmlRenderer(_styles, ResolveNoteLabel, hyperlinks, pictures: (_, relationshipId) => PartPictureId(partName, relationshipId))
         {
             RelatedPart = (_, relationshipId) => ReadRelatedPartOf(partName, relationshipId),
