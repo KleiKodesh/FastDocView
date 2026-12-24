@@ -1086,6 +1086,7 @@ public sealed partial class DocxWindowedDocument
             }
             case DocxParagraphEditNote editNote: return EditNoteLocked(live, blockIndex, editNote);
             case DocxEditHeaderFooter headerFooter: return EditHeaderFooterLocked(live, blockIndex, headerFooter);
+            case DocxSwitchHeaderFooter headerSwitch: return SwitchHeaderFooterLocked(live, blockIndex, headerSwitch);
             case DocxParagraphDeleteNote delete:
             {
                 DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's
@@ -1697,7 +1698,7 @@ public sealed partial class DocxWindowedDocument
             // the labels as they stand once folded (the host folds them in idle steps; drawn ones may be guesses until then)
             if (_blocks is DocxCompactBlockTable folding) while (folding.FoldListStatesFor(double.MaxValue)) { }
             var view = new MemoryStream(model, writable: false);
-            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
+            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
             if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
@@ -1715,6 +1716,8 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
+            if (!scanned.SectionLayouts.SequenceEqual(_index.SectionLayouts) || !scanned.HeaderFooterParts.SequenceEqual(_index.HeaderFooterParts))
+            { problem = $"section layouts {string.Join(" ", _index.SectionLayouts)}, a fresh scan {string.Join(" ", scanned.SectionLayouts)}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
@@ -2490,7 +2493,7 @@ public sealed partial class DocxWindowedDocument
     {
         byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         scanner.Feed(blocks, blocks.Length);
         scanner.Finish();
@@ -2501,7 +2504,7 @@ public sealed partial class DocxWindowedDocument
     private DocxBodyBlockScanner? ScanRunAlone(DocxPieceRun run, long from)
     {
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         run.ForEachChunk((chunk, count) => { scanner.Feed(chunk, count); return true; });
         scanner.Finish();
@@ -2592,14 +2595,15 @@ public sealed partial class DocxWindowedDocument
         if (oldSection is { } old)
         {
             if (newSections != 1 || newSectPr is null || scanner.SectionLastBlocks.Count != 1) return null;
-            // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
+            // the same w:sectPr, or one whose note properties, header / footer references or title page alone changed: the record
             // carried with the rules the scan of the new blocks read from it
             bool same = newSectPr.AsSpan().SequenceEqual(old.Bytes);
-            if (!same && !SameExceptNoteProperties(old.Bytes, newSectPr)) return null;
+            if (!same && !SameExceptCarriedProperties(old.Bytes, newSectPr)) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[0];
             carried = old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0] };
+            if (!same) carried = carried.Value with { FootnoteRule = scanner.SectionFootnoteRules[0], EndnoteRule = scanner.SectionEndnoteRules[0],
+                                                      Layout = old.Record.Layout with { HasTitlePage = scanner.SectionLayouts[0].HasTitlePage } };
             // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
             sectionMoved = first + lastBlock != old.Block || !same;
         }
@@ -2613,6 +2617,7 @@ public sealed partial class DocxWindowedDocument
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
+        if (sectionMoved && carried is not null) FollowStoriesLocked(first + scanner.SectionLastBlocks[0]);
         return scanner.BlockStartOffsets.Count;
     }
 
@@ -2688,11 +2693,12 @@ public sealed partial class DocxWindowedDocument
         return result;
     }
 
-    /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
-    private static bool SameExceptNoteProperties(byte[] before, byte[] after)
+    /// <summary>Two w:sectPr the same once what a carried record takes from the new one is left out: note properties, header / footer references, w:titlePg.</summary>
+    private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        return DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(before)) == DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(after));
+        static string Kept(byte[] sectPr) => DocxSectionReferenceXml.Without(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
+        return Kept(before) == Kept(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>
@@ -2727,7 +2733,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = _live!;
         WholeRescansForTest++;
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
+        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }

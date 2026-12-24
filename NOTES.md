@@ -6433,8 +6433,37 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
 
 - Work of an edit: the part's text (a page's header), its paragraphs read once; no block of the body, no index. Only that part is drawn again.
 - Typing joins the last step when it goes on in the same part at the same block. The journal keeps the edit itself (paragraph kind 60).
-- Not checked: which part real Word writes to when the header of a section linked to the one before is edited (probe case linked-second-edited).
+- Real Word does the same with a shared header: edited in a section linked to the one before, the text goes into the first section's part and the second
+  keeps no reference (run 51456381298, Word 16.0.17932, case linked-second-edited). It refuses comments and notes in a header (case comment-in-header).
+- Refused so far though LibreOffice does them, a header being ordinary nodes there: text over two cells, a new list, a style the document lacks. They stay on
+  the list of this work; the last one waits for the styles as Word writes them (branch wip/docx-fidelity-2).
 Check: `--header-edit` (also in `--editing`), small and big documents.
+
+## Headers and footers on and off, different first page, odd and even pages (2026-12-24)
+
+`DocxSwitchHeaderFooter` (one undo step): `DocxHeaderFooterSwitching` decides on the sections' references, `DocxSectionReferences` says which sections share a
+page and what each shows, `DocxSectionReferenceXml` writes them, `DocxWindowedDocument.HeaderFooterSwitch.cs` makes the step. LibreOffice at 519be9d0; Word 16.0.17932
+from run 51456381298.
+
+| Command | LibreOffice | Ours | Difference, and what Word does |
+| --- | --- | --- | --- |
+| On | wrtsh1.cxx `SwWrtShell::ChangeHeaderOrFooter`: a new header in the page style named, or in all; docdesc.cxx `SwDoc::CopyMasterHeader`: the first and left ones not active yet are made, empty | an empty part and reference; the first one too with w:titlePg, the even one with w:evenAndOddHeaders | one there already is kept: LibreOffice puts an empty one over it (`SwFormatHeader(bOn)`). w:pgMar stays: LibreOffice adds 5 mm between header and text; Word leaves the margins (run 51417810381) |
+| Off | the same functions; `CopyMasterHeader` with `!rHead.IsActive()`: the first and left ones go too | the section's references go, and a part nothing names any more; where it would inherit one, an empty part | LibreOffice's export writes the empty ones after a next-page break only (docxexport.cxx); ours for every break type, as Word (cases second-without-header) |
+| Different first page | docdesc.cxx `SwDoc::ChgPageDesc`: the stashed header is brought back, else `CopyMasterHeader` copies the default; off stashes it | w:titlePg; the part there, own or inherited, is used; else a copy of the default, header and footer; off takes only the flag | Word makes empty ones and leaves the parts when switched off (first-on, first-on-off) |
+| Different odd and even | the same, for each page style | w:evenAndOddHeaders of the document; each section copies its own default; one that inherits its default goes on following | Word makes empty ones (even-on, even-on-off) |
+| What a copy takes | `CopyMasterHeader`: `GetNodes().Copy_`, `CopyFlyInFlyImpl`, `CopyBookmarks`; names by docbm.cxx `getUniqueMarkName` ("X Copy 1") | the part's text with its relationships (links, pictures); bookmarks X_Copy_1 | Word refuses a space in a bookmark name and takes 40 characters (bookmark-names). Paragraph and control ids left out. Tracked changes stay marked, being Word's data: LibreOffice's node copy does not look at them (nodes.cxx `CopyNodes`) |
+| The sections after | ChangeHeaderOrFooter changes one page style; PropertyMap.cxx `InheritOrFinalizePageStyles`: a continuous section without references shares the one before | sections that share the page go along; the first after them gets a reference to what it showed | Word lets the ones after follow (second-linked-third-kept) |
+
+- Every section is judged as it was before the command: with A and B as defaults, the even pages show A and B, not A twice.
+- w:titlePg and the references are put where the schema has them; what else w:sectPr holds keeps its bytes.
+- Work: one read of each section's w:sectPr, those changed written, a copied part's text and relationships (all header parts read once when it holds bookmarks),
+  O(log n) an index change; the stories follow from the changed section to the first that shows what it showed. No block of the body is read, no scan again
+  (tested), but for a body without any w:sectPr. Undo and redo: the same changes.
+- The journal keeps the command (paragraph kind 61).
+- Not yet: linked to the one before switched on or off; the page itself; the empty part's Header / Footer style when the document lacks it (`BuiltInStyleLocked`,
+  branch wip/docx-fidelity-2); a check that Word and LibreOffice open what is written.
+Check: `--header-edit`: 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
+picture, a bookmark and a content control.
 
 ## One undo step over several places and the parts beside the body (2026-12-23)
 

@@ -43,10 +43,13 @@ public static class DocxRandomAccessIndexBuilder
     /// bytes held. The notes parts, the document entry and the source stamp are the open's (<paramref name="opened"/>):
     /// the edits are not in the file yet, and the notes parts are not edited.
     /// </summary>
-    internal static DocxRandomAccessIndex ReindexBody(Stream body, DocxDocumentParts parts, DocxRandomAccessIndex opened)
+    /// <param name="stories">The header and footer parts known so far: each keeps its id.</param>
+    /// <param name="headerFooterPartOf">The part a reference's id names, parts made by edits too.</param>
+    internal static DocxRandomAccessIndex ReindexBody(Stream body, DocxDocumentParts parts, DocxRandomAccessIndex opened, IReadOnlyList<string> stories, Func<string, string?> headerFooterPartOf)
     {
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, headerFooterPartOf);
+        scanner.SeedStories(stories);
         var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
         // read in chunks from the edited body's view (its piece tree): no flattened copy of the body
         var chunk = new byte[1 << 16];

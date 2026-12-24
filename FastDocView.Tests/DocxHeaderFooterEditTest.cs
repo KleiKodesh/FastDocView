@@ -28,6 +28,8 @@ public static class DocxHeaderFooterEditTest
             RunCrash(big);
             RunStyle(big);
             RunRefused(big);
+            RunSwitches(big);
+            RunCopied(big);
         }
     }
 
@@ -90,6 +92,164 @@ public static class DocxHeaderFooterEditTest
             + "<w:headerReference w:type=\"default\" r:id=\"rId3\"/><w:headerReference w:type=\"first\" r:id=\"rId4\"/><w:headerReference w:type=\"even\" r:id=\"rId5\"/><w:footerReference w:type=\"default\" r:id=\"rId6\"/><w:titlePg/></w:sectPr></w:pPr></w:p>"
             + $"{Body(1500, 3000)}<w:sectPr/></w:body></w:document>");
         return path;
+    }
+
+    /// <summary>
+    /// A document of sections, each written "[continuous] [title] main=text first=text even=text": its own headers; a footer "foot=text". 40 paragraphs a section
+    /// (3,000 when <paramref name="big"/>). "none": the body has no section properties at all.
+    /// </summary>
+    private static void WriteSections(string path, bool big, bool even, string mainXml, params string[] sections)
+    {
+        File.Delete(path);
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        void Entry(string entry, string text) { using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new UTF8Encoding(false)); writer.Write(text); }
+        const string Relationships = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        string Type(string part, string type) => $"<Override PartName=\"/word/{part}\" ContentType=\"{ContentType}{type}+xml\"/>";
+        var types = new StringBuilder(Type("document.xml", "document.main") + Type("styles.xml", "styles") + Type("settings.xml", "settings"));
+        var relationships = new StringBuilder($"<Relationship Id=\"rId1\" Type=\"{Relationship}styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"{Relationship}settings\" Target=\"settings.xml\"/>");
+        var body = new StringBuilder();
+        int part = 0;
+        for (int i = 0; i < sections.Length; i++)
+        {
+            for (int j = 0; j < (big ? 3000 : 40); j++) body.Append($"<w:p><w:r><w:t>section {i} paragraph {j}</w:t></w:r></w:p>");
+            if (sections[i] == "none") break;
+            string references = "", rest = "";
+            foreach (string word in sections[i].Split([' '], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (word == "title") { rest += "<w:titlePg/>"; continue; }
+                if (word == "continuous") { rest = "<w:type w:val=\"continuous\"/>" + rest; continue; }
+                string[] pair = word.Split('=');
+                string name = pair[0] == "foot" ? "footer" : "header", file = $"{name}{++part}.xml", root = name == "footer" ? "ftr" : "hdr";
+                references += $"<w:{name}Reference w:type=\"{(pair[0] is "main" or "foot" ? "default" : pair[0])}\" r:id=\"rId{part + 10}\"/>";
+                relationships.Append($"<Relationship Id=\"rId{part + 10}\" Type=\"{Relationship}{name}\" Target=\"{file}\"/>");
+                types.Append(Type(file, name));
+                Entry("word/" + file, $"{Head}<w:{root} {W} xmlns:r=\"{Relationship.TrimEnd('/')}\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\">{(pair[0] == "main" && mainXml.Length > 0 ? mainXml : P(pair[1]))}</w:{root}>");
+            }
+            string properties = $"<w:sectPr>{references}{rest}</w:sectPr>";
+            body.Append(i + 1 < sections.Length ? $"<w:p><w:pPr>{properties}</w:pPr></w:p>" : properties);
+        }
+        if (mainXml.Length > 0) Entry("word/_rels/header1.xml.rels", $"{Head}{Relationships}<Relationship Id=\"rId7\" Type=\"{Relationship}hyperlink\" Target=\"https://example.com/a\" TargetMode=\"External\"/><Relationship Id=\"rId8\" Type=\"{Relationship}image\" Target=\"media/dot.png\"/></Relationships>");
+        if (mainXml.Length > 0) using (Stream picture = zip.CreateEntry("word/media/dot.png").Open()) picture.Write(Dot, 0, Dot.Length);
+        Entry("[Content_Types].xml", $"{Head}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/>{types}</Types>");
+        Entry("_rels/.rels", $"{Head}{Relationships}<Relationship Id=\"rId1\" Type=\"{Relationship}officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", $"{Head}{Relationships}{relationships}</Relationships>");
+        Entry("word/styles.xml", $"{Head}<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Header\"><w:name w:val=\"header\"/><w:basedOn w:val=\"Normal\"/></w:style></w:styles>");
+        Entry("word/settings.xml", $"{Head}<w:settings {W}><w:defaultTabStop w:val=\"720\"/>{(even ? "<w:evenAndOddHeaders/>" : "")}</w:settings>");
+        Entry("word/document.xml", $"{Head}<w:document {W} xmlns:r=\"{Relationship.TrimEnd('/')}\"><w:body>{body}</w:body></w:document>");
+    }
+
+    /// <summary>What the pages of each section show: "main/first/even" headers, then the footer's when there is one; "-" none, "0" an empty part.</summary>
+    private static string Shown(DocxWindowedDocument document)
+    {
+        string Text(int id) => id == 0 ? "-" : string.Concat(document.HeaderFooterForEditing(id).Paragraphs) is { Length: > 0 } text ? text : "0";
+        return string.Join(" | ", document.SectionLayoutsForTest().Select(section =>
+        {
+            WordDocumentHeaderFooterSet h = section.Headers;
+            string One(int main, int first, int even) => $"{Text(main)}/{Text(section.HasTitlePage ? first : main)}/{Text(document.HasEvenAndOddHeaders ? even : main)}";
+            string foot = One(h.FooterDefault, h.FooterFirst, h.FooterEven);
+            return One(h.HeaderDefault, h.HeaderFirst, h.HeaderEven) + (foot == "-/-/-" ? "" : " foot " + foot);
+        }));
+    }
+
+    /// <summary>Each switch in a document of its own: what the pages show before and after, the index as a fresh scan has it, undone, redone after a crash, saved.</summary>
+    private static void RunSwitches(bool big)
+    {
+        const DocxHeaderFooterSwitch Header = DocxHeaderFooterSwitch.Header, Footer = DocxHeaderFooterSwitch.Footer, FirstPage = DocxHeaderFooterSwitch.DifferentFirstPage, OddEven = DocxHeaderFooterSwitch.DifferentOddAndEven;
+        int number = 0;
+        void Check(string what, bool even, string[] sections, int section, DocxSwitchHeaderFooter command, string before, string after, bool changes = true)
+        {
+            var sample = new Sample($"switch-{++number}", big);
+            WriteSections(sample.Path, big, even, "", sections);
+            string problem = "";
+            using (DocxWindowedDocument document = sample.Open())
+            {
+                string opened = Shown(document);
+                document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x"));       // the body is held from here on
+                int rescans = DocxWindowedDocument.WholeRescansForTest;
+                bool changed = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command).Changed;
+                string shown = Shown(document);
+                TestReport.Check(opened == before && shown == after && changed == changes, $"big {big}: {what}: {opened} -> {shown}{(changed ? "" : ", nothing changed")}");
+                if (!changed) { TestReport.Check(document.EditSteps(9).Undo.Length == 1, "no undo step"); return; }
+                TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"the index as a fresh scan has it {problem}");
+                TestReport.Check(sections.Contains("none") || DocxWindowedDocument.WholeRescansForTest == rescans, "the body is not scanned again");
+                TestReport.Check(document.Undo() is not null && Shown(document) == before && document.EditSteps(9).Undo.Length == 1 && document.LiveIndexMatchesFreshScan(out problem), $"undone in one step {problem}");
+                document.Redo();
+                TestReport.Check(Shown(document) == after && document.LiveIndexMatchesFreshScan(out problem), $"redone {problem}");
+            }
+            using (DocxWindowedDocument document = sample.Open())
+            {
+                TestReport.Check(Shown(document) == after && document.HasEdits, $"there after a crash: {Shown(document)}");
+                document.SaveEdits();
+            }
+            using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == after, $"saved and read back: {Shown(document)}");
+        }
+        static DocxSwitchHeaderFooter On(DocxHeaderFooterSwitch what, bool whole = false) => new(what, true, whole);
+        static DocxSwitchHeaderFooter Off(DocxHeaderFooterSwitch what, bool whole = false) => new(what, false, whole);
+        // LibreOffice ChangeHeaderOrFooter, on: an empty one, in the section named alone
+        Check("header on in the second of three", false, ["", "", ""], 1, On(Header), "-/-/- | -/-/- | -/-/-", "-/-/- | 0/0/0 | 0/0/0");
+        Check("header on everywhere", false, ["", "", ""], 1, On(Header, true), "-/-/- | -/-/- | -/-/-", "0/0/0 | 0/0/0 | 0/0/0");
+        Check("header on without section properties", false, ["none"], 0, On(Header), "", "0/0/0");
+        Check("header on where one is: kept", false, ["main=a", ""], 1, On(Header), "a/a/a | a/a/a", "a/a/a | a/a/a", false);
+        Check("header on, first page and even pages told apart: all three", true, ["title"], 0, On(Header), "-/-/-", "0/0/0");
+        Check("header on where only the first is missing", false, ["title main=a"], 0, On(Header), "a/-/a", "a/0/a");
+        Check("footer on leaves the headers", false, ["main=a"], 0, On(Footer), "a/a/a", "a/a/a foot 0/0/0");
+        // off: all three go, the sections after keep theirs
+        Check("header off in the first: the others keep it", true, ["title main=a first=b even=c", "title", ""], 0, Off(Header), "a/b/c | a/b/c | a/a/c", "-/-/- | a/b/c | a/a/c");
+        Check("header off in the second: an empty part there, the third keeps it", false, ["main=a", "", ""], 1, Off(Header), "a/a/a | a/a/a | a/a/a", "a/a/a | 0/0/0 | a/a/a");
+        Check("header off everywhere", false, ["title main=a first=b", "main=c foot=f", ""], 1, Off(Header, true), "a/b/a | c/c/c foot f/f/f | c/c/c foot f/f/f", "-/-/- | -/-/- foot f/f/f | -/-/- foot f/f/f");
+        Check("header off where there is none", false, ["foot=f"], 0, Off(Header), "-/-/- foot f/f/f", "-/-/- foot f/f/f", false);
+        // different first page: a copy of the default; one that is there comes back; off leaves it in the file
+        Check("first page on: copies, header and footer", false, ["main=a foot=f", ""], 0, On(FirstPage), "a/a/a foot f/f/f | a/a/a foot f/f/f", "a/a/a foot f/f/f | a/a/a foot f/f/f");
+        Check("first page on: the one there comes back", false, ["main=a first=b", ""], 0, On(FirstPage), "a/a/a | a/a/a", "a/b/a | a/a/a");
+        Check("first page on where nothing is: nothing made", false, ["", ""], 1, On(FirstPage), "-/-/- | -/-/-", "-/-/- | -/-/-");
+        Check("first page off", false, ["title main=a first=b", "title"], 0, Off(FirstPage), "a/b/a | a/b/a", "a/a/a | a/b/a");
+        Check("first page on in the second", false, ["title main=a", "main=b", "title"], 1, On(FirstPage), "a/-/a | b/b/b | b/-/b", "a/-/a | b/b/b | b/0/b");
+        // odd and even, the whole document: each section's own default copied, a section that follows goes on following
+        Check("odd and even on: A and B on even pages", false, ["main=a", "main=b", ""], 0, On(OddEven), "a/a/a | b/b/b | b/b/b", "a/a/a | b/b/b | b/b/b");
+        Check("odd and even on: the ones there come back", false, ["main=a even=c", "main=b"], 0, On(OddEven), "a/a/a | b/b/b", "a/a/c | b/b/c");
+        Check("odd and even off", true, ["main=a even=c", "main=b"], 1, Off(OddEven), "a/a/c | b/b/c", "a/a/a | b/b/b");
+        // a continuous section without references shares the page style
+        Check("header off at a continuous section: its page's", false, ["main=a", "continuous", ""], 1, Off(Header), "a/a/a | a/a/a | a/a/a", "-/-/- | -/-/- | a/a/a");
+    }
+
+    /// <summary>A first page's header copied from the default: its link and bookmark, ids of its own, edited apart from it; the default left as it was.</summary>
+    private static readonly byte[] Dot = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
+    private static void RunCopied(bool big)
+    {
+        const string main = "<w:p w14:paraId=\"00AB12CD\"><w:bookmarkStart w:id=\"3\" w:name=\"place\"/><w:r><w:t>main</w:t></w:r><w:bookmarkEnd w:id=\"3\"/><w:hyperlink r:id=\"rId7\"><w:r><w:t> link</w:t></w:r></w:hyperlink></w:p>"
+            + "<w:sdt><w:sdtPr><w:id w:val=\"7\"/><w:tag w:val=\"t\"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>control</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+            + "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"914400\" cy=\"457200\"/><wp:docPr id=\"3\" name=\"dot\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">"
+            + "<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:nvPicPr><pic:cNvPr id=\"3\" name=\"dot\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId8\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"914400\" cy=\"457200\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+        var sample = new Sample("copied", big);
+        WriteSections(sample.Path, big, false, main, "main=m");
+        string part;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.DifferentFirstPage, true));
+            WordDocumentHeaderFooterSet stories = document.SectionLayoutsForTest()[0].Headers;
+            part = document.HeaderFooterForEditing(stories.HeaderFirst).PartName;
+            string copy = document.PartTextForTest(part)!;
+            TestReport.Check(stories.HeaderFirst != stories.HeaderDefault && copy.Contains("w:name=\"place_Copy_1\"") && !copy.Contains("paraId") && !copy.Contains("w:val=\"7\"") && copy.Contains("<w:tag w:val=\"t\"/>"),
+                $"big {big}: a copy, its bookmark numbered, no paragraph's or control's id twice");
+            TestReport.Check(document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains("https://example.com/a"), "its link leads where the default's does");
+            string picture = $"x:{part}#rId8";
+            TestReport.Check(document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains(System.Net.WebUtility.UrlEncode(picture)) || document.RenderHeaderFooter(stories.HeaderFirst)!.Html.Contains(picture), "its picture is drawn, named by the copy");
+            TestReport.Check(document.ReadPicture(picture)?.Bytes.Length == Dot.Length, "its picture is read");
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(part, [Replace(0, 0, 0, 4, "first")]));
+            TestReport.Check(Shown(document) == "main linkcontrol/first linkcontrol/main linkcontrol", $"edited apart from the default ({Shown(document)})");
+            document.SaveEdits();
+        }
+        Dictionary<string, string> saved = sample.Parts();
+        TestReport.Check(saved["word/header1.xml"].Contains(main) && saved[part].Contains("first") && saved.TryGetValue(DocxPackagePartNames.RelationshipsPartName(part), out string? links) && links == saved["word/_rels/header1.xml.rels"]
+            && saved["[Content_Types].xml"].Contains("/" + part), "saved: the default as it was, the copy with its relationships and content type");
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(3, new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.Header, false));
+            document.SaveEdits();
+        }
+        saved = sample.Parts();
+        TestReport.Check(!saved.Keys.Any(name => name.Contains("header")) && !saved["[Content_Types].xml"].Contains("header") && !saved["word/_rels/document.xml.rels"].Contains("header"), "taken out and saved: no part, relationship or content type of it left");
     }
 
     private sealed class Sample

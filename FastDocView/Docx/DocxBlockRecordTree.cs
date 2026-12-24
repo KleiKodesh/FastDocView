@@ -714,7 +714,25 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
-        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? buffer.Sections[at] : null;
+        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? SectionOf(node.Piece.Buffer, buffer.Sections[at]) : null;
+    }
+
+    /// <summary>Original sections (the buffer every edit session of the file shares) given another layout by this tree.</summary>
+    private readonly Dictionary<int, WordDocumentSection> _ownOriginalLayouts = new();
+
+    private SectionRecord SectionOf(int bufferIndex, SectionRecord section) =>
+        bufferIndex == 1 && _ownOriginalLayouts.TryGetValue(section.Record, out WordDocumentSection own) ? section with { Layout = own } : section;
+
+    /// <summary>The section ending at <paramref name="block"/> given another layout: what it takes from the section before it changed.</summary>
+    public void SetSectionLayout(int block, WordDocumentSection layout)
+    {
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
+        if (at >= buffer.Sections.Count || buffer.Sections[at].Record != record) throw new InvalidOperationException($"No section ends at block {block}.");
+        if (node.Piece.Buffer == 1) _ownOriginalLayouts[record] = layout;
+        else buffer.Sections[at] = buffer.Sections[at] with { Layout = layout };
+        Version++;
     }
 
     /// <summary>Every section end in body order: its last block (the record's block plus its Over), layout and rules.</summary>
@@ -725,7 +743,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         {
             var source = _buffers[piece.Buffer].Sections;
             for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++)
-                result.Add(source[i] with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
+                result.Add(SectionOf(piece.Buffer, source[i]) with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
         });
         return result.ToArray();
     }

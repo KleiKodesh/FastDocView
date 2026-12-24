@@ -182,6 +182,16 @@ internal sealed class DocxBodyBlockScanner
         _state = State.Text;
     }
 
+    /// <summary>The stories known before this pass: a story's id is its place in <see cref="HeaderFooterParts"/>, and stays while the document is open.</summary>
+    public void SeedStories(IEnumerable<string> parts)
+    {
+        foreach (string part in parts)
+        {
+            HeaderFooterParts.Add(part);
+            _headerFooterStoryLookup[part] = HeaderFooterParts.Count;
+        }
+    }
+
     /// <summary>Call once after the last chunk: closes the last block's heading.</summary>
     public void Finish() => CloseHeading();
 

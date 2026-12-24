@@ -493,6 +493,15 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
+    /// <summary>The section ending at <paramref name="block"/> given another layout in the records (an index over them alone).</summary>
+    internal void SetSectionLayout(int block, WordDocumentSection layout)
+    {
+        DocxBlockRecordTree records = FreshRecords!;
+        records.SetSectionLayout(block, layout);
+        _recordsVersion = records.Version;      // this index goes with the change; an older one refuses to answer
+        _rangeItemsInRecords |= RangeItems.Sections;
+    }
+
     internal DocxRandomAccessIndex WithHeaderFooterParts(string[] parts)
     {
         HeaderFooterParts = parts;
