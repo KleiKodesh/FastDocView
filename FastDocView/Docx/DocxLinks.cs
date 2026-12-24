@@ -187,7 +187,7 @@ internal static class DocxLinks
                 {
                     if (keepsRun)
                     {
-                        string? properties = i + 1 < end ? PropertiesOutside(paragraphXml.Substring(tags[i + 1].Start, tags[DocxEditXmlTags.CloseOf(tags, i + 1)].End - tags[i + 1].Start)) : null;
+                        string? properties = i + 1 < end && tags[i + 1].LocalName == "rPr" ? PropertiesOutside(paragraphXml.Substring(tags[i + 1].Start, tags[DocxEditXmlTags.CloseOf(tags, i + 1)].End - tags[i + 1].Start)) : null;
                         result.Append($"<{tags[0].Prefix}r>{properties}</{tags[0].Prefix}r>");
                         keepsRun = false;
                     }
@@ -199,16 +199,15 @@ internal static class DocxLinks
         return result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
     }
 
-    /// <summary>Whether the link's element holds only runs without content (at most their w:rPr) and marks between runs.</summary>
+    /// <summary>Whether the link's element holds nothing drawn, as a paragraph's child does (<see cref="DocxParagraphEditor.HoldsNothing(List{DocxEditXmlTag}, int)"/>), nor do the links in it.</summary>
     private static bool HoldsNothing(string xml, List<DocxEditXmlTag> tags, int link)
     {
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, link))
             switch (tags[child].LocalName)
             {
-                case "r" when tags[child].Kind == DocxEditXmlTagKind.Empty || DocxEditXmlTags.ChildrenOf(tags, child).All(part => tags[part].LocalName == "rPr"): break;
+                case "fldData": break;
                 case "hyperlink" or "fldSimple" when IsLink(xml, tags, child) && HoldsNothing(xml, tags, child): break;
-                case "fldData" or "bookmarkStart" or "bookmarkEnd" or "proofErr" or "commentRangeStart" or "commentRangeEnd" or "permStart" or "permEnd": break;
-                default: return false;
+                default: if (!DocxParagraphEditor.HoldsNothing(tags, child)) return false; break;
             }
         return true;
     }

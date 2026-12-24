@@ -233,6 +233,10 @@ internal static class DocxLinkEditTest
         string[] afterIt = At(emptyRun, 2);
         Same(string.Join("|", afterIt.Select(Shown)), "[LI]|**", "Enter at the end of a link whose last run was emptied: no link without text in the new paragraph");
         TestReport.Check(!afterIt[1].Contains("hyperlink", StringComparison.Ordinal), "nor an invisible one");
+        const string PageBreak = "<w:lastRenderedPageBreak/>";      // where Word last broke the page: no content
+        string broken = P(T("x") + Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>"));
+        Same(DocxParagraphEditor.ReplaceText(broken, 1, 3, ""), P(T("x")), "a link's text deleted, Word's page break mark left: the link goes");
+        Same(DocxParagraphEditor.ReplaceText(P(Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>")), 0, 3, ""), P("<w:r></w:r>"), "alone in its paragraph: one empty run stays, without the mark");
         string emptyStart = DocxParagraphEditor.ReplaceText(P(T("a") + Link(T("LI", "<w:rPr><w:b/></w:rPr>") + T("NK"))), 1, 2, "");
         TestReport.Check(!At(emptyStart, 1)[0].Contains("hyperlink", StringComparison.Ordinal), "Enter before a link whose first run was emptied: none left behind");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link, P(T("next"))], 4, 2, [""]).Select(Shown)), "ab[LI_]xt", "deleted from inside a link into the next paragraph");

@@ -6339,6 +6339,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   bold word selected to its end: bold; half of it selected: plain). Links go by the same rule. From a paragraph's start with a part of the last run: that run's.
   Ours takes the letter before, always. Not yet: the second half of the rule.
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Emptied is what holds nothing for a paragraph too (`DocxParagraphEditor.HoldsNothing`, one rule): Word's note of where a page broke (w:lastRenderedPageBreak) is no content.
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
 - Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
