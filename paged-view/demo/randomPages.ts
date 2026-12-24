@@ -221,7 +221,7 @@ function drawnWords(host: HTMLElement, starts: PageStart[], document: Doc, probl
       for (const { node, start: offset } of textNodes(block)) {
         // (header rows repeated at the page's top: they are on the page their table began on)
         const isRepeated = start.repeatsHeader && index === start.block && [...outer?.rows ?? []].some(row => row.hasAttribute('data-header-row') && row.contains(node))
-        if (isRepeated) continue
+        if (isRepeated || node.parentElement!.closest('.paged-cell-over')) continue       // (hidden: it ended on the page before)
         for (const word of node.data.matchAll(/w\d+/g)) {
           range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length)
           const rect = range.getClientRects()[0]

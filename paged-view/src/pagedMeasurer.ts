@@ -402,7 +402,9 @@ export class PagedMeasurer {
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
         // (under header rows repeated over a cut row the page's own part begins below them)
         const rest = c === 0 ? reference.closest('.paged-cut-rest') : null, top = rest ? rest.getClientRects()[0] : undefined
-        if (c === 0 && lineBottom <= (top ? this.unzoomed(top).top - boxTop : 0) + 1) return
+        // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower than that line's
+        // top beside a picture or in a high line)
+        if (c === 0 && Math.min(lineBottom, rect.bottom - boxTop) <= (top ? this.unzoomed(top).top - boxTop : 0) + 1) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null, lineStart: () => this.lineStart(reference, rect) - boxTop })
         footnotes.set(c, list)
       })
@@ -864,9 +866,13 @@ export class PagedMeasurer {
           const rowRects = heights(row), spanning = [...spanningCells(row), ...cellsPastTheirRows(row, one => this.contentPieces(one).some(rect => columnsOn(rect) >= 0))]
           if (spanning.length === 0 && columnsOn(rowRects[0]!) >= 0) return { cell, element: row, lineOffset: lineOffsetOf(rowRects[0]!), ...goesOnAt(row, cell) }
           const inner = [...row.cells, ...spanning].map(one => restOf(one))
-          if (inner.some(goesOn)) return { cell, row, inner, lineOffset: 0 }
-          // all its cells hold stands on the page before, but not all of its height (w:trHeight): the page starts with what is left of it, after its text
           const textBefore = textRange(texts, row)?.[1] ?? texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
+          if (inner.some(goesOn)) {
+            // (a cell going on with an empty paragraph and no text after it: after this row's text, not after all the text of the row around the table)
+            for (const one of inner) if (one.element) one.textBefore ??= textBefore
+            return { cell, row, inner, lineOffset: 0 }
+          }
+          // all its cells hold stands on the page before, but not all of its height (w:trHeight): the page starts with what is left of it, after its text
           return { cell, element: row, shownHeight: rowRects.reduce((sum, rect) => columnsOn(rect) < 0 ? sum + rect.height : sum, 0), textBefore, lineOffset: 0 }
         }
         const inside = restOf(cell, child)
@@ -1263,7 +1269,7 @@ export class PagedMeasurer {
       // the rows before the page's own, hidden under repeated header rows (repeatHeaderRows): y0 is a place in the whole block
       for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
       // (nor the part of its cells shown on the page before)
-      for (const part of clone.querySelectorAll('.paged-cut-cell, .paged-row-held')) part.classList.remove('paged-cut-cell', 'paged-row-held')
+      for (const part of clone.querySelectorAll('.paged-cut-cell, .paged-row-held, .paged-cell-over')) part.classList.remove('paged-cut-cell', 'paged-row-held', 'paged-cell-over')
       clone.classList.remove('paged-new-page', 'paged-break-before')
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
       probe.replaceChildren(clone)

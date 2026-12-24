@@ -605,7 +605,7 @@ defaults 12240 / 1800 / 1800 (POI SEPAbstractType). .rtf: \paperw \margl \margr 
 per-section forms, RTF 1.5 defaults 12240 / 1800 / 1800; index format 2. .odt / .fodt: master pages from styles.xml
 (or the .fodt head) - page-layout-properties page-width - margins (- loext:margin-gutter); a paragraph / table style
 with style:master-page-name starts a section; text before uses "Standard"; index format 2. .txt / .mht: Letter with
-1 in margins = 9360 (LibreOffice Word-import defaults, PropertyMap.cxx). Not covered: w:gutterAtTop (settings.xml),
+1 in margins = 9360 (LibreOffice Word-import defaults, PropertyMap.cxx). Not covered here: w:gutterAtTop (settings.xml),
 mirrored margins, columns (the width is the whole text area, not one column).
 
 ## App integration plan — the FastDocView page (approved 2026-10-28)
@@ -6345,7 +6345,15 @@ hyphenation; page break, blank page, headers and footers on the page (first page
   Portrait / Landscape, Letter / Legal / Executive / A3 / A4 / A5 / B5 (JIS). Applied to the section of the selection's first block.
 - Orientation: Word turns the margins with the paper (run 49487831388); a command goes by LibreOffice, so ours follows
   LibreOffice's PageOrientationControl::ExecuteOrientationChange: the size is swapped, the margins kept and only shrunk (the larger of a
-  pair) when they would leave less than MINBODY.
+  pair) when they would leave less than MINBODY. Margins shrunk for a lower page stay so when it is turned back, as there: the function reads
+  the page's margins as they are now and never looks for older ones; undo brings them back. (SvxPageDescPage, the page dialog: not read.)
+- The section after the edited one: how it starts follows from the columns and the paper of the one before it (`StartAfter`; dmapper
+  PropertyMap.cxx SectionPropertyMap::CloseSectionGroup), so after a turn or other columns `WithBlocksReplaced` asks the rule again for that one
+  section, with the kind its own w:sectPr declares. Before 2026-12-24 a continuous section after a turned one stayed continuous until the file was
+  opened again. The live / fresh comparison of the harness sees the sections' layouts now.
+- A gutter at the top (settings.xml w:gutterAtTop) takes nothing from the text's width: the margins cut and the columns' room follow it.
+- The Pages view compares with the sections it last laid out, renumbered with every edit (app `pagedSectionChanges.ts`), not with the ones it saw last:
+  an Enter between a turn and its layout moved the numbers and the turn was taken for another section's, or for none.
 - Pages view: `PagedView.sectionsChanged(pairs)` - the blocks of each section whose page setup changed are marked dirty without
   dropping their HTML; the shown pages are laid out now, the rest in idle steps (as blocksChangedInPlace). The page view reads the
   sections again only when an edit's blocks hold a section's end (`FastDocViewPagedView.vue followSections`).
@@ -6464,11 +6472,16 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   pages wait for the redraw. VS Code: viewLayer.ts ViewLayerRenderer.render / _finishRendering insert and fill every line of the viewport
   in the frame. A jump tells the scroller the held row changes first and goes to its row again when rows were told while it was under way
   (`showPosition`), as view.ts _flushAccumulatedAndRenderNow before a position is answered.
-- The reader's place: a relayout step that replaces the first row in view (or draws it again) keeps the block at the top of the view at
-  its very px (`captureStableView`, `recoverStableView`). VS Code: viewModelImpl.ts _captureStableViewport / StableViewport
-  .recoverViewportStart (the first line in view and its delta, when lines are wrapped again); ours reads the block's place on the drawn page, as
-  a page start alone is up to a page off. Before, the scroller had no kept row to hold: an idle step over the 50 pages around the reader left
-  them at its first page (block 5000, run 51113293107).
+- The reader's place: what a relayout step replaces or draws again at the top of the view stays at its very px (`stableView`: `captureStableView`,
+  `recoverStableView`), and it is ONE place through every step and every relayout after it, until the reader scrolls, jumps, edits, zooms or arranges the
+  pages otherwise. VS Code: viewModelImpl.ts `_viewportStart` (the model position of the first line in view and its delta), dropped by a scroll only
+  (onDidScroll -> invalidate), put back by StableViewport.recoverViewportStart when the lines are wrapped again. LibreOffice does: keeps the visible
+  area's document position, whatever text is there after (viewport.cxx SwView::DocSzChgd, cut at the document's end only), and brings the cursor back into
+  it at the end of the action (crsrsh.cxx SwCursorShell::EndAction -> UpdateCursor -> viewsh.cxx SwViewShell::MakeVisible); VS Code's way is
+  followed, as the reader's text would be pages away. Read anew at each step (before 2026-12-24) it took another block each time: about 24 blocks back at every
+  turn and undo. It is looked for on rows drawn by the new layout only: an overscan row still waiting for its task shows the old pages, and is drawn first
+  when the block is on it. Down, the place is the block's top; sideways its page's leading edge (a page begun before the view: the part of its width that is past).
+  Before all this the scroller had no kept row to hold: an idle step over the 50 pages around the reader left them at its first page (block 5000, run 51113293107).
 - A page holds the next page's first blocks too, cut off past its column or below its body: the reader's block is looked for among what is
   seen of a page only, and a block running on from the page before by the text its page starts with (`placeOnDrawnPage`). Looked for in all
   of it, the copy on the page above was taken for the block.
@@ -6482,10 +6495,17 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 - `pageInfo().isExact` was true while the last step still measured (its blocks are taken out of `dirty` first): up to 10 pages off, 4,640 told
   of 4,650. Print waits for it. Now the steps under way count too (`cleaning`).
 - `playwright/stableViewCheck.mjs`: dor-hamelaktim-shabbat.docx, 4,650 pages laid out again on other margins six times, three of them with a jump in
-  the middle: the block at its place within 0.5 px in every painted frame, and the same page starts again on the same margins.
+  the middle: the block at its place within 0.5 px in every painted frame, and the same page starts again on the same margins. Then the paper turned and turned
+  back five times over, one page, two beside each other and sideways: the block within 2 px of its place after each.
   Its first runs in CI had one page start more than the first open (51133348937, 51138335950, 51143841579): the demo page kept a block drawn
   from an index still being built (95518, a list of links; `provisional`). It asks for those again once the index is complete, as the app's
   refetchProvisionalBlocks does; an open with an empty index cache then gives the pages of the next one.
+- The scroller: rows above the reader are let go once the view is at rest (vue-windowed-scroller `trimTop`, `trimAtRest`), during a scroll only those more than
+  ten screens up. The hold that follows writes the scroll position, which ends the browser's smooth scroll: 700 and 1500 px among rows of up to 90 lines
+  stopped short in 12 of 16 scrolls. VS Code moves a running scroll's end instead (scrollable.ts setScrollDimensions ->
+  SmoothScrollingOperation.acceptScrollDimensions); a browser gives no way to ask for its scroll's end.
+- `rowTextStarts` walks a block once and learns the rows on the way; asking every text for its row was 928 of 3,485 ms of building pages in long tables (local
+  profile, 27 jumps).
 - Not checked against Word: chains that keep with the next on pages with footnotes, and on pages aligned to the bottom, centre or justified.
 - `WithColumns` finds w:col by namespace with each tag's prefix (or default namespace) resolved in its own scope - the block's
   declarations from the tag outward, then the root's w:sectPr prefix (`WordNamespaces`); not XmlReader, which refuses the root's
@@ -6644,6 +6664,12 @@ rows took four times as long, and a table with header rows never ended.
 - One document is slower than master, by an exception named in the check: nested-7002 (tables in the cells of tables), 413 / 309 ms, 57 pages against 65. Every word is on one
   page here; master has 534 words on no page and 30 on two. Each page is a pass of its own there, its cells cut at different places. Word gives it 47 pages with
   1,032 of its 3,585 words on none (run 51295750356), LibreOffice 58 pages.
+- Found by the random documents (2026-12-24), not run on master:
+  a page of a section with columns ended above a row by a rule kept the row in its last column (`endPageAt` marks the row the next page starts with
+  `paged-own-page`, as between pages); cells of a row held for its merged cell that ended on the page before showed their text again (`paged-cell-over`:
+  hidden, their boxes stay); two pages in a row starting at empty paragraphs of a cell in a nested table without text after them got the same place, and the
+  second broke rows it need not (`cutRowStart`: after the nested row's own text); a note reference in the part of a paragraph shown on the page before, its line's
+  bottom read from the next, higher line, brought its note a second time (`footnotes` of the first column: the reference's own box above the page's top too).
 - Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs (random-pages.yml; what is still wrong
   is in random-known.json, with its cause).
 

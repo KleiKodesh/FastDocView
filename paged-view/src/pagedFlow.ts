@@ -175,6 +175,9 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
 .paged-cut-cell { vertical-align: top !important; }
 .paged-cut-cell::before { content: ''; display: block; margin-top: calc(-1 * var(--paged-cut-up)); }
 .paged-row-held { height: var(--paged-row-height) !important; }
+/* its cells that ended on the page before: a cell of the page's own row that goes on higher up than the merged cell brings their foot into view
+   (LibreOffice's follow table has no such rows: tabfrm.cxx SwTabFrame::Split) */
+.paged-row-held > .paged-cell-over { visibility: hidden; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 /* repeated header rows never stay alone on a page: the only break in a chain of keeping rows below them was the one after them, and
    the page began again at the row it was to show */
@@ -473,6 +476,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
         if (element && up > 0) { element.classList.add('paged-cut-cell'); element.style.setProperty('--paged-cut-up', `${up}px`) }
         if (row && rowHeight !== undefined) { row.classList.add('paged-row-held'); row.style.setProperty('--paged-row-height', `${rowHeight}px`) }
       }
+      hideCellsOver(block)
     }
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
@@ -546,19 +550,24 @@ function drawColumnLines(wrapper: HTMLElement, { count, gap, areOfPage }: { coun
  * - everything above `end` avoids a break after it and inside it: Chromium breaks there only where nothing below fits either;
  * - a row that starts the next page breaks before itself. A block that does is not drawn here at all (pagedView buildPage);
  * - a paragraph or a row cut by the page is cut by the page's height, as it was measured: at the same place under the same content.
- * Not a section of columns: its columns are filled by what follows the page.
+ * In a section of columns only a row that starts the next page breaks before itself: what is above goes on over the columns, broken there as measured.
  */
 function endPageAt(container: HTMLElement, end: PageStart): void {
   const last = container.lastElementChild as HTMLElement | null
-  if (!last || last.matches('.paged-columns')) return
+  if (!last) return
+  if (last.matches('.paged-columns')) {
+    const block = last.lastElementChild as HTMLElement | null
+    if (end.offset > 0 && block?.matches(`.paged-block[data-block="${end.block}"]`)) rowStartingNextPage(block, end)?.classList.add('paged-own-page')
+    return
+  }
   // (a paragraph of inline blocks runs on into the block the next page starts with)
   const isCut = end.offset > 0 || last.querySelector(`.paged-inline[data-block="${end.block}"]`) !== null
   for (const child of container.children) if ((child !== last || !isCut) && !child.matches('.paged-columns')) child.classList.add('paged-stays')
   if (!isCut) return
-  const block = last.matches('.paged-block') ? last : null, table = block?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
-  if (!block || !table || (table.parentElement !== block && !table.parentElement!.closest('.paged-cut-rest'))) return
+  const block = last.matches('.paged-block') ? last : null, table = block && splitTable(block)
+  if (!table) return
   const starts = rowTextStarts(block), text = end.offset < 0.5 ? 0 : end.offset, rows = [...table.rows]
-  const whole = end.cells && !end.endsPageBefore ? -1 : rows.findIndex(row => starts.get(row) === text)
+  const whole = rows.indexOf(rowStartingNextPage(block, end, table, starts)!)
   if (whole >= 0) rows[whole]!.classList.add('paged-own-page')
   // (else the last row that starts above is the one the page cuts)
   let cut = whole
@@ -567,18 +576,51 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
   for (let i = 0; i < cut; i++) rows[i]!.classList.add('paged-stays')
 }
 
+/** The cells of the rows above the page (CutCell.rowHeight) that do not reach into the page's own rows. */
+function hideCellsOver(block: HTMLElement): void {
+  const held = [...block.querySelectorAll<HTMLTableRowElement>('.paged-row-held')]
+  for (const row of held) {
+    let below = 0                                                    // rows of its group from it on that are held too
+    for (let next: Element | null = row; next?.classList.contains('paged-row-held'); next = next.nextElementSibling) below++
+    for (const cell of row.cells) if (cell.rowSpan > 0 && cell.rowSpan <= below) cell.classList.add('paged-cell-over')
+  }
+}
+
+/** The table of `block` a page can end in: the block itself, or what is left of it after a cut. */
+function splitTable(block: HTMLElement): HTMLTableElement | null {
+  const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
+  return table && (table.parentElement === block || table.parentElement!.closest('.paged-cut-rest')) ? table : null
+}
+
+/** The row the next page, which begins at `end`, begins with; null when it begins inside a row, or in no table. */
+function rowStartingNextPage(block: HTMLElement, end: PageStart, table = splitTable(block), starts = rowTextStarts(block)): HTMLTableRowElement | null {
+  if (!table || (end.cells && !end.endsPageBefore)) return null
+  const text = end.offset < 0.5 ? 0 : end.offset
+  return [...table.rows].find(row => starts.get(row) === text) ?? null
+}
+
 /** The text offset where each row holding text starts, in the block's text order. */
 export function rowTextStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
-  let offset = 0
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let offset = 0, waiting: HTMLTableRowElement[] = []                // rows entered, no text met yet
   const rowStart = new Map<HTMLTableRowElement, number>()
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    if (node.parentElement?.closest('.paged-repeated-header')) continue
-    // (the rows around a nested table too, whose text begins with that table's)
-    for (let row = node.parentElement?.closest('tr'); row && !rowStart.has(row) && block.contains(row); row = row.parentElement?.closest('tr')) rowStart.set(row, offset)
-    offset += textLength(node)
+  // one walk, each row told by the walk itself: this runs for every page of a long table that is built, and asking every text for its row (closest) was
+  // a fifth of building one
+  const walk = (parent: Node) => {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 3) {
+        // (the rows around a nested table too, whose text begins with that table's; a row left without text has none)
+        for (const row of waiting) if (row.contains(node)) rowStart.set(row, offset)
+        if (waiting.length > 0) waiting = []
+        offset += textLength(node as Text)
+      } else if (node.nodeType === 1) {
+        const { tagName } = node as Element
+        if (tagName === 'STYLE' || tagName === 'SCRIPT' || (node as Element).classList.contains('paged-repeated-header')) continue   // as the measurer counts
+        if (tagName === 'TR') waiting.push(node as HTMLTableRowElement)
+        walk(node)
+      }
+    }
   }
+  walk(block)
   return rowStart
 }
 
