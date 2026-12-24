@@ -2,7 +2,7 @@
  "mixed": {
   "7000": {
    "problem": "page 56 shows a part of w3056 (-3..14 of 864)",
-   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): master 913182ed gave no answer in 240 s. Reduced: random-reduced/mixed-7000.json"
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): no answer in 240 s. Reduced: random-reduced/mixed-7000.json"
   },
   "7005": {
    "problem": "page 7 shows a part of w594 (-11..6 of 864)",
