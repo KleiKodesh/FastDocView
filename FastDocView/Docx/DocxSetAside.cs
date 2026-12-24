@@ -1,10 +1,12 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx
 {
@@ -12,9 +14,9 @@ namespace FastDocView.Docx
     /// The files a save has beside a document while it puts the new version in its place (<c>DocxPackageSave.Swap</c>), and what becomes of them when
     /// it is cut short. For a document "name":
     ///   ~fdv(mark).(random).tmp   the new version being written; swept an hour later by the next save of the same document only;
-    ///   ~fdv(mark).fdvold         the original while the new version moves in: put back when nothing stands under the document's name;
-    ///   ~fdv(mark).fdvnew         the new version, when the move failed and nothing stands under the name: put there when there is no original;
-    ///   (name).(mark).(time).fdvkept  one of the two that a document standing under the name has taken the place of: kept, never put back by itself.
+    ///   ~fdv(mark).fdvold, .2.fdvold   the original while the new version moves in (the second name while the first is held);
+    ///   ~fdv(mark).fdvnew         the new version, when neither it nor the original could move in;
+    ///   (name).(mark).(time).fdvkept  a version that is not put back by itself any more: kept for the user, who is told.
     /// The mark is a checksum of the file name: short, so it fits wherever the document's own name does (255 bytes a name on Linux and most network
     /// disks, 260 characters a path on .NET Framework), and the same in whatever folder. The document's name cannot be told from it: who looks for a
     /// document's files knows the document.
@@ -23,18 +25,26 @@ namespace FastDocView.Docx
     public static class DocxSetAside
     {
         private const string Prefix = "~fdv", CopyPrefix = "~fdvcopy", TempExtension = ".tmp";
-        private const string OriginalExtension = ".fdvold", NewExtension = ".fdvnew", KeptExtension = ".fdvkept";
+        private const string NewExtension = ".fdvnew", KeptExtension = ".fdvkept";
+        private static readonly string[] OriginalExtensions = { ".fdvold", ".2.fdvold" };
+        private static readonly Regex OwnName = new Regex("^~fdv(?<mark>[0-9a-f]{16})\\.|\\.(?<mark>[0-9a-f]{16})\\.[0-9a-f]+\\.fdvkept$", RegexOptions.CultureInvariant);
 
         /// <summary>
-        /// Held while a save swaps a document, and by who acts on a document being missing. One for all documents: a swap is two renames; an opening
-        /// takes it only when the document is missing or has something beside it.
+        /// One gate a document: held while a save swaps it, and by who acts on it being missing (an opening takes it only when the document is missing
+        /// or has something beside it). A long move to another disk holds up that document alone.
         /// </summary>
-        private static readonly object Gate = new object();
+        private static readonly ConcurrentDictionary<string, object> Gates = new ConcurrentDictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        private static object GateOf(string folder, string mark) => Gates.GetOrAdd(Path.Combine(folder, mark), _ => new object());
+        private static object GateOf(string fullPath) => GateOf(FolderOf(fullPath), MarkOf(fullPath));
 
         /// <summary>Replaced originals that could not be deleted after a good save (path; its length and write time): deleted later, not kept.</summary>
-        private static readonly Dictionary<string, (long Length, long Ticks)> Replaced = new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, (long Length, long Ticks)> Replaced = new ConcurrentDictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase);
 
-        public static string OriginalPathFor(string documentPath) => PathFor(documentPath, OriginalExtension);
+        /// <summary>For tests: throws as the delete of a replaced original does while another program holds it.</summary>
+        internal static Action? BeforeDeleteForTest;
+
+        public static string OriginalPathFor(string documentPath) => PathFor(documentPath, OriginalExtensions[0]);
+        private static string[] OriginalPathsFor(string documentPath) => Array.ConvertAll(OriginalExtensions, extension => PathFor(documentPath, extension));
         public static string NewPathFor(string documentPath) => PathFor(documentPath, NewExtension);
         public static string TempPathFor(string documentPath) => PathFor(documentPath, "." + Guid.NewGuid().ToString("N").Substring(0, 12) + TempExtension);
         /// <summary>For a copy under a new name: nothing is missing when it is cut short.</summary>
@@ -57,61 +67,91 @@ namespace FastDocView.Docx
 
         /// <summary>
         /// Puts back a document missing under its name because a save was cut short: the original, unchanged, so the edit journal still fits it; without
-        /// one, the new version. A document that stands under its name ends the claim of what lies beside it: another program wrote it since, or our save
-        /// did - when the user deletes it later, nothing old comes back. Done by every opening. True: put back now.
+        /// one, the new version. Not one the user deleted or renamed after a save that finished (<see cref="ClaimantOf"/>): what lies beside it is kept
+        /// under another name. A document that stands under its name ends the claim of what lies beside it too. Done by every opening. True: put back now.
         /// </summary>
         public static bool PutBack(string documentPath)
         {
-            string fullPath = Path.GetFullPath(documentPath), original = OriginalPathFor(fullPath), made = NewPathFor(fullPath);
-            if (File.Exists(fullPath) && !File.Exists(original) && !File.Exists(made)) return false;
-            lock (Gate)
+            string fullPath = Path.GetFullPath(documentPath);
+            if (!ClaimsOf(fullPath).Any(File.Exists)) return false;
+            lock (GateOf(fullPath))
             {
-                if (File.Exists(fullPath))
-                {
-                    EndClaims(fullPath);
-                    return false;
-                }
-                foreach (string aside in new[] { original, made })
-                {
-                    if (!File.Exists(aside)) continue;
-                    try { File.Move(aside, fullPath); }
-                    catch (IOException) when (File.Exists(fullPath)) { return false; }      // another process put it back
-                    return true;
-                }
-                return false;
+                bool isPutBack = false;
+                if (!File.Exists(fullPath) && ClaimantOf(fullPath) is string claimant)
+                    try { File.Move(claimant, fullPath); isPutBack = true; }
+                    catch (IOException) when (File.Exists(fullPath)) { }      // another process put it back
+                EndClaims(fullPath);      // of the others also: once this one is deleted, none of them is to stand up
+                return isPutBack;
             }
         }
 
+        private static string[] ClaimsOf(string fullPath) => OriginalPathsFor(fullPath).Concat(new[] { NewPathFor(fullPath) }).ToArray();
+
         /// <summary>
-        /// <paramref name="action"/>, with the document put back first if a save cut short took it away, and no save of this process swapping
+        /// What stands for a missing document; null: it is missing because it was deleted or renamed. The disk tells the two apart: until the new
+        /// version is under the document's name it lies beside it (its .tmp, or .fdvnew when nothing could move in), also between the two steps of
+        /// ReplaceFileW (its error 1177). Neither there: the swap had finished. An old .tmp nobody swept errs to the side of putting back. No .tmp is
+        /// swept while its document is missing (<see cref="DeleteLeftoverTempFiles"/>); one a cleaning program took costs no text: the original is kept.
+        /// </summary>
+        private static string? ClaimantOf(string fullPath)
+        {
+            string made = NewPathFor(fullPath);
+            string? original = OriginalPathsFor(fullPath).Where(path => File.Exists(path) && !IsReplaced(path)).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+            if (original is null) return File.Exists(made) ? made : null;
+            return File.Exists(made) || Directory.GetFiles(FolderOf(fullPath), Prefix + MarkOf(fullPath) + ".*" + TempExtension).Length > 0 ? original : null;
+        }
+
+        private static bool IsReplaced(string aside)
+        {
+            var file = new FileInfo(aside);
+            return file.Exists && Replaced.TryGetValue(aside, out var replaced) && replaced == (file.Length, file.LastWriteTimeUtc.Ticks);
+        }
+
+        /// <summary>Whether the document is there, or is missing only until its next opening (a save cut short; one of this process is waited for).</summary>
+        public static bool IsThereOrComesBack(string documentPath)
+        {
+            string fullPath = Path.GetFullPath(documentPath);
+            if (File.Exists(fullPath)) return true;
+            if (!Directory.Exists(FolderOf(fullPath))) return false;
+            // the name asked last: another process's save may end in between
+            lock (GateOf(fullPath)) return ClaimantOf(fullPath) != null || File.Exists(fullPath);
+        }
+
+        /// <summary>
+        /// <paramref name="action"/>, with the document put back first if a save cut short took it away, and no save of this process swapping it
         /// meanwhile: for who makes a missing document anew.
         /// </summary>
         public static T InPlace<T>(string documentPath, Func<T> action)
         {
-            lock (Gate)
+            lock (GateOf(Path.GetFullPath(documentPath)))
             {
                 PutBack(documentPath);
                 return action();
             }
         }
 
-        /// <summary>What lies beside a document that stands under its name is no longer put back by itself. One that is held stays for the next time.</summary>
-        internal static void EndClaims(string fullPath)
+        /// <summary>What lies beside a document is no longer put back by itself. One that is held stays for the next time.</summary>
+        private static void EndClaims(string fullPath)
         {
-            lock (Gate)
-                foreach (string aside in new[] { OriginalPathFor(fullPath), NewPathFor(fullPath) })
+            foreach (string aside in ClaimsOf(fullPath))
+                try
                 {
-                    try
-                    {
-                        var file = new FileInfo(aside);
-                        if (!file.Exists) continue;
-                        if (Replaced.TryGetValue(aside, out var replaced) && replaced == (file.Length, file.LastWriteTimeUtc.Ticks)) File.Delete(aside);
-                        else File.Move(aside, KeptPathFor(fullPath));
-                        Replaced.Remove(aside);
-                    }
-                    catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
+                    if (!File.Exists(aside)) continue;
+                    if (IsReplaced(aside)) { BeforeDeleteForTest?.Invoke(); File.Delete(aside); }
+                    else File.Move(aside, KeptPathFor(fullPath));
+                    Replaced.TryRemove(aside, out _);
                 }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
         }
+
+        /// <summary>The newest version kept beside the document, for the host to tell its user; null: none. Lists the folder.</summary>
+        public static string? KeptOf(string documentPath)
+        {
+            string fullPath = Path.GetFullPath(documentPath), folder = FolderOf(fullPath);
+            return !Directory.Exists(folder) ? null : KeptFiles(folder, MarkOf(fullPath)).OrderByDescending(file => Path.GetFileNameWithoutExtension(file).Split('.').Last(), StringComparer.Ordinal).FirstOrDefault();
+        }
+
+        private static string[] KeptFiles(string folder, string mark) => Directory.GetFiles(folder, "*" + mark + ".*" + KeptExtension);
 
         private static string KeptPathFor(string fullPath)
         {
@@ -131,32 +171,46 @@ namespace FastDocView.Docx
         }
 
         /// <summary>Puts <paramref name="newFile"/> under the document's name while <paramref name="replace"/> and the renames run undisturbed.</summary>
+        /// <param name="original">The length and write time of the document the new version was made from.</param>
         /// <param name="replace">ReplaceFileW: (new file, document, name for the original).</param>
         /// <param name="step">For tests: told "aside" and "in" between the renames.</param>
-        internal static void Swap(string newFile, string fullPath, Action<string, string, string> replace, Action<string>? step)
+        /// <param name="isBegun">Set before the first file is touched.</param>
+        internal static void Swap(string newFile, string fullPath, (long Length, long Ticks) original, Action<string, string, string> replace, Action<string>? step, ref bool isBegun)
         {
-            lock (Gate)
+            lock (GateOf(fullPath))
             {
+                // another process's save between its two renames: its files are not ours to take or to rename
+                if (!File.Exists(fullPath)) throw ClaimantOf(fullPath) is null ? new FileNotFoundException("The document is no longer there.", fullPath) : Busy(fullPath);
                 EndClaims(fullPath);
-                string aside = OriginalPathFor(fullPath);
+                string aside = OriginalPathsFor(fullPath).FirstOrDefault(path => !File.Exists(path) && !Directory.Exists(path)) ?? throw Busy(fullPath);
+                isBegun = true;
                 try { replace(newFile, fullPath, aside); }
                 catch (Exception exception) when (GoesOnByMoves(exception, fullPath, aside))
                 {
-                    if (File.Exists(fullPath)) File.Move(fullPath, aside);
+                    if (File.Exists(fullPath))
+                    {
+                        // a rename does not ask for it; ReplaceFileW does, and refuses
+                        if ((File.GetAttributes(fullPath) & FileAttributes.ReadOnly) != 0) throw new UnauthorizedAccessException("The document is read-only: " + fullPath);
+                        File.Move(fullPath, aside);
+                    }
                     step?.Invoke("aside");
                     MoveIn(newFile, fullPath, aside);
                 }
                 step?.Invoke("in");
-                DeleteReplaced(aside);
+                DeleteReplaced(aside, fullPath, original);
             }
         }
+
+        /// <summary>ERROR_SHARING_VIOLATION, as when the document itself is held: the caller tries again.</summary>
+        private static IOException Busy(string fullPath) => new IOException("The files beside the document are in use: " + fullPath, unchecked((int)0x80070020));
 
         /// <summary>
         /// Which failures of ReplaceFileW the renames take over (learn.microsoft.com, ReplaceFileW, Return value). With a name given for the original:
         /// 1176 ERROR_UNABLE_TO_MOVE_REPLACEMENT - both files keep their names; 1177 ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 - the original is under that name,
-        /// nothing under the document's; any other (50 ERROR_NOT_SUPPORTED, 87 ERROR_INVALID_PARAMETER: FAT, exFAT, some network disks) - both keep their
-        /// names. Without a name, 1176 means the original "no longer exists": never call it so. Whatever the number: nothing under the document's name and
-        /// the original beside it is the same case. A document in use (32, 5) is the caller's: tried again later.
+        /// nothing under the document's; any other - both keep their names. 50 ERROR_NOT_SUPPORTED and 87 ERROR_INVALID_PARAMETER are taken as "this
+        /// volume has no ReplaceFileW"; the page names neither them nor any volume, and which volumes answer so was not checked.
+        /// Without a name, 1176 means the original "no longer exists": never call it so. Whatever the number: nothing under the document's name and the
+        /// original beside it is the same case. A document in use (32, 5) is the caller's: tried again later.
         /// </summary>
         private static bool GoesOnByMoves(Exception exception, string fullPath, string aside)
         {
@@ -179,16 +233,22 @@ namespace FastDocView.Docx
             }
         }
 
-        /// <summary>The original after a good swap. The document is saved: one that cannot be deleted now (a virus scanner reads it) is no failure.</summary>
-        private static void DeleteReplaced(string aside)
+        /// <summary>
+        /// The original after a good swap. The document is saved: one that cannot be deleted now (a virus scanner reads it) is no failure. One that is
+        /// not the file the new version was made from (another program saved between our last look and the swap) holds its work: kept.
+        /// </summary>
+        private static void DeleteReplaced(string aside, string fullPath, (long Length, long Ticks) original)
         {
             try
             {
                 var file = new FileInfo(aside);
                 if (!file.Exists) return;
-                Replaced[aside] = (file.Length, file.LastWriteTimeUtc.Ticks);
+                (long, long) found = (file.Length, file.LastWriteTimeUtc.Ticks);
+                if (found != original) { File.Move(aside, KeptPathFor(fullPath)); return; }
+                Replaced[aside] = found;
+                BeforeDeleteForTest?.Invoke();
                 File.Delete(aside);
-                Replaced.Remove(aside);
+                Replaced.TryRemove(aside, out _);
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
         }
@@ -200,7 +260,7 @@ namespace FastDocView.Docx
         internal static void DropOrKeep(string newFile, string fullPath, bool isSwapBegun)
         {
             if (!File.Exists(newFile)) return;
-            lock (Gate)
+            lock (GateOf(fullPath))
                 try
                 {
                     if (!isSwapBegun || File.Exists(fullPath)) File.Delete(newFile);
@@ -233,29 +293,56 @@ namespace FastDocView.Docx
         {
             string fullPath = Path.GetFullPath(documentPath), folder = FolderOf(fullPath), mark = MarkOf(fullPath);
             if (!Directory.Exists(folder)) return new string[0];
-            return Directory.GetFiles(folder, Prefix + mark + "*").Concat(Directory.GetFiles(folder, "*." + mark + ".*" + KeptExtension)).Distinct().ToArray();
+            return Directory.GetFiles(folder, Prefix + mark + "*").Concat(KeptFiles(folder, mark)).Distinct().ToArray();
         }
 
+        /// <summary>Whether the file is one kept for the user (<see cref="KeptOf"/>), not one a save works with.</summary>
+        public static bool IsKept(string path) => path.EndsWith(KeptExtension, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
-        /// The files lying beside documents under <paramref name="from"/> go to the same places under <paramref name="to"/>, as the documents did: a
-        /// missing document is put back there. Returned: those that could not be moved.
+        /// After the documents under <paramref name="from"/> moved to the same places under <paramref name="to"/>: the files beside those that moved, or are
+        /// missing, go along (a missing document is put back there); beside one that stayed, they stay. A document's files go together or not at
+        /// all: what one of them means depends on the others. Returned: those that could not be moved.
         /// </summary>
         public static List<string> MoveAll(string from, string to)
         {
             var left = new List<string>();
-            lock (Gate)
-                foreach (string extension in new[] { OriginalExtension, NewExtension, KeptExtension })
-                    foreach (string file in Directory.GetFiles(from, "*" + extension, SearchOption.AllDirectories))
-                    {
-                        string target = Path.Combine(to, file.Substring(from.Length).TrimStart('\\', '/'));
-                        try
-                        {
-                            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                            File.Move(file, target);        // fails when one is there already
-                        }
-                        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { left.Add(file); }
-                    }
+            foreach (string folder in new[] { from }.Concat(Directory.GetDirectories(from, "*", SearchOption.AllDirectories)))
+            {
+                ILookup<string, string> files = Directory.GetFiles(folder).ToLookup(file => OwnName.Match(Path.GetFileName(file)).Groups["mark"].Value);
+                var stayed = new HashSet<string>(files[""].Select(MarkOf));
+                string target = Path.Combine(to, folder.Substring(from.Length).TrimStart('\\', '/'));
+                foreach (IGrouping<string, string> group in files)
+                {
+                    if (group.Key.Length == 0 || stayed.Contains(group.Key)) continue;
+                    lock (GateOf(target, group.Key))
+                        if (!MoveTogether(group.OrderBy(file => file, StringComparer.Ordinal), target)) left.AddRange(group);
+                }
+            }
             return left;
+        }
+
+        private static bool MoveTogether(IEnumerable<string> files, string folder)
+        {
+            var moved = new List<(string From, string To)>();
+            try
+            {
+                Directory.CreateDirectory(folder);
+                foreach (string file in files)
+                {
+                    string target = Path.Combine(folder, Path.GetFileName(file));
+                    File.Move(file, target);        // fails when one is there already
+                    moved.Add((file, target));
+                }
+                return true;
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                foreach ((string at, string now) in moved)
+                    try { File.Move(now, at); }
+                    catch (Exception inner) when (inner is IOException || inner is UnauthorizedAccessException) { }
+                return false;
+            }
         }
     }
 }

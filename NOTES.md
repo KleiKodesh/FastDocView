@@ -6580,7 +6580,17 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - Names from a checksum: the document's own name cut to 255 characters was still too long in bytes on ext4 (115 Hebrew letters: every save failed there).
 - A document that stands under its name ends the claim of what lies beside it, so one the user deletes later does not come back (Word may have saved in between: the
   time and size of the new file no longer tell).
-- A document missing at an opening costs two file checks, no folder listing.
+- Deleted or renamed before any opening: the disk tells. Until the swap is finished the new version lies beside (`.tmp`, or `.fdvnew` when nothing could move in), also
+  after error 1177. Neither there: the document is gone by the user's hand, the original becomes `.fdvkept`. Both rules hold with a `.tmp` a cleaning program took: kept,
+  not lost. Our own sweep of `.tmp` runs only while the document stands.
+- The original has a second name, for while the first is held (what error Windows gives for a held backup name: `--swap-crash` prints it). Both held: error 32, tried again.
+- An original whose length or time is not that of the file the save checked was written by another program in between: kept, not deleted.
+- A rename does not ask for the read-only attribute; the renames ask for it themselves.
+- The gate is one a document: a notebook moved to another drive holds up only its own save.
+- Microsoft's page names errors 1175-1177 only. That 50 and 87 mean "no ReplaceFileW here" is our reading; which volumes answer so was not checked.
+- The user is told of a `.fdvkept` once, by the host. Read: VS Code brings backed-up editors back without a word (`workingCopyBackupTracker.ts restoreBackups`);
+  LibreOffice lists what it could not recover and offers a folder for it (`docrecovery.cxx BrokenRecoveryDialog`).
+- A document missing at an opening costs three file checks; the folder is listed only when one of them finds something.
 - Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`): this process only. Another process between a save's two renames puts the
   original back; that save then fails whole and is tried again.
 LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.

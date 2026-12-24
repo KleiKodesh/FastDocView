@@ -45,8 +45,7 @@ public static class DocxPackageSave
             }
             // The check again right before the swap: Word may have saved while the package was written.
             ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
-            isSwapBegun = true;
-            Swap(tempPath, fullPath);
+            Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), ref isSwapBegun);
         }
         catch (FileNotFoundException) { isSwapBegun = false; throw; }      // the document deleted meanwhile: kept, the new version would bring it back
         finally { DocxSetAside.DropOrKeep(tempPath, fullPath, isSwapBegun); }
@@ -87,7 +86,7 @@ public static class DocxPackageSave
 
     /// <summary>
     /// The new file takes the document's place: <see cref="File.Replace(string, string, string)"/> with a name for the original, so that whatever
-    /// happens it is known where the original is; on a volume without ReplaceFileW (FAT, exFAT, some network disks) two renames, the original
+    /// happens it is known where the original is; where the volume refuses it, two renames, the original
     /// set aside under the same name. At every moment one whole version is on the disk under a name <see cref="DocxSetAside.PutBack"/> finds.
     /// A document in use (Word holds the file) is the caller's to try again.
     /// LibreOffice does otherwise when osl::File::replace fails (sfx2/source/doc/docfile.cxx SfxMedium::TransactedTransferForFS_Impl): it copies the
@@ -95,7 +94,7 @@ public static class DocxPackageSave
     /// fails (UseBackupToRestore_Impl) - within that same save only. Renames here: a program ending while it writes over the original leaves
     /// half a document under its name, and nobody after it knows; between two renames the name is empty, which the next opening sees and mends.
     /// </summary>
-    private static void Swap(string tempPath, string fullPath) => DocxSetAside.Swap(tempPath, fullPath, ReplaceForTest ?? File.Replace, SwapStepForTest);
+    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, ref bool isBegun) => DocxSetAside.Swap(tempPath, fullPath, original, ReplaceForTest ?? File.Replace, SwapStepForTest, ref isBegun);
 
     internal static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
     {
