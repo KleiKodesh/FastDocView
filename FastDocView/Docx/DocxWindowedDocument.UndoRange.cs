@@ -26,7 +26,7 @@ public sealed partial class DocxWindowedDocument
             // nothing taken out: the blocks go in before the one starting there (after the last at the body's end)
             if (now.Length == 0 && step.Start >= tree.Length) first = oldLast = Clamped(countBefore - 1, countBefore);
         }
-        (bool isWhole, bool renumbers, bool reachesBefore, bool reachesAfter) = ReachWithStylesOf(live, step, now, then, undo);
+        (bool isWhole, bool renumbers, bool reachesBefore, bool reachesAfter) = ReachWithStylesOf(live, step, now, then, undo, first, oldLast);
         if (reachesBefore && first > 0) first--;
         if (reachesAfter) oldLast = JoinedAfter(Math.Min(oldLast + 1, countBefore - 1));
         string? fieldsBefore = OpenFieldsAfter(oldLast);
@@ -74,7 +74,7 @@ public sealed partial class DocxWindowedDocument
     /// <see cref="ReachOf"/> with the styles the step brings: one a redo makes again is not in the document yet, and the blocks that name it are scanned here (its list, its frame).
     /// Known for the scan only: the step sets them itself.
     /// </summary>
-    private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo)
+    private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last)
     {
         DocxLiveBody.StyleChange[] made = undo || step.Styles is not { } styles || ChangesOthers(styles) ? [] : styles;
         try
@@ -84,7 +84,7 @@ public sealed partial class DocxWindowedDocument
                 if (FailScanStyleForTest == style.Id) throw new System.Xml.XmlException("Test: this style does not parse.");
                 SetCascadeStyle(style.Id, style.After);
             }
-            return ReachOf(live, step, now, then);
+            return ReachOf(live, step, now, then, first, last);
         }
         finally { foreach (DocxLiveBody.StyleChange style in made) SetCascadeStyle(style.Id, style.Before); }
     }
@@ -97,19 +97,62 @@ public sealed partial class DocxWindowedDocument
     /// compared by their state after the range, by the caller. A note's text, and texts alone (Replace All), do neither.
     /// Before / After: the block beside the range draws otherwise too (<see cref="BesideFactsOf"/>).
     /// </summary>
-    private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then)
+    private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return (true, true, false, false);
         if (step.IsNoteOnly || step.Texts is not null || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
+        if (ReachOfMany(step, now, then, first, last) is { } known) return known;
         if (!SameSections(now, then)) return (true, true, false, false);
         if (now.Length + then.Length > Math.Max(ReachScanBytes, live.Length / 2)) return (false, true, true, true);
         if (ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after) return (false, true, true, true);
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
         return (false, !before.ListLabels.CountsAs(after.ListLabels) || Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote)
                        || Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote), reachesBefore, reachesAfter);
-
-        static int Counted(DocxBodyBlockScanner scanner, WordDocumentNoteKind kind) => scanner.NoteReferences.Count(note => note.Kind == kind && note.Number > 0);
     }
+
+    /// <summary>What one side of a step holds that reaches further, and how its first and last block draw beside others.</summary>
+    private readonly record struct SideFacts(bool ListItems, int Footnotes, int Endnotes, (string Facts, bool DrawsInNext) First, (string Facts, bool DrawsInNext) Last);
+
+    /// <summary>
+    /// <see cref="ReachOf"/> for a step that takes many blocks out of the body or puts them back (a big delete, its undo and redo): told by what the index holds of them
+    /// and by their first and last block, the others not scanned. Null: scanned, as a few blocks are.
+    /// </summary>
+    private (bool IsWhole, bool Renumbers, bool Before, bool After)? ReachOfMany(DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last)
+    {
+        if (now.Length == 0 || then.Length == 0 || Math.Max(now.Length, then.Length) <= FewBytes || _index!.Records is not { } records) return null;
+        if (_blocks.BlockStartOffset(first) != step.Start || _blocks.BlockEndOffset(last) != step.Start + now.Length) return null;
+        SideFacts? before = now.Length <= FewBytes ? Few(now) : null, after = null;
+        if (then.Length <= FewBytes) after = Few(then);
+        else if (step.Taken is { } taken && taken.IsOf(records) && taken.Bytes == then.Length)
+        {
+            (long firstLength, long lastLength) = records.EndLengthsOf(taken);
+            after = new SideFacts(taken.ListItems, taken.Footnotes, taken.Endnotes, OfBlock(then.Read(0, checked((int)firstLength))), OfBlock(then.Read(then.Length - lastLength, checked((int)lastLength))));
+        }
+        if (after is null) return null;
+        if (now.Length > FewBytes && HoldsListItemsOnly(now) is { } lists)
+        {
+            DocxBlockRecordTree.Metrics from = records.CountsBefore(first), to = records.CountsBefore(last + 1);
+            long firstLength = _blocks.BlockEndOffset(first) - step.Start, lastStart = _blocks.BlockStartOffset(last) - step.Start;
+            before = new SideFacts(lists, to.Footnotes - from.Footnotes, to.Endnotes - from.Endnotes, OfBlock(now.Read(0, checked((int)firstLength))), OfBlock(now.Read(lastStart, checked((int)(now.Length - lastStart)))));
+        }
+        if (before is not { } one || after is not { } other) return null;
+        // list items on either side: their numbers are compared only by a scan, which the step's many blocks are not worth
+        return (false, one.ListItems || other.ListItems || one.Footnotes != other.Footnotes || one.Endnotes != other.Endnotes,
+                one.First.Facts != other.First.Facts, one.Last.DrawsInNext || other.Last.DrawsInNext || one.Last.Facts != other.Last.Facts);
+
+        SideFacts? Few(DocxPieceRun run)
+        {
+            if (HoldsListItemsOnly(run) is not { } lists || ScanRunAlone(run, 0) is not { } scanned || scanned.BlockStartOffsets.Count == 0) return null;
+            int count = scanned.BlockStartOffsets.Count;
+            return new SideFacts(lists, Counted(scanned, WordDocumentNoteKind.Footnote), Counted(scanned, WordDocumentNoteKind.Endnote), FactsOfBlock(run, scanned, 0), FactsOfBlock(run, scanned, count - 1));
+        }
+        (string, bool) OfBlock(byte[] block) => ScanBlocksAlone(block, 0, block.Length) is { } scanned && scanned.BlockStartOffsets.Count > 0 ? FactsOfBlock(DocxPieceRun.OfBytes(block), scanned, 0) : ("", true);
+    }
+
+    /// <summary>A step no larger than this on both sides is scanned.</summary>
+    private const int FewBytes = 1 << 16;
+
+    private static int Counted(DocxBodyBlockScanner scanner, WordDocumentNoteKind kind) => scanner.NoteReferences.Count(note => note.Kind == kind && note.Number > 0);
 
     /// <summary>
     /// Whether the blocks beside the range draw otherwise after the change. LibreOffice tells both (wsfrm.cxx
@@ -121,19 +164,20 @@ public sealed partial class DocxWindowedDocument
     private (bool Before, bool After) BesideReach(DocxPieceRun now, DocxBodyBlockScanner nowScanned, DocxPieceRun then, DocxBodyBlockScanner thenScanned)
     {
         if (now.Length == 0 || then.Length == 0 || nowScanned.BlockStartOffsets.Count == 0 || thenScanned.BlockStartOffsets.Count == 0) return (true, true);
-        (string Facts, bool DrawsInNext) nowFirst = Of(now, nowScanned, 0), thenFirst = Of(then, thenScanned, 0);
-        (string Facts, bool DrawsInNext) nowLast = nowScanned.BlockStartOffsets.Count == 1 ? nowFirst : Of(now, nowScanned, nowScanned.BlockStartOffsets.Count - 1),
-                                         thenLast = thenScanned.BlockStartOffsets.Count == 1 ? thenFirst : Of(then, thenScanned, thenScanned.BlockStartOffsets.Count - 1);
+        (string Facts, bool DrawsInNext) nowFirst = FactsOfBlock(now, nowScanned, 0), thenFirst = FactsOfBlock(then, thenScanned, 0);
+        (string Facts, bool DrawsInNext) nowLast = nowScanned.BlockStartOffsets.Count == 1 ? nowFirst : FactsOfBlock(now, nowScanned, nowScanned.BlockStartOffsets.Count - 1),
+                                         thenLast = thenScanned.BlockStartOffsets.Count == 1 ? thenFirst : FactsOfBlock(then, thenScanned, thenScanned.BlockStartOffsets.Count - 1);
         return (nowFirst.Facts != thenFirst.Facts, nowLast.DrawsInNext || thenLast.DrawsInNext || nowLast.Facts != thenLast.Facts);
+    }
 
-        (string, bool) Of(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
-        {
-            long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
-            string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;       // a content control's or table's too: contextual spacing asks it
-            if (scanned.BlockKinds[block] != WordDocumentBlockKind.Paragraph) return ("block:" + style, false);
-            (string facts, bool drawsInNext) = BesideFactsOf(System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start)))), style);
-            return ("p:" + style + facts, drawsInNext);
-        }
+    /// <summary><see cref="BesideFactsOf"/> for a scanned block of a run, whatever its kind.</summary>
+    private (string Facts, bool DrawsInNext) FactsOfBlock(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
+    {
+        long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
+        string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;       // a content control's or table's too: contextual spacing asks it
+        if (scanned.BlockKinds[block] != WordDocumentBlockKind.Paragraph) return ("block:" + style, false);
+        (string facts, bool drawsInNext) = BesideFactsOf(System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start)))), style);
+        return ("p:" + style + facts, drawsInNext);
     }
 
     /// <summary>

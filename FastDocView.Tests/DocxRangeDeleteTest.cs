@@ -4,14 +4,16 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// A delete over many paragraphs: what stays of those between its ends (marks, no emptied runs), and that they are not edited one by one.
+/// A delete over many paragraphs: what stays of those between its ends (marks, no emptied runs), that they are not edited one by one, that the index
+/// follows without a scan and its records come back with the undo - and, over random deletes, list edits, undos and redos, that the index is what a
+/// fresh scan of the body finds.
 /// </summary>
 public static class DocxRangeDeleteTest
 {
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
     private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
 
-    public static void Run()
+    public static void Run(int edits = 400, int seed = 20261224)
     {
         TestReport.Step("Docx delete over many paragraphs");
         string folder = Path.Combine(TestReport.OutputDirectory, "range-delete");
@@ -21,6 +23,8 @@ public static class DocxRangeDeleteTest
         PlaceNamed();
         LongParagraphs(folder);
         AfterEmptyParagraph(folder);
+        Local(folder);
+        Random(folder, edits, seed);
     }
 
     private static DocxWindowedDocument Open(string folder, string name, string body, string? styles = null)
@@ -145,5 +149,76 @@ public static class DocxRangeDeleteTest
         }
         catch (DocxEditRefusedException refused) { first = refused.Message; }
         TestReport.Check(first.TrimEnd() == P(R("ne")) && second == "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p><!-- c -->", $"joined inside the paragraph's own tags: {first.TrimEnd()} | {second}");
+    }
+
+    /// <summary>A delete of paragraphs of several index spans, its undo, redo and undo again: no scan of the body, the records put back with their anchors.</summary>
+    private static void Local(string folder)
+    {
+        const string Styles = "<w:style w:type=\"paragraph\" w:styleId=\"Q\"><w:name w:val=\"Q\"/></w:style>";
+        string paragraph = "<w:p><w:pPr><w:pStyle w:val=\"Q\"/></w:pPr>" + R("some ordinary text of a paragraph in the middle of a long document") + "</w:p>";
+        foreach ((string what, int count, int from, int to) in new[] { ("a third of the body", 24_000, 8_000, 16_000), ("all of it", 9_000, 0, 8_999) })
+        {
+            using DocxWindowedDocument document = Open(folder, "local.docx", string.Concat(Enumerable.Repeat(paragraph, count)), Styles);
+            document.ApplyParagraphEdit(from, new DocxParagraphReplaceText(0, 0, "t"));       // the body held
+            int anchors = document.CurrentIndex.AnchorCount, rescans = DocxWindowedDocument.WholeRescansForTest, back = DocxWindowedDocument.BlocksPutBackForTest;
+            document.CheckDelete(from, 3, to, 3);
+            document.ApplyParagraphEdit(from, new DocxParagraphReplaceRange(3, to, 3, [""]));
+            bool deleted = document.BlockCount == count + 1 - (to - from) && document.LiveIndexMatchesFreshScan(out _);
+            document.Undo(out DocxUndoneChange? change);
+            DocxBlocksChange told = change!.Blocks[0];
+            bool undone = document.LiveIndexMatchesFreshScan(out string problem);
+            document.Redo();
+            bool redone = document.LiveIndexMatchesFreshScan(out _);
+            document.Undo();
+            TestReport.Check(deleted && undone && redone && document.LiveIndexMatchesFreshScan(out problem) && document.BlockCount == count + 1, $"{what}: deleted, undone, redone and undone, the index is a fresh scan's {problem}");
+            TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans && DocxWindowedDocument.BlocksPutBackForTest == back + 2 && document.CurrentIndex.AnchorCount == anchors,
+                             $"{what}: no scan of the body ({DocxWindowedDocument.WholeRescansForTest - rescans}), the records put back ({DocxWindowedDocument.BlocksPutBackForTest - back}) with their anchors ({document.CurrentIndex.AnchorCount} of {anchors})");
+            TestReport.Check(told is { IsWhole: false, RenumbersFrom: null } && told.First == from && told.OldLast == from && told.NewLast == to, $"{what}: the undo tells the blocks it put back, and that nothing after them is numbered otherwise ({told})");
+        }
+    }
+
+    private static void Random(string folder, int edits, int seed)
+    {
+        string path = Path.Combine(folder, "random.docx");
+        File.Delete(path);
+        DocxListEditStressTest.Write(path, 8000);
+        var random = new Random(seed);
+        int keepsFrom = DocxWindowedDocument.KeepsTakenFrom, back = DocxWindowedDocument.BlocksPutBackForTest, made = 0, refused = 0, failures = 0;
+        DocxWindowedDocument.KeepsTakenFrom = 1;
+        try
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
+            for (int edit = 0; edit < edits && failures == 0; edit++)
+            {
+                int block = 1 + random.Next(document.BlockCount - 3), kind = random.Next(100);
+                string what = "", xml = document.BlockXmlForTest(block);
+                try
+                {
+                    if (kind < 30)
+                    {
+                        int end = Math.Min(document.BlockCount - 2, block + (random.Next(3) == 0 ? random.Next(2500) : random.Next(60)));
+                        what = $"delete {block}..{end}";
+                        document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(0, end, 0, random.Next(4) == 0 ? ["typed", "over"] : [""]));
+                        made++;
+                    }
+                    else if (kind < 65) { what = "undo"; document.Undo(); }
+                    else if (kind < 80) { what = "redo"; document.Redo(); }
+                    else if (kind < 88) { what = "list item put in"; document.SpliceBlocksForTest(block, block, xml + DocxListEditStressTest.ListItem(random.Next(1, 4), random.Next(3), "new item " + edit)); }
+                    else if (kind < 94 && !xml.Contains("sectPr", StringComparison.Ordinal)) { what = "list item changed"; document.SpliceBlocksForTest(block, block, DocxListEditStressTest.ListItem(random.Next(1, 4), random.Next(3), "renumbered " + edit)); }
+                    else { what = "numbers folded"; document.FoldListNumbering(random.Next(1, 4)); }
+                }
+                catch (DocxEditRefusedException) { refused++; continue; }
+                // states left to fold meet the edits after: not every edit is followed by a scan
+                if (random.Next(3) == 0) continue;
+                if (document.LiveIndexMatchesFreshScan(out string problem)) continue;
+                failures++;
+                TestReport.Check(false, $"edit {edit} ({what}): {problem}");
+            }
+        }
+        finally { DocxWindowedDocument.KeepsTakenFrom = keepsFrom; }
+        back = DocxWindowedDocument.BlocksPutBackForTest - back;
+        TestReport.Check(failures == 0 && made > 20 && back > 20, $"{made} random deletes ({refused} refused), undos, redos and list edits between them: the index is a fresh scan's, records put back {back} times");
     }
 }

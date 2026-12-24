@@ -2238,8 +2238,7 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
-        bool local = IsWorthLocal(live.Length, end - start, insertedLength)
-                     && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
+        bool local = IsLocalLocked(live, first, last, end - start, insertedLength, out oldLists, out openFields, out oldSection);
         // one change of the body and the note together: one undo step (VS Code's pushEditOperations: one batch, one event)
         long versionBefore = live.Tree.Version;
         if (note is { } made) live.Replace(start, end, xml, first, made.kind, made.id, made.xml);
@@ -2285,8 +2284,7 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
-        bool local = texts is null && IsWorthLocal(live.Length, end - start, inserted.Length)
-                     && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
+        bool local = texts is null && IsLocalLocked(live, first, last, end - start, inserted.Length, out oldLists, out openFields, out oldSection);
         long versionBefore = live.Tree.Version;
         Stage("spliceStart");
         live.ReplaceRun(start, end, inserted, first);
@@ -2467,8 +2465,7 @@ public sealed partial class DocxWindowedDocument
         if (first >= 0) CheckTreeBounds(live, first, last, blockStart, blockEnd, "journal replay");
         bool inside = first >= 0 && blockStart <= change.Start && change.Start + (long)change.RemovedLength <= blockEnd;
         long newLength = blockEnd - blockStart - change.RemovedLength + insertedLength;
-        bool local = inside && IsWorthLocal(live.Length, blockEnd - blockStart, newLength)
-                     && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
+        bool local = inside && IsLocalLocked(live, first, last, blockEnd - blockStart, newLength, out oldLists, out openFields, out oldSection);
         DocxLiveBody.NoteChange? noteChange = change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null;
         if (partsRun is null) live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock, noteChange);
         else
@@ -2509,12 +2506,30 @@ public sealed partial class DocxWindowedDocument
     private static bool IsWorthLocal(long bodyLength, long removedBytes, long insertedBytes) => removedBytes + insertedBytes < bodyLength / 2;
 
     /// <summary>
+    /// Whether the index follows a change of blocks <paramref name="first"/>..<paramref name="last"/> locally: when that pays (<see cref="IsWorthLocal"/>) and the blocks
+    /// reach no others (<see cref="BlocksStayLocalLocked"/>). A big delete puts in next to nothing: local too, when a look over the names in the blocks is enough
+    /// to tell - its undo then finds their records and scans nothing.
+    /// </summary>
+    private bool IsLocalLocked(DocxLiveBody live, int first, int last, long removedBytes, long insertedBytes, out bool listItems, out string? openFields,
+                               out (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? section)
+    {
+        listItems = false;
+        openFields = null;
+        section = null;
+        bool isWorth = IsWorthLocal(live.Length, removedBytes, insertedBytes);
+        return (isWorth || insertedBytes < live.Length / 2) && BlocksStayLocalLocked(live, first, last, out listItems, out openFields, out section, isScannedOnlyWhenLight: !isWorth);
+    }
+
+    /// <summary>From how many blocks on what the index held of blocks taken out is kept for the undo (fewer are scanned again as quickly). Set by tests.</summary>
+    internal static int KeepsTakenFrom = 64;
+
+    /// <summary>
     /// Whether blocks <paramref name="first"/>..<paramref name="last"/> (as the index knows them) hold nothing whose effect
     /// reaches other blocks: no field, bookmark, section break (a table is one block and reaches no other). List items are local (the list states after them are
     /// folded again: <paramref name="listItems"/>), note references too (numbered by rank in the records).
     /// </summary>
     private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last, out bool listItems, out string? openFields,
-                                       out (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? section)
+                                       out (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? section, bool isScannedOnlyWhenLight = false)
     {
         listItems = false;
         openFields = null;
@@ -2529,6 +2544,14 @@ public sealed partial class DocxWindowedDocument
         // with it and the new blocks start inside it too (VS Code intervalTree.ts nodeAcceptEdit: an edit strictly inside a
         // range moves only its end). O(range · log n).
         openFields = _blocks.OpenFieldsAt(first);
+        // most ranges hold none of it: told by the few names that could reach out, without a scan of the blocks
+        if (openFields is null && index.RecordsForEdit() is { } held && held.CountsBefore(Math.Min(last + 2, held.BlockCount)).OpenFields == held.CountsBefore(first).OpenFields
+            && HoldsListItemsOnly(blocks) is { } lists)
+        {
+            listItems = lists;
+            return true;
+        }
+        if (isScannedOnlyWhenLight) return false;
         for (int block = first + 1; block <= last + 1; block++)
         {
             string? at = block < _blocks.BlockCount ? _blocks.OpenFieldsAt(block) : null;
@@ -2549,6 +2572,57 @@ public sealed partial class DocxWindowedDocument
         if (openFields is not null && (HoldsFieldMarkup(blocks) || scanner.Headings.Count > 0)) return false;
         listItems = HoldsListItems(scanner) || blocks.Contains("numPr"u8);
         return true;
+    }
+
+    private static readonly byte[] FieldName = Encoding.ASCII.GetBytes("fld"), SectionName = Encoding.ASCII.GetBytes("sectPr"),
+                                   NumberingName = Encoding.ASCII.GetBytes("numPr"), StyleName = Encoding.ASCII.GetBytes("<w:pStyle");
+
+    /// <summary>
+    /// Whether blocks without a field or a section break may hold a list item (w:numPr, or a style with numbering), from their bytes gone through a chunk
+    /// at a time; null when the names of a field or a section break are among them: only a scan tells what they are.
+    /// </summary>
+    private bool? HoldsListItemsOnly(DocxPieceRun blocks)
+    {
+        const int Tail = 512;       // a tag cut by a chunk's end is seen whole in the next (a longer one: scanned)
+        byte[] window = System.Buffers.ArrayPool<byte>.Shared.Rent(DocxPieceRun.ChunkSize + Tail);
+        int held = 0;
+        bool known = true, lists = false;
+        byte[] style = [];
+        try
+        {
+            blocks.ForEachChunk((chunk, count) =>
+            {
+                Buffer.BlockCopy(chunk, 0, window, held, count);
+                int length = held + count, cut = window.AsSpan(0, length).LastIndexOf((byte)'<');
+                held = cut < 0 ? 0 : length - cut;
+                if (held > Tail) return known = false;
+                ReadOnlySpan<byte> bytes = window.AsSpan(0, length);
+                if (bytes.IndexOf(FieldName) >= 0 || bytes.IndexOf(SectionName) >= 0) return known = false;
+                lists = lists || bytes.IndexOf(NumberingName) >= 0;
+                for (int at = 0, found; !lists && (found = bytes.Slice(at).IndexOf(StyleName)) >= 0;)
+                {
+                    at += found;
+                    if (at == cut) break;       // its tag may go on in the next chunk
+                    ReadOnlySpan<byte> tag = bytes.Slice(at);
+                    int end = tag.IndexOf((byte)'>');
+                    if (end >= 0) tag = tag.Slice(0, end);
+                    // the same as the one before, as mostly
+                    if (!tag.SequenceEqual(style))
+                    {
+                        style = tag.ToArray();
+                        string name = Encoding.UTF8.GetString(style);
+                        int value = name.IndexOf("w:val=\"", StringComparison.Ordinal) + 7, close = value < 7 ? -1 : name.IndexOf('"', value);
+                        // (one written in another way: taken for a list item, whose states are then only folded again)
+                        lists = close < 0 || name.IndexOf('&') >= 0 || _styles.NumberingOf(name.Substring(value, close - value)).numId >= 0;
+                    }
+                    at += StyleName.Length;
+                }
+                Buffer.BlockCopy(window, length - held, window, 0, held);
+                return true;
+            });
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(window); }
+        return known ? lists : null;
     }
 
     /// <summary>
@@ -2651,7 +2725,7 @@ public sealed partial class DocxWindowedDocument
     /// the range, or null (nothing changed) when the new blocks reach other blocks after all.
     /// </summary>
     private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, DocxPieceRun inserted, bool oldListItems, string? openFields,
-                                      (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection)
+                                      (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection, bool undone = false)
     {
         DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
@@ -2675,13 +2749,16 @@ public sealed partial class DocxWindowedDocument
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
+        DocxBlockRecordTree.TakenOut? taken = null;
         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
-            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);
+            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried,
+                                         removed >= KeepsTakenFrom && openFields is null && oldSection is null ? given => taken = given : null);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
+        live.KeepTaken(undone, taken);
         return scanner.BlockStartOffsets.Count;
     }
 
@@ -2747,14 +2824,26 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         (byte[] Bytes, DocxBlockRecordTree.SectionRecord Record, int Block)? oldSection = null;
-        bool local = IsWorthLocal(live.Length, now.Length, then.Length) && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
-                     && BlocksStayLocalLocked(live, first, last, out oldLists, out openFields, out oldSection);
+        // the blocks coming back may be known to the index still: then only those going are looked at
+        DocxBlockRecordTree.TakenOut? taken = known.Taken is { } kept && _index!.Records is { } records && kept.IsOf(records) ? kept : null;
+        bool local = last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length
+                     && IsLocalLocked(live, first, last, now.Length, taken is null ? then.Length : 0, out oldLists, out openFields, out oldSection);
         int? result = apply();
         if (splice is { Note: not null }) NoteContentChangedLocked();
+        live.KeepTaken(undone: undo, null);
+        if (local && taken is not null && openFields is null && oldSection is null && _index!.WithBlocksPutBack(first, blocks, known.Start + now.Length, then.Length - now.Length, taken) is { } index)
+        {
+            BlocksPutBackForTest++;
+            UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, blocks, taken.Blocks));
+            return result;
+        }
         // the bytes put back, read from the tree now holding them (piece references, read in chunks)
-        if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, live.Slice(known.Start, known.Start + then.Length), oldLists, openFields, oldSection) is null) ReindexLiveLocked();
+        if (!local || TryIndexSpliceLocked(live, first, blocks, known.Start, known.Start + now.Length, live.Slice(known.Start, known.Start + then.Length), oldLists, openFields, oldSection, undone: undo) is null) ReindexLiveLocked();
         return result;
     }
+
+    /// <summary>For tests: undos and redos that put the index's own records back.</summary>
+    internal static int BlocksPutBackForTest;
 
     /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
     private static bool SameExceptNoteProperties(byte[] before, byte[] after)

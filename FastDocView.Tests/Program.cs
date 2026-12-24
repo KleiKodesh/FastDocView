@@ -77,7 +77,7 @@ for (int i = 0; i < args.Length; i++)
         case "--quick-search-time": QuickSearchTest.Time(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return 0;   // <lists|folders|files>: quick vs today's path ms, sequential + parallel
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
-        case "--range-delete": DocxRangeDeleteTest.Run(); skipSynthetic = true; break;   // a delete over many paragraphs (seconds)
+        case "--range-delete": { var deleteArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { deleteArgs.Add(value); i++; } DocxRangeDeleteTest.Run(deleteArgs.Count > 0 ? deleteArgs[0] : 400, deleteArgs.Count > 1 ? deleteArgs[1] : 20261224); } skipSynthetic = true; break;   // a delete over many paragraphs, its undo and redo (seconds): [edits] [seed]
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)

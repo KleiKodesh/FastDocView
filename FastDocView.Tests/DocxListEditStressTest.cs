@@ -343,14 +343,14 @@ public static class DocxListEditStressTest
         Entry("word/document.xml", body.ToString());
     }
 
-    private static (int numId, int level) LevelOrList(string xml, Random random)
+    internal static (int numId, int level) LevelOrList(string xml, Random random)
     {
         int numId = xml.IndexOf("w:numId w:val=\"", StringComparison.Ordinal) is var at and >= 0 ? xml[at + 15] - '0' : random.Next(1, 4);
         int level = xml.IndexOf("w:ilvl w:val=\"", StringComparison.Ordinal) is var l and >= 0 ? xml[l + 14] - '0' : random.Next(3);
         return (numId, level);
     }
 
-    private static string ListItem(int numId, int level, string text) =>
+    internal static string ListItem(int numId, int level, string text) =>
         $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
 
     private static string Bookmarked(string name, string text) =>
@@ -368,7 +368,7 @@ public static class DocxListEditStressTest
 
     private static string Plain(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text} with some ordinary text to fill the line.</w:t></w:r></w:p>";
 
-    private static void Write(string path, int paragraphs)
+    internal static void Write(string path, int paragraphs)
     {
         using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
         void Entry(string name, string text)

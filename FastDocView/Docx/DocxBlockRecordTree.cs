@@ -792,7 +792,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// they follow the last change piece, else one new piece). The anchor at <paramref name="first"/>'s start, if any, stays
     /// on the first new block (the block before it, and so its offset, are unchanged); other anchors of the range go.
     /// </summary>
-    public void Replace(int first, int removed, NewBlocks blocks)
+    public void Replace(int first, int removed, NewBlocks blocks) => Replace(first, removed, blocks, null);
+
+    private static readonly NewBlocks NoNewBlocks = new([], [], [], [], [], []);
+
+    /// <param name="back">Records put back as the pieces that held them (nothing appended), in place of <paramref name="blocks"/>.</param>
+    private void Replace(int first, int removed, NewBlocks blocks, TakenOut? back)
     {
         if (first < 0 || removed < 0 || first + removed > BlockCount) throw new ArgumentOutOfRangeException(nameof(first));
         int added = blocks.TextLengths.Count;
@@ -891,6 +896,19 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 FailAfterInsertForTest?.Invoke();
                 _lastChangeBufferPos = start + added;
             }
+            if (back is not null)
+            {
+                // VS Code keeps the pieces of an undone delete's text nowhere (it inserts the text again); LibreOffice moves the nodes themselves back
+                // (sw/source/core/undo/undobj.cxx SwUndoSaveContent::MoveFromUndoNds): so do the records, whose buffers only grow
+                Node? next = SplitBefore(first);
+                Node? at = null;
+                foreach (Piece piece in back.Pieces)
+                {
+                    Piece now = CreatePiece(piece.Buffer, piece.Start, piece.Count);
+                    at = at is not null ? RbInsertRight(at, now) : next is not null ? RbInsertLeft(next, now) : RbInsertRight(_root == _sentinel ? null : Righttest(_root), now);
+                }
+                FailAfterInsertForTest?.Invoke();
+            }
         }
         catch
         {
@@ -929,7 +947,106 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (_ownOriginalFacts.Count > 0)
             foreach (Piece piece in removedOriginal)
                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
+        if (back is not null)
+        {
+            foreach (Piece piece in back.Pieces) CountBookmarks(piece, 1);
+            foreach (var (record, facts) in back.OwnFacts) _ownOriginalFacts[record] = facts;
+        }
         ComputeTotal();
+    }
+
+    /// <summary>
+    /// Records an edit takes out, as the pieces that hold them: its undo puts them back (<see cref="PutBack"/>) without reading a block. Only references
+    /// (the buffers are this tree's and only grow); the tree itself is held weakly, so an index made anew lets go of the old one.
+    /// </summary>
+    internal sealed class TakenOut(WeakReference<DocxBlockRecordTree> owner, Piece[] pieces, int blocks, List<(int Record, AnchorFacts Facts)> ownFacts)
+    {
+        public Piece[] Pieces { get; } = pieces;
+        public int Blocks { get; } = blocks;
+        public long Bytes { get; } = pieces.Sum(piece => piece.Sums.Bytes);
+        public int Notes { get; } = pieces.Sum(piece => piece.Sums.Notes);
+        /// <summary>The numbered ones.</summary>
+        public int Footnotes { get; } = pieces.Sum(piece => piece.Sums.Footnotes);
+        public int Endnotes { get; } = pieces.Sum(piece => piece.Sums.Endnotes);
+        /// <summary>The facts this tree held of its own for original anchors among them.</summary>
+        public List<(int Record, AnchorFacts Facts)> OwnFacts { get; } = ownFacts;
+        /// <summary>Whether an anchor stood at the first of them (it stays when they go), and what an anchor right after the last knew of that one (null: none stood there).</summary>
+        public bool StartsAtAnchor { get; init; }
+        public (WordDocumentBlockKind Kind, string? StyleId)? LastBlock { get; init; }
+        /// <summary>The list state at the first anchor inside them (null: not known, or no anchor).</summary>
+        public byte[]? ListStateInside { get; init; }
+        /// <summary>Whether one of them may be a list item: the states after them are then folded again.</summary>
+        public bool ListItems { get; init; }
+        public bool IsOf(DocxBlockRecordTree tree) => owner.TryGetTarget(out DocxBlockRecordTree? target) && ReferenceEquals(target, tree);
+    }
+
+    /// <summary>The byte lengths of the first and the last block of <paramref name="taken"/>, records of this tree.</summary>
+    public (long First, long Last) EndLengthsOf(TakenOut taken)
+    {
+        Piece first = taken.Pieces[0], last = taken.Pieces[taken.Pieces.Length - 1];
+        DocxRecordPrefix firsts = _buffers[first.Buffer].BytesBefore, lasts = _buffers[last.Buffer].BytesBefore;
+        return (firsts[first.Start + 1] - firsts[first.Start], lasts[last.Start + last.Count] - lasts[last.Start + last.Count - 1]);
+    }
+
+    /// <summary>The records of blocks [<paramref name="first"/>, first + <paramref name="removed"/>) for <see cref="PutBack"/>, before an edit replaces them.</summary>
+    public TakenOut Take(int first, int removed, bool listItems)
+    {
+        int end = first + removed;
+        // an anchor inside keeps its state for the time it comes back (its delta is over the anchors before it)
+        int inside = AnchorsBefore(first + 1), after = AnchorsBefore(end);
+        byte[]? state = after > inside ? ListStateBeforeEdit(inside) : null;
+        AnchorFacts? next = AnchorFactsAtBlock(end);
+        var pieces = new List<Piece>();
+        var own = new List<(int, AnchorFacts)>();
+        var (node, remainder, _) = NodeAtBlock(first);
+        for (int block = first - remainder; node != _sentinel && block < end; block += node.Piece.Count, node = node.Next(_sentinel))
+        {
+            Piece piece = node.Piece;
+            int from = Math.Max(first, block) - block, to = Math.Min(end, block + piece.Count) - block;
+            pieces.Add(from == 0 && to == piece.Count ? piece : CreatePiece(piece.Buffer, piece.Start + from, to - from));
+            piece = pieces[pieces.Count - 1];
+            if (piece.Buffer != 1 || _ownOriginalFacts.Count == 0) continue;
+            for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
+                if (_ownOriginalFacts.TryGetValue(_buffers[1].Anchors[i].Record, out AnchorFacts? facts)) own.Add((_buffers[1].Anchors[i].Record, facts));
+        }
+        return new TakenOut(new WeakReference<DocxBlockRecordTree>(this), pieces.ToArray(), removed, own)
+        {
+            StartsAtAnchor = AnchorFactsAtBlock(first) is not null, LastBlock = next is null ? null : (next.PreviousBlockKind, next.PreviousStyleId), ListStateInside = state, ListItems = listItems,
+        };
+    }
+
+    /// <summary>
+    /// Blocks [<paramref name="first"/>, first + <paramref name="removed"/>) replaced by records taken out of there before; false (nothing changed) when they do not
+    /// fit any more: the caller scans the blocks. The list states are told by the anchors as after any edit: the first inside is folded again
+    /// (a state before it may have changed since) and what differs goes on from there.
+    /// </summary>
+    public bool PutBack(int first, int removed, TakenOut taken)
+    {
+        if (!taken.IsOf(this) || taken.StartsAtAnchor != AnchorFactsAtBlock(first) is not null || AnchorsBefore(first + removed) != AnchorsBefore(first + 1)) return false;
+        int after = AnchorsBefore(first + removed);
+        AnchorFacts? next = AnchorFactsAtBlock(first + removed), kept = AnchorFactsAtBlock(first)?.Copy();
+        if (next is not null && taken.LastBlock is null) return false;
+        byte[]? stateAfter = taken.ListItems && after < Total.Anchors ? ListStateBeforeEdit(after) : null;
+        Replace(first, removed, NoNewBlocks, taken);
+        int end = first + taken.Blocks;
+        if (kept is not null) SetAnchorFacts(first, kept);
+        if (next is not null)
+            SetAnchorFacts(end, new AnchorFacts(taken.LastBlock!.Value.Kind, taken.LastBlock.Value.StyleId, next.ListStateDelta, next.FirstPreviousOffset)
+                                { ListState = next.ListState, ListStateInvalid = next.ListStateInvalid });
+        int inside = AnchorsBefore(first + 1), behind = AnchorsBefore(end);
+        if (behind > inside)
+        {
+            (int block, AnchorFacts facts) = AnchorAt(inside, forChange: true);
+            facts.ListState ??= taken.ListStateInside;
+            InvalidateListState(block);
+        }
+        if (taken.ListItems && behind < Total.Anchors)
+        {
+            (int block, AnchorFacts facts) = AnchorAt(behind, forChange: true);
+            facts.ListState ??= stateAfter;
+            InvalidateListState(block);
+        }
+        return true;
     }
 
     /// <summary>

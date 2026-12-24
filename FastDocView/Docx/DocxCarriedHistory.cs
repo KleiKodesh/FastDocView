@@ -314,7 +314,7 @@ internal sealed partial class DocxLiveBody
             }
             return new DocxPieceRun(null, pieces.ToArray(), buffers.BufferOf);
         }
-        Splice Step(Splice splice) => splice with { Removed = Carried(splice.Removed), Inserted = Carried(splice.Inserted) };
+        Splice Step(Splice splice) => splice with { Removed = Carried(splice.Removed), Inserted = Carried(splice.Inserted), Taken = null };
         return new DocxCarriedHistory(Array.ConvertAll(undo, Step), Array.ConvertAll(redo, Step), buffers, written, _tree.Length);
     }
 

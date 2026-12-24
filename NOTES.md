@@ -6563,3 +6563,30 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## A delete over many paragraphs, its undo and redo (2026-12-24)
+
+A range delete edits its first and last paragraph; what lies between goes whole. Read: DocumentContentOperationsManager.cxx `DeleteRangeImplImpl`, undel.cxx, undobj.cxx, nodes.cxx, docbm.cxx; pieceTreeBase.ts.
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| The two ends | `SwUndoDelete` constructor: `SaveContent`, their text and attributes | `delete`: `deleteNodeTail`, `deleteNodeHead` | `DocxParagraphEditor.ReplaceRange`, as before |
+| Between them | one `MoveNodes` into the undo nodes; no text read | `deleteNodes`; no text read | the bytes gone through once for marks, 256 KB at a time (`TakeOutBlocksLocked`, `DocxTakenOutParagraphs.Pass`). Ours has no list of marks: they stand in the text. A paragraph of anything but runs, notes and marks is read and edited on its own |
+| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | all kept, in order (unchanged) |
+| Emptied runs, their looks, spelling marks | gone with their nodes | none | gone. Before, the joined paragraph kept every run of the range, emptied (550 KB in one paragraph for 50,000 plain ones) |
+| What the change does to blocks after it | outline and numbering rules invalidated per node (`SwNodes::Delete`) | line counts in the tree | told by names in the bytes (`HoldsListItemsOnly`: a field, a section break, numbering, a numbered style); a scan only when a field or section break is among them |
+| Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
+
+The records taken out are references into buffers that only grow, held by the undo step from 64 blocks on; an index made anew (a save, a style change) leaves them unused, and the undo scans as before.
+The first anchor inside blocks put back is folded again for its list state, and what differs goes on from there: the state before it may have changed since.
+What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side it says that numbers after the range follow, without comparing them.
+
+Not as LibreOffice, unchanged by this: marks with both ends inside stay; a picture, symbol, no-break hyphen, content control, tracked insertion or comment reference inside stays in the joined paragraph;
+a whole field's code or a section break inside refuses the delete, where LibreOffice deletes them.
+A first paragraph without any run takes typed text in its own mark's look, no longer in that of a run from the middle.
+
+`DocxParagraphShapeMemo` is not for this any more (none of a delete's paragraphs was found in it). Formatting and putting a style keep it: 50,000 formatted paragraphs, 65 edited.
+Paste and typing over a selection go the same way as the delete; Replace All, tables and notes through `DocxParagraphEditor.ReplaceRange`, the same middle.
+
+Fixed on the way: an empty paragraph written as one tag (`<w:p/>`) with white space or a comment after it, as the first of a join, got the joined text outside its tags; the edit was mostly refused.
+Check: `--range-delete` (also in `--editing`). Speed: `.github/bench/EditSpeed`, "cut 50,000".
