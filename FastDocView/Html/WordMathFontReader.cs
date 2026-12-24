@@ -6,15 +6,13 @@ namespace FastDocView.Html;
 /// The stretch data of an installed math font, read at run time from its OpenType MATH table (OpenType 1.9 "MATH - The
 /// Mathematical Typesetting Table": MathVariants -> vertical glyph coverage, MathGlyphConstruction with its
 /// MathGlyphVariantRecords (variant glyph, advance height) and GlyphAssembly part records) plus head (unitsPerEm), cmap
-/// (format 4 / 12) and hhea / hmtx (advance widths). A font is found by its family or full name (name table IDs 1 / 4 /
-/// 16) among the files in the Windows font folders (system and per-user), .ttf / .otf / .ttc; the files are scanned once
-/// for names, each font's table is read once and kept. Not on Windows, or a font without a file or a MATH table: null, and
+/// (format 4 / 12) and hhea / hmtx (advance widths). A font's file is the one <see cref="WordFontFile.Find(string)"/> gives;
+/// each font's table is read once and kept. Not on Windows, or a font without a file or a MATH table: null, and
 /// the caller falls back to <see cref="WordMathFontVariants"/> (tables generated for the fonts Word offers).
 /// </summary>
 internal static class WordMathFontReader
 {
     private static readonly object Lock = new();
-    private static Dictionary<string, (string path, int face)>? _files;
     private static readonly Dictionary<string, Dictionary<string, (double[] heights, double[] widths, double assemblyWidth)>?> Fonts = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The characters asked for: the delimiters and n-ary operators the converter stretches.</summary>
@@ -31,13 +29,12 @@ internal static class WordMathFontReader
             double? height = null;
             try
             {
-                _files ??= ScanFontFiles();
-                if (_files.TryGetValue(fontName, out var file))
+                if (WordFontFile.Find(fontName) is { } file)
                 {
-                    using FileStream stream = new(file.path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using FileStream stream = WordFontFile.Open(file.Path);
                     var r = new BinaryReader(stream);
-                    var tables = Tables(r, FaceOffsets(r)[Math.Max(0, file.face)]);
-                    if (tables.TryGetValue("head", out var head) && tables.TryGetValue("hhea", out var hhea))
+                    var tables = Tables(r, FaceOffsets(r)[file.Face]);
+                    if (tables.ContainsKey("MATH") && tables.TryGetValue("head", out var head) && tables.TryGetValue("hhea", out var hhea))
                     {
                         r.BaseStream.Position = head.offset + 18;
                         double upem = U16(r);
@@ -61,46 +58,14 @@ internal static class WordMathFontReader
             Dictionary<string, (double[], double[], double)>? read = null;
             try
             {
-                _files ??= ScanFontFiles();
-                if (_files.TryGetValue(fontName, out var file))
-                    using (FileStream stream = new(file.path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        read = ReadVariants(stream, file.face);
+                if (WordFontFile.Find(fontName) is { } file)
+                    using (FileStream stream = WordFontFile.Open(file.Path))
+                        read = ReadVariants(stream, file.Face);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or EndOfStreamException or ArgumentException or InvalidDataException or NotSupportedException or IndexOutOfRangeException) { read = null; }
             Fonts[fontName] = read;
             return read;
         }
-    }
-
-    private static IEnumerable<string> FontFolders() => WordFontFile.Folders();
-
-    /// <summary>Family / full name -> file and face, over every font file (name tables only).</summary>
-    private static Dictionary<string, (string path, int face)> ScanFontFiles()
-    {
-        var files = new Dictionary<string, (string, int)>(StringComparer.OrdinalIgnoreCase);
-        foreach (string folder in FontFolders())
-        {
-            if (!Directory.Exists(folder)) continue;
-            foreach (string path in Directory.EnumerateFiles(folder))
-            {
-                string extension = Path.GetExtension(path).ToLowerInvariant();
-                if (extension is not (".ttf" or ".otf" or ".ttc")) continue;
-                try
-                {
-                    using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    var reader = new BinaryReader(stream);
-                    List<long> faces = FaceOffsets(reader);
-                    for (int face = 0; face < faces.Count; face++)
-                    {
-                        var tables = Tables(reader, faces[face]);
-                        if (!tables.ContainsKey("MATH") || !tables.TryGetValue("name", out var name)) continue;
-                        foreach (string fontName in Names(reader, name.offset)) if (!files.ContainsKey(fontName)) files.Add(fontName, (path, face));   // net48 has no TryAdd
-                    }
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or EndOfStreamException or ArgumentException) { }
-            }
-        }
-        return files;
     }
 
     private static ushort U16(BinaryReader r) { var b = r.ReadBytes(2); if (b.Length < 2) throw new EndOfStreamException(); return (ushort)(b[0] << 8 | b[1]); }
@@ -133,23 +98,6 @@ internal static class WordMathFontReader
             tables[tag] = (offset, length);
         }
         return tables;
-    }
-
-    private static IEnumerable<string> Names(BinaryReader r, long table)
-    {
-        r.BaseStream.Position = table + 2;
-        int count = U16(r), strings = U16(r);
-        var names = new List<string>();
-        for (int i = 0; i < Math.Min(count, 512); i++)
-        {
-            r.BaseStream.Position = table + 6 + i * 12;
-            int platform = U16(r), encoding = U16(r); U16(r);
-            int id = U16(r), length = U16(r), offset = U16(r);
-            if (id is not (1 or 4 or 16) || platform != 3 || encoding is not (0 or 1)) continue;
-            r.BaseStream.Position = table + strings + offset;
-            names.Add(Encoding.BigEndianUnicode.GetString(r.ReadBytes(length)));
-        }
-        return names;
     }
 
     private static Dictionary<string, (double[], double[], double)>? ReadVariants(Stream stream, int face)

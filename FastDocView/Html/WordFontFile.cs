@@ -5,47 +5,33 @@ namespace FastDocView.Html;
 
 /// <summary>
 /// Installed TrueType / OpenType font files (OpenType 1.9 "Font file": the table directory, a 'ttcf' collection header, the
-/// name table), read only - nothing is written. The Windows font folders (system and per-user) and Office's cloud font cache
-/// (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, where Office keeps fonts it downloads on demand) are the only places looked in;
-/// not on Windows they are missing and every lookup is null. A family is found by its family, typographic family or full name
-/// (name IDs 1 / 16 / 4, every language) in the face of the wanted style (head.macStyle bold / italic bits): first in the files
-/// Windows installs it as (<see cref="KnownFiles"/>, checked by their names and style), else in a name map of every file's name
-/// and head tables, built once, lazily, by the first lookup that needs it. No lock is held across file reads: a family with a
-/// known file, or one already found, never waits for the map; lookups that need the map wait only for the map itself.
+/// name table), read only - nothing is written. Windows says whether a family is installed and which file has its face
+/// (<see cref="WindowsFontFamilies"/>); only that file is opened, by whoever reads it. Office's cloud fonts
+/// (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, one folder per family, downloaded on demand) are not installed in Windows, but Word
+/// draws with them: a family Windows does not have is looked for in the folder of its name. Not on Windows every look-up is null.
 /// A missing style falls back to the nearest installed one (bold italic: bold, italic, regular).
 /// </summary>
 internal static class WordFontFile
 {
-    /// <summary>Family / full name -> the file and face of each style (index: bold 1 | italic 2); built once on first need.</summary>
-    private static readonly Lazy<Dictionary<string, (string Path, int Face)?[]>> NameMap = new(Scan, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly ConcurrentDictionary<string, Lazy<(string Path, int Face)?>> Found = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The files Windows installs common Office / Hebrew / East Asian families as (any style order): found without the name map.</summary>
-    private static readonly Dictionary<string, string[]> KnownFiles = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Where Office keeps the fonts it downloads on demand, e.g. the Office theme's Jpan "Yu Mincho"; null when there is no such folder.</summary>
+    private static readonly Lazy<string?> CloudFonts = new(() =>
     {
-        ["Calibri"] = ["calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"], ["Arial"] = ["arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"],
-        ["Times New Roman"] = ["times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"], ["Cambria"] = ["cambria.ttc", "cambriab.ttf", "cambriai.ttf", "cambriaz.ttf"],
-        ["Tahoma"] = ["tahoma.ttf", "tahomabd.ttf"], ["Segoe UI"] = ["segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"],
-        ["Courier New"] = ["cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf"], ["Verdana"] = ["verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"],
-        ["Georgia"] = ["georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf"],
-        ["David"] = ["david.ttf", "davidbd.ttf"], ["Miriam"] = ["mriam.ttf"], ["Miriam Fixed"] = ["mriamc.ttf"], ["Narkisim"] = ["nrkis.ttf"],
-        ["Gisha"] = ["gisha.ttf", "gishabd.ttf"], ["Levenim MT"] = ["lvnm.ttf", "lvnmbd.ttf"], ["FrankRuehl"] = ["frank.ttf"], ["Rod"] = ["rod.ttf"], ["Aharoni"] = ["ahronbd.ttf"],
-        ["Yu Gothic"] = ["YuGothR.ttc", "YuGothB.ttc"], ["MS Gothic"] = ["msgothic.ttc"], ["Meiryo"] = ["meiryo.ttc", "meiryob.ttc"],
-        ["SimSun"] = ["simsun.ttc"], ["Microsoft YaHei"] = ["msyh.ttc", "msyhbd.ttc"], ["Microsoft JhengHei"] = ["msjh.ttc", "msjhbd.ttc"], ["PMingLiU"] = ["mingliu.ttc"],
-        ["Malgun Gothic"] = ["malgun.ttf", "malgunbd.ttf"],
-    };
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string folder = local.Length > 0 ? Path.Combine(local, "Microsoft", "FontCache", "4", "CloudFonts") : "";
+        return folder.Length > 0 && Directory.Exists(folder) ? folder : null;
+    });
 
-    /// <summary>The Windows font folders: system, then per-user installed fonts (read only).</summary>
+    /// <summary>The font folders: system, per-user installed fonts, Office's cloud fonts (read only). For the tests: a look-up asks Windows.</summary>
     public static IEnumerable<string> Folders()
     {
         string system = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
         if (system.Length > 0) yield return system;
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (local.Length > 0) yield return Path.Combine(local, "Microsoft", "Windows", "Fonts");
-        // Office's cloud fonts (downloaded on demand, one folder per family, e.g. the Office theme's Jpan "Yu Mincho"): Word
-        // draws with them, so they are measured too
-        if (local.Length > 0 && Directory.Exists(Path.Combine(local, "Microsoft", "FontCache", "4", "CloudFonts")))
-            foreach (string family in Directory.EnumerateDirectories(Path.Combine(local, "Microsoft", "FontCache", "4", "CloudFonts"))) yield return family;
+        if (CloudFonts.Value is { } cloud)
+            foreach (string family in Directory.EnumerateDirectories(cloud)) yield return family;
     }
 
     public static FileStream Open(string path)
@@ -70,19 +56,14 @@ internal static class WordFontFile
 
     private static (string Path, int Face)? Locate(string family, int style)
     {
-        if (KnownFiles.TryGetValue(family, out string[]? fileNames))
-        {
-            var faces = new (string Path, int Face)?[4];
-            foreach (string folder in Folders())
-                foreach (string fileName in fileNames)
-                {
-                    string path = Path.Combine(folder, fileName);
-                    if (File.Exists(path)) AddFaces(path, faces, family);
-                }
-            // found in its known files: no scan (a style Windows doesn't ship, such as FrankRuehl bold, takes the nearest face)
-            if (Pick(faces, style) is { } known) return known;
-        }
-        return NameMap.Value.TryGetValue(family, out var styles) ? Pick(styles, style) : null;
+        if (WindowsFontFamilies.Find(family, (style & 1) != 0, (style & 2) != 0) is { } installed) return installed;
+        if (CloudFonts.Value is not { } cloud || family.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+        string folder = Path.Combine(cloud, family.TrimEnd('.', ' '));
+        if (folder.Length <= cloud.Length + 1 || !Directory.Exists(folder)) return null;
+        var faces = new (string Path, int Face)?[4];
+        foreach (string path in Directory.EnumerateFiles(folder))
+            if (Path.GetExtension(path).ToLowerInvariant() is ".ttf" or ".otf" or ".ttc") AddFaces(path, faces, family);
+        return Pick(faces, style);
     }
 
     /// <summary>The wanted style, else the nearest one (bold italic: bold, italic, regular); null when the family has no face.</summary>
@@ -113,51 +94,6 @@ internal static class WordFontFile
     /// <summary>head.macStyle bold (bit 0) | italic (bit 1); regular when there is no head table.</summary>
     private static int StyleOf(Stream stream, Dictionary<string, (long Offset, long Length)> tables)
         => tables.TryGetValue("head", out var head) && head.Length >= 46 ? U16(Read(stream, head), 44) & 3 : 0;
-
-    /// <summary>Family / full name -> file and face per style over every font file of the folders (name and head tables only).</summary>
-    private static Dictionary<string, (string Path, int Face)?[]> Scan()
-    {
-        var files = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
-        // typographic family names (ID 16) only for names no face has as its family / full name (IDs 1 / 4): Windows resolves
-        // a family by ID 1, and a typographic family groups other families' faces - Yu Gothic Light's ID 16 is "游ゴシック"
-        // (Regular's ID 1), and YuGothL.ttc, listed before YuGothR.ttc, took the regular slot (CI: SmartArt sizes 2500 vs 2800)
-        var typographic = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (string folder in Folders())
-        {
-            if (!Directory.Exists(folder)) continue;
-            foreach (string path in Directory.EnumerateFiles(folder))
-            {
-                string extension = Path.GetExtension(path).ToLowerInvariant();
-                if (extension is not (".ttf" or ".otf" or ".ttc")) continue;
-                try
-                {
-                    using FileStream stream = Open(path);
-                    List<long> faces = FaceOffsets(stream);
-                    for (int face = 0; face < faces.Count; face++)
-                    {
-                        var tables = Tables(stream, faces[face]);
-                        if (!tables.TryGetValue("name", out var name)) continue;
-                        int style = StyleOf(stream, tables);
-                        byte[] nameTable = Read(stream, name);
-                        foreach (string fontName in Names(nameTable, typographicFamily: false))
-                        {
-                            if (!files.TryGetValue(fontName, out var styles)) files[fontName] = styles = new (string, int)?[4];
-                            styles[style] ??= (path, face);
-                        }
-                        foreach (string fontName in Names(nameTable, typographicFamily: true))
-                        {
-                            if (!typographic.TryGetValue(fontName, out var styles)) typographic[fontName] = styles = new (string, int)?[4];
-                            styles[style] ??= (path, face);
-                        }
-                    }
-                }
-                catch (Exception exception) when (IsUnreadable(exception)) { }
-            }
-        }
-        foreach (var pair in typographic)
-            if (!files.ContainsKey(pair.Key)) files[pair.Key] = pair.Value;
-        return files;
-    }
 
     public static bool IsUnreadable(Exception exception)
         => exception is IOException or UnauthorizedAccessException or EndOfStreamException or ArgumentException or IndexOutOfRangeException or InvalidDataException or NotSupportedException;
