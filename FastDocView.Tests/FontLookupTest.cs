@@ -37,29 +37,41 @@ internal static class FontLookupTest
         CloudFonts();
     }
 
-    /// <summary>Office's cloud fonts, in folders made for it: found by the folder's name, and by the names in the files once those are read.</summary>
+    /// <summary>
+    /// Office's cloud fonts, in folders made for it: by the folder's name and by the name in another language, the same at the first look-up and later, no
+    /// font file opened but the family's own. No family Windows has here is used (they would be found there).
+    /// </summary>
     private static void CloudFonts()
     {
-        TestReport.Step("Office's cloud fonts: a family by its folder's name and by its name in another language");
+        TestReport.Step("Office's cloud fonts: a family by its English name and by its name in another language");
         string cloud = Path.Combine(TestReport.OutputDirectory, "cloud-fonts");
         if (Directory.Exists(cloud)) Directory.Delete(cloud, recursive: true);
-        string regular = Write("Cloud Mincho T1", "1.ttf", 0, "Cloud Mincho T1", "\u96F2\u660E\u671D"), bold = Write("Cloud Mincho T1", "2.ttf", 1, "Cloud Mincho T1", "\u96F2\u660E\u671D");
-        string second = Write("Cloud Gothic T2", "3.ttf", 0, "Cloud Gothic T2", "\u96F2\u30B4");
-        File.WriteAllText(Path.Combine(cloud, "Cloud Gothic T2", "broken.ttf"), "no font");
+        string regular = Write("HGMinchoE", "1.ttf", 0, "HGMinchoE", "HG明朝E"), bold = Write("HGMinchoE", "2.ttf", 1, "HGMinchoE", "HG明朝E");
+        string soei = Write("HGSoeiKakugothicUB", "3.ttf", 0, "HGSoeiKakugothicUB", "HG創英角ｺﾞｼｯｸUB");
+        string semi = Write("HGPGothicE", "4.ttf", 0, "HGPGothicE Semi", "HGPｺﾞｼｯｸE Semi");
+        Write("Of A Name Without A Table", "5.ttf", 0, "Of A Name Without A Table", "雲明朝");
+        File.WriteAllText(Path.Combine(cloud, "HGMinchoE", "broken.ttf"), "no font");
         try
         {
             WordFontFile.UseCloudFontsForTest(cloud);
-            TestReport.Check(WordFontFile.Find("Cloud Mincho T1") == (regular, 0) && WordFontFile.Find("cloud mincho t1", true, false) == (bold, 0), "by the folder's name, before the names are read, each style its file");
-            TestReport.Check(WordFontFile.Find("\u96F2\u30B4") is null, "by the other name before they are read: none, and no file searched for it");
-            WordFontFile.ReadCloudNames();
-            TestReport.Check(WordFontFile.Find("\u96F2\u660E\u671D") == (regular, 0) && WordFontFile.Find("\u96F2\u660E\u671D", true, true) == (bold, 0), "by the name in another language, bold italic by the nearest style");
-            TestReport.Check(WordFontFile.Find("Cloud Gothic T2") == (second, 0), "by the folder's name after they are read, a broken file beside it");
-            TestReport.Check(WordFontFile.Find("\u96F2\u30B4") is null, "a name asked for before they were read stays without a file");
+            long opened = WordFontFile.OpenedFiles;
+            TestReport.Check(WordFontFile.Find("HG明朝E") == (regular, 0), "by its name in Japanese, first thing");
+            TestReport.Check(WordFontFile.OpenedFiles - opened == 3, $"only the files of its folder opened ({WordFontFile.OpenedFiles - opened})");
+            TestReport.Check(WordFontFile.Find("ＨＧ明朝Ｅ") == (regular, 0) && WordFontFile.Find("hgminchoe", true, false) == (bold, 0) && WordFontFile.Find("HG明朝E", true, true) == (bold, 0),
+                             "in full-width letters, in English, each style its file, bold italic by the nearest");
+            TestReport.Check(WordFontFile.Find("HG創英角ｺﾞｼｯｸUB") == (soei, 0), "a second family");
+            TestReport.Check(WordFontFile.Find("HGPｺﾞｼｯｸE Semi") == (semi, 0) && WordFontFile.Find("HGPGothicE Semi") == (semi, 0) && WordFontFile.Find("HGPGothicE Demi") is null,
+                             "a weight of a family, in the family's folder; one that is not there: none");
+            opened = WordFontFile.OpenedFiles;
+            TestReport.Check(WordFontFile.Find("雲明朝") is null && WordFontFile.Find("雲明朝 ") is null && WordFontFile.OpenedFiles == opened, "a name not in the table: none, whenever asked, and no file searched for it");
+            TestReport.Check(WordFontFile.Find("--") is null, "a name of signs alone: none");
             WordFontFile.UseCloudFontsForTest(null);
-            WordFontFile.ReadCloudNames();
-            TestReport.Check(WordFontFile.Find("Cloud Gothic T3") is null, "no such folder: none, no error");
+            TestReport.Check(WordFontFile.Find("HGSMinchoE") is null, "no such folder: none, no error");
         }
         finally { WordFontFile.UseCloudFontsForTest(null); }
+        (string Name, string Searched)[] names = [("游明朝", "yumincho"), ("游ゴシック Light", "yugothiclight"), ("Yu Gothic Light", "yugothiclight"), ("맑은 고딕", "malgungothic"), ("等线 Light", "dengxianlight"),
+                            ("ＭＳ 明朝", "msmincho"), ("HG丸ｺﾞｼｯｸM-PRO", "hgmarugothicmpro"), ("新細明體-ExtB", "pmingliuextb"), ("David", "david"), ("דוד", "דוד"), ("雲明朝 Light", "雲明朝light")];
+        foreach (var one in names) TestReport.Check(FontSearchName.Of(one.Name) == one.Searched, $"the search name of {one.Name}: {FontSearchName.Of(one.Name)}");
 
         string Write(string folder, string file, int style, params string[] names)
         {

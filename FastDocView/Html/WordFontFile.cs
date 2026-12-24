@@ -9,8 +9,8 @@ namespace FastDocView.Html;
 /// name table), read only - nothing is written. Windows says whether a family is installed and which file has its face
 /// (<see cref="WindowsFontFamilies"/>); only that file is opened, by whoever reads it. Office's cloud fonts
 /// (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, one folder per family, downloaded on demand) are not installed in Windows, but Word
-/// draws with them: a family Windows does not have is looked for in the folder of its name, then by the names those files give themselves
-/// (<see cref="ReadCloudNames"/>). Not on Windows every look-up is null.
+/// draws with them: a family Windows does not have is looked for in the folder of its name (<see cref="FontSearchName"/>).
+/// LibreOffice does not look there (vcl/win/gdi/salfont.cxx WinSalGraphics::GetDevFontList: the system's fonts and its own). Not on Windows every look-up is null.
 /// A missing style falls back to the nearest installed one (bold italic: bold, italic, regular).
 /// </summary>
 internal static class WordFontFile
@@ -25,37 +25,8 @@ internal static class WordFontFile
         return folder.Length > 0 && Directory.Exists(folder) ? folder : null;
     });
 
-    /// <summary>
-    /// The cloud fonts by every name their own name tables give: a document made in Japanese names Yu Mincho "游明朝" (so does the Office theme), its folder is
-    /// "Yu Mincho". Null until read.
-    /// </summary>
-    private static volatile Dictionary<string, (string Path, int Face)?[]>? _cloudNames;
-
-    /// <summary>
-    /// Reads the names of the cloud fonts: made beside the callers (<see cref="WindowsFontFamilies.Begin"/>), never inside a draw. A font looked up by such a name
-    /// before they are read has none for the rest of the process, like one that is not installed: a document is not drawn with two line heights.
-    /// LibreOffice does not know these folders (vcl/win/gdi/salfont.cxx WinSalGraphics::GetDevFontList: the system's collection and its own files).
-    /// </summary>
-    internal static void ReadCloudNames()
-    {
-        if (CloudFonts.Value is not { } cloud) return;
-        var names = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (string folder in Directory.EnumerateDirectories(cloud))
-                foreach (string path in Directory.EnumerateFiles(folder))
-                    if (IsFontFile(path)) AddFaces(path, name => names.TryGetValue(name, out var faces) ? faces : names[name] = new (string, int)?[4]);
-        }
-        catch (Exception exception) when (IsUnreadable(exception)) { }
-        _cloudNames = names;
-    }
-
-    /// <summary>For the tests: another folder of cloud fonts, its names not read yet.</summary>
-    internal static void UseCloudFontsForTest(string? folder)
-    {
-        CloudFonts = new Lazy<string?>(() => folder);
-        _cloudNames = null;
-    }
+    /// <summary>For the tests: another folder of cloud fonts.</summary>
+    internal static void UseCloudFontsForTest(string? folder) => CloudFonts = new Lazy<string?>(() => folder);
 
     /// <summary>The font folders: system, per-user installed fonts, Office's cloud fonts (read only). For the tests: a look-up asks Windows.</summary>
     public static IEnumerable<string> Folders()
@@ -97,14 +68,24 @@ internal static class WordFontFile
     {
         if (WindowsFontFamilies.Find(family, (style & 1) != 0, (style & 2) != 0) is { } installed) return installed;
         if (CloudFonts.Value is not { } cloud) return null;
-        if (_cloudNames is { } names) return names.TryGetValue(family, out var known) ? Pick(known, style) : null;
-        if (family.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
-        string folder = Path.Combine(cloud, family.TrimEnd('.', ' '));
-        if (folder.Length <= cloud.Length + 1 || !Directory.Exists(folder)) return null;
-        var faces = new (string Path, int Face)?[4];
-        foreach (string path in Directory.EnumerateFiles(folder))
-            if (IsFontFile(path)) AddFaces(path, name => string.Equals(name, family, StringComparison.OrdinalIgnoreCase) ? faces : null);
-        return Pick(faces, style);
+        string wanted = FontSearchName.Of(family);
+        if (wanted.Length == 0) return null;
+        string? folder = null;      // of the longest name the family's begins with: "Yu Gothic Light" may be in "Yu Gothic" (the names in the files decide)
+        int length = 0;
+        try
+        {
+            foreach (string one in Directory.EnumerateDirectories(cloud))
+            {
+                string name = FontSearchName.Of(Path.GetFileName(one));
+                if (name.Length > length && wanted.StartsWith(name, StringComparison.Ordinal)) (folder, length) = (one, name.Length);
+            }
+            if (folder is null) return null;
+            var faces = new (string Path, int Face)?[4];
+            foreach (string path in Directory.EnumerateFiles(folder))
+                if (IsFontFile(path)) AddFaces(path, faces, wanted);
+            return Pick(faces, style);
+        }
+        catch (Exception exception) when (IsUnreadable(exception)) { return null; }
     }
 
     private static bool IsFontFile(string path) => Path.GetExtension(path).ToLowerInvariant() is ".ttf" or ".otf" or ".ttc";
@@ -117,8 +98,8 @@ internal static class WordFontFile
         return null;
     }
 
-    /// <summary>Records each face of a file under its style, in the faces <paramref name="facesOf"/> gives for each of its names (null: not wanted).</summary>
-    private static void AddFaces(string path, Func<string, (string Path, int Face)?[]?> facesOf)
+    /// <summary>Records each face of a file under its style, when one of its names is <paramref name="wanted"/> (a <see cref="FontSearchName"/>).</summary>
+    private static void AddFaces(string path, (string Path, int Face)?[] faces, string wanted)
     {
         try
         {
@@ -127,10 +108,8 @@ internal static class WordFontFile
             for (int face = 0; face < offsets.Count; face++)
             {
                 var tables = Tables(stream, offsets[face]);
-                if (!tables.TryGetValue("name", out var table)) continue;
-                int style = -1;
-                foreach (string name in Names(Read(stream, table)))
-                    if (facesOf(name) is { } faces) faces[style < 0 ? style = StyleOf(stream, tables) : style] ??= (path, face);
+                if (!tables.TryGetValue("name", out var name) || !Names(Read(stream, name)).Any(one => FontSearchName.Of(one) == wanted)) continue;
+                faces[StyleOf(stream, tables)] ??= (path, face);
             }
         }
         catch (Exception exception) when (IsUnreadable(exception)) { }

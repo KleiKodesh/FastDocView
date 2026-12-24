@@ -6159,9 +6159,9 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   DirectWrite's own start is made beside the making of the host's document set (`WindowsFontFamilies.Begin`), not in the first draw. Which step a slow
   draw stood still in: `WordDrawTimes` (index, reading, fonts), which the app's service writes into its timing line.
   Office's cloud fonts are not in that collection and LibreOffice does not look for them (salfont.cxx `GetDevFontList`: the system's fonts and its own),
-  but Word draws with them: a family is looked for in the folder of its name, and by the names in the files, read in the background after DirectWrite's
-  start, since a Japanese document (and the Office theme) names Yu Mincho "游明朝". A draw that asks by such a name before they are read has the fallback
-  height, and keeps it until the program starts again: one document is not drawn with two.
+  but Word draws with them: a family is looked for in the folder of its name. A Japanese document (and the Office theme) names Yu Mincho "游明朝":
+  the names are compared as LibreOffice searches them (`FontSearchName.cs`: unotools fontdefs.cxx `GetEnglishSearchFontName` and its table), so the
+  same file has the same line heights whenever it is opened. A name in another language that is not in the table is not found, always.
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
   SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
 - Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first
