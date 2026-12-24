@@ -218,7 +218,7 @@ internal static class DocxFieldTypingTest
         var any = new System.Text.RegularExpressions.Regex(".");
         TestReport.Check(DocxParagraphFind.Matches(any, read.Texts[1]!, false, read.Marks[1]).Count == 2 && DocxParagraphFind.Matches(new("a.b"), read.Texts[1]!, false, read.Marks[1]).Count == 0, "no match takes it");
         string xml = document.BlockXml(0);
-        (string replaced, int count) = DocxParagraphFind.Replace(xml, new System.Text.RegularExpressions.Regex("one"), new DocxFindOptions(), "two");
+        (string replaced, int count) = DocxParagraphFind.Replace(xml, new System.Text.RegularExpressions.Regex("one"), new DocxFindOptions("one"), "two");
         TestReport.Check(count == 2 && replaced.Contains(Field("SEQ Figure", T("one"))) && DocxParagraphEditor.Text(replaced) == $"two {Object} two", "a replace beside it, its own text left");
         TestReport.Check(document.SelectionText(0, 0, 0, 9) == "one one one", $"copied: the text it shows: \"{document.SelectionText(0, 0, 0, 9)}\"");
     }
