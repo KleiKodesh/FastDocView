@@ -46,6 +46,13 @@ internal static class DocxEditXmlTags
     {
         var tags = new List<DocxEditXmlTag>(Math.Min(16 + xml.Length / 24, 4096));
         int i = 0;
+        while (ReadNext(xml, ref i, tags)) { }
+        return tags;
+    }
+
+    /// <summary>Adds the next tag from <paramref name="i"/> on (then just past it); false: none left.</summary>
+    internal static bool ReadNext(string xml, ref int i, List<DocxEditXmlTag> tags)
+    {
         while ((i = xml.IndexOf('<', i)) >= 0)
         {
             if (string.CompareOrdinal(xml, i, "<!--", 0, 4) == 0) { i = SkipPast(xml, i, "-->"); continue; }
@@ -61,8 +68,10 @@ internal static class DocxEditXmlTags
                                      : xml[end - 2] == '/' ? DocxEditXmlTagKind.Empty : DocxEditXmlTagKind.Open;
             tags.Add(new DocxEditXmlTag(i, end, DocxEditXmlName.At(xml, nameStart, nameEnd - nameStart), kind));
             i = end;
+            return true;
         }
-        return tags;
+        i = xml.Length;
+        return false;
     }
 
     /// <summary>The index of the tag that closes the element opened at <paramref name="openIndex"/> (itself when it is empty).</summary>
@@ -105,6 +114,34 @@ internal static class DocxEditXmlTags
         int end = xml.IndexOf(terminator, from, StringComparison.Ordinal);
         if (end < 0) throw new InvalidDataException($"Unterminated '{terminator}'.");
         return end + terminator.Length;
+    }
+}
+
+/// <summary>The tags of an XML fragment read as they are asked for: a reader that stops leaves the rest of the text unread.</summary>
+internal sealed class DocxEditXmlTagReader(string xml)
+{
+    private int _next;
+    public readonly List<DocxEditXmlTag> Tags = [];
+
+    /// <summary>There is a tag <paramref name="index"/> (read now, if it was not).</summary>
+    public bool Has(int index)
+    {
+        while (Tags.Count <= index)
+            if (!DocxEditXmlTags.ReadNext(xml, ref _next, Tags)) return false;
+        return true;
+    }
+
+    /// <summary>As <see cref="DocxEditXmlTags.CloseOf"/>, reading up to that tag.</summary>
+    public int CloseOf(int openIndex)
+    {
+        if (Tags[openIndex].Kind == DocxEditXmlTagKind.Empty) return openIndex;
+        int depth = 0;
+        for (int i = openIndex; Has(i); i++)
+        {
+            if (Tags[i].Kind == DocxEditXmlTagKind.Open) depth++;
+            else if (Tags[i].Kind == DocxEditXmlTagKind.Close && --depth == 0) return i;
+        }
+        throw new InvalidDataException($"Element <{Tags[openIndex].Name}> is not closed.");
     }
 }
 

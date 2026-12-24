@@ -324,8 +324,23 @@ public static class DocxParagraphFormatEditTest
             // the text: "text", "text", "text", one mark after each but the last
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 10, 10));
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { IndentSteps = 1 }, 0, 0));
-            string got = string.Join(" ", new[] { 0, 5, 10 }.Select(offset => document.ParagraphLooks(0, offset).IndentStart));
+            string got = string.Join(" ", new[] { 0, 1, 2 }.Select(paragraph => document.ParagraphLooks(0, paragraph).IndentStart));
             TestReport.Check(got == "720 600 600", "in a cell the paragraph beside counts, the next cell's does not: " + got + " (Word: 600 for the second of a cell)");
+        }
+        // the look in a table: of the paragraph asked for, by its number as drawn (a merged cell's is not), and nothing after it read
+        string Merged(string kind) => $"<w:tc><w:tcPr><w:vMerge{kind}/></w:tcPr>{P("left=9")}</w:tc>";
+        string Row(string cells) => "<w:tr>" + cells + "</w:tr>";
+        string nested = "<w:tc><w:tcPr/><w:tbl><w:tblPr/><w:tblGrid/>" + Row(Cell("left=40", "left=50")) + "</w:tbl>" + P("left=60") + "</w:tc>";
+        using (DocxWindowedDocument document = Open("<w:tbl><w:tblPr/><w:tblGrid/>" + Row(Cell("left=10") + Merged(" w:val=\"restart\"")) + Row(Cell("left=20", "left=30") + Merged("")) + Row(nested + Cell("left=70")) + "</w:tbl><w:p/>"))
+        {
+            string got = string.Join(" ", Enumerable.Range(0, 9).Select(paragraph => document.ParagraphLooks(0, paragraph).IndentStart));
+            TestReport.Check(got == "10 9 20 30 40 50 60 70 70", "each drawn paragraph of a table by its number, past them the last: " + got);
+        }
+        using (DocxWindowedDocument document = Open("<w:tbl><w:tblPr/><w:tblGrid/>" + Row(Cell("left=10") + "<w:tc><w:tcPr/><w:p><w:pPr><w:framePr/></w:pPr></w:p></w:tc>") + "</w:tbl><w:p/>"))
+        {
+            bool refused = false;
+            try { document.ParagraphLooks(0, 1); } catch (DocxEditRefusedException) { refused = true; }
+            TestReport.Check(document.ParagraphLooks(0).IndentStart == 10 && refused, "the look of a table's first paragraph is read without what comes after it (framed text there, which the editor refuses)");
         }
         // a list on and off again over a style with an indent of its own, or where the number lands on the level's own place (Word gives the same places)
         string named = string.Concat(new[] { ("LP", "left=720"), ("SL", "leftChars=300 left=720"), ("SF", "left=720 firstLine=480"), ("S3", "left=360") }.Select(style =>

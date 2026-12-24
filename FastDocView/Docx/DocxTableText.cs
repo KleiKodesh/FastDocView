@@ -128,17 +128,32 @@ internal sealed class DocxTableText
             or "customXmlMoveToRangeStart" or "customXmlMoveToRangeEnd";
 
     /// <summary>The table block read. <see cref="DocxEditRefusedException"/>: not a w:tbl, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
-    public static DocxTableText Read(string xml, bool keepsCodes = false)
+    public static DocxTableText Read(string xml, bool keepsCodes = false) => Read(xml, keepsCodes, int.MaxValue);
+
+    /// <summary>
+    /// The XML of the table's drawn paragraph <paramref name="paragraph"/> (its number in <see cref="Paragraphs"/>; past them, the last): the table is
+    /// read only as far as that paragraph, and no paragraph's text is made.
+    /// </summary>
+    public static string ParagraphXml(string xml, int paragraph)
     {
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
-        if (tags.Count == 0 || tags[0].LocalName != "tbl" || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
+        DocxTableText table = Read(xml, false, paragraph);
+        if (table.Paragraphs.Count == 0) throw new DocxEditRefusedException("The table has no text to edit.");
+        return table.XmlOf(table.Paragraphs[Math.Min(Math.Max(paragraph, 0), table.Paragraphs.Count - 1)]);
+    }
+
+    /// <param name="lastParagraph">Stops once this paragraph is read: what comes after it in the table is then missing.</param>
+    private static DocxTableText Read(string xml, bool keepsCodes, int lastParagraph)
+    {
+        var reader = new DocxEditXmlTagReader(xml);
+        List<DocxEditXmlTag> tags = reader.Tags;
+        if (!reader.Has(0) || tags[0].LocalName != "tbl" || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
         string prefix = tags[0].Prefix;
         var root = new Table { Start = tags[0].Start };
         var model = new DocxTableText(xml, prefix, root, keepsCodes);
         var stack = new Stack<Frame>();
         stack.Push(new Frame(Element.Table, tags[0].Name) { Table = root });
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }
-        for (int i = 1; i < tags.Count && stack.Count > 0; i++)
+        for (int i = 1; stack.Count > 0 && reader.Has(i); i++)
         {
             DocxEditXmlTag tag = tags[i];
             Frame top = stack.Peek();
@@ -198,11 +213,12 @@ internal sealed class DocxTableText
                     if (name == "tcPr" && top.Kind == Element.Cell) { holder.PropertiesStart = tag.Start; child = new Frame(Element.CellProperties, tag.Name) { Cell = holder }; break; }
                     if (name == "p")
                     {
-                        int close = isEmpty ? i : DocxEditXmlTags.CloseOf(tags, i);
+                        int close = isEmpty ? i : reader.CloseOf(i);
                         if (holder.IsDrawn)
                         {
                             ThrowIfDrawnWithNext(tags, i, close);
                             model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph));
+                            if (model.Paragraphs.Count > lastParagraph) return model;
                         }
                         top.PreviousIsParagraph = top.HasContent = true;
                         i = close;
@@ -226,7 +242,7 @@ internal sealed class DocxTableText
             }
             if (isEmpty) { if (child is not null) Close(model, child, tag); }
             else if (child is not null) stack.Push(child);
-            else i = DocxEditXmlTags.CloseOf(tags, i);
+            else i = reader.CloseOf(i);
         }
         return model;
     }

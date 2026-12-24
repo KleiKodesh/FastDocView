@@ -406,7 +406,7 @@ so the host lists the notes of the visible blocks without a second round trip.
   An item without one goes back to its style's indent; Word gives 0 for a list its button had just made, 18 pt for one the file held.
 - Sort (`DocxParagraphSort`, type 20): paragraphs only (a table or section break refuses), stable, case ignored, empty first.
   It reads the selected paragraphs whole (a sort needs every key).
-- `ParagraphLooks(block)`: style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
+- `ParagraphLooks(block, paragraph)` (`paragraph`: in a table, which drawn paragraph; the table is read as far as it): style cascade + direct pPr resolved, list kind / format / level - for the ribbon and the dialog.
 
 ### Home > Styles: the Quick Style gallery (2026-12-15)
 

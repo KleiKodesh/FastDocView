@@ -323,8 +323,11 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
-    /// <param name="offset">In a table: the place whose paragraph is meant (past its text - typing not saved yet - the last one).</param>
-    public DocxParagraphLooks ParagraphLooks(int blockIndex, int offset = 0)
+    /// <param name="paragraph">
+    /// In a table: which of its drawn paragraphs, counted through the cells (past them, the last). The table is read as far as that one alone
+    /// (LibreOffice edattr.cxx SwEditShell::GetPaMAttr / GetPaMParAttr: the attributes of the nodes from the cursor's start to its end, no others).
+    /// </param>
+    public DocxParagraphLooks ParagraphLooks(int blockIndex, int paragraph = 0)
     {
         lock (_readLock)
         {
@@ -333,12 +336,7 @@ public sealed partial class DocxWindowedDocument
             {
                 ThrowUnlessParagraphOrTable(blockIndex);
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
-                if (IsTableLocked(blockIndex))
-                {
-                    DocxTableText table = DocxTableText.Read(xml);
-                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
-                }
-                return ParagraphLooksLocked(xml);
+                return ParagraphLooksLocked(IsTableLocked(blockIndex) ? DocxTableText.ParagraphXml(xml, paragraph) : xml);
             }
             finally { _releasableFile?.Release(); }
         }
