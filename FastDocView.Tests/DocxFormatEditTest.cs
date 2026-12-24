@@ -429,7 +429,8 @@ public static class DocxFormatEditTest
         string path = WritePackage("format-undo-v1.docx", "",
             "<w:p><w:r><w:t>plain text</w:t></w:r></w:p>"
             + "<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>link</w:t></w:r></w:hyperlink><w:r><w:t> after</w:t></w:r></w:p>"
-            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t>x</w:t></w:r></w:p>");
+            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t>x</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>");
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
         document.ScanAhead(int.MaxValue);
@@ -445,11 +446,13 @@ public static class DocxFormatEditTest
         TestReport.Check(link.Changed && link.UnformattedRuns == 0 && Count(document.BlockXml(1), "<w:i/>") == 2, "text inside a link is formatted, nothing reported as left");
         DocxEditOutcome afterLink = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(2, 1, 6, new DocxRunFormat(Underline: true)));
         TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "part of a link's text and the text after it");
-        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
+        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 2, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
                          && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept (4 runs and the mark: all of the paragraph is taken)");
-        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
-                         && RefusedFor(() => document.ParagraphText(2), DocxEditRefusal.Field) && document.ParagraphText(2, keepsCodes: true) == "x",
-                         "typing in a paragraph holding a field is still refused with the reason Field");
+        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
+                         && RefusedFor(() => document.ParagraphText(3), DocxEditRefusal.Field) && document.ParagraphText(3, keepsCodes: true) == "one",
+                         "typing in a paragraph holding one end of a field is still refused with the reason Field");
+        document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y"));
+        TestReport.Check(document.ParagraphText(2) == $"y{DocxNoteFields.FieldCharacter}x" && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "typing in a paragraph holding a whole field");
     }
 
     private static int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
@@ -462,14 +465,29 @@ public static class DocxFormatEditTest
         string Text(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
         var bold = new DocxRunFormat(Bold: true);
         string field = $"<w:p {W}>{Text("see ")}{Begin}{Code(" ref abc ")}{Separate}{Text("cd")}{End}{Text(" end")}</w:p>";      // "see cd end"
-        string before = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), result = DocxParagraphFormatter.FormatRange(field, 4, 6, bold),
-            after = DocxParagraphFormatter.FormatRange(field, 6, 10, bold), part = DocxParagraphFormatter.FormatRange(field, 5, 6, bold);
-        TestReport.Check(Count(before, "<w:b/>") == 1 && before.Contains(Begin), "text before a field alone: the field is untouched");
-        TestReport.Check(Count(result, "<w:b/>") == 5 && result.Contains(Text("see ")) && result.Contains(Text(" end")), "a field's whole result: its code gets the format too");
-        TestReport.Check(Count(after, "<w:b/>") == 1 && after.Contains(Text("cd")) && after.Contains(Begin) && after.Contains(End) && after.Contains(Code(" ref abc ")), "text after a field: its code and result are untouched");
-        TestReport.Check(DocxParagraphEditor.Text(part, keepsCodes: true) == "see cd end" && part.Contains(Code(" ref abc ")) && part.Contains(Begin), "part of a result: split there, the code is untouched");
-        string cased = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
-        TestReport.Check(DocxParagraphEditor.Text(cased, keepsCodes: true) == "SEE CD END" && cased.Contains("> ref abc <"), "a change of case leaves the field's code");
+        // the field is one character of the text, formatted whole
+        string beside = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), whole = DocxParagraphFormatter.FormatRange(field, 4, 5, bold), past = DocxParagraphFormatter.FormatRange(field, 5, 9, bold);
+        TestReport.Check(DocxParagraphEditor.Text(field) == $"see {DocxNoteFields.FieldCharacter} end", "a field counts one character");
+        TestReport.Check(Count(beside, "<w:b/>") == 1 && beside.Contains(Begin) && beside.Contains(Text("cd")), "text before a field alone, by today's count: the field is untouched");
+        TestReport.Check(Count(whole, "<w:b/>") == 5 && whole.Contains(Text("see ")) && whole.Contains(Text(" end")), "a field alone: all its runs get the format, its code too: " + whole);
+        TestReport.Check(Count(past, "<w:b/>") == 1 && past.Contains(Begin + Code(" ref abc ") + Separate + Text("cd") + End), "text after a field, by today's count: the field is untouched");
+        string capitals = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
+        TestReport.Check(DocxParagraphEditor.Text(capitals) == $"SEE {DocxNoteFields.FieldCharacter} END" && capitals.Contains("> ref abc <"), "a change of case over a field leaves its code: " + capitals);
+
+        // as version 5's journals, replayed still, count: its result is text of its own (DocxNoteFields.CountsNothing)
+        DocxNoteFields.CountsNothing = true;
+        try
+        {
+            string before = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), result = DocxParagraphFormatter.FormatRange(field, 4, 6, bold),
+                after = DocxParagraphFormatter.FormatRange(field, 6, 10, bold), part = DocxParagraphFormatter.FormatRange(field, 5, 6, bold);
+            TestReport.Check(Count(before, "<w:b/>") == 1 && before.Contains(Begin), "text before a field alone: the field is untouched");
+            TestReport.Check(Count(result, "<w:b/>") == 5 && result.Contains(Text("see ")) && result.Contains(Text(" end")), "a field's whole result: its code gets the format too");
+            TestReport.Check(Count(after, "<w:b/>") == 1 && after.Contains(Text("cd")) && after.Contains(Begin) && after.Contains(End) && after.Contains(Code(" ref abc ")), "text after a field: its code and result are untouched");
+            TestReport.Check(DocxParagraphEditor.Text(part, keepsCodes: true) == "see cd end" && part.Contains(Code(" ref abc ")) && part.Contains(Begin), "part of a result: split there, the code is untouched");
+            string cased = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
+            TestReport.Check(DocxParagraphEditor.Text(cased, keepsCodes: true) == "SEE CD END" && cased.Contains("> ref abc <"), "a change of case leaves the field's code");
+        }
+        finally { DocxNoteFields.CountsNothing = false; }
         string deleted = $"<w:p {W}>{Text("a")}<w:r><w:delText>gone</w:delText></w:r>{Text("b")}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold), "<w:b/>") == 3 && DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold).Contains("<w:delText>gone</w:delText>"), "a tracked deletion is kept, with the format");
         string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";

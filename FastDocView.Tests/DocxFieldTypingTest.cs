@@ -25,6 +25,7 @@ internal static class DocxFieldTypingTest
         TestReport.Step("Docx edits of body paragraphs that hold fields: typing, Enter, delete, format, copy, find, undo, the journal");
         Directory.CreateDirectory(Folder);
         RunRows();
+        RunEveryEdit();
         RunRefused();
         RunDrawn();
         RunAsNotes();
@@ -40,7 +41,8 @@ internal static class DocxFieldTypingTest
     {
         string path = Path.Combine(Folder, $"field-typing-{++_files}-{new string([.. what.Select(c => char.IsLetterOrDigit(c) ? c : '-')])}.docx"), journals = Path.Combine(Folder, $"journals-{_files}");
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
-        DocxNoteEditTest.WritePackage(path, body);
+        if (edits.Any(edit => edit.Edit is DocxParagraphSetStyle or DocxParagraphCreateStyle)) path = DocxFormatEditTest.WritePackage(Path.GetFileName(path), "", body);      // with a styles part
+        else DocxNoteEditTest.WritePackage(path, body);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         static string TextsOf(DocxWindowedDocument document) => string.Join("|", Enumerable.Range(0, document.BlockCount - 1).Select(document.ParagraphText));
         static string HtmlOf(DocxWindowedDocument document) => string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
@@ -99,6 +101,13 @@ internal static class DocxFieldTypingTest
             Check(beside.Texts == $"abX{Object}Ycd|next" && beside.Xml.Contains(field), $"{name}: typed on both sides, the field as it was", beside);
             Made split = Edited($"{name}, Enter beside", body, (0, Range(2, 0, 2, "", "")), (1, Range(1, 1, 1, "", "")));
             Check(split.Texts == $"ab|{Object}|cd|next" && split.Xml.Contains(field), $"{name}: Enter before and after it", split);
+            // Enter as the page sends it: a run and an offset in it (DocxParagraphSplit)
+            foreach ((int offset, string texts) in new[] { (1, $"a|b{Object}cd|next"), (2, $"ab|{Object}cd|next"), (3, $"ab{Object}|cd|next"), (4, $"ab{Object}c|d|next") })
+            {
+                (int run, int within) = DocxParagraphEditor.RunAt(P(T("ab") + field + T("cd")), offset);
+                Made halves = Edited($"{name}, a split at {offset}", body, (0, new DocxParagraphSplit(run, within)));
+                Check(halves.Texts == texts && halves.Xml.Contains(field), $"{name}: split at {offset}", halves);
+            }
             Made gone = Edited($"{name}, Backspace", body, (0, Type(2, "", 1)));
             Check(gone.Texts == "abcd|next" && !gone.Xml.Contains("fld"), $"{name}: one key takes it", gone);
             Made over = Edited($"{name}, typed over", body, (0, Range(1, 1, 2, "Z")));
@@ -155,6 +164,47 @@ internal static class DocxFieldTypingTest
             "a paragraph with one end of a field over several is refused, as before");
         TestReport.Check(Refusal(1, Type(1, "X")) is null && document.ParagraphText(1) == "eXf", "the paragraph between its ends is edited");
         TestReport.Check(Refusal(4, Range(4, 4, 4, "", "")) == DocxEditRefusal.Field && document.ParagraphText(4) == "abcdef", "Enter in a field that is text, not a link: refused, nothing changed");
+    }
+
+    /// <summary>The edits the page sends, each beside a field, before it and after it, as KitveiHakodesh's FastDocViewOpenDocuments.ApplyEditActionCore makes them (typing, Enter, a deletion and a character format: <see cref="RunRows"/>).</summary>
+    private static void RunEveryEdit()
+    {
+        string field = Field("SEQ Figure", T("7"));
+        string body = P(T("ab") + field + T("cd")) + P(field + T("next")) + P("");
+        string cells = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>"
+            + string.Concat(new[] { T("ab") + field, field + T("cd") }.Select(content => "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr>" + P(content) + "</w:tc>")) + "</w:tr></w:tbl>" + P("");
+        DocxPastedParagraph Pasted(string text) => new([new DocxPastedRun(text, new DocxRunFormat(Italic: true))], null, null, null, 0);
+        foreach (int at in new[] { 2, 3 })
+        {
+            (string before, string after) = at == 2 ? ("ab", $"{Object}cd") : ($"ab{Object}", "cd");
+            Row($"a pasted word at {at}", $"{before}X{after}|{Object}next", new DocxParagraphReplaceRangeFormatted(at, 0, at, [Pasted("X")]));
+            Row($"two pasted paragraphs at {at}", $"{before}X|Y{after}|{Object}next", new DocxParagraphReplaceRangeFormatted(at, 0, at, [Pasted("X"), Pasted("Y")]));
+            Row($"two pasted lines at {at}", $"{before}X|Y{after}|{Object}next", Range(at, 0, at, "X", "Y"));
+            Row($"a line break at {at}", $"{before}\n{after}|{Object}next", Type(at, "\n"));
+            foreach (WordDocumentNoteKind kind in new[] { WordDocumentNoteKind.Footnote, WordDocumentNoteKind.Endnote })
+                Row($"a {kind} at {at}", $"ab{Object}cd|{Object}next", new DocxParagraphInsertNote(at, kind), "noteReference ");
+            Row($"a table at {at}", null, new DocxInsertTable(at, 1, 2), "<w:tbl>");
+        }
+        Row("joined with a paragraph that begins with one", $"ab{Object}cd{Object}next", new DocxParagraphJoinNext());
+        Row("a style", $"ab{Object}cd|{Object}next", new DocxParagraphSetStyle(1, "heading 1", "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/></w:style>", 2, 1), "<w:pStyle ");
+        Row("a style made of its look", $"ab{Object}cd|{Object}next", new DocxParagraphCreateStyle(0, "Mine", 2, 3), "<w:pStyle ");
+        Row("centred", $"ab{Object}cd|{Object}next", new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, 2, 1), "<w:jc ");
+        Row("sorted (the shown number counts: 7next before ab7cd)", $"{Object}next|ab{Object}cd", new DocxParagraphSort(1));
+        Row("a replace beside it", $"ab{Object}X|{Object}next", new DocxParagraphReplacePlain(0, 1, 5, new DocxPlainFind("cd", false, false), 2, "X"));
+        Row("replaces beside both", $"aX{Object}cd|{Object}Yext", new DocxParagraphReplaceEach(1, [new DocxTextChange(0, 1, 0, 2, "X"), new DocxTextChange(1, 1, 1, 2, "Y")]));
+        foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.MergeCells })
+            Row($"{command} in cells", null, new DocxTableEdit(2, 6, command), null, cells);
+        Row("a cell split", null, new DocxSplitCell(2, 2, 1, 2), null, cells);
+
+        void Row(string what, string? texts, DocxParagraphEdit edit, string? holds = null, string? of = null)
+        {
+            try
+            {
+                Made made = Edited("every edit, " + what, of ?? body, (0, edit));
+                Check((texts is null || made.Texts == texts + "|") && made.Xml.Split(field).Length == 3 && (holds is null || made.Xml.Contains(holds)), $"every edit, {what}: both fields as they were", made);
+            }
+            catch (DocxEditRefusedException exception) { TestReport.Check(false, $"every edit, {what}: refused: {exception.Message}"); }
+        }
     }
 
     /// <summary>The text the page counts in a block's drawing is the edits' text.</summary>

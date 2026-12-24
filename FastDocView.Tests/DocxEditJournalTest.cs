@@ -355,7 +355,7 @@ public static class DocxEditJournalTest
     private static void OtherVersionsJournal(string source, string folder)
     {
         int written = OtherVersionsJournal(source, folder, 1);
-        for (int version = 2; version < written; version++) OtherVersionsJournal(source, folder, version);      // up to the one before
+        for (int version = 2; version < written - 1; version++) OtherVersionsJournal(source, folder, version);      // the one before is replayed: DocxFieldTypingTest
     }
 
     private static int OtherVersionsJournal(string source, string folder, int version)

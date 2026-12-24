@@ -94,10 +94,11 @@ public static class DocxParagraphEditor
 
     /// <summary>
     /// The run and offset in it for <paramref name="textOffset"/> of the paragraph's text: the run the place ends (the one
-    /// typing there continues), at the paragraph's start the first run. (0, 0) for a paragraph without runs.
+    /// typing there continues), at the paragraph's start the first run. (0, 0) for a paragraph without runs. A field that is one character is one run, as <see cref="Split"/> counts them.
     /// </summary>
     public static (int runIndex, int offset) RunAt(string paragraphXml, int textOffset)
     {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (textOffset < 0 || textOffset > total) throw new DocxPlaceOutsideParagraphException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
@@ -371,9 +372,16 @@ public static class DocxParagraphEditor
         return Split(paragraphXml, run, within);
     }
 
-    /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
+    /// <summary>The paragraph's two halves: the text before the place (<see cref="RunAt"/>), and the text from it on.</summary>
     public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
     {
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is not null)
+        {
+            int at = DocxRunEditor.RunTexts(stands).Take(runIndex).Sum(run => run.Length) + offset;
+            if (DocxNoteFields.Replaced([paragraphXml], at, at, ["", ""], false, false, (held, _, _, _) => Split(held[0], runIndex, offset) is var halves ? [halves.first, halves.second] : []) is { } withFields)
+                return (withFields[0], withFields[1]);
+        }
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
         int boundaryRun;                    // the first run of the second half
