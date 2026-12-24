@@ -604,6 +604,22 @@ public sealed class DocxRandomAccessIndex
     /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
     internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
 
+    /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
+    internal bool IsHeading(int block)
+    {
+        if (block < 0 || block >= BlockCount) return false;
+        if (_records is not null) return FreshRecords!.HeadingAndPagesAt(block).Heading is not null;
+        WordDocumentHeading[] headings = Headings;
+        int low = 0, high = headings.Length;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (headings[middle].BlockIndex < block) low = middle + 1;
+            else high = middle;
+        }
+        return low < headings.Length && headings[low].BlockIndex == block;
+    }
+
     /// <summary>Over edited records: every footnote and endnote reference, from the totals (O(1)); null otherwise.</summary>
     internal (int footnotes, int endnotes)? NoteReferenceCounts =>
         _records is not null && FreshRecords!.Total is var total ? (total.FootnoteReferences, total.Notes - total.FootnoteReferences) : null;
@@ -647,6 +663,17 @@ public sealed class DocxRandomAccessIndex
             return _estimatedGroupTotal / members;
         }
         return TextLengthGroupTotals[group] / members;
+    }
+
+    /// <summary><see cref="EstimatedTextLength"/> of every block, group by group.</summary>
+    public void EstimatedTextLengths(int[] lengths)
+    {
+        int known = Math.Min(lengths.Length, BlockCount);
+        for (int first = 0; first < known; first += TextLengthGroupSize)
+        {
+            int length = EstimatedTextLength(first);
+            for (int block = first; block < Math.Min(known, first + TextLengthGroupSize); block++) lengths[block] = length;
+        }
     }
 
     private int _estimatedGroup = -1, _estimatedGroupTotal;

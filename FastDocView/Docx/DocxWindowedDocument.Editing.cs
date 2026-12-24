@@ -1228,6 +1228,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// Whether the block is in the list of headings now (O(log n)). Asked before and after typing in it: when it is not, both times, the
+    /// host's outline holds as it is and need not be read again.
+    /// </summary>
+    public bool IsHeadingBlock(int block) { lock (_readLock) return _index?.IsHeading(block) == true; }
+
+    /// <summary>
     /// Counts up whenever the notes as the host lists them may have changed: a reference came, went or moved to another block,
     /// a number changed, a note's text changed. The host lists the notes again only then (not after typing).
     /// </summary>
@@ -2864,7 +2870,7 @@ public sealed partial class DocxWindowedDocument
     private int? UndoLocked()
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Undo();
+        if (_live is not { } live) return ToldAlone(_edits.Undo());
         return UndoOrRedoStepLocked(live, undo: true);
     }
 
@@ -2878,7 +2884,7 @@ public sealed partial class DocxWindowedDocument
     private int? RedoLocked()
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
-        if (_live is not { } live) return _edits.Redo();
+        if (_live is not { } live) return ToldAlone(_edits.Redo());
         return UndoOrRedoStepLocked(live, undo: false);
     }
 
@@ -2904,22 +2910,22 @@ public sealed partial class DocxWindowedDocument
     public int? Undo() => Undo(out _);
 
     /// <summary>
-    /// <see cref="Undo()"/>, and <paramref name="changedBlocks"/>: when the step kept the block count and changed only some blocks
-    /// (a Replace All), those blocks as [first, last] pairs ascending, bounded as <see cref="DocxEditOutcome.ChangedBlocks"/>; else
-    /// null (the step's whole range). VS Code textModel._applyUndo -> _doApplyEdits: an undo tells the same changes as the edit.
+    /// <see cref="Undo()"/>, and what it changed (null: there was nothing to undo). VS Code textModel.ts _applyUndo -> _doApplyEdits:
+    /// an undo tells the same changes as the edit.
     /// </summary>
-    public int? Undo(out int[]? changedBlocks)
+    public int? Undo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undone = null;
             StartStages();
             try
             {
                 int? block = UndoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = block is null ? null : _undone;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2933,19 +2939,20 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
     public int? Redo() => Redo(out _);
 
-    /// <summary><see cref="Redo()"/>, and the blocks it changed as <see cref="Undo(out int[])"/> tells them.</summary>
-    public int? Redo(out int[]? changedBlocks)
+    /// <summary><see cref="Redo()"/>, and what it changed (null: there was nothing to redo).</summary>
+    public int? Redo(out DocxUndoneChange? change)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             ThrowIfBigBodyChangedOutside();
             _undoRedoChangedBlocks = null;
+            _undone = null;
             StartStages();
             try
             {
                 int? block = RedoLocked();
-                changedBlocks = _undoRedoChangedBlocks;
+                change = block is null ? null : _undone;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");

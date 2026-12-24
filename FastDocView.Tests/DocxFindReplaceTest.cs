@@ -643,13 +643,13 @@ public static class DocxFindReplaceTest
             int[] expected = Enumerable.Range(0, 20).SelectMany(k => new[] { 100 * k + 7, 100 * k + 7 }).ToArray();
             TestReport.Check(outcome.Replaced == 20 && outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected),
                              $"Replace All over spread matches: only the 20 changed blocks listed ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
-            document.Undo(out int[]? undone);
+            document.Undo(out DocxUndoneChange? undoneChange); int[]? undone = undoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(undone is not null && undone.SequenceEqual(expected), $"its undo lists the same 20 blocks ({undone?.Length ?? -1} numbers)");
-            document.Redo(out int[]? redone);
+            document.Redo(out DocxUndoneChange? redoneChange); int[]? redone = redoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 20 blocks ({redone?.Length ?? -1} numbers)");
             DocxEditOutcome split = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 1999, int.MaxValue, new DocxPlainFind("X", true, false), 1, "a\nb"));
             TestReport.Check(split.Changed && split.ChangedBlocks is null, "a replace that adds paragraphs lists no blocks (the whole range is laid out)");
-            document.Undo(out int[]? splitUndone);
+            document.Undo(out DocxUndoneChange? splitUndoneChange); int[]? splitUndone = splitUndoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(splitUndone is null, "the undo of a replace that added paragraphs lists no blocks");
             int[] spreadOut = Enumerable.Range(0, DocxEditOutcome.MaxChangedBlockRanges + 1).Select(k => 2 * k).ToArray();
             TestReport.Check(DocxWindowedDocument.ChangedRangesOf(spreadOut) is null, "more changed ranges than the bound: none listed");
@@ -670,11 +670,11 @@ public static class DocxFindReplaceTest
             DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 299, int.MaxValue, new DocxPlainFind("ab", true, false), 2, "X"));
             int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
             TestReport.Check(outcome.ChangedBlocks is { } blocks && blocks.SequenceEqual(expected), $"Replace All over headings lists the 6 blocks ({outcome.ChangedBlocks?.Length ?? -1} numbers)");
-            document.Undo(out int[]? undone);
+            document.Undo(out DocxUndoneChange? undoneChange); int[]? undone = undoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(undone is not null && undone.SequenceEqual(expected), $"its undo lists the same 6 blocks ({undone?.Length ?? -1} numbers)");
             TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && document.FindTexts(253, 253).Texts[0] == "part 253 ab" && document.FindTexts(4, 4).Texts[0] == "line 4",
                              "the undo put the headings' texts back; a block not matched is as it was");
-            document.Redo(out int[]? redone);
+            document.Redo(out DocxUndoneChange? redoneChange); int[]? redone = redoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(redone is not null && redone.SequenceEqual(expected), $"its redo lists the same 6 blocks ({redone?.Length ?? -1} numbers)");
             TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 X" && document.FindTexts(253, 253).Texts[0] == "part 253 X" && document.FindTexts(4, 4).Texts[0] == "line 4",
                              "the redo put the replacement back; a block not matched is as it was");
@@ -686,7 +686,7 @@ public static class DocxFindReplaceTest
             document.ScanAhead(int.MaxValue);
             int[] expected = Enumerable.Range(0, 6).SelectMany(k => new[] { 50 * k + 3, 50 * k + 3 }).ToArray();
             TestReport.Check(document.AttachJournal(headingJournals) == DocxEditJournalState.Recoverable && document.FindTexts(3, 3).Texts[0] == "part 3 X", "the journal replays the Replace All over headings");
-            document.Undo(out int[]? undone);
+            document.Undo(out DocxUndoneChange? undoneChange); int[]? undone = undoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(document.FindTexts(3, 3).Texts[0] == "part 3 ab" && document.FindTexts(153, 153).Texts[0] == "part 153 ab" && document.FindTexts(4, 4).Texts[0] == "line 4" && (undone is null || undone.SequenceEqual(expected)),
                              $"the undo after the replay takes it back and tells {(undone is null ? "no blocks (the whole range)" : $"the same {undone.Length / 2} blocks")}");
         }

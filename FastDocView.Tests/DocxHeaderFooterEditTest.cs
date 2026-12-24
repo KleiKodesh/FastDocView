@@ -288,9 +288,12 @@ public static class DocxHeaderFooterEditTest
             TestReport.Check(Shown(document) == own && document.LiveIndexMatchesFreshScan(out _), $"edited alone, footer still linked ({Shown(document)})");
             document.ApplyParagraphEdit(second, Link(true));
             TestReport.Check(Shown(document) == opened && document.PartTextForTest(part) is null && document.LiveIndexMatchesFreshScan(out _), "linked again: the part goes");
-            document.Undo();
+            document.Undo(out DocxUndoneChange? linked);
             TestReport.Check(Shown(document) == own, "undone: the own text is back");
-            document.Undo(); document.Undo();
+            document.Undo(out DocxUndoneChange? typed);
+            document.Undo(out DocxUndoneChange? unlinked);
+            TestReport.Check(linked is { Blocks: [{ IsWhole: false, RenumbersFrom: null } one], Parts: [var back] } && one.First == one.NewLast && back == part && typed is { Blocks: [], Parts: [var edited] } && edited == part
+                && unlinked is { Blocks: [{ IsWhole: false }], Parts: [var gone] } && gone == part, $"an undo tells the part, and the block of the section's end alone ({string.Join(" ", linked?.Blocks ?? [])})");
             TestReport.Check(Shown(document) == opened && !document.HasEdits, "all undone");
             document.Redo(); document.Redo(); document.FlushJournalToDisk();
         }

@@ -23,7 +23,7 @@ public sealed record DocxLinkHeaderFooter(DocxHeaderFooterKind Kind, bool IsFoot
 /// The headers and footers of one section, for the commands' buttons. <paramref name="Shown"/>: the part of each kind, its own or taken from before (0: none).
 /// <paramref name="IsLinked"/>: default, first, even header, then the footers: no reference of its own (Word's Link to Previous; no choice in section 0).
 /// </summary>
-public sealed record DocxHeaderFooterState(int Section, bool HasDifferentFirstPage, bool HasDifferentOddAndEven, WordDocumentHeaderFooterSet Shown, bool[] IsLinked);
+public sealed record DocxHeaderFooterState(int Section, int SectionCount, bool HasDifferentFirstPage, bool HasDifferentOddAndEven, WordDocumentHeaderFooterSet Shown, bool[] IsLinked);
 
 /// <summary>
 /// What a switch does to the sections' references, by LibreOffice's rules; computed only. A section here is LibreOffice's page style: with the

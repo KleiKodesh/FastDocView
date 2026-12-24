@@ -13,81 +13,136 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Set on an open kept original: the document it was, and that document's last-write time then (a FAT disk rounds the copy's own).</summary>
     private (string Path, long LastWriteTicksUtc)? _originalOf;
 
+    /// <summary>How long <see cref="KeepOriginal"/>'s steps took: looking for one kept already, the copy, the move to its name.</summary>
+    public readonly record struct OriginalTimes(double LookMs, double CopyMs, double MoveMs);
+
+    /// <summary>The original to keep, as it was read under the lock: the journal it belongs to and the file as it was opened.</summary>
+    private readonly record struct OriginalToKeep(DocxEditJournal Journal, int Generation, long Length, long LastWriteTicksUtc);
+
     /// <summary>
-    /// Keeps the file as it was opened, once there are unsaved edits (one copy until they are saved or given up). For idle
-    /// moments, as <see cref="FlushJournalToDisk"/>: it copies the file. Does nothing when the file changed since it was opened.
-    /// A host that serializes calls on the document copies outside that (<see cref="PlanOriginalCopy"/>, <see cref="CopyOriginal"/>,
-    /// <see cref="CompleteOriginalCopy"/>): the copy reads only the file on disk, which edits never write.
+    /// Keeps the file as it was opened, once there are unsaved edits (one copy until they are saved or given up). For idle moments, as
+    /// <see cref="FlushJournalToDisk"/>, and outside <see cref="WordWindowedDocumentSet.Use{T}"/>: a slow disk holds up this call alone, never a
+    /// read or an edit. The document's lock is held only to read its own values, for no file step. Does nothing when the file changed since it
+    /// was opened.
     /// </summary>
-    public void KeepOriginal()
-    {
-        if (PlanOriginalCopy() is not { } plan) return;
-        try
-        {
-            CopyOriginal(plan);
-            CompleteOriginalCopy(plan);
-        }
-        finally { DropOriginalCopy(plan); }
-    }
-
-    /// <summary>An original's copy to make: from <see cref="Source"/> into <see cref="Partial"/>, then moved to <see cref="Kept"/>.</summary>
     /// <remarks>
-    /// The file is taken as unchanged while its length and last-write time are (<see cref="CompleteOriginalCopy"/>), with no content
-    /// check: it is the same test the open document makes on every read (<c>CurrentStamp</c>, the file "changed outside"), so a
-    /// change it missed would already break the reads. Saving programs (Word, ours) write a new file and set the time; NTFS keeps
-    /// it to 100 ns. A content check would read the file twice more for a case the document's own reads do not guard either.
+    /// VS Code writes a backup so: a queue per backup (workingCopyBackupService.ts ioOperationQueues.queueFor), what is wanted asked again once its
+    /// turn comes (model.has), a temporary file moved over the backup, the temporary one deleted when that fails. Its delete (doDiscardBackup) waits
+    /// in the same queue; here a save or a discard does not wait for a copy: it deletes what is there (<see cref="DocxEditJournal.Reset"/>), and
+    /// this call, asking again after the move, deletes what it moved in too late. Another copy for the same journal cannot be under way then.
+    /// The file is taken as unchanged while its length and last-write time are, with no content check: the test the open document makes on every
+    /// read (<c>CurrentStamp</c>), so a change it missed would already break the reads. Saving programs (Word, ours) write a new file and set the
+    /// time; NTFS keeps it to 100 ns. A content check would read the file twice more for a case the document's own reads do not guard either.
     /// </remarks>
-    public sealed record OriginalCopyPlan(string Source, string Partial, string Kept, long Length, long LastWriteTicksUtc, string JournalPath);
+    /// <returns>The steps' times; all 0 when there is nothing to keep, or the same copy is being made by another call: that one is enough.</returns>
+    public OriginalTimes KeepOriginal()
+    {
+        while (OriginalWanted() is { } wanted && OriginalsUnderWay.TryAdd(wanted, 0))
+        {
+            OriginalTimes times;
+            bool isDropped;
+            try { times = KeepOriginal(wanted, out isDropped); }
+            finally
+            {
+                BeforeOriginalStepForTest?.Invoke("end");
+                OriginalsUnderWay.TryRemove(wanted, out _);
+            }
+            // the edits were taken back while it was copied, and new ones made since: a call for those may have found this one still under way
+            if (!isDropped || !IsStillWanted(wanted)) return times;
+        }
+        return default;
+    }
 
-    /// <summary>The copy <see cref="KeepOriginal"/> would make now, or null when none is needed (or the file changed since it was opened).</summary>
-    public OriginalCopyPlan? PlanOriginalCopy()
+    /// <summary>The copies being made or waiting for their turn (<see cref="OriginalGateOf"/>).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<OriginalToKeep, byte> OriginalsUnderWay = new();
+
+    /// <param name="isDropped">Not kept: the edits it was asked for were saved or given up by then.</param>
+    private OriginalTimes KeepOriginal(OriginalToKeep wanted, out bool isDropped)
+    {
+        isDropped = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double looked = 0, copied = 0;
+        string journalPath = wanted.Journal.JournalPath, kept = DocxEditJournal.OriginalPathFor(journalPath, wanted.LastWriteTicksUtc), partial = kept + ".part";
+        lock (OriginalGateOf(journalPath))
+        {
+            BeforeOriginalStepForTest?.Invoke("look");
+            if (!IsStillWanted(wanted)) return default;         // saved or given up while another copy was under way
+            isDropped = false;
+            try
+            {
+                // the file first: a call that comes late, for a document whose file was saved by another since, would delete the newer original
+                bool isCopied = CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && !(File.Exists(kept) && new FileInfo(kept).Length == wanted.Length);
+                if (isCopied) DocxEditJournal.DeleteOriginals(journalPath);
+                looked = clock.Elapsed.TotalMilliseconds;
+                if (!isCopied) return new OriginalTimes(looked, 0, 0);
+                bool isWhole;
+                using (var target = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    // the document's file is let go before the disk has the copy: whoever wants it for himself (a delete) waits for the reading alone
+                    using (FileStream source = WordDocumentFileStream.OpenShared(FilePath)) isWhole = CopyWhileWanted(source, target, wanted);
+                    BeforeOriginalStepForTest?.Invoke("read");
+                    if (isWhole) target.Flush(flushToDisk: true);
+                }
+                copied = clock.Elapsed.TotalMilliseconds;
+                if (isWhole && IsStillWanted(wanted) && CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && new FileInfo(partial).Length == wanted.Length)
+                {
+                    BeforeOriginalStepForTest?.Invoke("move");
+                    if (File.Exists(kept)) File.Delete(kept);
+                    File.Move(partial, kept);
+                    BeforeOriginalStepForTest?.Invoke("moved");
+                    isDropped = !IsStillWanted(wanted);
+                    if (isDropped) File.Delete(kept);
+                }
+                else isDropped = !isWhole || !IsStillWanted(wanted);      // stopped: edits made since are to be kept by another round
+            }
+            // away for a moment (a program that saves by deleting and renaming): nothing is kept now, the next flush asks again
+            catch (FileNotFoundException) { isDropped = !IsStillWanted(wanted); }
+            // a save or a discard meanwhile deleted the copy, or put another file in the document's place: nothing is to be kept any more
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && !IsStillWanted(wanted)) { isDropped = true; }
+            finally { if (File.Exists(partial)) File.Delete(partial); }
+        }
+        return new OriginalTimes(looked, copied == 0 ? 0 : copied - looked, copied == 0 ? 0 : clock.Elapsed.TotalMilliseconds - copied);
+    }
+
+    /// <summary>False: stopped, as the edits were saved or given up. Asked before each megabyte: seldom enough for the document's lock, and a notebook whose edits
+    /// were all undone can be deleted at once (a host's delete wants the file for itself).</summary>
+    private bool CopyWhileWanted(FileStream source, FileStream target, OriginalToKeep wanted)
+    {
+        BeforeOriginalStepForTest?.Invoke("copy");
+        var piece = new byte[Math.Min(1 << 20, Math.Max(1, source.Length))];
+        while (IsStillWanted(wanted))
+        {
+            int read = source.Read(piece, 0, piece.Length);
+            if (read == 0) return true;
+            target.Write(piece, 0, read);
+            BeforeOriginalStepForTest?.Invoke("piece");
+        }
+        return false;
+    }
+
+    /// <summary>What there is to keep now, from the document's own values; null: nothing.</summary>
+    private OriginalToKeep? OriginalWanted()
     {
         lock (_readLock)
         {
-            if (_journal is null || _savedOver || !HasEdits || _originalOf is not null) return null;
+            if (_journal is not { } journal || _savedOver || !HasEdits || _originalOf is not null) return null;
             DocxRandomAccessIndex opened = _openedIndex ?? _index!;
-            (long Length, long Ticks) stamp = (opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
-            string kept = DocxEditJournal.OriginalPathFor(_journal.JournalPath, stamp.Ticks);
-            if (File.Exists(kept) && new FileInfo(kept).Length == stamp.Length) return null;
-            DocxEditJournal.DeleteOriginals(_journal.JournalPath);
-            if (CurrentStamp() != stamp) return null;
-            // one copy at a time (the plans of two flushes would write the same partial file)
-            if (Interlocked.CompareExchange(ref _copyingOriginal, 1, 0) != 0) return null;
-            return new OriginalCopyPlan(FilePath, kept + ".part", kept, stamp.Length, stamp.Ticks, _journal.JournalPath);
+            return new OriginalToKeep(journal, journal.Generation, opened.SourceFileLength, opened.SourceLastWriteTicksUtc);
         }
     }
 
-    /// <summary>Copies the file into the plan's partial copy (flushed to the disk). Takes no lock of the document: the file on disk is read only.</summary>
-    public static void CopyOriginal(OriginalCopyPlan plan)
-    {
-        using FileStream source = WordDocumentFileStream.OpenShared(plan.Source);
-        using var target = new FileStream(plan.Partial, FileMode.Create, FileAccess.Write, FileShare.None);
-        source.CopyTo(target);
-        target.Flush(flushToDisk: true);
-    }
+    /// <summary>
+    /// Whether the edits it was asked for are still unsaved. A document closed with them leaves its journal for the next opening, which needs the
+    /// original once another program changes the file: the copy goes on. When the journal is gone from the disk, that opening saved them or gave them up.
+    /// </summary>
+    private bool IsStillWanted(OriginalToKeep wanted) => OriginalWanted() == wanted && (!wanted.Journal.IsClosed || File.Exists(wanted.Journal.JournalPath));
 
-    /// <summary>The partial copy becomes the kept original, when the file is still the one opened and the edits are still unsaved.</summary>
-    public void CompleteOriginalCopy(OriginalCopyPlan plan)
-    {
-        lock (_readLock)
-        {
-            // the same journal (not one attached since, whose originals have their own names) and the file as planned
-            if (_journal is null || _journal.JournalPath != plan.JournalPath || _savedOver || !HasEdits || CurrentStamp() != (plan.Length, plan.LastWriteTicksUtc)) return;
-            if (!File.Exists(plan.Partial) || new FileInfo(plan.Partial).Length != plan.Length) return;
-            if (File.Exists(plan.Kept)) File.Delete(plan.Kept);
-            File.Move(plan.Partial, plan.Kept);
-        }
-    }
+    /// <summary>One original is worked on at a time per journal; two journals that share a gate only wait for each other's copy.</summary>
+    private static object OriginalGateOf(string journalPath) => OriginalGates[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(journalPath) % OriginalGates.Length];
+    private static readonly object[] OriginalGates = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
 
-    /// <summary>Ends a plan (always, after <see cref="PlanOriginalCopy"/> gave one): deletes its partial copy if it is still there (the copy failed, or was not taken).</summary>
-    public void DropOriginalCopy(OriginalCopyPlan plan)
-    {
-        try { if (File.Exists(plan.Partial)) File.Delete(plan.Partial); }
-        finally { Interlocked.Exchange(ref _copyingOriginal, 0); }
-    }
-
-    /// <summary>1 while a plan's copy is under way (<see cref="PlanOriginalCopy"/> to <see cref="DropOriginalCopy"/>).</summary>
-    private int _copyingOriginal;
+    /// <summary>Test hook: runs before a file step of <see cref="KeepOriginal"/> (look, copy: both files are open, piece: one is copied, read: the document's file is let go, move, moved; end: before another call for the same may begin) and holds it up.</summary>
+    internal Action<string>? BeforeOriginalStepForTest;
 
     /// <summary>
     /// Unsaved edits of an earlier session whose file was changed outside since: the edited version, made again from the

@@ -433,29 +433,28 @@ public sealed partial class DocxWindowedDocument
             return block;
         }
         DocxLiveBody.Splice[] step = undo ? live.NextUndoStep : live.NextRedoStep;
-        if (step.Length <= 1) return UndoOrRedoLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply);
-        var changedBlocks = new List<(int First, int Last)>();
-        bool areBlocksKnown = true;
+        var blocks = new List<DocxBlocksChange>();
+        string[] parts = step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (step.Length <= 1)
+        {
+            int? alone = Told(step.Length == 0 ? null : step[0]);
+            _undone = alone is null ? null : new DocxUndoneChange(blocks.ToArray(), parts);
+            return alone;
+        }
         try
         {
             if (step.Any(change => change.Styles is not null || !change.ChangesNoBlocks && change.InsertedBlocks == 0))
             {
                 // a change the index cannot follow: all of them made, then the body scanned once
+                int countBefore = live.Tree.BlockCount;
                 foreach (DocxLiveBody.Splice _ in step) Apply();
                 NoteContentChangedLocked();
                 PartsChangedLocked(null);
                 ReindexLiveLocked();
-                areBlocksKnown = false;
+                blocks.Add(new DocxBlocksChange(0, Math.Max(0, countBefore - 1), Math.Max(0, live.Tree.BlockCount - 1)) { IsWhole = true });
             }
             else
-                foreach (DocxLiveBody.Splice change in step)
-                {
-                    _undoRedoChangedBlocks = null;
-                    UndoOrRedoLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply);
-                    if (change.ChangesNoBlocks) continue;
-                    if (_undoRedoChangedBlocks is not { } pairs) areBlocksKnown = false;
-                    else for (int i = 0; i < pairs.Length; i += 2) changedBlocks.Add((pairs[i], pairs[i + 1]));
-                }
+                foreach (DocxLiveBody.Splice change in step) Told(change);
         }
         catch
         {
@@ -468,9 +467,16 @@ public sealed partial class DocxWindowedDocument
             catch (Exception again) when (again is not OutOfMemoryException) { }        // the file is gone or changed: the host reopens it
             throw;
         }
-        _undoRedoChangedBlocks = areBlocksKnown && changedBlocks.Count is > 0 and <= DocxEditOutcome.MaxChangedBlockRanges
-            ? changedBlocks.OrderBy(pair => pair.First).SelectMany(pair => new[] { pair.First, pair.Last }).ToArray() : null;
+        _undone = new DocxUndoneChange(blocks.ToArray(), parts);
         return step.Where(change => !change.ChangesNoBlocks).Select(change => change.CaretBlock).DefaultIfEmpty(step[0].CaretBlock).Min();
+
+        int? Told(DocxLiveBody.Splice? change)
+        {
+            _undoRedoChangedBlocks = null;
+            int? block = UndoOrRedoToldLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply);
+            if (_undoRedoChange is { } made && change is { ChangesPartsOnly: false }) DocxBlocksChange.Add(blocks, made);
+            return block;
+        }
     }
 
     /// <summary>A journal's change of parts made again (an undo or redo into the history before the journal), the redo stack kept.</summary>
