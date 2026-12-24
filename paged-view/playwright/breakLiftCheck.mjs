@@ -76,7 +76,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 1300 } })
     let removed = 0
     if (!isLifted) await page.route('**/pagedFlow.ts*', async route => {
-      const response = await route.fetch(), code = (await response.text()).replace(/^\s*liftBreak\(mark, root\);?$/m, () => { removed++; return '' })
+      const response = await route.fetch(), code = (await response.text()).replace(/^\s*for \(const mark of marks\)\s*liftBreak\(mark, root\);?$/m, () => { removed++; return '' })
       await route.fulfill({ response, body: code })
     })
     await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)

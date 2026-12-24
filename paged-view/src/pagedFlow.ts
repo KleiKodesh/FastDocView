@@ -179,6 +179,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
+    // the breaks stand in the paragraph itself, beside its runs, before anything is put beside them
+    const marks = [...block.querySelectorAll('.page-break, .column-break')]
+    for (const mark of marks) liftBreak(mark, root)
     previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
@@ -186,8 +189,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // columns: <span></span> or a bookmark's <span class="bookmark"> before span.page-break keeps the next block in the same
     // column; after the break, or with no such element, the next block starts the next column); it shows nothing, so it moves
     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
-    for (const mark of block.querySelectorAll('.page-break, .column-break')) {
-      liftBreak(mark, root)
+    for (const mark of marks) {
       const moved: Node[] = []
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
@@ -215,18 +217,18 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
     // it back on the next, so neither is laid out (Word has no space between the two at all)
     if (isParagraph && root.style.marginTop.startsWith('calc(')) {
-      root.style.marginTop = '0pt'
-      if (previousParagraph?.element) previousParagraph.element.style.marginBottom = '0pt'
+      setSpace(root, 'marginTop', '0pt')
+      if (previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
     }
     // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
     // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
     // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
     // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
     // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
-    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) (root as HTMLElement).style.marginTop = '0pt'
+    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) setSpace(root as HTMLElement, 'marginTop', '0pt')
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
-      if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
+      if (before != null && before > 0 && previousParagraph.afterPt > 0) setSpace(root, 'marginTop', `${Math.max(0, before - previousParagraph.afterPt)}pt`)
     }
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
     previousEndsWithBreak = rootEndsWithBreak
@@ -362,6 +364,37 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   rest.append(shifted)
   block.append(header, rest)
 }
+
+/** The file's own spaces of a paragraph whose spaces a page changed: back with `removePageDrawing`. */
+const OWN_SPACE = { marginTop: 'data-paged-own-space-before', marginBottom: 'data-paged-own-space-after' } as const
+function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: string): void {
+  if (!paragraph.hasAttribute(OWN_SPACE[side])) paragraph.setAttribute(OWN_SPACE[side], paragraph.style[side])
+  paragraph.style[side] = value
+}
+
+/**
+ * Takes out of a copy of a drawn block (its .paged-block) what the page it stands on added, so that the copy lays out as the file's drawing does:
+ * a host stores such a copy of a block typed into, and every page is laid out from it (NOTES.md). All that `buildFlow` adds to a block is taken
+ * off here, but for the cut a break makes in the run or link around it (liftBreak): made again it is the same.
+ * (pagedDrawingCheck.mjs: over the break fixtures, the flow of the cleaned copy is the flow of the file's drawing.)
+ */
+export function removePageDrawing(copy: Element): void {
+  for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
+  // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
+  const cutRest = copy.querySelector(':scope > .paged-cut-rest')
+  if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
+  for (const hidden of copy.querySelectorAll('span.paged-cut-hidden')) if (hidden.className === 'paged-cut-hidden' && hidden.attributes.length === 1) hidden.replaceWith(...hidden.childNodes)
+  for (const name of PAGE_CLASSES) for (const element of copy.querySelectorAll(`.${name}`)) {
+    element.classList.remove(name)
+    if (element.className === '') element.removeAttribute('class')
+  }
+  for (const side of ['marginTop', 'marginBottom'] as const) for (const paragraph of copy.querySelectorAll<HTMLElement>(`[${OWN_SPACE[side]}]`)) {
+    paragraph.style[side] = paragraph.getAttribute(OWN_SPACE[side])!
+    paragraph.removeAttribute(OWN_SPACE[side])
+  }
+}
+/** The classes a page puts on the elements inside a block. */
+const PAGE_CLASSES = ['paged-break-done', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
@@ -526,6 +559,7 @@ export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 
  */
 function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection: boolean): boolean {
   const waits = [...root.querySelectorAll('[data-break-waits]')].filter(mark => !mark.closest('td, th, .text-box'))
+  for (const mark of waits) mark.classList.remove('paged-break-joined')      // (a drawing typed into, laid out again)
   if (waits.length === 0) return false
   const isWaiting = new Set<Node>(waits)
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)

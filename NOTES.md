@@ -6467,6 +6467,12 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
 | Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
 
+- What a page adds to a block's drawing is the page's, never the document's: a host keeps the drawing of a block typed into and lays every page out
+  from it. So whatever `buildFlow` adds inside a block is taken off by `removePageDrawing` (`pagedFlow.ts`), and a space it changes is noted on the
+  paragraph (`setSpace`) and put back; only the cut a break makes in its run or link (`liftBreak`) stays, made again it is the same. A joined break kept its
+  mark in a typed drawing before: with the break before it deleted, it stayed hidden. `playwright/pagedDrawingCheck.mjs`: over every break sample, the flow
+  of the typed drawing is the flow of the file's. Outside `buildFlow`, still in such a drawing: a page field's number (`fillFields`; filled again on every page);
+  and an object placed on the page (`placeOnPage`) is taken out of its block, so the typed drawing lacks it until the block is read from the file.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
   pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
   `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole
