@@ -61,6 +61,21 @@ public static class DocxUndoRangeTest
             // numbered by itself, in a style with the list: the new style has the list too, so the plain one after it is numbered now (told only when the redo's scan knows the style)
             DocxBlocksChange listed = new(Listed - 1, Listed + 2, Listed + 2) { RenumbersFrom = Listed + 3 };
             Told("a style made of a list item, on the plain one after it too", Listed, new DocxParagraphCreateStyle(Listed + 1, "Of a listed one", 0, int.MaxValue), listed, listed);
+            // two styles come with one step; the second does not parse when the redo's scan sets it: the redo fails with nothing left of the first, and works after
+            string Definition(string id) => $"<w:style {W} w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/><w:rPr><w:b/></w:rPr></w:style>";
+            document.ApplyParagraphEdit(Plain, new DocxParagraphReplaceRangeFormatted(0, Plain, 0, [new([new("a")], "PastedOne", Definition("PastedOne")), new([new("b")], "PastedTwo", Definition("PastedTwo")), new([new("c")])]));
+            string after = document.BlockXml(Plain) + document.BlockXml(Plain + 1);
+            document.Undo();
+            bool HasFirst() => document.HasStyleForTest("PastedOne");
+            bool hadFirst = HasFirst(), failed = false;
+            DocxWindowedDocument.FailScanStyleForTest = "PastedTwo";
+            try { document.Redo(); }
+            catch (System.Xml.XmlException) { failed = true; }
+            finally { DocxWindowedDocument.FailScanStyleForTest = null; }
+            bool hasFirst = HasFirst();
+            document.Redo();
+            TestReport.Check(failed && !hadFirst && !hasFirst && document.BlockXml(Plain) + document.BlockXml(Plain + 1) == after && HasFirst(), $"a redo whose second style does not parse leaves no first ({where}): {failed} {hadFirst} {hasFirst}");
+            document.Undo();
             int last = document.BlockCount - 1;
             Told("the note properties: every section's", 0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "upperRoman", 1, WordDocumentNoteRestart.Continuous),
                  new(0, last, last) { IsWhole = true }, new(0, last, last) { IsWhole = true });

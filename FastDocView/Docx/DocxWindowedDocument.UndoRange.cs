@@ -64,6 +64,12 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Past this many bytes, and most of the body, a step's blocks are not scanned for what they number: taken as renumbering.</summary>
     private const long ReachScanBytes = 1 << 20;
 
+    /// <summary>For tests: the style of this id does not parse when a redo's scan sets it.</summary>
+    internal static string? FailScanStyleForTest;
+
+    /// <summary>For tests: whether the document knows a style of this id now.</summary>
+    internal bool HasStyleForTest(string id) => _styles.StyleTypeOf(id) is not null;
+
     /// <summary>
     /// <see cref="ReachOf"/> with the styles the step brings: one a redo makes again is not in the document yet, and the blocks that name it are scanned here (its list, its frame).
     /// Known for the scan only: the step sets them itself.
@@ -71,8 +77,15 @@ public sealed partial class DocxWindowedDocument
     private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo)
     {
         DocxLiveBody.StyleChange[] made = undo || step.Styles is not { } styles || ChangesOthers(styles) ? [] : styles;
-        foreach (DocxLiveBody.StyleChange style in made) SetCascadeStyle(style.Id, style.After);
-        try { return ReachOf(live, step, now, then); }
+        try
+        {
+            foreach (DocxLiveBody.StyleChange style in made)
+            {
+                if (FailScanStyleForTest == style.Id) throw new System.Xml.XmlException("Test: this style does not parse.");
+                SetCascadeStyle(style.Id, style.After);
+            }
+            return ReachOf(live, step, now, then);
+        }
         finally { foreach (DocxLiveBody.StyleChange style in made) SetCascadeStyle(style.Id, style.Before); }
     }
 
