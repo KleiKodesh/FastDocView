@@ -12,6 +12,7 @@ namespace FastDocView.Tests;
 /// </summary>
 public static class DocxNoteEditTest
 {
+    internal const string Separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
     /// <summary>
@@ -102,6 +103,7 @@ public static class DocxNoteEditTest
         RunTypingBeforeReferenceCheck();
         RunEndnotes();
         RunEditInPlace();
+        DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
         RunNotebook(WordIndexMode.InMemory);
         foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
@@ -109,7 +111,149 @@ public static class DocxNoteEditTest
                 RunUndoAcrossSaveThenCrash(mode, kind);
         foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
             RunUndoAcrossSaveThenCrash(mode, WordDocumentNoteKind.Footnote, inTable: true);
+        RunReplayAfterSave(WordIndexMode.Sidecar);
+        RunReplayAfterSave(WordIndexMode.InMemory);
+        foreach (WordIndexMode mode in new[] { WordIndexMode.Sidecar, WordIndexMode.InMemory })
+        {
+            RunReplayPastSave(mode, "redone past the save", document =>
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));
+                foreach ((int block, WordDocumentNoteKind kind) in new[] { (2, WordDocumentNoteKind.Footnote), (5, WordDocumentNoteKind.Endnote) })
+                {
+                    document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                    document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of {block}"]));
+                }
+                for (int i = 0; i < 4; i++) document.Undo();
+            }, document => { for (int i = 0; i < 4; i++) document.Redo(); }, "|2: note of 2|5: note of 5|8: new Footnote|9: new Endnote|10: the copied one|11: the copied one");
+            // one step takes out notes of both kinds and the two references to one note; their text is over a record's part, so it goes in several
+            string Long(int block) => $"note of {block} " + new string('n', 300);
+            int partBytes = DocxWindowedDocument.JournalPartBytes;
+            DocxWindowedDocument.JournalPartBytes = 256;
+            try
+            {
+                int journal = RunReplayPastSave(mode, "brought back together, over a part's length", document =>
+                {
+                    foreach ((int block, WordDocumentNoteKind kind) in new[] { (2, WordDocumentNoteKind.Footnote), (3, WordDocumentNoteKind.Endnote), (5, WordDocumentNoteKind.Endnote) })
+                    {
+                        document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                        document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [Long(block)]));
+                    }
+                    document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 11, DocxParagraphReplaceRange.DocumentEdge, [""]));
+                    // the lines the new notes go in stay the same places
+                    document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 1, 0, ["", "", "", "", "", "", "", "", "", "", ""]));
+                }, document => { document.Undo(); document.Undo(); }, $"|2: {Long(2)}|3: {Long(3)}|5: {Long(5)}|8: new Footnote|9: new Endnote|10: the copied one|11: the copied one");
+                TestReport.Check(journal == 1, $"a note two references name is in the journal once ({mode}): {journal}");
+            }
+            finally { DocxWindowedDocument.JournalPartBytes = partBytes; }
+        }
         RunMarks();
+    }
+
+    /// <summary>
+    /// Notes deleted before a save and brought back after it, then a crash: the replay has the file alone, without those notes. It
+    /// gives every note the id and the text it had.
+    /// </summary>
+    private static void RunReplayAfterSave(WordIndexMode mode)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), path = Path.Combine(folder, $"note-replay-{mode}-v1.docx"), journals = Path.Combine(folder, "replay-journals");
+        Directory.CreateDirectory(folder);
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        WritePackage(path, string.Concat(Enumerable.Range(0, 12).Select(i => $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r></w:p>")));
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            foreach (int block in new[] { 2, 5 })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3));
+                document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of {block}"]));
+            }
+            document.ApplyParagraphEdit(2, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        string State(DocxWindowedDocument document) => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml))
+            + string.Concat(document.CurrentIndex.NoteReferences.Select(note => $"|{note.BlockIndex}: {string.Join("/", document.NoteText(note.BlockIndex, 0))}"));
+        string left;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AdoptEditHistory(history!);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(8, new DocxParagraphInsertNote(3));
+            document.Undo();
+            document.Undo();        // the second deletion, made before the save
+            document.ApplyParagraphEdit(9, new DocxParagraphInsertNote(3));
+            document.ApplyParagraphEdit(9, new DocxParagraphSetNoteText(0, ["note of 9"]));
+            left = State(document);
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable, $"a journal over notes from before the save ({mode})");
+            string replayed;
+            try { replayed = State(document); }
+            catch (Exception exception) { replayed = exception.Message; }
+            TestReport.Check(left.Contains("|5: note of 5|9: note of 9") && replayed == left, $"replayed: each note's id and text as they were ({mode}): {left.Substring(left.IndexOf('|'))} / {(replayed.Contains('|') ? replayed.Substring(replayed.IndexOf('|')) : replayed)}{(replayed.Split('|')[0] == left.Split('|')[0] ? "" : " (other ids)")}");
+            document.DiscardJournal();
+        }
+    }
+
+    /// <summary>
+    /// What <paramref name="before"/> did is saved, <paramref name="past"/> undoes or redoes it on the next copy, a new footnote and endnote follow, and the
+    /// program ends: the replay gives every note its id and text. Lines 10 and 11 refer to one note (a reference copied). Returns how often its text is in the journal.
+    /// </summary>
+    private static int RunReplayPastSave(WordIndexMode mode, string what, Action<DocxWindowedDocument> before, Action<DocxWindowedDocument> past, string expected)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), path = Path.Combine(folder, $"note-replay-past-{mode}-v1.docx"), journals = Path.Combine(folder, "replay-past-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        WritePackage(path, string.Concat(Enumerable.Range(0, 12).Select(i => $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r>{(i >= 10 ? "<w:r><w:footnoteReference w:id=\"1\"/></w:r>" : "")}</w:p>")),
+                     "<w:footnote w:id=\"1\"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> the copied one</w:t></w:r></w:p></w:footnote>");
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
+        DocxWindowedDocument Opened()
+        {
+            DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+            document.ScanAhead(int.MaxValue);
+            return document;
+        }
+        string State(DocxWindowedDocument document) => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml))
+            + string.Concat(document.CurrentIndex.NoteReferences.OrderBy(note => note.BlockIndex).Select(note => $"|{note.BlockIndex}: {string.Join("/", document.NoteText(note.BlockIndex, 0))}"));
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = Opened())
+        {
+            before(document);
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        string left;
+        using (DocxWindowedDocument document = Opened())
+        {
+            document.AdoptEditHistory(history!);
+            document.AttachJournal(journals);
+            past(document);
+            foreach ((int block, WordDocumentNoteKind kind) in new[] { (8, WordDocumentNoteKind.Footnote), (9, WordDocumentNoteKind.Endnote) })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, kind));
+                document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, ["new " + kind]));
+            }
+            left = State(document);
+            document.FlushJournalToDisk();
+        }
+        int copies = Directory.GetFiles(journals, "*", SearchOption.AllDirectories).Sum(file => System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)).Split(new[] { "the copied one" }, StringSplitOptions.None).Length - 1);
+        using (DocxWindowedDocument document = Opened())
+        {
+            bool isRecoverable = document.AttachJournal(journals) == DocxEditJournalState.Recoverable;
+            string replayed;
+            try { replayed = State(document); }
+            catch (Exception exception) { replayed = exception.Message; }
+            static string Notes(string state) => state.Substring(Math.Max(0, state.IndexOf('|')));
+            TestReport.Check(isRecoverable && Notes(left) == expected && replayed == left, $"notes {what}, replayed ({mode}): {Notes(left)} / {(replayed == left ? "the same" : Notes(replayed))}");
+            document.DiscardJournal();
+        }
+        return copies;
     }
 
     /// <summary>
@@ -389,9 +533,8 @@ public static class DocxNoteEditTest
         string markDoc = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-replace-v1.docx");
         string markJournals = Path.Combine(TestReport.OutputDirectory, "note-edit", "custom-mark-journals");
         if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
-        const string separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
         WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
-                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+                     Separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
         int NotesIn(string file)
         {
             using ZipArchive zip = ZipFile.OpenRead(file);
@@ -412,7 +555,7 @@ public static class DocxNoteEditTest
         File.Copy(markDoc, Path.Combine(TestReport.OutputDirectory, "note-edit", "note-custom-mark-replaced-v1.docx"), true);
         // the same Replace undone, then saved: the mark and its note back (the note stays held until the save)
         WritePackage(markDoc, "<w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"1\"/><w:t>cd</w:t></w:r><w:r><w:t>ef</w:t></w:r></w:p>",
-                     separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
+                     Separators + "<w:footnote w:id=\"1\"><w:p><w:r><w:t>the note</w:t></w:r></w:p></w:footnote>");
         if (Directory.Exists(markJournals)) Directory.Delete(markJournals, true);
         using (DocxWindowedDocument undone = DocxWindowedDocument.Open(markDoc, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
@@ -600,7 +743,7 @@ public static class DocxNoteEditTest
         return fresh.CurrentIndex.NoteReferences.Select(r => $"{r.BlockIndex}:{r.Number}");
     }
 
-    private static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
+    internal static void WritePackage(string path, string body, string? footnotes = null, string? sectPr = null, bool bodySectPr = true)
     {
         File.Delete(path);
         using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);

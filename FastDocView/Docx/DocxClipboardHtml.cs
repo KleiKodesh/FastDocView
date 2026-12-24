@@ -56,7 +56,7 @@ internal sealed class DocxClipboardHtml
     /// Paragraph <paramref name="paragraphXml"/>'s text from <paramref name="from"/> to <paramref name="to"/> (edit offsets, as
     /// <see cref="DocxParagraphFormatter.RangeText"/>: nested runs - links, content controls - whole when they start in the range).
     /// </summary>
-    public void AddParagraph(string paragraphXml, int from, int to)
+    public void AddParagraph(string paragraphXml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
@@ -96,9 +96,14 @@ internal sealed class DocxClipboardHtml
             else AppendStyleClass(styleId);
         }
         _html.Append(" dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append('"');
+        int attributesEnd = _html.Length;
+        AppendRuns(paragraphXml, tags, prefix, from, to, startsPastNested, endsPastNested);
+        string runsHtml = _html.ToString(attributesEnd, _html.Length - attributesEnd);
+        string kept = WithBlanksKept(runsHtml);
+        _html.Length = attributesEnd;
+        if (kept != runsHtml) style.Append("white-space:pre-wrap;");
         if (style.Length > 0) _html.Append(" style=\"").Append(style).Append('"');
-        _html.Append('>');
-        AppendRuns(paragraphXml, tags, prefix, from, to);
+        _html.Append('>').Append(kept);
         _html.Append("</").Append(tag).Append('>');
     }
 
@@ -119,7 +124,11 @@ internal sealed class DocxClipboardHtml
     public void AddPlainParagraphs(IEnumerable<string> paragraphs)
     {
         while (_lists.Count > 0) CloseList();
-        foreach (string paragraph in paragraphs) _html.Append("<p>").Append(Encode(paragraph)).Append("</p>");
+        foreach (string paragraph in paragraphs)
+        {
+            string text = Encode(paragraph), kept = WithBlanksKept(text);
+            _html.Append(kept == text ? "<p>" : "<p style=\"white-space:pre-wrap;\">").Append(kept).Append("</p>");
+        }
     }
 
     /// <summary>The HTML so far, the open lists closed, as a fragment (the page wraps it for the clipboard).</summary>
@@ -135,10 +144,11 @@ internal sealed class DocxClipboardHtml
         _lists.RemoveAt(_lists.Count - 1);
     }
 
-    private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to)
+    private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to, bool startsPastNested, bool? endsPastNested)
     {
-        var direct = new HashSet<int>(DocxEditXmlTags.ChildrenOf(tags, 0));
+        var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        bool endsPast = endsPastNested ?? to >= runs.Sum(one => one.text.Length);
         int run = 0, position = 0;
         for (int i = 1; i < tags.Count; i++)
         {
@@ -158,7 +168,7 @@ internal sealed class DocxClipboardHtml
                 AppendRun(runXml, prefix, runText.Substring(clipStart, clipEnd - clipStart));
                 position += runText.Length;
             }
-            else if (position >= from && position < to) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml));
+            else if (DocxParagraphFormatter.IsNestedIn(position, from, to, startsPastNested, endsPast)) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml, keepsCodes: true));
             i = close;
         }
     }
@@ -178,19 +188,54 @@ internal sealed class DocxClipboardHtml
             style.Append("font-size:").Append((halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
         if (FontOf(properties, prefix) is { } font) style.Append("font-family:'").Append(font.Replace("'", "")).Append("';");
         if (style.Length > 0) _html.Append("<span style=\"").Append(WebUtility.HtmlEncode(style.ToString())).Append("\">");
-        // a tab stays a tab (white-space: pre keeps it in a paste); a break inside the run is a line break
+        // a break inside the run is a line break (its blanks and tabs: WithBlanksKept)
         string[] lines = text.Split('\n');
         for (int line = 0; line < lines.Length; line++)
         {
             if (line > 0) _html.Append("<br>");
-            string[] tabbed = lines[line].Split('\t');
-            for (int part = 0; part < tabbed.Length; part++)
-            {
-                if (part > 0) _html.Append("<span style=\"white-space:pre\">\t</span>");
-                _html.Append(Encode(tabbed[part]));
-            }
+            _html.Append(Encode(lines[line]));
         }
         if (style.Length > 0) _html.Append("</span>");
+    }
+
+    private static readonly Regex Piece = new(@"<[^>]*>|[^<]+", RegexOptions.Compiled);
+    private static readonly Regex LineEndsHere = new(@"\G(?:</\w+>)*(?:<br>|\z)", RegexOptions.Compiled);
+
+    /// <summary>
+    /// A paragraph's runs with the blanks and tabs HTML would lose marked as Word marks them in its own clipboard HTML (scripts/word-copied-blanks-probe.ps1;
+    /// it knows no white-space): repeated blanks, and one at a line's start or end, as no-break ones and a blank in mso-spacerun, a tab in
+    /// mso-tab-count around the tab itself, which a browser and LibreOffice keep by the paragraph's white-space. The app's own copy has the
+    /// same (fastDocViewCopiedBlanks.ts).
+    /// </summary>
+    internal static string WithBlanksKept(string runsHtml)
+    {
+        if (runsHtml.IndexOf(' ') < 0 && runsHtml.IndexOf('\t') < 0) return runsHtml;
+        var kept = new StringBuilder(runsHtml.Length + 64);
+        bool isStart = true;      // before it stands a blank or the line's start
+        for (Match piece = Piece.Match(runsHtml); piece.Success; piece = piece.NextMatch())
+        {
+            string text = piece.Value;
+            if (text[0] == '<') { kept.Append(text); if (text == "<br>") isStart = true; continue; }
+            bool isEnd = text[text.Length - 1] == ' ' && LineEndsHere.IsMatch(runsHtml, piece.Index + piece.Length);
+            for (int at = 0; at < text.Length;)
+            {
+                if (text[at] == '\t') { kept.Append("<span style=\"mso-tab-count:1\">\t</span>"); at++; continue; }
+                if (text[at] != ' ') { kept.Append(text[at++]); continue; }
+                int end = at;
+                while (end < text.Length && text[end] == ' ') end++;
+                if (end - at == 1 && !(isStart && at == 0) && !(isEnd && end == text.Length)) kept.Append(' ');
+                else
+                {
+                    kept.Append("<span style=\"mso-spacerun:yes\">").Append("&nbsp;");
+                    for (int more = at + 2; more < end; more++) kept.Append("&nbsp;");
+                    if (end - at > 1) kept.Append(' ');
+                    kept.Append("</span>");
+                }
+                at = end;
+            }
+            isStart = text[text.Length - 1] == ' ';
+        }
+        return kept.ToString();
     }
 
     private static string Encode(string text) => WebUtility.HtmlEncode(text);

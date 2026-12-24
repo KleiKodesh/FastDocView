@@ -147,7 +147,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// Unsaved edits of an earlier session whose file was changed outside since: the edited version, made again from the
     /// kept original, is given to <paramref name="writeCopy"/> (which saves it: <see cref="SaveEditsAsCopy"/>); the journal and
-    /// the original are then deleted. False when there is nothing to rescue: no journal, no kept original, or the file
+    /// the original are then deleted. False when there is nothing to rescue: no journal, one of another version, no kept original, or the file
     /// is still the one the edits were made on (<see cref="AttachJournal"/> replays them). When the copy cannot be written the
     /// error goes to the caller and everything is kept for the next try. <see cref="InvalidDataException"/>: the edits cannot be
     /// made again on the original. Called while no open copy has the journal attached.

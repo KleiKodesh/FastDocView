@@ -1,10 +1,16 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
 
-/** Gap between measurer columns: any positive value works; a page is one column. */
-const COLUMN_GAP = 48
+/**
+ * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
+ * paper and its largest indent, so whatever hangs out of its text to either side - a negative indent, a wide table, an object over
+ * the margin - counts to its own page. At 48 px a line that hung 20 px to the left counted to the page before: the page was named
+ * by the break before that line, which then broke it again, and the text was on no page. (Chromium's largest length, 2^25 px,
+ * holds over 5,000 such columns of the widest paper; a pass aims at 6 pages.)
+ */
+const COLUMN_GAP = 2 * 22 * 96
 
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
@@ -100,6 +106,15 @@ export class PagedMeasurer {
     return this.cssZoom === 1 ? rects : Array.from(rects, rect => this.unzoomed(rect))
   }
 
+  /** Where the first page's part of the box begins: half a gap left of its column, so each column has as much room on both sides. */
+  private columnsLeft(box: HTMLElement): number { return this.rectOf(box).left - COLUMN_GAP / 2 }
+  /**
+   * The page's column a piece stands in: by its middle, with half the gap on either side of the column its own (every reading
+   * goes through here). A box that reaches over into the next column (a cell cut by the page) is the first one's: no more than half
+   * the gap of it counts.
+   */
+  private columnAt(rect: DOMRect, boxLeft: number, pitch: number): number { return Math.floor((rect.left + Math.min(rect.width, COLUMN_GAP / 2) / 2 - boxLeft) / pitch) }
+
   /** The pass the measuring box holds now (its flow, as laid out): measuring the same again would lay out the same. */
   private shown: MeasuredPass | null = null
 
@@ -129,12 +144,13 @@ export class PagedMeasurer {
     buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
 
-    const boxLeft = this.rectOf(box).left
+    const boxLeft = this.columnsLeft(box)
     const boxTop = this.rectOf(box).top
     const pitch = geometry.bodyWidth + COLUMN_GAP
-    const columnOf = (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch))
+    const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
 
     const starts: PageStart[] = [start]
+    const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1
     const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
     for (const block of blocks) {
@@ -158,13 +174,14 @@ export class PagedMeasurer {
         const start: PageStart = blockStart(index)
         if (first > column) start.blanksBefore = first - column
         starts.push(start)
+        startColumns.push(first)
         column = first + 1
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); column++ }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
     }
-    // footnote references, per page, with their line
+    // footnote references, per page of `starts` (by its place in the list: after an empty page it is not its column), with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
     for (const block of blocks) {
       const references = block.querySelectorAll<HTMLElement>('.note-reference[data-note-kind="footnote"]:not(.paged-repeated-header *)')
@@ -172,19 +189,22 @@ export class PagedMeasurer {
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
-        const list = footnotes.get(c) ?? []
+        const page = startColumns.filter(column => column <= c).length - 1
+        const list = footnotes.get(page) ?? []
         const lineBottom = this.lineBottom(reference, rect) - boxTop
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
-        if (c === 0 && lineBottom <= 1) return
+        // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
+        // than that line's top beside a picture)
+        if (c === 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
-        footnotes.set(c, list)
+        footnotes.set(page, list)
       })
     }
     // a forced break after the last content (a page break before a new-page section, or at the document's end) leaves empty
     // columns behind it: they are empty pages too
     // (the column of the last break, not the box's scroll width: a wide table or picture runs past its column's edge)
     let lastBreakColumn = -1
-    for (const mark of box.querySelectorAll<HTMLElement>('.page-break, .column-break')) {
+    for (const mark of box.querySelectorAll<HTMLElement>(BREAKING)) {
       if (mark.closest('td, th')) continue
       const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
@@ -211,9 +231,9 @@ export class PagedMeasurer {
     const block = box.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
     if (!block) return 0
     this.readZoom(box)
-    const boxLeft = this.rectOf(box).left
+    const boxLeft = this.columnsLeft(box)
     const pitch = geometry.bodyWidth + COLUMN_GAP
-    const inNext = (r: DOMRect) => Math.floor((r.left + Math.min(r.width, pitch) / 2 - boxLeft) / pitch) === 1
+    const inNext = (r: DOMRect) => this.columnAt(r, boxLeft, pitch) === 1
     const document = box.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     const range = document.createRange()
@@ -243,7 +263,8 @@ export class PagedMeasurer {
     this.readZoom(box)
     const boxRect = this.rectOf(box)
     const pitch = geometry.bodyWidth + COLUMN_GAP
-    const inFirst = (r: DOMRect) => r.left + Math.min(r.width, pitch) / 2 - boxRect.left < pitch
+    const boxLeft = this.columnsLeft(box)
+    const inFirst = (r: DOMRect) => this.columnAt(r, boxLeft, pitch) <= 0
     const document = box.ownerDocument
     const range = document.createRange()
     const blocks = [...box.querySelectorAll<HTMLElement>('.paged-block')]
@@ -393,7 +414,7 @@ export class PagedMeasurer {
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
   private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
                      sections: PagedSection[], geometry: PageGeometry, hiddenAbove = 0): PageStart {
-    const inColumn = (rect: DOMRect | null) => rect !== null && Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) >= column
+    const inColumn = (rect: DOMRect | null) => rect !== null && this.columnAt(rect, boxLeft, pitch) >= column
     const texts = textNodes(block)
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
     // the smallest offset in [from, to) whose character lies in `column` or later; DOM order follows page order inside a
@@ -428,6 +449,21 @@ export class PagedMeasurer {
         else if (!isWhole) cutRow = row
       }
     } else if (total > 0) ranges.push([0, total])
+    // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
+    // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
+    // fragmented table out taller, measured 26 px), the blocks after it would not be where the page draws them: the page
+    // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
+    // table is not laid out again for every page. (Also where the page starts at a cell without text.)
+    const withTableCut = (start: PageStart): PageStart => {
+      if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
+      let flowed = 0
+      for (const rect of this.rectsOf(block)) {
+        if (rect.height > 0 && this.columnAt(rect, boxLeft, pitch) > column) return start
+        if (inColumn(rect)) flowed += rect.height
+      }
+      const drawn = this.rectOf(this.probed.clone).height - start.y0
+      return Math.abs(flowed - drawn) > 0.5 ? { ...start, cutsTable: true } : start
+    }
     let best: PageStart | null = null
     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
     // in this flow has no box: the search passes over it)
@@ -462,22 +498,7 @@ export class PagedMeasurer {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
     }
-    if (best) {
-      // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
-      // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
-      // fragmented table out taller, measured 26 px), the blocks after it would not be where the page draws them: the page
-      // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
-      // table is not laid out again for every page
-      if (rows.length === 0 || best.y0 <= 0 || this.probed?.block !== block) return best
-      const isLast = (rect: DOMRect) => Math.floor((rect.left + Math.min(rect.width, pitch) / 2 - boxLeft) / pitch) > column
-      let flowed = 0
-      for (const rect of this.rectsOf(block)) {
-        if (rect.height > 0 && isLast(rect)) return best
-        if (inColumn(rect)) flowed += rect.height
-      }
-      const drawn = this.rectOf(this.probed.clone).height - best.y0
-      return Math.abs(flowed - drawn) > 0.5 ? { ...best, cutsTable: true } : best
-    }
+    if (best) return withTableCut(best)
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
@@ -487,7 +508,7 @@ export class PagedMeasurer {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
-      return { block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 }
+      return withTableCut({ block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 })
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -546,17 +567,12 @@ export class PagedMeasurer {
     if (lineOffset < 0 || lineOffset >= lineHeight) return null
     // the lines: the text's boxes grouped by their middles, column by column - a line's boxes (a fallback font's too) sit
     // within half a line of each other, lines a line apart
-    // (a box whose middle is outside every column's text - a sliver at a line's end, in the gap - is left out: its line has
-    // other boxes)
     const range = block.ownerDocument.createRange()
     range.selectNodeContents(paragraph)
     const boxes: { column: number; middle: number; top: number; height: number }[] = []
     for (const rect of this.rectsOf(range)) {
       if (rect.height === 0 || rect.width === 0) continue
-      const x = rect.left + rect.width / 2 - boxLeft
-      const c = Math.floor(x / pitch)
-      if (c < 0 || x - c * pitch > pitch - COLUMN_GAP) continue
-      boxes.push({ column: c, middle: rect.top + rect.height / 2, top: rect.top, height: rect.height })
+      boxes.push({ column: this.columnAt(rect, boxLeft, pitch), middle: rect.top + rect.height / 2, top: rect.top, height: rect.height })
     }
     boxes.sort((a, b) => a.column - b.column || a.middle - b.middle)
     let lines = 0, split = -1, lineMiddle = Number.NaN, lineColumn = -1
@@ -648,7 +664,10 @@ export class PagedMeasurer {
         if (/[\s\p{M}]/u.test(data[i]!)) continue                 // spaces and combining marks (nikud) have no box of their own
         this.range.setStart(run.node, i)
         this.range.setEnd(run.node, Math.min(data.length, i + (code >= 0xd800 && code <= 0xdbff ? 2 : 1)))
-        const rect = this.rectOf(this.range)
+        // the first letter after a line cut inside a word has two boxes in Chromium, the first of them the hyphen at the line's
+        // end: the letter's own is the last (read as one box it named the page a letter late, or gave the line before's place)
+        const boxes = this.rectsOf(this.range)
+        const rect = boxes.length > 1 ? boxes[boxes.length - 1]! : this.rectOf(this.range)
         if (rect.width > 0 || rect.height > 0) return rect
       }
       if (runIndex > low + 2) break

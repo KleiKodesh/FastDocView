@@ -11,6 +11,17 @@ name: Docx package save opens in Word and LibreOffice
 
 on:
   workflow_dispatch:
+    inputs:
+      only_fidelity:
+        description: Only the edit fidelity audit (docs/EDIT-FIDELITY.md)
+        type: boolean
+        default: false
+      fidelity_cases:
+        description: Edit fidelity cases to run (a regular expression over their names; empty = all)
+        default: ''
+      speed_against:
+        description: Only the speed of select-all styles and formats beside this commit (scripts/style-speed-compare.ps1)
+        default: ''
   push:
     branches: [master]
     paths:
@@ -24,6 +35,8 @@ on:
       - 'FastDocView/Docx/DocxRandomAccessIndex*.cs'
       - 'FastDocView/Docx/DocxParagraph*.cs'
       - 'FastDocView/Docx/DocxNoteEditor.cs'
+      - 'FastDocView/Docx/DocxLinks.cs'
+      - 'FastDocView.Tests/DocxLinkEditTest.cs'
       - 'FastDocView/Docx/DocxTable*.cs'
       - 'FastDocView/Docx/DocxWindowedDocument.Tables.cs'
       - 'FastDocView.Tests/DocxTableEditTest.cs'
@@ -35,11 +48,42 @@ on:
       - 'FastDocView.Tests/DocxRunEditTest.cs'
       - 'FastDocView/Docx/DocxOverwriteReferences.cs'
       - 'FastDocView.Tests/DocxOverwriteTest.cs'
+      - 'FastDocView/Docx/DocxWindowedDocument.*.cs'
+      - 'FastDocView/Docx/DocxCaseChange.cs'
+      - 'FastDocView/Docx/DocxPlainFind.cs'
+      - 'FastDocView/Docx/DocxPastedParagraphShapes.cs'
+      - 'FastDocView/Docx/DocxStyle*.cs'
+      - 'FastDocView/DocxHtml/DocxStyleCascade.cs'
+      - 'FastDocView.Tests/WordEditFidelity.cs'
+      - 'FastDocView.SchemaCheck/**'
+      - 'scripts/word-edit-fidelity.ps1'
+      - 'test-data/word-edit-fidelity/**'
       - 'scripts/word-indent-check.ps1'
       - '.github/workflows/docx-package-save.yml'
 
+# a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
+concurrency:
+  group: ${{ github.event_name == 'push' && format('docx-package-save-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  style-speed:
+    if: ${{ inputs.speed_against }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: 50,000 paragraphs, this commit beside the other
+        shell: pwsh
+        env:
+          BASE: ${{ inputs.speed_against }}
+        run: ./scripts/style-speed-compare.ps1 -Base $env:BASE
+
   save:
+    if: ${{ !inputs.only_fidelity && !inputs.speed_against }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -80,6 +124,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
       - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force odt | Out-Null
@@ -100,9 +145,10 @@ jobs:
           </Configuration>
           '@ | Set-Content odt\config.xml
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          "ODT exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
       - name: Word opens the saved package
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $file = (Resolve-Path 'TestOutput\package-save\save-v1.docx').Path
@@ -137,6 +183,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebooks with new, deleted and edited footnotes
+        timeout-minutes: 10
         shell: pwsh
         run: |
           # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt is shown, Open fails instead)
@@ -162,7 +209,67 @@ jobs:
             }
           } finally { $word.Quit(0) }
 
+      - name: Word opens notes with a field split by Enter, and keeps the field when it saves
+        shell: pwsh
+        run: |
+          # one field over two paragraphs of the note (DocxNoteFieldsTest): made of w:fldChar, and a w:fldSimple written as such
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($name in 'note-field-split', 'note-field-simple-split') {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\note-edit\$name.docx").Path, $false, $true, $false)
+              $again = Join-Path (Resolve-Path 'TestOutput\note-edit').Path "$name-by-word.docx"
+              try {
+                $note = $doc.Footnotes.Item(1).Range
+                $fields = $note.Fields.Count
+                $code = if ($fields -gt 0) { $note.Fields.Item(1).Code.Text } else { '' }
+                $result = if ($fields -gt 0) { $note.Fields.Item(1).Result.Text -replace "`r", ' | ' } else { '' }
+                "Word: ${name}: $($note.Paragraphs.Count) paragraphs, $fields field(s), code '$code', result '$result', text '$($note.Text -replace "`r", ' | ')'"
+                if ($note.Paragraphs.Count -ne 2) { throw "Word: ${name}: the note has $($note.Paragraphs.Count) paragraphs, expected 2" }
+                if ($fields -ne 1 -or $code -notmatch 'ADDIN Cited') { throw "Word: ${name}: the field is not there" }
+                if ($result -ne 'cd | ef') { throw "Word: ${name}: the field's result is '$result', expected 'cd | ef'" }
+                $doc.SaveAs2($again, 16)
+              } finally { $doc.Close(0) }
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($again)
+              try {
+                $reader = New-Object System.IO.StreamReader($zip.GetEntry('word/footnotes.xml').Open())
+                $xml = $reader.ReadToEnd(); $reader.Dispose()
+              } finally { $zip.Dispose() }
+              $begins = [regex]::Matches($xml, 'fldCharType="begin"').Count; $ends = [regex]::Matches($xml, 'fldCharType="end"').Count
+              if ($begins -ne 1 -or $ends -ne 1 -or $xml -notmatch 'ADDIN Cited') { throw "Word: ${name}: saved by Word with $begins begin(s), $ends end(s): $xml" }
+              "Word: PASS ($name.docx opened without repair, one field over two paragraphs, kept in Word's own save)"
+            }
+          } finally { $word.Quit(0) }
+
+      - name: Word finds each field's own end where a field in a link is split by Enter
+        shell: pwsh
+        run: |
+          # acd | efghb: the link's text is cdefgh and the inner field's cdef, over two paragraphs (DocxNoteFieldsTest.RunNested)
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($number in 1..6) {
+              $doc = $word.Documents.Open((Resolve-Path "TestOutput\note-edit\note-field-nested-$number.docx").Path, $false, $false, $false)
+              $again = Join-Path (Resolve-Path 'TestOutput\note-edit').Path "note-field-nested-$number-by-word.docx"
+              try {
+                $note = $doc.Footnotes.Item(1).Range
+                $found = @(); foreach ($field in $note.Fields) { $found += "$(($field.Code.Text.Trim() -split ' ')[0]):$($field.Result.Text -replace "`r", '|' -replace '[\x13\x15]|\x14', '')" }
+                "Word: note-field-nested-${number}: $($note.Paragraphs.Count) paragraphs, $($found -join '; '); text '$($note.Text -replace "`r", ' | ')'"
+                if ($note.Paragraphs.Count -ne 2 -or $found.Count -ne 2) { throw "Word: note-field-nested-${number}: $($note.Paragraphs.Count) paragraphs, $($found.Count) fields, expected 2 and 2" }
+                if ($found[0] -notmatch '(cd\|efgh)$' -or $found[1] -notmatch '^(ADDIN|FORMTEXT):cd\|ef$') { throw "Word: note-field-nested-${number}: $($found -join '; ')" }
+                # what Word itself writes for Enter in such a field: between e and f
+                if ($note.Find.Execute('ef')) { $note.SetRange($note.Start + 1, $note.Start + 1); $note.InsertParagraphAfter() }
+                $doc.SaveAs2($again, 16)
+              } finally { $doc.Close(0) }
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($again)
+              try { $reader = New-Object System.IO.StreamReader($zip.GetEntry('word/footnotes.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose() } finally { $zip.Dispose() }
+              "Word's own Enter in it: $($xml.Substring($xml.LastIndexOf('<w:footnote ')) -replace ' (w:rsid\w*|w14:\w+)="[^"]*"', '')"
+            }
+            'Word: PASS (each end is its own field''s)'
+          } finally { $word.Quit(0) }
+
       - name: Word opens the notebook with new endnotes and Hebrew footnote numbering
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -182,6 +289,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the notebook with Home > Paragraph edits (lists in a new numbering.xml, sort, shading, border, spacing, indents)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -206,6 +314,7 @@ jobs:
         run: ./scripts/word-indent-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -226,6 +335,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Word opens the tables with rows and columns put in and taken out (plain, with merged cells, and with cells merged and split)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -245,7 +355,104 @@ jobs:
             'Word: PASS (rows and columns put in and taken out, opened without repair)'
           } finally { $word.Quit(0) }
 
+      - name: The files with edited links are valid against the Office schema
+        shell: pwsh
+        run: |
+          $folder = Join-Path $PWD 'schema-check'; New-Item -ItemType Directory -Force $folder | Out-Null
+          Set-Content (Join-Path $folder 'validate.cs') @'
+          #:package DocumentFormat.OpenXml@3.3.0
+          #:property PublishAot=false
+          using DocumentFormat.OpenXml;
+          using DocumentFormat.OpenXml.Packaging;
+          using DocumentFormat.OpenXml.Validation;
+          int errors = 0;
+          foreach (string file in args)
+          {
+              using WordprocessingDocument document = WordprocessingDocument.Open(file, false);
+              foreach (ValidationErrorInfo error in new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(document))
+              {
+                  errors++;
+                  Console.WriteLine($"{Path.GetFileName(file)}: {error.Part?.Uri} {error.Path?.XPath}: {error.Description}");
+              }
+          }
+          Console.WriteLine($"schema: {errors} errors in {args.Length} files");
+          return errors == 0 ? 0 : 1;
+          '@
+          dotnet run (Join-Path $folder 'validate.cs') -- (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path (Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path
+          if ($LASTEXITCODE -ne 0) { throw 'the edited links are not valid' }
+
+      - name: Word opens the edited links, and makes the same formatting itself
+        shell: pwsh
+        run: |
+          # each shown character of a paragraph with its look; runs of one look joined
+          function Look($paragraph) {
+            $parts = @(); $last = $null; $text = ''
+            foreach ($c in $paragraph.Range.Characters) {
+              $look = "b$($c.Font.Bold) i$($c.Font.Italic) u$($c.Font.Underline) c$($c.Font.Color)"
+              if ($look -ne $last) { if ($text) { $parts += "'$text' $last" }; $last = $look; $text = '' }
+              $text += $c.Text -replace '[\r\a]', ''
+            }
+            if ($text) { $parts += "'$text' $last" }
+            $parts -join ' | '
+          }
+          function BodyXml($doc, $paragraph) { [regex]::Match($doc.Paragraphs.Item($paragraph).Range.WordOpenXML, '<w:body>(.*?)<w:sectPr', 'Singleline').Groups[1].Value }
+          function Pick($doc, $paragraph, $words) {
+            $range = $doc.Paragraphs.Item($paragraph).Range
+            if (-not $range.Find.Execute($words)) { throw "Word: '$words' not found in paragraph $paragraph" }
+            $range
+          }
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $ours = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\links-v1.docx').Path, $false, $true, $false)
+            $theirs = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\links-source-v1.docx').Path, $false, $true, $false)
+            try {
+              $links = @($ours.Hyperlinks | ForEach-Object { "$($_.SubAddress)=$($_.TextToDisplay)" })
+              "Word: links $($links -join '; ')"
+              $expected = 'place=the first link; place=the second link; place=the third link; place=inside; place= this link; place=cell link'
+              if (($links -join '; ') -ne $expected) { throw "Word: the links are not $expected" }
+              Pick $theirs 2 'first ' | ForEach-Object { $_.Font.Bold = 1 }
+              Pick $theirs 3 'second' | ForEach-Object { $_.Font.Bold = 1 }
+              Pick $theirs 4 'third ' | ForEach-Object { $_.Font.Bold = 1 }
+              foreach ($p in 2, 3, 4) {
+                $a = Look $ours.Paragraphs.Item($p); $b = Look $theirs.Paragraphs.Item($p)
+                "OURS  ${p}: $a"; "WORD  ${p}: $b"
+                if ($a -ne $b) { throw "Word: paragraph $p does not look as Word's own bold" }
+                if ($a -notmatch 'b(1|-1) ') { throw "Word: paragraph $p has no bold part" }
+                "WORD XML ${p}: $(BodyXml $theirs $p)"
+              }
+              "OURS split: $(Look $ours.Paragraphs.Item(5)) || $(Look $ours.Paragraphs.Item(6))"
+              # for the record (NOTES.md "Text inside links"): what Word itself does at a link's edges and on clearing
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.Collapse(0); $word.Selection.TypeText('AFTER')
+              "WORD typed after a link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.Collapse(1); $word.Selection.TypeText('BEFORE')
+              "WORD typed before a link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $theirs.Paragraphs.Item(5).Range.Select()
+              $null = $word.Selection.Find.Execute('in this link')
+              $word.Selection.TypeText('OVER')
+              "WORD typed over a whole link: $(BodyXml $theirs 5)"
+              $null = $theirs.Undo(1)
+              $clear = Pick $theirs 2 'first '
+              $clear.Select(); $word.Selection.ClearCharacterDirectFormatting()
+              "WORD cleared direct formatting: $(BodyXml $theirs 2)"
+              $clear = Pick $theirs 2 'first '
+              $clear.Select(); $word.Selection.ClearFormatting()
+              "WORD cleared all formatting: $(BodyXml $theirs 2)"
+              $split = Pick $theirs 5 'in this link'
+              $split.SetRange($split.Start + 2, $split.Start + 2); $split.InsertParagraph()
+              "WORD Enter inside a link: $(BodyXml $theirs 5) || $(BodyXml $theirs 6)"
+              'Word: PASS (links-v1.docx opened without repair; bold on part of each kind of link looks as Word makes it)'
+            } finally { $ours.Close(0); $theirs.Close(0) }
+          } finally { $word.Quit(0) }
+
       - name: What Word's own Insert > Table writes (the source of DocxInsertTable's table properties, style and column limit)
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $word = New-Object -ComObject Word.Application
@@ -267,6 +474,7 @@ jobs:
           } finally { $word.Quit(0) }
 
       - name: Keep this version over a file Word saved meanwhile
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $folder = Join-Path $PWD 'TestOutput\word-conflict'
@@ -347,3 +555,97 @@ jobs:
           $minimalTxt = Join-Path $out 'join-gap-v1.txt'
           if (-not (Test-Path $minimalTxt) -or -not (Select-String -Path $minimalTxt -Pattern 'onetwo' -Quiet)) { throw 'LibreOffice: could not read join-gap-v1.docx' }
           'LibreOffice: PASS (join-gap-v1.docx opened)'
+          $links = (Resolve-Path 'TestOutput\package-save\links-v1.docx').Path
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to fodt --outdir $out $links
+          [xml]$fodt = Get-Content (Join-Path $out 'links-v1.fodt') -Raw -Encoding UTF8
+          $texts = @(Select-Xml -Xml $fodt -Namespace @{ text = 'urn:oasis:names:tc:opendocument:xmlns:text:1.0' } -XPath '//text:a' | ForEach-Object { $_.Node.InnerText })
+          "LibreOffice: links $($texts -join ' | ')"
+          # (a space that starts a paragraph is a <text:s/>, no text)
+          if (($texts -join '|') -ne 'the first link|the second link|the third link|inside|this link|cell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
+          'LibreOffice: PASS (links-v1.docx opened, every link whole)'
+
+  # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
+  # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.
+  # On every push to master that touches the editing, and alone by hand (only_fidelity). A known difference ("open" in cases.json) is held
+  # to what test-data/word-edit-fidelity/open-differences.json says it is; any other fails the run.
+  edit-fidelity:
+    if: ${{ !inputs.speed_against && inputs.only_fidelity || github.event_name == 'push' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CASES: ${{ inputs.fidelity_cases }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Word with the Office Deployment Tool (no activation)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force odt | Out-Null
+          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
+          @'
+          <Configuration>
+            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
+              <Product ID="ProPlus2024Volume">
+                <Language ID="en-us" />
+                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
+                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
+                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
+              </Product>
+            </Add>
+            <Display Level="None" AcceptEULA="TRUE" />
+            <Property Name="AUTOACTIVATE" Value="0" />
+            <Updates Enabled="FALSE" />
+          </Configuration>
+          '@ | Set-Content odt\config.xml
+          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
+
+      - name: Word saves the source documents
+        timeout-minutes: 5
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step sources -Folder test-data/word-edit-fidelity
+
+      - name: The service's edits; nothing else in the files changed
+        timeout-minutes: 10
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.Tests -- --edit-fidelity test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'the service: see FAIL above' }
+
+      - name: The saved files are valid (Open XML SDK)
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.SchemaCheck -- --against test-data/word-edit-fidelity TestOutput/edit-fidelity
+          if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
+
+      - name: Word makes the same edits, and opens and saves ours
+        timeout-minutes: 30
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step edits -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
+
+      - name: Word's file of ours is Word's own edit
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: edit-fidelity
+          path: |
+            TestOutput/edit-fidelity
+            test-data/word-edit-fidelity/*-word.docx

@@ -52,10 +52,10 @@ public static class DocxFormatEditTest
         TestReport.Check(DocxParagraphFormatter.FormatRange(hebrew, 0, 4, new DocxRunFormat { GrowSteps = 1, GrowBaseHalfPoints = 22 }).Contains("<w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/>"),
                          "grow font on a right-to-left run reads w:szCs: 16 pt to 18 pt");
         string both = $"<w:p {W}><w:r><w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"32\"/></w:rPr><w:t>ab</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"18\"/><w:szCs w:val=\"28\"/>"),
-                         "shrink font moves w:sz and w:szCs each from its own size");
-        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 20 && DocxRunFormat.GrowHalfPoints(144, 1) == 160 && DocxRunFormat.GrowHalfPoints(16, -1) == 14
-                         && DocxRunFormat.GrowHalfPoints(25, 1) == 28 && DocxRunFormat.GrowHalfPoints(2, -1) == 2, "Word's grow / shrink steps");
+        TestReport.Check(DocxParagraphFormatter.FormatRange(both, 0, 2, new DocxRunFormat { GrowSteps = -1 }).Contains("<w:sz w:val=\"16\"/><w:szCs w:val=\"16\"/>"),
+                         "shrink font: the size shown (w:sz of Latin text) less 2 pt, on both sizes");
+        TestReport.Check(DocxRunFormat.GrowHalfPoints(22, -1) == 18 && DocxRunFormat.GrowHalfPoints(144, 1) == 148 && DocxRunFormat.GrowHalfPoints(16, -1) == 12
+                         && DocxRunFormat.GrowHalfPoints(25, 1) == 29 && DocxRunFormat.GrowHalfPoints(2, -1) == 4, "LibreOffice's grow / shrink steps: 2 pt, never under 2 pt");
         string plain = $"<w:p {W}><w:r><w:t>the cat. a dog</w:t></w:r></w:p>";
         TestReport.Check(DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains("<w:t xml:space=\"preserve\">the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>CAT. A DOG</w:t>")
                          || DocxParagraphFormatter.FormatRange(plain, 4, 14, new DocxRunFormat(Bold: true) { ChangeCase = "upper" }).Contains(">CAT. A DOG</w:t>"), "change case changes only the range's text");
@@ -86,7 +86,7 @@ public static class DocxFormatEditTest
             recovered.ScanAhead(int.MaxValue);
             TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable, "the font group's journal is found");
             string xml = recovered.BlockXml(0);
-            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"22\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
+            TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"16\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
                              && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
         }
     }
@@ -197,6 +197,12 @@ public static class DocxFormatEditTest
         TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("data-word-style=").Length == 2 && html.Split("class=\"fdv-style-1\"").Length == 3
                          && html.Contains("mso-style-name:&quot;Mine&quot;") && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
                          "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, document.ParagraphText(0).Length,
+            [new DocxPastedParagraph([new DocxPastedRun(" a  b\t\tc "), new DocxPastedRun("d", new DocxRunFormat(Bold: true)), new DocxPastedRun(" e ")])]));
+        html = document.SelectionHtml(0, 0, 0, document.ParagraphText(0).Length);
+        const string Tab = "<span style=\"mso-tab-count:1\">\t</span>";
+        TestReport.Check(html.Contains("white-space:pre-wrap;") && html.Contains($">&nbsp;</span>a<span style=\"mso-spacerun:yes\">&nbsp; </span>b{Tab}{Tab}c <") && html.Contains(">d</span>")
+                         && html.Contains(" e<span style=\"mso-spacerun:yes\">&nbsp;</span></"), $"a copy marks the blanks and tabs HTML would lose, as Word does: {html}");
         document.SaveEdits();
         TestReport.Check(StylesXml(path).Contains("w:styleId=\"PastedX\""), "the pasted style is saved");
     }
@@ -436,11 +442,11 @@ public static class DocxFormatEditTest
         document.Undo();
         TestReport.Check(!document.BlockXml(0).Contains("<w:b/>") && !document.CanUndo, "the no-op made no undo step: one undo took the bold back, nothing left");
         DocxEditOutcome link = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 1, 6, new DocxRunFormat(Italic: true)));
-        TestReport.Check(link.Changed && link.UnformattedRuns == 1, "runs inside a link are reported as left unformatted");
+        TestReport.Check(link.Changed && link.UnformattedRuns == 0 && Count(document.BlockXml(1), "<w:i/>") == 2, "text inside a link is formatted, nothing reported as left");
         DocxEditOutcome afterLink = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(2, 1, 6, new DocxRunFormat(Underline: true)));
-        TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "a link outside the range is not reported");
-        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 4
-                         && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept");
+        TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "part of a link's text and the text after it");
+        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
+                         && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept (4 runs and the mark: all of the paragraph is taken)");
         TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
                          && RefusedFor(() => document.ParagraphText(2), DocxEditRefusal.Field) && document.ParagraphText(2, keepsCodes: true) == "x",
                          "typing in a paragraph holding a field is still refused with the reason Field");
@@ -469,9 +475,9 @@ public static class DocxFormatEditTest
         string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(plainEnd, 0, 1, bold), "<w:b/>") == 1, "text before a field with no result: no part of the field is formatted");
         string box = $"<w:p {W}>{Text("a")}<w:r><w:pict><w:txbxContent><w:p>{Begin}{Code(" PAGE ")}{End}</w:p></w:txbxContent></w:pict></w:r></w:p>";
-        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 1, "a run holding a text box with a field in it is left as it was");
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 2, "a run holding a text box with a field in it is left as it was (the text and the paragraph's mark get the format)");
         string codes = $"<w:p {W}>{End}</w:p>";
-        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 1, "a paragraph of a field's end alone gets the format");
+        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 2, "a paragraph of a field's end alone gets the format, its mark too");
 
         string body = $"<w:p>{Text("top")}</w:p><w:p>{Begin}{Code(" TOC ")}{Separate}{Text("one")}</w:p><w:p>{Text("two")}</w:p><w:p>{End}</w:p>"
             + $"<w:tbl><w:tr><w:tc><w:p>{Text("ab")}{Begin}{Code(" PAGE ")}{Separate}{Text("1")}{End}</w:p></w:tc><w:tc><w:p>{Text("cd")}</w:p></w:tc></w:tr></w:tbl><w:p>{Text("last ")}{Begin}{Code(" PAGE ")}{Separate}{Text("7")}{End}</w:p>";
@@ -481,10 +487,10 @@ public static class DocxFormatEditTest
         document.ScanAhead(int.MaxValue);
         string[] All() => Enumerable.Range(0, 6).Select(document.BlockXml).ToArray();
         string[] original = All();
-        DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold));
+        DocxEditOutcome all = document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, document.ParagraphText(5, keepsCodes: true).Length, bold, ToDocumentEnd: true));
         string[] formatted = All();
         TestReport.Check(all.Changed && all.SkippedTables == 0 && all.UnformattedRuns == 0
-                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>")), "select all over fields, a table of contents and a table: every run gets the format");
+                         && Enumerable.Range(0, 6).All(b => Count(formatted[b], "<w:b/>") == Count(original[b], "<w:r>") + Count(original[b], "<w:p>")), "select all over fields, a table of contents and a table: every run and every mark gets the format");
         document.Undo();
         TestReport.Check(All().SequenceEqual(original), "one undo takes it back");
         document.ApplyParagraphEdit(4, new DocxParagraphFormatRange(0, 4, 2, bold));
@@ -492,7 +498,7 @@ public static class DocxFormatEditTest
         document.Undo();
         document.Redo();
         document.Undo();
-        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, 6, bold));
+        document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 5, 6, bold, ToDocumentEnd: true));
         string saved = Path.Combine(Path.GetDirectoryName(path)!, "format-fields-saved-v1.docx");
         File.Delete(saved);
         document.SaveEditsAsCopy(saved);

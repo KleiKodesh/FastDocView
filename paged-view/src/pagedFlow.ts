@@ -41,6 +41,9 @@ export const LEAF_OFFSET_BASE = 1_000_000_000
  * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
 export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 
+/** A character with a box of its own: no space, tab or combining mark (as the measurer reads a line's first and last letter). */
+const LETTER = /[^\s\p{M}]/u
+
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
@@ -56,9 +59,16 @@ export const PAGED_FLOW_CSS = `
 .paged-block.paged-inline { display: inline; }
 .paged-paragraph { display: flow-root; }
 .paged-cut-hidden { display: none; }
+.paged-block .paged-break-joined.paged-break-joined { display: none; }
 .paged-block .page-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
+/* no box of its own on a page. The document's stylesheet draws a break as a dashed rule with a space around it (the flow view),
+   and an app may hold that sheet a second time, scoped to its page and after this one (its rule then wins at equal weight): the
+   class twice outweighs it. With the rule's 17 px every line after a break stood lower than Word has it */
+.paged-block .page-break.page-break, .paged-block .column-break.column-break { height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block hr.section-break { display: none; }
+/* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
+.paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
 .paged-block [data-page-break-before]::before { display: none; }
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
@@ -67,6 +77,10 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
 /* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
 .paged-block .paged-break-done { break-before: auto; }
+/* a break after the whole paragraph (.odt fo:break-after): the next block starts the page (buildFlow), the mark draws nothing */
+.paged-block > .paged-break-after.paged-break-after { display: none; }
+/* before a break that begins a paragraph at a page's top (markBreaksWithoutText) */
+.paged-leading-break { display: block; height: 1px; margin-bottom: -1px; font-size: 1px; line-height: 1px; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
@@ -131,13 +145,27 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
   let previousEndsWithBreak = false
+  /** The block before is a break alone: this one begins a page. */
+  let previousIsBreakOnly = false
+  /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
+  let previousBreakWaits = false
+  // in several columns each break still moves to the next column (a page break too: open, NOTES.md), so they are left there as they were
+  const joinsBreaks = (index: number) => sections[sectionIndexAt(sections, index)]!.columnCount <= 1
+  const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
+  /** The block before asks for a break after it (.odt fo:break-after). */
+  let breaksAfterPrevious = false
   if (previousHtml) {
     const template = document.createElement('template')
     template.innerHTML = previousHtml
     const before = template.content.firstElementChild
+    if (before && joinsBreaks(items[0]!.index - 1)) previousBreakWaits = joinWaitingBreaks(before, false, isFirstOfSection(items[0]!.index - 1))
     if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
       previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
     previousEndsWithBreak = endsWithBreak(before ?? null)
+    const holder = document.createElement('div')
+    holder.append(template.content)
+    previousIsBreakOnly = isBreakOnly(holder)
+    if (previousIsBreakOnly && previousParagraph) previousParagraph.afterPt = 0      // its space after stays on its own page (below)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -152,13 +180,17 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
+    // the breaks stand in the paragraph itself, beside its runs, before anything is put beside them
+    const marks = [...block.querySelectorAll('.page-break, .column-break')]
+    for (const mark of marks) liftBreak(mark, root)
+    previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
     // an empty inline element right before a page / column break makes Chromium drop the break (tested in the paged view's
     // columns: <span></span> or a bookmark's <span class="bookmark"> before span.page-break keeps the next block in the same
     // column; after the break, or with no such element, the next block starts the next column); it shows nothing, so it moves
     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
-    for (const mark of block.querySelectorAll('.page-break, .column-break')) {
+    for (const mark of marks) {
       const moved: Node[] = []
       for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
       mark.after(...moved)                                                  // in their order
@@ -173,30 +205,54 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
     // page 5, the next paragraph a line below it) - an empty line after the break
     const rootEndsWithBreak = endsWithBreak(root)                         // before the mark line is added (it is text)
-    if (!block.classList.contains('paged-break-only') && root && rootEndsWithBreak) root.appendChild(markLine(root))
+    if (!block.classList.contains('paged-break-only') && root && root.tagName !== 'TABLE') {
+      // by content only, so that the measurer and the page agree
+      const beginsPage = item.index === 0 || previousIsBreakOnly || root.hasAttribute('data-page-break-before')
+        || (sectionIndex > 0 && section.firstBlockIndex === item.index && startsNewPage(section))
+      markBreaksWithoutText(root, beginsPage)
+      if (rootEndsWithBreak) root.appendChild(markLine(root))
+    }
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
     // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
     // it back on the next, so neither is laid out (Word has no space between the two at all)
     if (isParagraph && root.style.marginTop.startsWith('calc(')) {
-      root.style.marginTop = '0pt'
-      if (previousParagraph?.element) previousParagraph.element.style.marginBottom = '0pt'
+      setSpace(root, 'marginTop', '0pt')
+      if (previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
     }
     // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
     // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
     // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
     // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
     // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
-    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) (root as HTMLElement).style.marginTop = '0pt'
+    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) setSpace(root as HTMLElement, 'marginTop', '0pt')
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
-      if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
+      if (before != null && before > 0 && previousParagraph.afterPt > 0) setSpace(root, 'marginTop', `${Math.max(0, before - previousParagraph.afterPt)}pt`)
     }
+    // a paragraph of a break alone ends its page there: its space after is on that page, never at the next one's top (LibreOffice
+    // flowfrm.cxx SwFlowFrame::CalcUpperSpace counts the space of a frame before it on the same page only). After the break it moved
+    // the next page's text down where a pass ran on through it, and not where a pass began at that page
+    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
     previousEndsWithBreak = rootEndsWithBreak
+    previousIsBreakOnly = block.classList.contains('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
-    const breaksPage = isSectionStart && startsNewPage(section)
+    // a break after the block before (.odt fo:break-after) is this block's own break, as LibreOffice breaks before the frame
+    // whose predecessor has PageAfter / ColumnAfter (SwFlowFrame::IsPageBreak, IsColBreak: sw/source/core/layout/flowfrm.cxx);
+    // left as a mark after the paragraph it had no line on the next page: that page then started at the mark, which broke it again
+    // (before a new set of columns the columns break, not the block inside them too)
+    const opensColumns = section.columnCount > 1 && columnsSection !== sectionIndex
+    const breaksPage = (isSectionStart && startsNewPage(section)) || (breaksAfterPrevious && opensColumns)
+    if (breaksAfterPrevious && !breaksPage) block.classList.add('paged-break-before')
+    breaksAfterPrevious = false
+    const breakAfter = block.classList.contains('paged-break-only') ? null : block.querySelector(':scope > * + .page-break:last-child, :scope > * + .column-break:last-child')
+    if (breakAfter) {
+      breakAfter.classList.add('paged-break-after')
+      // a column break where the page has one column breaks nothing (IsColBreak: only in a column frame)
+      breaksAfterPrevious = breakAfter.matches('.page-break') || section.columnCount > 1
+    }
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
     if (isInline) {
@@ -209,8 +265,13 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
-    // page repeated without end, ofz21385-1.doc)
-    if (item.index === start.block && start.offset > 0 && start.offset < SPLIT_OFFSET_BASE) markBreaksDone(block, start.offset)
+    // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset (0 too, with a y0: a picture and a
+    // break before the first letter), a leaf without text (a picture after the break), or a place in a block with neither
+    if (item.index === start.block) {
+      if (start.offset >= LEAF_OFFSET_BASE) markBreaksDoneBefore(block, start.offset - LEAF_OFFSET_BASE)
+      else if (start.offset >= SPLIT_OFFSET_BASE) markBreaksDone(block, Number.MAX_SAFE_INTEGER)
+      else if (start.offset > 0 || start.y0 > 0) markBreaksDone(block, start.offset)
+    }
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -309,6 +370,45 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   block.append(header, rest)
 }
 
+/** The file's own spaces of a paragraph whose spaces a page changed: back with `removePageDrawing`. */
+const OWN_SPACE = { marginTop: 'data-paged-own-space-before', marginBottom: 'data-paged-own-space-after' } as const
+function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: string): void {
+  if (!paragraph.hasAttribute(OWN_SPACE[side])) paragraph.setAttribute(OWN_SPACE[side], paragraph.style[side])
+  paragraph.style[side] = value
+}
+
+/**
+ * Takes out of a copy of a drawn block (its .paged-block) what the page it stands on added, so that the copy lays out as the file's drawing does:
+ * a host stores such a copy of a block typed into, and every page is laid out from it (NOTES.md). All that `buildFlow` adds to a block is taken
+ * off here, but for the cut a break makes in the run or link around it (liftBreak): made again it is the same.
+ * (pagedDrawingCheck.mjs: over the break fixtures, the flow of the cleaned copy is the flow of the file's drawing.)
+ */
+export function removePageDrawing(copy: Element): void {
+  for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
+  for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
+  // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
+  const cutRest = copy.querySelector(':scope > .paged-cut-rest')
+  if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
+  for (const hidden of copy.querySelectorAll('span.paged-cut-hidden')) if (hidden.className === 'paged-cut-hidden' && hidden.attributes.length === 1) hidden.replaceWith(...hidden.childNodes)
+  for (const name of PAGE_CLASSES) for (const element of copy.querySelectorAll(`.${name}`)) {
+    element.classList.remove(name)
+    if (element.className === '') element.removeAttribute('class')
+  }
+  for (const side of ['marginTop', 'marginBottom'] as const) for (const paragraph of copy.querySelectorAll<HTMLElement>(`[${OWN_SPACE[side]}]`)) {
+    paragraph.style[side] = paragraph.getAttribute(OWN_SPACE[side])!
+    paragraph.removeAttribute(OWN_SPACE[side])
+  }
+}
+/** Stands in a block for an object placed on the page (PagedView.placeOnPage): the object itself, in a template - not drawn, no text of the block. */
+export function objectKept(object: HTMLElement): HTMLTemplateElement {
+  const kept = object.ownerDocument.createElement('template')
+  kept.className = 'paged-object-kept'
+  kept.content.append(object.cloneNode(true))
+  return kept
+}
+/** The classes a page puts on the elements inside a block. */
+const PAGE_CLASSES = ['paged-break-done', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden']
+
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data === ''
@@ -325,11 +425,18 @@ function isEmptyParagraph(root: HTMLElement): boolean {
     && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
 }
 
-/** A block with no text and no picture whose only content is page / column breaks (not inside a table cell, where they are ignored). */
+/** A block with no text and no picture whose only content is one page / column break (not inside a table cell, where it is
+ * ignored). Two or more leave an empty page between them, as in a paragraph with text: markBreaksWithoutText gives each its line. */
 export function isBreakOnly(block: HTMLElement): boolean {
   if ((block.textContent ?? '').trim().length > 0) return false
   if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
-  return [...block.querySelectorAll('.page-break, .column-break')].some(b => !b.closest('td, th'))
+  const breaks = [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th'))
+  if (breaks.length !== 1) return false
+  // blanks or a line break after the break are lines of the next page: the break is not the paragraph's end
+  const after = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  after.currentNode = breaks[0]!
+  for (let node = after.nextNode(); node; node = after.nextNode()) if (node.nodeType === Node.TEXT_NODE ? /[^\u200B]/.test((node as Text).data) : (node as Element).matches('br')) return false
+  return true
 }
 
 
@@ -344,21 +451,35 @@ function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes:
 }
 
 /**
- * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
- * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ * Marks the page / column breaks of `block` before the first letter at or after text offset `offset` (UTF-16 units) as done.
+ * That letter is the first on the page: the measurer names a start by the offset right after the last letter of the page
+ * before (pagedMeasurer splitStart: spaces, tabs and combining marks have no box of their own), so between the two there may be
+ * blanks and points, the break after them ("abc " and a break) and more blanks.
  */
-/** Marks the page / column breaks of `block` at or before text offset `offset` (text before them, UTF-16 units) as done. */
 function markBreaksDone(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
-  for (let node = walker.nextNode(); node && seen <= offset; node = walker.nextNode()) {
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement
-      if (!parent || (parent.tagName !== 'STYLE' && parent.tagName !== 'SCRIPT' && !parent.closest('.paged-repeated-header'))) seen += (node as Text).data.length
+      if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT' || parent.closest('.paged-repeated-header'))) continue
+      const text = (node as Text).data
+      if (seen + text.length > offset && LETTER.test(text.slice(Math.max(0, offset - seen)))) return
+      seen += text.length
     } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
   }
 }
 
+/** The same for a page that starts at leaf element `leaf` of the block (LEAF_OFFSET_BASE, counted as pagedMeasurer splitStart does); the leaf itself is on the page, a break before it is done. */
+function markBreaksDoneBefore(block: HTMLElement, leaf: number): void {
+  const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+  for (const element of leaves.slice(0, leaf + 1)) if (element.matches('.page-break, .column-break')) element.classList.add('paged-break-done')
+}
+
+/**
+ * Hides the block's content before text offset `offset` (a page starting inside its paragraph), in place: whole nodes before it
+ * hidden, the text node holding it split there. Nothing moves, so every text offset and element of the block stays.
+ */
 function hideTextBefore(block: HTMLElement, offset: number): void {
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   let seen = 0
@@ -403,17 +524,160 @@ function spacePoints(value: string, pagePoints: number): number | null {
   return Math.min(Number(match[3]), pagePoints) * (match[2] ? -1 : 1)
 }
 
+/**
+ * Takes a break out of the inline elements around it (its run's span), up to the paragraph's own box: Chromium 131 breaks before
+ * the line the outermost inline element begins on, not at a break inside it (tested: "<span>W1</span><span>{break}</span>W2" stays
+ * on one page, and after a box in the same paragraph W1 goes over with W2; with the break beside the spans both are right).
+ * Chromium 159 breaks at the break either way. What follows the break inside the element goes on in a copy of it.
+ */
+function liftBreak(mark: Element, root: Element | null): void {
+  if (mark.closest('td, th')) return                                        // breaks nothing there (PAGED_FLOW_CSS)
+  for (let parent = mark.parentElement; parent && parent !== root && root?.contains(parent); parent = mark.parentElement) {
+    if (!parent.matches(INLINE_ELEMENTS) || parent.matches(LINE_BOXES)) return
+    if (parent.matches('a')) mark.setAttribute(IN_LINK_ATTRIBUTE, '')
+    // a note's mark or a field is counted by its place in the paragraph: it stays one, whole before the break
+    if (mark.nextSibling && !parent.matches('.note-reference, .note-mark, [data-note-kind], [data-field]')) {
+      const rest = root.ownerDocument.createElement(parent.tagName)
+      for (const name of ['class', 'style', 'lang', 'dir', 'href', 'title', 'data-app-link']) if (parent.hasAttribute(name)) rest.setAttribute(name, parent.getAttribute(name)!)
+      if (parent.matches('a')) rest.setAttribute(LINK_GOES_ON_ATTRIBUTE, '')
+      while (mark.nextSibling) rest.append(mark.nextSibling)
+      // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
+      if (/border|padding|margin/.test(parent.getAttribute('style') ?? '')) {
+        parent.setAttribute('style', `${parent.getAttribute('style')};border-inline-end:0;padding-inline-end:0;margin-inline-end:0`)
+        rest.setAttribute('style', `${rest.getAttribute('style')};border-inline-start:0;padding-inline-start:0;margin-inline-start:0`)
+      }
+      parent.after(rest)
+    }
+    parent.after(mark)
+    if (!parent.hasChildNodes() && !parent.id) parent.remove()
+  }
+}
+/** The breaks that break: not one joined to another (it stays in the page, one character of the paragraph's text to the editor). */
+export const BREAKING = '.page-break:not(.paged-break-joined), .column-break:not(.paged-break-joined)'
+/** The inline elements the renderers write around text (.docx, .doc, .rtf, .odt: grepped; a <ruby> is never cut). */
+const INLINE_ELEMENTS = 'span, a, sup'
+/** Spans that are boxes of their own: a break in one breaks at its place. */
+const LINE_BOXES = '.justified-lines, .after-justified-lines, .text-box'
+/** On a break taken out of a link, and on the link's part after it: a reader of the page counts them as the one link they are. */
+export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 'data-paged-link-goes-on'
+
+/**
+ * The breaks of a .docx paragraph as LibreOffice's import takes them (`data-break-waits`; .doc and .rtf have their own import, where every break counts, and
+ * are left as they are): a break only sets a flag, which the next text takes (writerfilter DomainMapper_Impl.cxx deferBreak), so
+ * - breaks with nothing between them are one, a page break before a column break (DomainMapper.cxx lcl_text, lcl_utext);
+ * - a paragraph that begins with a break is moved whole (IsFirstRun): nothing more where the paragraph before ended with a page break, or where it
+ *   has a page break before; a section's first paragraph is split there instead (GetIsFirstParagraphInSection), and leaves its page empty;
+ * - a page break at a paragraph's end is the next paragraph's; a column break there comes before the paragraph's mark (lcl_utext, at the paragraph's end).
+ * Word prints an empty page for each break more (NOTES.md). Returns whether the paragraph ends with a page break that waits.
+ */
+function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection: boolean): boolean {
+  const waits = [...root.querySelectorAll('[data-break-waits]')].filter(mark => !mark.closest('td, th, .text-box'))
+  for (const mark of waits) mark.classList.remove('paged-break-joined')      // (a drawing typed into, laid out again)
+  if (waits.length === 0) return false
+  const isWaiting = new Set<Node>(waits)
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let hasContent = false                                                     // anything of the paragraph was met
+  let row: Element[] = []                                                    // the breaks since the last content
+  const join = (isAtEnd: boolean) => {
+    if (row.length === 0) return
+    const kept = row.find(mark => mark.matches('.page-break')) ?? row[0]!
+    for (const mark of row) if (mark !== kept) mark.classList.add('paged-break-joined')
+    if (!hasContent && !isFirstOfSection && (!isAtEnd || kept.matches('.column-break'))) {
+      if (isAtEnd) {                                                         // the mark's line stands after the column break
+        const line = markLine(root)
+        line.classList.add('paged-mark-before')
+        kept.after(line)
+      }
+      if (isBreakDue || root.hasAttribute('data-page-break-before')) kept.classList.add('paged-break-joined')
+    }
+  }
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (isWaiting.has(node)) row.push(node as Element)
+    else if (node.nodeType === Node.TEXT_NODE ? (node as Text).data !== '' : (node as Element).matches('img, svg, canvas, object, table, br, [data-field]')) {
+      join(false)
+      hasContent = true
+      row = []
+    }
+  }
+  join(true)
+  return row.some(mark => mark.matches('.page-break'))
+}
+
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
 function endsWithBreak(root: Element | null): boolean {
   if (!root || root.tagName === 'TABLE') return false
   let node: Node | null = root.lastChild
   while (node) {
-    if (node instanceof Element && node.matches('.page-break, .column-break')) return !node.closest('td, th')
-    if (isEmptyInline(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) { node = node.previousSibling; continue }
+    if (node instanceof Element && node.matches(BREAKING)) return !node.closest('td, th')
+    if (isEmptyInline(node) || (node instanceof Element && node.matches('.paged-break-joined')) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim())) {
+      while (!node.previousSibling && node.parentNode && node.parentNode !== root) node = node.parentNode   // a run of blanks alone: what stands before the run
+      node = node.previousSibling
+      continue
+    }
     if (node instanceof Element && node.lastChild) { node = node.lastChild; continue }              // inside a run's inline wrapper
     return false
   }
   return false
+}
+
+/**
+ * A page that starts after a break is named by its first letter (pagedMeasurer splitStart). Where something else stands before
+ * the first letter - a picture, a line break, another break (Word prints an empty page between two: word-pdf.yml of
+ * test-data/paged-breaks/break-end-two-v1.docx) - or there is no letter, the page was named by a later line, or by the break
+ * itself: it lost its picture, repeated a note of the page before, or was laid out from the wrong place, without end. Such a page
+ * gets a mark line's character at its start, on the line that is there. So does the paragraph's part before its first break,
+ * which would else have the start of the page after it; with nothing at all there it needs none: its page is the block
+ * before's (a paragraph of breaks alone has its line there).
+ */
+function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
+  // a justified paragraph's lines before its last line break stand in a box of their own (DocxBlockHtmlRenderer justified-lines):
+  // empty where the paragraph begins with that line break, and of no height, so a break after it had nothing above it
+  if (root.querySelector('.page-break, .column-break')) for (const lines of root.querySelectorAll('.justified-lines')) {
+    if ((lines.textContent ?? '') !== '' || lines.querySelector('img, svg, canvas, object, table, br, .page-break, .column-break')) continue
+    const line = markLine(root)
+    line.classList.add('paged-mark-before')
+    lines.append(line)
+  }
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  const marks: { at: Element; isAfter: boolean }[] = []
+  /** The break the part begins after; null: the paragraph's first part. */
+  let opening: Element | null = null
+  let hasText = false                                                       // a letter of the part was met
+  let isMarked = false
+  let hasContent = !/[^\s\u200B]/u.test(root.textContent ?? '') && !root.querySelector('img, svg, canvas, object, table')
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (LETTER.test((node as Text).data)) hasText = true
+      else if ((node as Text).data !== '') hasContent = true                 // a tab or a space alone: a line of the page too
+      continue
+    }
+    const element = node as Element
+    const isBreak = element.matches(BREAKING) && !element.closest('td, th, .text-box')
+    if (!isBreak) {
+      // (a justified paragraph's line break is no <br>: what comes after it stands in a box of its own, DocxBlockHtmlRenderer)
+      if (!element.matches('img, svg, canvas, object, table, br, .after-justified-lines')) continue
+      hasContent = true
+      if (opening && !hasText && !isMarked) { marks.push({ at: opening, isAfter: true }); isMarked = true }
+      continue
+    }
+    if (!hasText && !isMarked && (opening || hasContent)) marks.push({ at: element, isAfter: false })
+    // a paragraph at a page's top that begins with the break leaves that page empty (Word: break-end-two-start-v1.docx); Chromium
+    // drops a forced break at a column's start. The mark has no height: the paragraph's first line is the one after the break
+    else if (beginsPage && !hasText && !opening) {
+      const line = markLine(root)
+      line.removeAttribute('style')
+      line.classList.add('paged-mark-before', 'paged-leading-break')
+      element.before(line)
+    }
+    opening = element
+    hasText = isMarked = false
+  }
+  for (const { at, isAfter } of marks) {
+    const line = markLine(root)
+    line.classList.add('paged-mark-before')
+    if (isAfter) at.after(line)
+    else at.before(line)
+  }
 }
 
 /**
@@ -425,6 +689,7 @@ function markLine(root: Element): HTMLElement {
   const runs = [...root.querySelectorAll('span[style]')].filter(run => !run.matches('.page-break, .column-break') && run.textContent?.trim())
   const last = runs[runs.length - 1]
   if (last) line.setAttribute('style', last.getAttribute('style')!)
+  line.className = 'paged-mark-line'
   line.textContent = '\u200B'
   return line
 }

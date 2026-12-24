@@ -55,8 +55,10 @@ internal static partial class DocxTableEditor
     /// (Word: deleting a selection of cells empties them), and the new text goes into the first.
     /// <paramref name="runsIn"/> / <paramref name="runsOut"/>: the range comes from a block before the table / goes on after it.
     /// <paramref name="formatNew"/>: the paragraphs the new text went into and the place of it in the first (a rich paste's formatting).
+    /// <paramref name="afterEnd"/>: as there.
     /// </summary>
-    public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false)
+    public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false,
+        Func<string, string>? afterEnd = null)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
@@ -79,7 +81,7 @@ internal static partial class DocxTableEditor
                 group.Add(table.XmlOf(table.Paragraphs[i]));
                 if (i < to) gaps.Append(tableXml, table.Paragraphs[i].End, table.Paragraphs[i + 1].Start - table.Paragraphs[i].End);
             }
-            List<string> made = DocxParagraphEditor.ReplaceRange(group, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast);
+            List<string> made = DocxParagraphEditor.ReplaceRange(group, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd);
             if (takesText) formatNew?.Invoke(made, startOffset);
             replacements.Add((start.Start, end.End, string.Concat(made) + (string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString())));
             from = to + 1;
@@ -90,7 +92,9 @@ internal static partial class DocxTableEditor
     /// <summary>
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
     /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
-    /// <paramref name="edit"/> that refuses them); over the whole table each paragraph is edited from 0 to int.MaxValue.
+    /// <paramref name="edit"/> that refuses them); a paragraph the range goes on past is edited to int.MaxValue (its mark too), as
+    /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected) - an empty one only on to the
+    /// table's end (int.MaxValue): a range that merely comes to its start, as a triple click in the cell before gives, leaves it.
     /// </summary>
     public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
@@ -107,20 +111,23 @@ internal static partial class DocxTableEditor
             return Splice(tableXml, replacements);
         }
         int length = table.Text.Length;
-        if (endOffset == int.MaxValue) endOffset = length;
+        bool toEnd = endOffset == int.MaxValue;
+        if (toEnd) endOffset = length;
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
         for (int i = first; i <= last; i++)
         {
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int from = i == first ? offset - paragraph.TextStart : 0, to = i == last ? endOffset - paragraph.TextStart : paragraph.TextLength;
-            string held = table.XmlOf(paragraph), edited = edit(held, from, to, from == 0 && to == paragraph.TextLength);
+            bool isWhole = from == 0 && to == paragraph.TextLength;
+            if (i < last || isWhole && (to > 0 || toEnd) && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
+            string held = table.XmlOf(paragraph), edited = edit(held, from, to, isWhole);
             if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
         }
         return Splice(tableXml, replacements);
     }
 
     /// <summary>
-    /// The same over a table already read (keepsCodes), each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
+    /// The same for an edit of whole paragraphs over a table already read (keepsCodes). Each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
     /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one.
     /// </summary>
     public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
