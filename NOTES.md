@@ -6870,7 +6870,7 @@ from run 51456381298.
   O(log n) an index change; the stories follow from the changed section to the first that shows what it showed. No block of the body is read, no scan again
   (tested), but for a body without any w:sectPr. Undo and redo: the same changes.
 - The journal keeps the command (paragraph kind 61).
-- Not yet: the page itself; the empty part's Header / Footer style when the document lacks it (`BuiltInStyleLocked`,
+- Not yet: the empty part's Header / Footer style when the document lacks it (`BuiltInStyleLocked`,
   branch wip/docx-fidelity-2).
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
   run 51538536388, 13 of 13 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages).
@@ -6954,6 +6954,24 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
 
+## Paged view: headers and footers edited (2026-12-24)
+
+`PagedView.headersChanged(stories, refresh)`: the text of some stories changed (typing in one), or anything about them (a command, an undo; `refresh` then reads the
+sections again). LibreOffice at 519be9d0:
+
+| | LibreOffice | Ours |
+|---|---|---|
+| Pages that show it | The text has a frame on each page; those on the screen are formatted now, the rest when idle (layact.cxx SwLayAction::InternalAction, SwLayIdle) | One text and one height a story, read again once; the pages in the DOM draw their header and footer again where they are, a page not in the DOM when it is drawn |
+| The height stays | hffrm.cxx SwHeadFootFrame::FormatSize: nothing to grow or shrink, the page's body frame is not touched | `bodiesKey` the same: no page is laid out again |
+| It grows or shrinks | FormatSize -> GrowFrame / ShrinkFrame; the space under the header is eaten first (EatSpacing), then the body gets the rest | `bodyGeometry` (max of the margin and distance + height); the sections whose first, even or odd body changed go through `sectionsChanged`: shown pages first, the rest when idle |
+| A section shows another one | SwDoc::ChgPageDesc, then SwPageFrame::PrepareHeader / PrepareFooter for each of its pages | The new stories read; the same comparison |
+
+- Work: typing reads one story; a command reads the stories known and those a changed section shows. Comparing is a few numbers a section. No block is read.
+- Story ids may change places when a part is made or dropped: after a command every id known is read again.
+- The host types in a field over the drawn story (the app's note field), so the page's own copy may be drawn again at any time.
+
+Check: headerEditCheck.mjs, five kinds of document at the top, in the middle and at the end, each step against the same document opened that way; passes counted.
+
 ## Paged view: odd and even headers of different heights (2026-12-24, branch wip/header-heights)
 
 Before, every page of such a section left room for the taller of the two headers (and footers). The page's number was not known when its text was laid out.
@@ -6972,4 +6990,4 @@ heights differ only. Finding the first wrong page and counting a number walk the
 Also: a page of a section with odd and even headers that only changed sides (same heights) kept the header of its old side; its key holds the side now (`pageKey`).
 
 Checks: test-data/paged-headers (12 cases, the pages of soffice 24.2, wordPagesCheck.mjs); headerHeightsCheck.mjs: a page break put in, taken out and put in
-again, seven kinds of document, at the top and in the middle, against the same document opened that way.
+again, eight kinds of document, at the top and in the middle, against the same document opened that way.

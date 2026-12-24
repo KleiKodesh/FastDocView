@@ -25,6 +25,10 @@ jobs:
       - name: Odd and even headers of different heights
         if: ${{ !cancelled() }}
         run: node playwright/headerHeightsCheck.mjs
+      # headers and footers typed in, put on, taken out: every page shown has its own, only pages whose body changed are laid out again
+      - name: Headers and footers edited
+        if: ${{ !cancelled() }}
+        run: node playwright/headerEditCheck.mjs
       # long tables laid out page by page: every line on one page, the same columns on every page
       - name: Long tables
         if: ${{ !cancelled() }}

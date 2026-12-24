@@ -54,6 +54,9 @@ export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, st
   }
 }
 
+const storyIds = ({ headers }: PagedSection): number[] => headers
+  ? [headers.headerDefault, headers.headerFirst, headers.headerEven, headers.footerDefault, headers.footerFirst, headers.footerEven] : [0, 0, 0, 0, 0, 0]
+
 /**
  * Header and footer stories: their HTML (fetched once per story, a story is small), their height at the page's text width,
  * and what they do to the page body. A header taller than the space above the body pushes the body down: body top =
@@ -75,18 +78,62 @@ export class PagedHeaderFooters {
   async prepare(section: PagedSection): Promise<void> {
     const ids = section.headers
     if (!ids || !this.source.renderHeaderFooter) return
-    const wanted = [ids.headerDefault, ids.headerFirst, ids.headerEven, ids.footerDefault, ids.footerFirst, ids.footerEven].filter(id => id > 0)
+    const wanted = storyIds(section).filter(id => id > 0)
     await Promise.all(wanted.map(id => {
       if (this.html.has(id)) return undefined
       let request = this.pending.get(id)
       if (!request) {
         // a failed fetch is not "no story": it is asked for again by the next prepare (the pass fails and is retried), so a
         // page never takes a body height that depends on whether a request happened to fail
-        request = this.source.renderHeaderFooter!(id).then(html => { this.html.set(id, html ?? '') }, (error: unknown) => { this.pending.delete(id); throw error })
-        this.pending.set(id, request)
+        const asked: Promise<void> = this.source.renderHeaderFooter!(id).then(html => {
+          // (one read again meanwhile is the newer: take)
+          if (this.pending.get(id) === asked) this.html.set(id, html ?? '')
+        }, (error: unknown) => { if (this.pending.get(id) === asked) this.pending.delete(id); throw error })
+        this.pending.set(id, request = asked)
       }
       return request
     }))
+  }
+
+  /**
+   * The stories as they are now, read again: `ids`, or null for every one known (a command or an undo may have changed any of them, and
+   * which one a section shows). Of a section whose stories are others than `before`'s, also the ones not read yet: its pages are laid out
+   * already, by the heights of the ones it had. Nothing is used until `take`.
+   */
+  async readAgain(ids: readonly number[] | null, before: readonly PagedSection[], sections: readonly PagedSection[]): Promise<Map<number, string>> {
+    const read = new Map<number, string>()
+    if (!this.source.renderHeaderFooter) return read
+    const wanted = new Set<number>(ids ?? [])
+    if (ids === null) sections.forEach((section, i) => {
+      const now = storyIds(section), were = before[i] ? storyIds(before[i]!) : []
+      const isOther = now.some((id, k) => id !== were[k]) && were.some(id => id <= 0 || this.html.has(id) || this.pending.has(id))
+      for (const id of now) if (id > 0 && (isOther || this.html.has(id) || this.pending.has(id))) wanted.add(id)
+    })
+    await Promise.all([...wanted].map(async id => { read.set(id, await this.source.renderHeaderFooter!(id) ?? '') }))
+    return read
+  }
+
+  /** From here on the stories are the ones read (`readAgain`; `isAll`: no other is known any more). The ones changed are measured again. */
+  take(read: ReadonlyMap<number, string>, isAll: boolean): void {
+    if (isAll) for (const id of new Set([...this.html.keys(), ...this.pending.keys()])) if (!read.has(id)) this.forget(id)
+    for (const [id, html] of read) {
+      if (this.html.get(id) === html) continue
+      this.forget(id)
+      this.html.set(id, html)
+      this.pending.set(id, Promise.resolve())
+    }
+  }
+
+  private forget(id: number): void {
+    this.html.delete(id)
+    this.pending.delete(id)
+    for (const key of [...this.heights.keys()]) if (key.startsWith(`${id}:`)) this.heights.delete(key)
+  }
+
+  /** The bodies the section's stories leave its first, even and other pages, as one key: where it is the same, no page is laid out again. */
+  bodiesKey(section: PagedSection): string {
+    return [this.bodyGeometry(section, true, false), this.bodyGeometry(section, true, true), this.bodyGeometry(section, false, true), this.bodyGeometry(section, false, false)]
+      .map(({ bodyTop, bodyHeight }) => `${Math.round(bodyTop * 100)}/${Math.round(bodyHeight * 100)}`).join()
   }
 
   /** The story HTML (after prepare), '' when none. */

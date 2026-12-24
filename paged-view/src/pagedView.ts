@@ -885,6 +885,58 @@ export class PagedView {
   }
 
   /**
+   * Headers and footers changed: `stories`, the ones whose text did (typing in one), or null for any, their text or which one a section shows
+   * (a command, an undo); `refresh` then reads the sections again. The pages shown draw theirs again; only sections whose first, even or
+   * odd pages have another body now are laid out again, the pages shown first and the rest when idle, as LibreOffice's header frame gives the
+   * page's body its new height only when its own changed (hffrm.cxx SwHeadFootFrame::FormatSize -> GrowFrame / ShrinkFrame).
+   */
+  async headersChanged(stories: readonly number[] | null, refresh: (() => Promise<void>) | null = null): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed) return null
+    const { headers } = this.layout, before = this.layout.sections
+    await refresh?.()
+    let read: Map<number, string>, sections: PagedSection[]
+    // (an edit that moved the sections meanwhile: their numbering is the new one, their stories the same)
+    do { sections = this.layout.sections; read = await headers.readAgain(stories, before, sections) } while (!this.isDisposed && stories === null && sections.length !== this.layout.sections.length)
+    if (this.isDisposed) return null
+    sections = this.layout.sections
+    const were = before.map(section => headers.bodiesKey(section))
+    headers.take(read, stories === null)
+    const pairs: number[] = []
+    sections.forEach((section, i) => {
+      if (headers.bodiesKey(section) === were[i]) return
+      const first = section.firstBlockIndex, last = (sections[i + 1]?.firstBlockIndex ?? this.layout.blockCount) - 1
+      if (last >= first) pairs.push(first, last)
+    })
+    for (const element of this.mounted.values()) this.drawnStories.get(element)?.()
+    // (the host's page thumbnails show them too)
+    if (this.strip.length > 0) this.onDirtyMeasured?.(Promise.resolve({ fromPage: 1, toPage: this.laidOutPageCount() }))
+    if (stories === null) for (const container of [...this.attached.keys()]) this.attachRow(this.attached.get(container)!, container)
+    return this.sectionsChanged(pairs)
+  }
+
+  /** Draws a page's header and footer again where they are; nothing on a page whose body is another now (it is built again: repaperShown). */
+  private readonly drawnStories = new WeakMap<HTMLElement, () => void>()
+
+  /** A page's header and footer drawn, and again whenever theirs change (headersChanged): by the number the page has then. */
+  private keepStories(element: HTMLElement, sectionIndex: number, isFirst: boolean, paper: PageGeometry, isBlank: boolean): void {
+    this.drawnStories.set(element, () => {
+      const section = this.layout.sections[sectionIndex], told = element.dataset.number
+      if (!section || !told || element.classList.contains('paged-page-loading')) return
+      const number = parseInt(told, 10), isExact = told.endsWith('true'), { headers } = this.layout
+      const isEven = isBlank ? number % 2 === 0 : headers.isEvenPage(section, number, paper)
+      if (!isBlank && headers.bodyGeometry(section, isFirst, isEven).key !== paper.key) return
+      for (const old of element.querySelectorAll(':scope > .paged-story, :scope > .paged-page-number')) old.remove()
+      this.addStories(element, sectionIndex, number, isExact, isFirst, paper, isEven)
+      for (const story of element.querySelectorAll<HTMLElement>(':scope > .paged-story')) this.decorate(story)
+      this.fillFields(element, number, isExact, sectionIndex)
+      this.onStoriesDrawn?.(element)
+    })
+  }
+
+  /** Told when a page's header and footer were drawn again by themselves (the page kept). */
+  onStoriesDrawn: ((page: HTMLElement) => void) | null = null
+
+  /**
    * Blocks whose sections' paper changed and are not laid out again yet (a subset of `dirty`): their old pages were cut for the
    * old paper, so a step over them never meets an old page start again - it lays out its blocks and joins the next old page where
    * it ends (PagedLayout.planBlocksChanged `reflows`), as LibreOffice formats the pages of a changed page style one after the other
@@ -2596,6 +2648,7 @@ export class PagedView {
       if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
+      if (!isThumbnail) this.keepStories(element, sectionIndex, this.layout.isSectionFirst(page.start), page.geometry, false)
       this.decorate(element)
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
@@ -2709,6 +2762,7 @@ export class PagedView {
       void this.layout.headers.prepare(section).then(() => {
         if (this.isDisposed) return
         this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry, number % 2 === 0)
+        this.keepStories(element, sectionIndex, false, geometry, true)
         this.decorate(element)
         this.fillFields(element, number, isExact, sectionIndex)
         delete element.dataset.number          // the next attachRow refreshes the number if it changed while the header loaded
@@ -3107,18 +3161,23 @@ export class PagedView {
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
   private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry,
                           isEven = this.layout.headers.isEvenPage(this.layout.sections[sectionIndex]!, number, paper)): void {
+    this.addPageBorder(element, this.layout.sections[sectionIndex]!, this.sideGeometry(paper, sectionIndex, number), isFirst)
+    this.addStories(element, sectionIndex, number, isExact, isFirst, paper, isEven)
+  }
+
+  private addStories(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry, isEven: boolean): void {
     const section = this.layout.sections[sectionIndex]!
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : isEven && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)
-    this.addPageBorder(element, section, geometry, isFirst)
     const body = element.querySelector<HTMLElement>(':scope > .paged-page-body')
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>, top: () => number) => {
       const html = this.layout.headers.storyHtml(id)
       if (!html) return
       const story = this.document.createElement('div')
       story.className = `${className} paged-story word-document`
+      story.dataset.story = String(id)
       Object.assign(story.style, { left: `${geometry.bodyLeft}px`, width: `${geometry.bodyWidth}px`, ...style })
       story.innerHTML = html
       placeStoryObjects(story, geometry, top(), number % 2 === 0)
