@@ -2,11 +2,10 @@
 # and beside the range. The paragraphs are those of test-data/word-edit-fidelity/objects-v1.docx, each case on a file of the ones it needs, twice: Delete,
 # and typed over (Word's Delete over COM leaves two paragraphs apart, its typing joins them). Printed: the paragraphs of document.xml that changed.
 #   word-automation-probe.yml, script: scripts/word-delete-content-probe.ps1
-# Word hung on the whole file for an hour (run 51543554663), and closing it did not free the script that waited for it. So each paragraph is opened alone
-# first, and one Word does not open is left out of the rest; the cases run in a process of their own, the step at hand printed before it is made: a step
-# of more than a minute has its Word stopped, of more than a minute and a half that process too, and a new one goes on with the case, once, then with the next.
+# Each paragraph is opened alone first, and one Word does not open is left out of the rest; a Word that hangs is stopped from outside (word-watch.ps1).
 param([int]$From = -1, [string]$Folder)
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/word-watch.ps1"
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $source = (Resolve-Path "$PSScriptRoot/../test-data/word-edit-fidelity/objects-v1.docx").Path
 
@@ -81,53 +80,8 @@ foreach ($case in $cases) {
   }
 }
 
-if ($From -lt 0) {      # the watch over the process that makes them
-  $Folder = Join-Path (Get-Location).Path 'probe-out'
-  $null = New-Item -ItemType Directory -Force $Folder
-  Get-ChildItem $Folder -Filter '*.txt' | Remove-Item
-  $watch = Start-Job -ArgumentList $Folder {
-    param($folder)
-    while ($true) {
-      Start-Sleep 3
-      try { $process, $word, $at = ((Get-Content (Join-Path $folder 'beat.txt') -ErrorAction Stop) -split ' ') } catch { continue }
-      if (-not $at) { continue }
-      $seconds = ([DateTime]::UtcNow.Ticks - [long]$at) / 1e7
-      if ($seconds -gt 60 -and [int]$word) { Stop-Process -Id ([int]$word) -Force -ErrorAction SilentlyContinue }
-      if ($seconds -gt 90) { Stop-Process -Id ([int]$process) -Force -ErrorAction SilentlyContinue }
-    }
-  }
-  $shell = @('pwsh.exe', 'pwsh', 'powershell.exe' | ForEach-Object { Join-Path $PSHOME $_ } | Where-Object { Test-Path $_ })[0]
-  $again = -1; $next = 0; $lost = -9; $row = 0
-  try {
-    while ($next -lt $steps.Count) {
-      & $shell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -From $next -Folder $Folder
-      $done = Join-Path $Folder 'next.txt'; $at = if (Test-Path $done) { [int](Get-Content $done) } else { 0 }
-      if ($at -ge $steps.Count) { break }
-      if ($again -eq $at) { "not made, twice: $($steps[$at].Name)"; Add-Content (Join-Path $Folder 'not-made.txt') $at; $row = if ($at -eq $lost + 1) { $row + 1 } else { 1 }; $lost = $at; if ($row -eq 5) { throw 'Five in a row were not made.' }; $next = $at + 1; Set-Content $done $next }
-      else { "stopped in: $($steps[$at].Name); once more"; $again = $at; $next = $at }
-      if (Test-Path (Join-Path $Folder 'beat.txt')) { $left = (Get-Content (Join-Path $Folder 'beat.txt')) -split ' '; if ([int]$left[1]) { Stop-Process -Id ([int]$left[1]) -Force -ErrorAction SilentlyContinue }; Remove-Item (Join-Path $Folder 'beat.txt') }
-    }
-  } finally { Stop-Job $watch; Remove-Job $watch -Force }
-  $notMade = @(if (Test-Path (Join-Path $Folder 'not-made.txt')) { Get-Content (Join-Path $Folder 'not-made.txt') })
-  "CASES made $($steps.Count - $notMade.Count) of $($steps.Count)"
-  exit 0
-}
+if ($From -lt 0) { Invoke-Watched -Names ($steps | ForEach-Object { $_.Name }) -Folder (Join-Path (Get-Location).Path 'probe-out'); return }
 
-$script:wordId = 0
-function Step([string]$what) { "    . $what"; Set-Content (Join-Path $Folder 'beat.txt') "$PID $script:wordId $([DateTime]::UtcNow.Ticks)" }
-function New-Word {
-  $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object Id)
-  $script:word = New-Object -ComObject Word.Application
-  foreach ($look in 1..20) {
-    $process = Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object Id -notin $before | Select-Object -First 1
-    if ($process) { $script:wordId = $process.Id; break }
-    Start-Sleep -Milliseconds 250
-  }
-  if (-not $script:wordId) { throw 'no new Word process was found' }
-  $script:word.Visible = $false; $script:word.DisplayAlerts = 0
-  $o = $script:word.Options; $o.ReplaceSelection = $true; $o.SmartCutPaste = $false; $o.AutoWordSelection = $false; $o.SmartParaSelection = $false
-  $c = $script:word.AutoCorrect; $c.CorrectSentenceCaps = $false; $c.ReplaceText = $false
-}
 # the paragraphs of a saved document.xml, short: a drawing by its id, a bookmark by its name (Word numbers them anew), no session ids
 function Get-Lines([string]$path) {
   $xml = (Read-Part $path) -replace '(?s)^.*?<w:body>', '' -replace '(?s)<mc:AlternateContent>.*?<wp:docPr id="(\d+)".*?</mc:AlternateContent>', '[SHAPE $1]' -replace '(?s)<w:drawing>.*?<wp:docPr id="(\d+)".*?</w:drawing>', '[PICTURE $1]'
@@ -144,36 +98,36 @@ function Get-Place($doc, [string]$marker) {      # "te|xt"
 }
 function Shown([string]$text) { $text -replace "`r", '|' -replace '[\x00-\x1f]', '^' }
 
-$next = Join-Path $Folder 'next.txt'; $asIs = Join-Path $Folder 'as-is.txt'      # as-is: the paragraphs as Word saves them, untouched
-Step 'Word started'; New-Word
-if ($From -eq 0) { "Word $($script:word.Version) build $($script:word.Build)" }
-for ($number = $From; $number -lt $steps.Count; $number++) {
-  Set-Content $next $number
+$asIs = Join-Path $Folder 'as-is.txt'      # the paragraphs as Word saves them, untouched
+if ($From -eq 0) { Remove-Item $asIs -ErrorAction SilentlyContinue }
+Start-Steps -From $From -Folder $Folder
+$o = $script:word.Options; $o.ReplaceSelection = $true; $o.SmartCutPaste = $false; $o.AutoWordSelection = $false; $o.SmartParaSelection = $false
+$c = $script:word.AutoCorrect; $c.CorrectSentenceCaps = $false; $c.ReplaceText = $false
+while (($number = Next-Step) -lt $steps.Count) {
   $step = $steps[$number]; $case = $step.Case
   "================ CASE $($step.Name)"
-  $given = @(if (Test-Path (Join-Path $Folder 'not-made.txt')) { Get-Content (Join-Path $Folder 'not-made.txt') })
-  $closed = @($given | Where-Object { [int]$_ -lt $steps.Count } | ForEach-Object { if (-not $steps[[int]$_].Case) { $steps[[int]$_].Groups } })
+  $closed = @(Get-LeftOut | Where-Object { -not $steps[$_].Case } | ForEach-Object { $steps[$_].Groups })
   if ($case) { $without = @($step.Groups | Where-Object { $_ -in $closed }); if ($without) { "  without what Word does not open, after fence $($without -join ', ')" } }
   $file = Join-Path $Folder 'part.docx'; $saved = Join-Path $Folder "saved-$number.docx"
   $text = New-Part $file $step.Groups $(if ($case) { $closed })
-  if ($case -and $case[1] -isnot [scriptblock] -and -not ($text.Contains($case[1].Replace('|', '')) -and $text.Contains($case[2].Replace('|', '')))) { '  not made: its place is in what Word does not open'; Add-Content (Join-Path $Folder 'not-made.txt') $number; continue }
+  if ($case -and $case[1] -isnot [scriptblock] -and -not ($text.Contains($case[1].Replace('|', '')) -and $text.Contains($case[2].Replace('|', '')))) { '  not made: its place is in what Word does not open'; Leave-Out; continue }
   $doc = $null
   try {
-    Step 'open'; $doc = $script:word.Documents.Open($file, $false, $true, $false)
+    Set-Beat 'open'; $doc = $script:word.Documents.Open($file, $false, $true, $false)
     if ($null -eq $doc) { throw 'Word gave no document' }
     if (-not $case) {
-      Step 'read'; "  text: $(Shown $doc.Content.Text)"
+      Set-Beat 'read'; "  text: $(Shown $doc.Content.Text)"
       foreach ($shape in $doc.Shapes) { "  shape $($shape.Name) anchor $($shape.Anchor.Start)..$($shape.Anchor.End)" }
       foreach ($control in $doc.ContentControls) { "  control $($control.ID) $($control.Range.Start)..$($control.Range.End)" }
       $doc.Bookmarks.ShowHidden = $true
       foreach ($mark in $doc.Bookmarks) { "  bookmark $($mark.Name) $($mark.Start)..$($mark.End)" }
     } else {
-      Step 'select'; if ($case[1] -is [scriptblock]) { & $case[1] $doc } else { $doc.Range((Get-Place $doc $case[1]), (Get-Place $doc $case[2])).Select() }
+      Set-Beat 'select'; if ($case[1] -is [scriptblock]) { & $case[1] $doc } else { $doc.Range((Get-Place $doc $case[1]), (Get-Place $doc $case[2])).Select() }
       $s = $script:word.Selection; "  selected $($s.Start)..$($s.End) type $($s.Type): $(Shown $s.Text)"
-      Step $step.Way; try { if ($step.Way -eq 'delete') { $null = $s.Delete() } else { $s.TypeText('Q') } } catch { "  Word refuses: $($_.Exception.Message)" }
+      Set-Beat $step.Way; try { if ($step.Way -eq 'delete') { $null = $s.Delete() } else { $s.TypeText('Q') } } catch { "  Word refuses: $($_.Exception.Message)" }
     }
-    Step 'save'; $doc.SaveAs2($saved, 12)
-    Step 'close'; $doc.Close(0); $doc = $null
+    Set-Beat 'save'; $doc.SaveAs2($saved, 12)
+    Set-Beat 'close'; $doc.Close(0); $doc = $null
     $lines = Get-Lines $saved
     if (-not $case) { $lines | Where-Object { $_ -notlike '<w:sectPr*' } | ForEach-Object { "  $_" }; Add-Content $asIs $lines -Encoding utf8 }
     else {
@@ -188,5 +142,4 @@ for ($number = $From; $number -lt $steps.Count; $number++) {
   }
   Remove-Item $saved -ErrorAction SilentlyContinue
 }
-Set-Content $next $steps.Count
-Step 'Word closed'; $script:word.Quit(0)
+Stop-Steps
