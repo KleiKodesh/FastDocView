@@ -163,6 +163,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return taken;
     }
 
+    /// <summary>Whether a fold changed labels no <see cref="FoldListStatesFor"/> call has handed out yet.</summary>
+    internal bool HasPendingChanged => _pendingChanged.Count > 0;
+
     internal List<(int FirstBlock, int BlockCount)> PendingChangedCopy() => new(_pendingChanged);
 
     /// <summary>Ranges carried over from the table before an edit (blocks of this table).</summary>

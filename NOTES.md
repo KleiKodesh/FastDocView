@@ -6284,6 +6284,22 @@ sw/source/core/txtnode/ndtxt.cxx.
   (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
+## List numbers after an edit: the host must count them on (2026-12-24)
+
+An Enter in the first item of a list of 50,000 leaves the number of every later item to be counted again. The edit counts none of them, and an item
+drawn meanwhile far below is numbered from the state before the edit, one too low. `FoldListNumbering` counts on in short steps and hands out the
+ranges whose numbers changed. No host called it, so those items kept the old number until the file was opened again. A host now asks for steps
+while `HasListNumberingToFold` says there is work, which includes ranges a read's own fold changed and no step has handed out.
+
+| | Later numbers after an edit | Told to the view |
+|---|---|---|
+| VS Code (textModelTokens.ts) | `DefaultBackgroundTokenizer._beginBackgroundTokenization`: steps from a timer until `allStatesValid` | `onDidChangeTokens` |
+| LibreOffice (SwNumberTree.cxx) | `InvalidateChildren` marks, `ValidateHierarchical` counts when a number is asked for | `NotifyInvalidChildren`; frames laid out when idle |
+| Ours | steps of 4 ms the page asks for between edits | the ranges, as a `numbers` change |
+
+LibreOffice never shows the old number, since it holds every node in memory and counts up to the one asked for. Ours reads the body in windows, so
+it draws first and corrects the number a moment later, as VS Code does with colours. Check: `--list-fold`; the app's live check `only_list_numbers`.
+
 ## Undo across a save, for big documents (2026-12-23)
 
 Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its

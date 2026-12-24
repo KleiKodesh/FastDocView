@@ -231,16 +231,19 @@ public static class DocxListEditStressTest
         TestReport.Check(lastLabel.Contains($">{document.BlockCount - 1}.<", StringComparison.Ordinal) && matches,
                          $"drawn again after the fold, the last item carries its new number {document.BlockCount - 1} {problem}");
 
-        // a far span drawn from a guess, then read through a path that is not a draw (the block's XML: the fold is forced up
+        // a far span drawn from a guess, then read through a path that is not a draw (the block's number: the fold is forced up
         // to it, VS Code forceTokenization): the next step still reports it (setTokens fires onDidChangeTokens for forced folds too)
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "another at the top"));
         int far = document.BlockCount - 2;
         document.RenderBlocks(far, 1);
         int foldsBeforeRead = DocxCompactBlockTable.ListSpansFoldedForTest;
-        document.BlockXmlForTest(far);
+        TestReport.Check(document.HasListNumberingToFold, "numbers still to fold are told after an edit at the top");
+        document.ListLabelForTest(far);
         int forced = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeRead;
+        bool toldYet = document.HasListNumberingToFold;       // every state right, the changed labels not handed out
         bool stillMore = document.FoldListNumbering(0, changed);
+        TestReport.Check(toldYet && !document.HasListNumberingToFold, $"labels a read's fold changed count as work until a step hands them out ({toldYet})");
         bool farReported = changed.Any(c => c.FirstBlock <= far && far < c.FirstBlock + c.BlockCount);
         TestReport.Check(forced > 1 && !stillMore && farReported,
                          $"a fold forced by a read is still reported by the next step ({forced} spans folded by the read, far block reported: {farReported})");
@@ -279,7 +282,7 @@ public static class DocxListEditStressTest
         int droppedBefore = DocxCompactBlockTable.FoldSpansDroppedForTest;
         DocxRandomAccessIndex foldIndex = document.CurrentIndex;
         int firstInvalid = foldIndex.FirstInvalidListAnchor(int.MaxValue) ?? -1;
-        if (firstInvalid >= 0) document.BlockXmlForTest(foldIndex.AnchorAt(firstInvalid).FirstBlock);     // the read folds that anchor
+        if (firstInvalid >= 0) document.ListLabelForTest(foldIndex.AnchorAt(firstInvalid).FirstBlock);     // the read folds that anchor
         int invalidAfterRead = document.CurrentIndex.FirstInvalidListAnchor(int.MaxValue) ?? int.MaxValue;
         while (document.FoldListNumbering(0, changed)) { }
         bool staleMatches = document.LiveIndexMatchesFreshScan(out string staleProblem);
@@ -290,7 +293,7 @@ public static class DocxListEditStressTest
         changed.Clear();
         document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "yet one more"));
         int farTyped = document.BlockCount - 200;
-        document.BlockXmlForTest(farTyped);                // a read folds every state up to there: pending ranges
+        document.ListLabelForTest(farTyped);               // a read folds every state up to there: pending ranges
         bool pendingBefore = document.PendingListRangesForTest().Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
         int rescansBeforeTyping = DocxWindowedDocument.WholeRescansForTest;
         document.ApplyParagraphEdit(farTyped, new DocxParagraphReplaceText(0, 0, "x"));

@@ -258,8 +258,18 @@ public sealed partial class DocxWindowedDocument
             return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds, changedBlocks);
     }
 
-    /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
+    /// <summary>
+    /// Whether <see cref="FoldListNumbering"/> has work: numbering waits to be folded again (VS Code <c>allStatesValid</c>, negated), or a fold a read
+    /// forced changed labels it has not told yet.
+    /// </summary>
+    public bool HasListNumberingToFold
+    {
+        get
+        {
+            lock (_readLock)
+                return _index is not null && _blocks is DocxCompactBlockTable table && (_index.FirstInvalidListAnchor(int.MaxValue) is not null || table.HasPendingChanged);
+        }
+    }
 
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
@@ -1520,6 +1530,9 @@ public sealed partial class DocxWindowedDocument
     {
         lock (_readLock) return CurrentBlockXmlLocked(block);
     }
+
+    /// <summary>For tests: the block's number asked for outside a draw, which needs the right one: every list state up to it is folded (VS Code forceTokenization).</summary>
+    internal string? ListLabelForTest(int block) { lock (_readLock) return _blocks.ListLabelOf(block)?.Text; }
 
     /// <summary>For tests: whether the document holds a live (edited) body.</summary>
     internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
