@@ -43,6 +43,7 @@ records everything needed to jump anywhere; the index call returns counts, never
   docs/UNSUPPORTED-FEATURES.md.
 - Targets: net48 (VSTO), native AOT, WASM. Core is `Stream` in, pure managed: no P/Invoke,
   reflection or `System.Drawing`.
+  One exception (user, 2026-12-25): `Html/WindowsFontFamilies.cs` calls Windows' DirectWrite to find a font's file, only on Windows.
 - `WordIndexPolicy`: small files one in-memory pass, big ones a sidecar (default 8 MB text;
   change only with a measurement).
 - Block API (`index` + `html` + `notes`) mirrors `seforimApi.getLinesPaged`. Notes follow Word's
@@ -83,6 +84,7 @@ records everything needed to jump anywhere; the index call returns counts, never
   the same commit.
 - **No hacks**: never cap input to hide a bug (deep nesting = explicit stack, not truncation).
   Limits only when the format/Word defines them (cite it). **No threading to hide slowness.**
+  One exception (user, 2026-12-25): `WindowsFontFamilies.Begin` starts DirectWrite beside the first open.
 - A failed build stops the commit; check exit status of both targets (net48 + net10).
 - Long runs report progress, stay light (below-normal priority, one file at a time).
 - Rigs run from `..\KleiKodeshProject-work\...`, `MSBUILDDISABLENODEREUSE=1`; after every agent run
