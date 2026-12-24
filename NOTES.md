@@ -6696,8 +6696,8 @@ rows took four times as long, and a table with header rows never ended.
   second broke rows it need not (`cutRowStart`: after the nested row's own text); a note reference in the part of a paragraph shown on the page before, its line's
   bottom read from the next, higher line, brought its note a second time (`footnotes` of the first column: the reference's own box above the page's top too).
 - Still wrong, seeds 7000 to 7099: seven documents of the kind mixed (tables three deep with page breaks, merged cells and header rows in them), in random-known.json, each
-  reduced in playwright/random-reduced (`randomPagesCheck.mjs <file.json>`). Of master's code two were laid out: wrong too, and by more; the other five gave no answer
-  in four minutes.
+  reduced in playwright/random-reduced (`randomPagesCheck.mjs <file.json>`). Of master's code two were laid out: wrong too, and by more; the other five
+  were not done after 60 s, at 204 to 1,896 pages and going on, where ours are done at 16 to 116 pages.
 - Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs (random-pages.yml; what is still wrong
   is in random-known.json, with its cause).
 
