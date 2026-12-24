@@ -142,7 +142,7 @@ app.MapGet("/api/documents/{id}/page-sections", (string id) => UseDocument(id, d
         (document as IWordDocumentWithPageSides)?.HasMirrorMargins ?? false, s.VerticalAlignment.ToString(), PageBorders(s.PageBorders),
         (document as IWordDocumentWithParagraphSpacing)?.UsesLargerParagraphSpacing ?? false,
         (document as IWordDocumentWithCompatibilityMode)?.WordCompatibilityMode,
-        (document as IWordDocumentWithCompatibilityMode)?.HasMarkLineAfterPageBreak ?? false)).ToList())));
+        (document as IWordDocumentWithCompatibilityMode)?.HasMarkLineAfterPageBreak ?? false, s.AreColumnsOfPage)).ToList())));
 
 // Blocks whose section is final (IWordDocumentWithSectionReach); every known block for formats that know a section where it begins.
 static int SettledBlockCount(IWordWindowedDocument document)
@@ -272,7 +272,7 @@ record PageSectionBody(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTw
                        int ColumnCount, int ColumnSpacingTwips, bool HasColumnSeparator, string Start, bool IsRightToLeft, bool HasTitlePage, bool IsColumnBalanceOff,
                        int HeaderDistanceTwips, int FooterDistanceTwips, int PageNumberStart, string? PageNumberFormat, HeaderFooterIdsBody Headers,
                        bool HasEvenAndOddHeaders, PageFootnoteNumberingBody? PageFootnotes, bool HasMirrorMargins, string VerticalAlignment, PageBordersBody? PageBorders,
-                       bool UsesLargerParagraphSpacing, int? WordCompatibilityMode, bool HasMarkLineAfterPageBreak);
+                       bool UsesLargerParagraphSpacing, int? WordCompatibilityMode, bool HasMarkLineAfterPageBreak, bool AreColumnsOfPage);
 record PageBorderSideBody(string Style, int WidthEighths, string? Color, int SpacePoints);
 record PageBordersBody(PageBorderSideBody? Top, PageBorderSideBody? Left, PageBorderSideBody? Bottom, PageBorderSideBody? Right, bool IsFromPageEdge, string Display);
 /// <summary>Footnotes numbered again on every page (the section's w:numRestart="eachPage"): their format and first number.</summary>

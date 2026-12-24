@@ -121,6 +121,29 @@ public static class OdtPagedViewDataTest
         TestReport.Check(bareSections.Count == 1 && bareSections[0] == WordDocumentPageSetup.DefaultSections[0] with { Start = WordDocumentSectionStart.NextPage },
                          $".fodt without a page layout: Letter, 1 in margins, one column: {Describe(bareSections)}");
         PageBorders();
+        SectionEdges();
+    }
+
+    // where a text:section opens or closes after a table or a paragraph (test-data/paged-tables/make-section-edge-fixtures.py, soffice 24.2's pages in
+    // libreoffice-pages.txt): the same from the saved index
+    private static void SectionEdges()
+    {
+        string path = Path.GetFullPath(Path.Combine(TestReport.OutputDirectory, "..", "test-data", "paged-tables", "section-edge-keep-v1.fodt"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-tables/section-edge-keep-v1.fodt present"); return; }
+        var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-section-edges"), ForcedMode = WordIndexMode.Sidecar };
+        try { Directory.Delete(sidecar.CacheDirectory!, true); } catch (DirectoryNotFoundException) { }
+        foreach (string mode in new[] { "in memory", "cold sidecar", "cached sidecar" })
+        {
+            string[] html = Read(path, mode == "in memory" ? new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory } : sidecar, 2000).html;
+            // K: keeps with the next (its own attribute), E: a section's edge follows
+            string got = string.Join(" ", "ABDEGHIJMNOQF".Select(name =>
+            {
+                string block = html.First(one => one.Contains($">{name} row 1<"));
+                string tag = block.Substring(0, block.IndexOf('>'));
+                return $"{name}{(tag.Contains("data-keep-next") ? "K" : "")}{(tag.Contains("data-section-end") ? "E" : "")}";
+            }));
+            TestReport.Check(got == "AK BE DKE EK G HE IE J ME NK O QK FE", $"section edges after tables and paragraphs, {mode}: {got}");
+        }
     }
 
     // fo:border* / fo:padding* / style:border-line-width (test-data/paged-borders/page-borders-v1.odt, LibreOffice's save of the
@@ -167,7 +190,7 @@ public static class OdtPagedViewDataTest
                                            ColumnSpacingTwips = 360, IsColumnBalanceOff = true, Start = WordDocumentSectionStart.Continuous };
         // landscape: 11 x 8.5 in as written, 1 in margins, 2 columns 0.25 + 0.25 in apart (style:column indents) with a line, right to left
         var landscape = new WordDocumentSection(16, 15840 - 2880, 1440, 1440, 1440, 15840, 12240, 2, 720, true, WordDocumentSectionStart.NextPage,
-                                                true, false, IsColumnBalanceOff: true, PageNumberStart: 5);
+                                                true, false, IsColumnBalanceOff: true, PageNumberStart: 5, AreColumnsOfPage: true);
         WordDocumentSection[] expected =
         [
             portrait,
@@ -207,10 +230,10 @@ public static class OdtPagedViewDataTest
         HasNot(16, "data-page-break-before", "starts its master page's section: no break attribute as well");
     }
 
-    private static (IReadOnlyList<WordDocumentSection> sections, IReadOnlyList<WordDocumentPageAnchor> anchors, string[] html) Read(string path, WordIndexPolicy policy)
+    private static (IReadOnlyList<WordDocumentSection> sections, IReadOnlyList<WordDocumentPageAnchor> anchors, string[] html) Read(string path, WordIndexPolicy policy, int count = 100)
     {
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
-        string[] html = document.RenderBlocks(0, 100).Select(block => block.Html).ToArray();
+        string[] html = document.RenderBlocks(0, count).Select(block => block.Html).ToArray();
         while (!document.IsIndexComplete) document.ScanAhead(100_000);
         IReadOnlyList<WordDocumentPageAnchor> anchors = document is IWordDocumentWithPageAnchors withAnchors ? withAnchors.PageAnchors.ToArray() : [];
         return (document.Sections.ToArray(), anchors, html);

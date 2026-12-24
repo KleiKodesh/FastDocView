@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:settings><config:config-item-set xmlns:ooo="http://openoffice.org/2004/office" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" config:name="ooo:configuration-settings"><config:config-item config:name="TableRowKeep" config:type="boolean">true</config:config-item></config:config-item-set></office:settings>
+<office:automatic-styles>
+<style:style style:name="P" style:family="paragraph"><style:paragraph-properties fo:margin-top="0pt" fo:margin-bottom="0pt" fo:line-height="12pt"/><style:text-properties style:font-name="Liberation Serif" fo:font-family="Liberation Serif" fo:font-size="10pt"/></style:style>
+<style:style style:name="B" style:family="paragraph" style:parent-style-name="P"><style:paragraph-properties fo:break-before="page" fo:margin-top="0pt" fo:margin-bottom="0pt" fo:line-height="12pt"/><style:text-properties fo:font-family="Liberation Serif" fo:font-size="10pt"/></style:style>
+<style:style style:name="K" style:family="paragraph" style:parent-style-name="P"><style:paragraph-properties fo:keep-with-next="always" fo:margin-top="0pt" fo:margin-bottom="0pt" fo:line-height="12pt"/><style:text-properties fo:font-family="Liberation Serif" fo:font-size="10pt"/></style:style>
+<style:style style:name="TN" style:family="table"><style:table-properties style:width="8cm" table:align="left"/></style:style>
+<style:style style:name="T" style:family="table"><style:table-properties style:width="8cm" table:align="left" fo:keep-with-next="always"/></style:style>
+<style:style style:name="C" style:family="table-cell"><style:table-cell-properties fo:padding="0pt" fo:border="none"/></style:style>
+<style:style style:name="H" style:family="table-row"><style:table-row-properties style:min-row-height="60pt" fo:keep-together="auto"/></style:style>
+<style:style style:name="W" style:family="table-row"><style:table-row-properties style:min-row-height="600pt" fo:keep-together="always"/></style:style>
+<style:style style:name="S" style:family="section"><style:section-properties fo:background-color="transparent"><style:columns fo:column-count="1" fo:column-gap="0cm"/></style:section-properties></style:style>
+<style:style style:name="S2" style:family="section"><style:section-properties fo:margin-left="1cm"><style:columns fo:column-count="1" fo:column-gap="0cm"/></style:section-properties></style:style>
+<style:page-layout style:name="pm"><style:page-layout-properties fo:page-width="612pt" fo:page-height="792pt" fo:margin-top="72pt" fo:margin-bottom="72pt" fo:margin-left="72pt" fo:margin-right="72pt"><style:columns fo:column-count="2" fo:column-gap="36pt"><style:column-sep style:width="0.5pt" style:color="#000000" style:height="100%"/><style:column style:rel-width="1*" fo:start-indent="0pt" fo:end-indent="18pt"/><style:column style:rel-width="1*" fo:start-indent="18pt" fo:end-indent="0pt"/></style:columns></style:page-layout-properties></style:page-layout>
+</office:automatic-styles>
+<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm"/></office:master-styles>
+<office:body><office:text><text:p text:style-name="P">one</text:p><text:p text:style-name="P">two</text:p></office:text></office:body></office:document>

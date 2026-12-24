@@ -29,6 +29,8 @@ export interface SectionColumns {
   count: number
   gap: number
   hasSeparator: boolean
+  /** The page style's own columns: the line runs down the whole page body. */
+  areOfPage: boolean
   isBalanced: boolean
   isRightToLeft: boolean
 }
@@ -59,6 +61,7 @@ export function sectionColumns(section: PagedSection, isLastSection = false): Se
     count: Math.max(1, section.columnCount),
     gap: px(section.columnSpacingTwips >= 0 ? section.columnSpacingTwips : DEFAULT_COLUMN_SPACING_TWIPS),
     hasSeparator: section.hasColumnSeparator,
+    areOfPage: section.areColumnsOfPage ?? false,
     isBalanced: !section.isColumnBalanceOff && !isLastSection,
     isRightToLeft: section.isRightToLeft,
   }

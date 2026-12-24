@@ -353,7 +353,7 @@ public sealed class DocxStyleCascade
         if (directParagraphProperties?.Element(W + "keepNext") is not null) return false;
         List<XElement> chain = [.. StyleChain(ParagraphStyleOrDefault(styleId))];
         if (chain.Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null))
-            return directParagraphProperties?.Elements().Any(property => property.Name != W + "pStyle") == true || chain[^1].Element(W + "pPr")?.Element(W + "keepNext") is null;
+            return directParagraphProperties?.Elements().Any(property => property.Name != W + "pStyle") == true || chain[chain.Count - 1].Element(W + "pPr")?.Element(W + "keepNext") is null;
         return tableStyleId is null || !TableStyleTextLayers(tableStyleId, tableConditions).Any(layer => layer.Item1?.Element(W + "keepNext") is not null);
     }
 

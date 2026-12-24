@@ -700,6 +700,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         foreach ((int blockIndex, XElement element) in _reader.ReadBlocks(firstBlockIndex, count))
         {
             _renderer.CurrentBlockIndex = blockIndex;
+            OdtSectionEdge? sectionEdge = _blocks.SectionEdgeAfter(blockIndex);
+            _renderer.SectionEdgeAfter = sectionEdge ?? OdtSectionEdge.None;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
             _renderer.RootOpenTag ??= _blocks.RootOpenTag;
@@ -714,7 +716,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
                                                                                        _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex || sectionEdge is null));
         }
         return result;
     }

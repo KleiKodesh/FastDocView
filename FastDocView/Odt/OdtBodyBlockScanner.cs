@@ -120,6 +120,12 @@ internal sealed class OdtBodyBlockScanner
     /// IsPageBreak: break-before page, the previous block's break-after page, or a page description = a master page).
     /// </summary>
     public List<WordDocumentPageAnchor> PageAnchors { get; } = new();
+
+    /// <summary>
+    /// The blocks after which a text:section opens or closes, ascending: twice the block, + 1 where one opens. Sections of one layout merge in
+    /// <see cref="SectionStarts"/>, but keeping with the next text ends at their edges (<see cref="OdtBlockHtmlRenderer.SectionEdgeAfter"/>).
+    /// </summary>
+    public List<int> SectionEdges { get; } = new();
     public bool IsBodyComplete { get; private set; }
 
     /// <summary>
@@ -168,6 +174,7 @@ internal sealed class OdtBodyBlockScanner
             ConnectedShapeBlocks.RemoveAll(block => block >= complete);
             SectionStarts.RemoveAll(section => section.FirstBlockIndex >= complete && section.FirstBlockIndex > 0);
             PageAnchors.RemoveAll(anchor => anchor.BlockIndex >= complete);
+            SectionEdges.RemoveAll(edge => edge / 2 >= complete - 1);
         }
         return complete > 0;
     }
@@ -627,7 +634,7 @@ internal sealed class OdtBodyBlockScanner
             case Name.Section:
                 // a text:section is transparent (its blocks are body blocks); its own layout applies from its first block on
                 _openSections.Add((_frames.Count, _styles.SectionLayoutOf(Attribute(tag, nameEnd, "text:style-name"))));
-                _isLayoutChanged = true;
+                _isLayoutChanged = _isSectionOpened = true;
                 return Frame.Transparent;
             case Name.NumberedParagraph: return Frame.Transparent;
             case Name.IndexElement: return Frame.Index;
@@ -749,6 +756,7 @@ internal sealed class OdtBodyBlockScanner
     private WordDocumentSection _pageLayout;                   // the current master page's layout
     private readonly List<(int Frame, OdtStyleCascade.OdtSectionLayout? Layout)> _openSections = new();   // text:section elements open, outermost first
     private bool _isLayoutChanged;                             // a text:section opened or closed since the last block
+    private bool _isSectionOpened;                             // one opened
     private int _pendingSoftPageBreaks;                        // text:soft-page-break between blocks, waiting for the next block
     private int _pageIndex;                                    // zero-based number of the page the scan is on (saved + hard page starts)
     private bool _isPageBreakAfterPrevious;                    // the previous block's style breaks the page after it
@@ -764,6 +772,8 @@ internal sealed class OdtBodyBlockScanner
         int block = BlockStartOffsets.Count - 1;
         OdtPageSetup pageSetup = _styles.PageSetup;
         bool isFirst = SectionStarts.Count == 0;
+        if (_isLayoutChanged && block > 0) SectionEdges.Add(2 * (block - 1) + (_isSectionOpened ? 1 : 0));
+        _isSectionOpened = false;
         if (isFirst) _pageLayout = pageSetup.DefaultLayout;
         string? master = hasStyle ? _styles.MasterPageNameOf(family, styleName) : null;
         OdtStyleCascade.OdtBlockPagination pagination = hasStyle ? _styles.PaginationOf(family, styleName) : default;
@@ -806,7 +816,7 @@ internal sealed class OdtBodyBlockScanner
             right += section.MarginRight;
             if (section.ColumnCount > 1)
                 layout = layout with { ColumnCount = section.ColumnCount, ColumnSpacingTwips = section.ColumnSpacing, HasColumnSeparator = section.HasColumnSeparator,
-                                       IsColumnBalanceOff = section.IsColumnBalanceOff };
+                                       IsColumnBalanceOff = section.IsColumnBalanceOff, AreColumnsOfPage = false };
             if (section.IsRightToLeft is { } isRightToLeft) layout = layout with { IsRightToLeft = isRightToLeft };
         }
         long width = (long)layout.TextWidthTwips - left - right;

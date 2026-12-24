@@ -288,7 +288,7 @@ public sealed class OdtPageSetup
                 pageWidth, pageHeight, columnCount, gap, columnCount > 1 && layout.HasColumnSeparator, WordDocumentSectionStart.NextPage,
                 layout.IsRightToLeft, stories.hasFirst, IsColumnBalanceOff: columnCount > 1, headerDistance, footerDistance,
                 PageNumberFormat: OdtPageNumberFormat.SectionFormat(layout.NumberFormat, layout.NumberLetterSync), Headers: stories.headers,
-                PageBorders: pageBorders.IsShown ? pageBorders : default);
+                PageBorders: pageBorders.IsShown ? pageBorders : default, AreColumnsOfPage: columnCount > 1);
             // IsColumnBalanceOff: Writer balances only a section's columns (RES_COLUMNBALANCE is a section attribute, read for
             // section frames only: sectfrm.cxx:1538, 2349, 2486; txtprmap.cxx:1014 is the section map); page columns fill in turn
         }

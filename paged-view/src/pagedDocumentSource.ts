@@ -17,6 +17,8 @@ export interface PagedSection {
   columnCount: number
   columnSpacingTwips: number
   hasColumnSeparator: boolean
+  /** The columns are the page style's own (.odt): their line runs down the whole page body. */
+  areColumnsOfPage?: boolean
   start: PagedSectionStart
   isRightToLeft: boolean
   hasTitlePage: boolean

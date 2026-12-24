@@ -1,0 +1,28 @@
+# soffice 24.2's pages (make-section-edge-fixtures.py), counted from the case's first text. Read by playwright/wordPagesCheck.mjs (format there).
+section-edge-keep-v1.fodt	A	line0:0 line50:0 row0:1 row1:1 after0:1
+section-edge-keep-v1.fodt	B	line0:0 line50:0 row0:0 row1:0 after0:1
+section-edge-keep-v1.fodt	D	line0:0 line50:0 in0:0 row0:1 row1:1 after0:1
+section-edge-keep-v1.fodt	E	line0:0 line50:0 row0:1 row1:1 after0:1
+section-edge-keep-v1.fodt	G	line0:0 line50:0 row0:0 row1:1 after0:1
+section-edge-keep-v1.fodt	H	line0:0 line50:0 row0:0 row1:0 after0:1
+section-edge-keep-v1.fodt	I	line0:0 line50:0 in0:0 row0:0 row1:0 after0:1
+section-edge-keep-v1.fodt	J	line0:0 line50:0 row0:0 row1:1 after0:1
+section-edge-keep-v1.fodt	M	line0:0 line50:0 in0:0 row0:0 row1:0 after0:1
+section-edge-keep-v1.fodt	N	line0:0 line50:0 row0:0 row1:1 after0:1
+section-edge-keep-v1.fodt	O	line0:0 line50:0 row0:0 row1:0 after0:1
+section-edge-keep-v1.fodt	Q	line0:0 line50:0 in0:0 row0:0 row1:1 after0:1
+section-edge-keep-v1.fodt	F	line0:0 line50:0 row0:0 row1:0 after0:1
+row-cut-in-vain-v1.fodt	A	line0:0 line45:0 row0:1 after0:1
+row-cut-in-vain-v1.fodt	B	line0:0 line45:0 title0:1 row0:1 after0:1
+row-cut-in-vain-v1.fodt	C	line0:0 line45:0 row0:0 row1:1 after0:1
+row-cut-in-vain-v1.fodt	D	line0:0 line45:0 row0:1 row1:1 after0:1
+row-cut-in-vain-v1.fodt	E	line0:0 line45:0 title0:1 row0:1 row1:1 after0:1
+row-cut-in-vain-v1.fodt	F	line0:0 line45:0 row0:0 row1:1 row2:1 after0:1
+row-cut-in-vain-v1.fodt	G	line0:0 line45:0 row0:0 row1:1 row2:1 row3:1 after0:1
+row-cut-in-vain-v1.fodt	H	line0:0 line45:0 title0:0 row0:0 row1:1 after0:1
+row-cut-in-vain-v1.fodt	I	line0:0 line45:0 title0:1 title1:1 row0:1 row1:1 row2:1 after0:1
+titled-by-table-v1.fodt	A	line0:0 line45:0 before0:1 before1:1 more0:2 more1:2 more2:2 more3:2 title1:2 row0:3 row1:3 after0:3
+titled-by-table-v1.fodt	B	line0:0 line45:0 before0:0 before1:1 more0:2 more1:2 more2:2 more3:2 title1:2 row0:3 row1:3 after0:3
+titled-by-table-v1.fodt	C	line0:0 line45:0 before0:0 before1:0 more0:1 more1:1 more2:1 more3:1 title1:1 row0:2 row1:2 after0:2
+titled-by-table-v1.fodt	D	line0:0 line45:0 before0:1 before1:1 more0:1 more1:1 more2:1 more3:1 title1:1 row0:2 row1:2 after0:2
+titled-by-table-v1.fodt	E	line0:0 line45:0 title0:1 before0:1 before1:1 more0:2 more1:2 more2:2 more3:2 title1:2 row0:3 row1:3 after0:3

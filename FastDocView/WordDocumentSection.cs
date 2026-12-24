@@ -56,6 +56,7 @@ public readonly record struct WordDocumentPageBorders(WordDocumentPageBorderSide
 /// <param name="PageNumberFormat">The section's page number format (ECMA-376 ST_NumberFormat name: "decimal", "upperRoman", "lowerRoman",
 /// "upperLetter", "lowerLetter", "hebrew1", "hebrew2", ...); null = decimal.</param>
 /// <param name="Headers">The section's header and footer stories (<see cref="IWordDocumentWithHeadersFooters"/>), linked-to-previous resolved.</param>
+/// <param name="AreColumnsOfPage">The columns are the page style's own (.odt style:page-layout): a line between them runs down the whole page body.</param>
 public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextWidthTwips, int ColumnLeftTwips = -1, int TopMarginTwips = -1, int BottomMarginTwips = -1,
                                                   int PageWidthTwips = -1, int PageHeightTwips = -1, int ColumnCount = 1, int ColumnSpacingTwips = -1,
                                                   bool HasColumnSeparator = false, WordDocumentSectionStart Start = WordDocumentSectionStart.Unknown,
@@ -63,7 +64,7 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
                                                   int HeaderDistanceTwips = -1, int FooterDistanceTwips = -1, int PageNumberStart = -1,
                                                   string? PageNumberFormat = null, WordDocumentHeaderFooterSet Headers = default,
                                                   WordDocumentVerticalAlignment VerticalAlignment = WordDocumentVerticalAlignment.Top,
-                                                  WordDocumentPageBorders PageBorders = default)
+                                                  WordDocumentPageBorders PageBorders = default, bool AreColumnsOfPage = false)
 {
     /// <summary>
     /// Same page layout (everything but where the section starts) - adjacent sections like this merge, unless the later one
@@ -76,6 +77,7 @@ public readonly record struct WordDocumentSection(int FirstBlockIndex, int TextW
            && HasTitlePage == other.HasTitlePage && IsColumnBalanceOff == other.IsColumnBalanceOff
            && HeaderDistanceTwips == other.HeaderDistanceTwips && FooterDistanceTwips == other.FooterDistanceTwips
            && PageNumberFormat == other.PageNumberFormat && Headers == other.Headers && VerticalAlignment == other.VerticalAlignment && PageBorders == other.PageBorders
+           && AreColumnsOfPage == other.AreColumnsOfPage
            && other.Start is WordDocumentSectionStart.Continuous or WordDocumentSectionStart.Unknown && other.PageNumberStart < 0;
 
     /// <summary>

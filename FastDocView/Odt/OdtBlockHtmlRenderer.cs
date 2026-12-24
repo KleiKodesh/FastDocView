@@ -102,6 +102,13 @@ public sealed partial class OdtBlockHtmlRenderer
     public int CurrentBlockIndex { get; set; } = -1;
 
     /// <summary>
+    /// Whether a text:section opens or closes after the block. A paragraph or table does not keep with the text of a section that opens after
+    /// it, and does with the text after the section it ends; a table's last row keeps with neither (data-section-end; flowfrm.cxx SwFlowFrame::IsKeep,
+    /// bCheckIfLastRowShouldKeep). Seen in soffice 24.2, test-data/paged-tables/section-edge-keep-v1.fodt.
+    /// </summary>
+    public OdtSectionEdge SectionEdgeAfter { get; set; }
+
+    /// <summary>
     /// Picture ids (<see cref="IWordWindowedDocument.ReadPicture"/>): "p:" + the package entry a draw:image's xlink:href names,
     /// or "b:" + block index + ":" + ordinal for office:binary-data inside the block (flat files) - the ordinal counts the
     /// frames' first draw:image elements that carry binary data, in document order (<see cref="BinaryPictureImages"/>).
@@ -309,7 +316,8 @@ public sealed partial class OdtBlockHtmlRenderer
         var attributes = new StringBuilder();
         void Add(string attribute) => (attributes.Length > 0 ? attributes.Append(' ') : attributes).Append(attribute);
         if (pagination.BreakBefore == OdtStyleCascade.OdtBreak.Page && _styles.MasterPageNameOf(family, styleName) is null) Add("data-page-break-before");
-        if (pagination.IsKeepWithNext) Add("data-keep-next");
+        if (pagination.IsKeepWithNext && SectionEdgeAfter != OdtSectionEdge.Opens) Add("data-keep-next");
+        if (family == "table" && SectionEdgeAfter != OdtSectionEdge.None) Add("data-section-end");
         if (pagination.IsKeepTogether) Add("data-keep-lines");
         if (pagination.IsWidowControlOff) Add("data-widow-control=\"0\"");
         return attributes.Length > 0 ? attributes.ToString() : null;
