@@ -441,7 +441,7 @@ internal static class DocxLinkEditTest
         string path = DocxFormatEditTest.WritePackage("links-coded.docx", LinkStyle, "<w:p>" + T("see one ") + coded + T(" now one") + "</w:p><w:p>" + T("End") + "</w:p>");
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
         document.ScanAhead(int.MaxValue);
-        TestReport.Check(document.FindTexts(0, 10).Texts[0] == "see one  now one", "the document's find");
+        TestReport.Check(Found(document) == $"see one Title {DocxNoteFields.FieldCharacter} now one", "the document's find");
         DocxEditOutcome replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(1, new DocxFindOptions("one"), "two"));
         TestReport.Check(replaced.Replaced == 2 && document.ParagraphText(0) == "see two  now two" && document.BlockXml(0).Contains(coded, StringComparison.Ordinal), "Replace All beside it, the link byte for byte");
         document.Undo();
@@ -460,10 +460,18 @@ internal static class DocxLinkEditTest
         path = DocxFormatEditTest.WritePackage("links-coded-table.docx", LinkStyle, table.Replace(" " + W, "") + "<w:p>" + T("End") + "</w:p>");
         using DocxWindowedDocument tabled = DocxWindowedDocument.Open(path, InMemory);
         tabled.ScanAhead(int.MaxValue);
-        TestReport.Check(tabled.FindTexts(0, 10).Texts[0] == "one \atwo", "found in");
+        TestReport.Check(Found(tabled) == $"one Title {DocxNoteFields.FieldCharacter}\atwo", "found in");
         tabled.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "x"));
         tabled.ApplyParagraphEdit(0, new DocxParagraphReplaceText(9, 0, "y"));
-        TestReport.Check(tabled.FindTexts(0, 10).Texts[0] == "onex \atwoy" && tabled.BlockXml(0).Contains(coded, StringComparison.Ordinal), "and typed in, beside the link and in the other cell: " + tabled.FindTexts(0, 10).Texts[0]);
+        TestReport.Check(Found(tabled) == $"onex Title {DocxNoteFields.FieldCharacter}\atwoy" && tabled.BlockXml(0).Contains(coded, StringComparison.Ordinal), "and typed in, beside the link and in the other cell: " + Found(tabled));
+
+        // a find reads its blocks on several threads, and the old count is this thread's alone (a replay has one): it always finds in today's text
+        static string? Found(DocxWindowedDocument document)
+        {
+            DocxNoteFields.CountsNothing = false;
+            try { return document.FindTexts(0, 10).Texts[0]; }
+            finally { DocxNoteFields.CountsNothing = true; }
+        }
     }
 
     /// <summary>Runs of a tracked insertion and of a content control, no links, are still not the paragraph's text; a copy takes them.</summary>
