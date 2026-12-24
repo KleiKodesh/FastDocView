@@ -127,7 +127,7 @@ try {
         return [...page.querySelectorAll('.paged-page-body .paged-block[data-block]')].filter(one => page.dataset.block !== one.dataset.block || !(Number(page.dataset.offset) > 0)).flatMap(one => {
           const rect = [...one.getClientRects()].find(one => one.height > 0 && one.left + one.width / 2 > body.left && one.left + one.width / 2 < body.right && one.top < body.bottom - 1 && one.bottom > body.top)
           return rect ? [[Number(one.dataset.block), Math.round(rect.top)]] : [] }) }))
-      let count = 0, waiting = null
+      let count = 0, scrolled = 0, waiting = null
       // the scroll in the time the scroller takes for the rows told to it, where the view is known only after it
       window.__whileRowsSettle = () => {
         if (waiting || count >= 40) return
@@ -136,25 +136,30 @@ try {
         waiting = { before, after: tops() }
         count++
       }
-      void test.turnPaper()
-      for (let i = 0; i < 40 || (!test.pageInfo().isExact && i < 4000); i++) {
-        await frame()
-        if (!waiting) continue
-        for (let k = 0; k < 2; k++) await frame()
-        // a block seen in all three: 300 px up, and there it stays
-        const { before, after } = waiting, now = tops()
-        const one = [...after.keys()].find(block => before.has(block) && now.has(block) && after.get(block) > 0 && after.get(block) < host.clientHeight && Math.abs(before.get(block) - after.get(block) - 300) <= 1)
-        if (one !== undefined && now.get(one) - after.get(one) > 100) wrong.push(`block ${one}: ${before.get(one)}, scrolled to ${after.get(one)}, then ${now.get(one)}`)
-        if (one !== undefined) seen++
-        waiting = null
+      // (turned until ten scrolls were followed: the code before took back 4 of 11)
+      for (let turns = 0; turns < 12 && seen < 10; turns++) {
+        count = 0
+        void test.turnPaper()
+        for (let i = 0; i < 40 || (!test.pageInfo().isExact && i < 4000); i++) {
+          await frame()
+          if (!waiting) continue
+          for (let k = 0; k < 2; k++) await frame()
+          // a block seen in all three: 300 px up, and there it stays
+          const { before, after } = waiting, now = tops()
+          const one = [...after.keys()].find(block => before.has(block) && now.has(block) && after.get(block) > 0 && after.get(block) < host.clientHeight && Math.abs(before.get(block) - after.get(block) - 300) <= 1)
+          if (one !== undefined && now.get(one) - after.get(one) > 100) wrong.push(`block ${one}: ${before.get(one)}, scrolled to ${after.get(one)}, then ${now.get(one)}`)
+          if (one !== undefined) seen++
+          waiting = null
+        }
+        scrolled += count
       }
       window.__whileRowsSettle = undefined
       void test.turnPaper()
       for (let done = 0, i = 0; done < 8 && i < 4000; i++) { await frame(); done = test.pageInfo().isExact ? done + 1 : 0 }
-      return { count, seen, wrong }
+      return { count: scrolled, seen, wrong }
     })
     console.log(`scrolled ${scrolls.count} times while the pages were laid out again (${scrolls.seen} followed), brought back ${scrolls.wrong.length} times`)
-    if (scrolls.seen === 0) problems.push('no scroll in the time the scroller takes')
+    if (scrolls.seen < 10) problems.push(`only ${scrolls.seen} scrolls in the time the scroller takes were followed`)
     if (scrolls.wrong.length > 0) problems.push(`a scroll of the reader's taken back: ${scrolls.wrong.slice(0, 5).join('; ')}`)
   }
   // The paper turned and turned back, five times over, in every arrangement: what the reader sees first is there after each change, and
