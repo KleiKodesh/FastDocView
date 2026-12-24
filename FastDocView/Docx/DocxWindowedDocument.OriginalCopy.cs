@@ -68,22 +68,23 @@ public sealed partial class DocxWindowedDocument
             BeforeOriginalStepForTest?.Invoke("look");
             if (!IsStillWanted(wanted)) return default;         // saved or given up while another copy was under way
             isDropped = false;
-            // the file first: a call that comes late, for a document whose file was saved by another since, would delete the newer original
-            bool isCopied = CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && !(File.Exists(kept) && new FileInfo(kept).Length == wanted.Length);
-            if (isCopied) DocxEditJournal.DeleteOriginals(journalPath);
-            looked = clock.Elapsed.TotalMilliseconds;
-            if (!isCopied) return new OriginalTimes(looked, 0, 0);
             try
             {
-                using (FileStream source = WordDocumentFileStream.OpenShared(FilePath))
+                // the file first: a call that comes late, for a document whose file was saved by another since, would delete the newer original
+                bool isCopied = CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && !(File.Exists(kept) && new FileInfo(kept).Length == wanted.Length);
+                if (isCopied) DocxEditJournal.DeleteOriginals(journalPath);
+                looked = clock.Elapsed.TotalMilliseconds;
+                if (!isCopied) return new OriginalTimes(looked, 0, 0);
+                bool isWhole;
                 using (var target = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
                 {
-                    BeforeOriginalStepForTest?.Invoke("copy");
-                    source.CopyTo(target);
-                    target.Flush(flushToDisk: true);
+                    // the document's file is let go before the disk has the copy: whoever wants it for himself (a delete) waits for the reading alone
+                    using (FileStream source = WordDocumentFileStream.OpenShared(FilePath)) isWhole = CopyWhileWanted(source, target, wanted);
+                    BeforeOriginalStepForTest?.Invoke("read");
+                    if (isWhole) target.Flush(flushToDisk: true);
                 }
                 copied = clock.Elapsed.TotalMilliseconds;
-                if (IsStillWanted(wanted) && CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && new FileInfo(partial).Length == wanted.Length)
+                if (isWhole && IsStillWanted(wanted) && CurrentStamp() == (wanted.Length, wanted.LastWriteTicksUtc) && new FileInfo(partial).Length == wanted.Length)
                 {
                     BeforeOriginalStepForTest?.Invoke("move");
                     if (File.Exists(kept)) File.Delete(kept);
@@ -92,13 +93,31 @@ public sealed partial class DocxWindowedDocument
                     isDropped = !IsStillWanted(wanted);
                     if (isDropped) File.Delete(kept);
                 }
-                else isDropped = !IsStillWanted(wanted);
+                else isDropped = !isWhole || !IsStillWanted(wanted);      // stopped: edits made since are to be kept by another round
             }
+            // away for a moment (a program that saves by deleting and renaming): nothing is kept now, the next flush asks again
+            catch (FileNotFoundException) { isDropped = !IsStillWanted(wanted); }
             // a save or a discard meanwhile deleted the copy, or put another file in the document's place: nothing is to be kept any more
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && !IsStillWanted(wanted)) { isDropped = true; }
             finally { if (File.Exists(partial)) File.Delete(partial); }
         }
         return new OriginalTimes(looked, copied == 0 ? 0 : copied - looked, copied == 0 ? 0 : clock.Elapsed.TotalMilliseconds - copied);
+    }
+
+    /// <summary>False: stopped, as the edits were saved or given up. Asked before each megabyte: seldom enough for the document's lock, and a notebook whose edits
+    /// were all undone can be deleted at once (a host's delete wants the file for itself).</summary>
+    private bool CopyWhileWanted(FileStream source, FileStream target, OriginalToKeep wanted)
+    {
+        BeforeOriginalStepForTest?.Invoke("copy");
+        var piece = new byte[Math.Min(1 << 20, Math.Max(1, source.Length))];
+        while (IsStillWanted(wanted))
+        {
+            int read = source.Read(piece, 0, piece.Length);
+            if (read == 0) return true;
+            target.Write(piece, 0, read);
+            BeforeOriginalStepForTest?.Invoke("piece");
+        }
+        return false;
     }
 
     /// <summary>What there is to keep now, from the document's own values; null: nothing.</summary>
@@ -122,7 +141,7 @@ public sealed partial class DocxWindowedDocument
     private static object OriginalGateOf(string journalPath) => OriginalGates[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(journalPath) % OriginalGates.Length];
     private static readonly object[] OriginalGates = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
 
-    /// <summary>Test hook: runs before a file step of <see cref="KeepOriginal"/> (look, copy: both files are open, move, moved; end: before another call for the same may begin) and holds it up.</summary>
+    /// <summary>Test hook: runs before a file step of <see cref="KeepOriginal"/> (look, copy: both files are open, piece: one is copied, read: the document's file is let go, move, moved; end: before another call for the same may begin) and holds it up.</summary>
     internal Action<string>? BeforeOriginalStepForTest;
 
     /// <summary>
