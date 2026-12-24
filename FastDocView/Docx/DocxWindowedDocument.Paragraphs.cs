@@ -284,9 +284,11 @@ public sealed partial class DocxWindowedDocument
         List<(string Xml, string Text)> sorted = sort.Descending
             ? paragraphs.OrderByDescending(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList()
             : paragraphs.OrderBy(p => p, Comparer<(string Xml, string Text)>.Create(Compare)).ToList();
+        int countBefore = live.Tree.BlockCount;
         // each paragraph moves with the body whitespace before it (the range's first block is trimmed by the splice)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, sort.EndBlock, (block, _) => sorted[block - blockIndex].Xml);
-        return new DocxEditOutcome(changed);
+        // items of several levels or lists in another order: the numbers after may follow
+        return new DocxEditOutcome(changed) { RenumbersFrom = changed ? RenumbersAfterLastLocked(live, sort.EndBlock, countBefore) : null };
     }
 
     /// <summary>

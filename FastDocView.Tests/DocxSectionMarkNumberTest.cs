@@ -242,6 +242,7 @@ public static class DocxSectionMarkNumberTest
             ($"<w:del {By}>" + Run("<w:delText> </w:delText>") + "</w:del>", false),
             ($"<w:del {By}>" + Run("<w:delText></w:delText>") + Run("<w:delText/>") + "</w:del>", false),
             ($"<w:del {By}>" + Run("<w:delText xml:space=\"preserve\"> </w:delText>") + "</w:del>", true),
+            ($"<w:del {By}>" + Run("<w:delText xml:space=\"preserve\"/>\n") + "</w:del>", false),       // the line end is the file's, not the text's
             ($"<w:del {By}>" + Run("<w:delText>two</w:delText>") + "</w:del>", true),
             (Run("<w:t>\u00A0</w:t>"), true), (Run("<w:t>\u3000</w:t>"), true), (Run("<w:t>\u2003</w:t>"), true),
             (Run("<w:t>\t\r\n </w:t>") + Run("<w:t xml:space=\"default\"> </w:t>"), false),
@@ -276,16 +277,21 @@ public static class DocxSectionMarkNumberTest
     {
         var body = new StringBuilder();
         for (int i = 0; i < 400; i++) body.Append(i % 10 == 7 ? Mark(Run("<w:t>gone</w:t>")) : Item(i % 50 == 3 ? "gone and more" : $"item {i} {new string('x', 1500)}"));
-        foreach (bool byPlaces in new[] { false, true })
+        (string What, DocxParagraphEdit Edit, int Left)[] edits =
+        [
+            ("Replace All", new DocxParagraphReplacePlain(0, 399, int.MaxValue, new DocxPlainFind("gone", true, false), 4, ""), 40),
+            ("edit at places", new DocxParagraphReplaceEach(397, [new DocxTextChange(7, 0, 7, 4, ""), new DocxTextChange(397, 0, 397, 4, "")]), 2),
+            ("replace of a query's matches", new DocxParagraphReplaceFound(399, new DocxParagraphSearch("gone"), ""), 40),
+            ("replace at places of a query's matches", new DocxParagraphReplaceSpans(399, [new DocxReplacedPlaces(7, [0, 4]), new DocxReplacedPlaces(397, [0, 4])], ""), 2),
+        ];
+        foreach ((string what, DocxParagraphEdit edit, int left) in edits)
         {
             using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-many-items.docx", Styles, body.ToString(), List), InMemory);
             document.ScanAhead(int.MaxValue);
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
             string before = Labels(document);
             int rescans = DocxWindowedDocument.WholeRescansForTest;
-            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, byPlaces
-                ? new DocxParagraphReplaceEach(397, [new DocxTextChange(7, 0, 7, 4, ""), new DocxTextChange(397, 0, 397, 4, "")])
-                : new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("gone", true, false), 4, ""));
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, edit);
             bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
             string after = Labels(document);
             document.Undo(out DocxUndoneChange? undone);
@@ -294,9 +300,9 @@ public static class DocxSectionMarkNumberTest
             document.Redo(out DocxUndoneChange? redone);
             bool isFreshRedone = document.LiveIndexMatchesFreshScan(out string problemRedone);
             int counted = after.Split(' ').Count(label => label == "-"), scans = DocxWindowedDocument.WholeRescansForTest - rescans;
-            TestReport.Check(outcome.RenumbersFrom == 8 && undone?.Blocks[0].RenumbersFrom == 8 && redone?.Blocks[0].RenumbersFrom == 8 && counted == (byPlaces ? 2 : 40) && back == before && Labels(document) == after
+            TestReport.Check(outcome.RenumbersFrom == 8 && undone?.Blocks[0].RenumbersFrom == 8 && redone?.Blocks[0].RenumbersFrom == 8 && counted == left && back == before && Labels(document) == after
                              && isFresh && isFreshAgain && isFreshRedone && scans == 0,
-                             $"{counted} section ends left their list by one {(byPlaces ? "edit at places" : "Replace All")}, undone, redone: told from {outcome.RenumbersFrom}, {undone?.Blocks[0].RenumbersFrom}, {redone?.Blocks[0].RenumbersFrom}; {scans} scans of the body {problem}{problemAgain}{problemRedone}");
+                             $"{counted} section ends left their list by one {what}, undone, redone: told from {outcome.RenumbersFrom}, {undone?.Blocks[0].RenumbersFrom}, {redone?.Blocks[0].RenumbersFrom}; {scans} scans of the body {problem}{problemAgain}{problemRedone}");
         }
     }
 
@@ -330,6 +336,12 @@ public static class DocxSectionMarkNumberTest
         Check("two paragraphs of one level replaced by two lines", Around(Item("two")) + Filler, 1, new DocxParagraphReplaceRange(1, 2, 1, ["q", "z"]), null);
         Check("a numbered style given", plain, 1, new DocxParagraphSetStyle(1, "Counted"), 2);
         Check("a numbered style given to the last block", Filler + Item("one") + "<w:p><w:r><w:t>two</w:t></w:r></w:p>", 2, new DocxParagraphSetStyle(2, "Counted"), 3);
+        string styled = Item("one") + "<w:p><w:pPr><w:pStyle w:val=\"Counted\"/></w:pPr><w:r><w:t>two</w:t></w:r></w:p>" + Item("three") + Item("four") + Filler;
+        Check("all formatting cleared of a paragraph numbered by its style", styled, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true), 2);
+        Check("all formatting cleared of a paragraph in no list", plain, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Clear: true, Bold: true), ResetParagraphs: true), null);
+        Check("a numbered paragraph made bold", styled, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Bold: true)), null);
+        Check("items of two levels sorted", Item("one") + Item("zeta") + Item("alpha", 1) + Item("sub", 1) + Item("four") + Filler, 1, new DocxParagraphSort(2), 3);
+        Check("items of one level sorted", Around(Item("zeta") + Item("alpha")) + Filler, 1, new DocxParagraphSort(2), null);
         Check("a style without numbering given", plain, 1, new DocxParagraphSetStyle(1, "Normal"), null);
 
         static void Check(string what, string body, int block, DocxParagraphEdit edit, int? from)

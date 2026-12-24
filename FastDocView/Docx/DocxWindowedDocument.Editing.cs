@@ -878,7 +878,7 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
-                int unformatted = 0;
+                int unformatted = 0, countBefore = live.Tree.BlockCount;
                 var looks = new DocxParagraphFormatter.RunLooks(format.Format);
                 var whole = DocxParagraphShapeMemo.Formatting(looks, format.ResetParagraphs);
                 // tables left as they are, counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
@@ -908,7 +908,8 @@ public sealed partial class DocxWindowedDocument
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,
                     block == format.EndBlock ? format.EndOffset : int.MaxValue,
                     (paragraph, from, to, isWhole) => isWhole && from < to && !format.Format.DependsOnText ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to)));
-                return new DocxEditOutcome(changed, unformatted, tables);
+                // "Clear All Formatting" takes the paragraph style and the list: the numbers after may follow. A run's look changes none
+                return new DocxEditOutcome(changed, unformatted, tables) { RenumbersFrom = changed && format.ResetParagraphs ? RenumbersAfterLastLocked(live, format.EndBlock, countBefore) : null };
             }
             case DocxParagraphSetStyle style:
             {
@@ -938,7 +939,7 @@ public sealed partial class DocxWindowedDocument
                 int endBlock = found.Occurrence >= 0 ? blockIndex : found.EndBlock;
                 var places = new List<DocxReplacedPlaces>();
                 int replaced = 0;
-                int? renumbersFrom = null;
+                var texts = new TextOnlyChangesFound(this);
                 // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, endBlock, (block, xml) =>
                 {
@@ -948,24 +949,23 @@ public sealed partial class DocxWindowedDocument
                     if (startsAndLengths.Length == 0) return xml;
                     places.Add(new DocxReplacedPlaces(block, startsAndLengths));
                     replaced += startsAndLengths.Length / 2;
-                    string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, found.Replacement);
-                    if (renumbersFrom is null && ChangesSectionEndItem(xml, made)) renumbersFrom = block + 1;
-                    return made;
-                });
+                    return ReplacePlacesLocked(block, xml, startsAndLengths, found.Replacement, texts);
+                }, texts: texts);
                 // the journal keeps the places: its replay never asks the query language (its word lists may be others by then)
-                return new DocxEditOutcome(changed, Replaced: replaced) { JournalAs = new DocxParagraphReplaceSpans(endBlock, places.ToArray(), found.Replacement), RenumbersFrom = renumbersFrom };
+                return new DocxEditOutcome(changed, Replaced: replaced) { JournalAs = new DocxParagraphReplaceSpans(endBlock, places.ToArray(), found.Replacement), RenumbersFrom = texts.Recounted.Count > 0 ? texts.Recounted[0] + 1 : null };
             }
             case DocxParagraphReplaceSpans spansEdit:
             {
                 int at = 0, replaced = 0;      // the places ascend by block, as the blocks come
+                var texts = new TextOnlyChangesFound(this);
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, spansEdit.EndBlock, (block, xml) =>
                 {
                     if (at >= spansEdit.Places.Length || spansEdit.Places[at].Block != block) return xml;
                     int[] startsAndLengths = spansEdit.Places[at++].StartsAndLengths;
                     replaced += startsAndLengths.Length / 2;
-                    return DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, spansEdit.Replacement);
-                });
-                return new DocxEditOutcome(changed, Replaced: replaced);
+                    return ReplacePlacesLocked(block, xml, startsAndLengths, spansEdit.Replacement, texts);
+                }, texts: texts);
+                return new DocxEditOutcome(changed, Replaced: replaced) { RenumbersFrom = texts.Recounted.Count > 0 ? texts.Recounted[0] + 1 : null };
             }
             case DocxParagraphReplaceMatches replace:      // an older journal's record only
             {
@@ -1411,7 +1411,8 @@ public sealed partial class DocxWindowedDocument
     /// <paramref name="editTable"/>; without one, or when it holds text the editor does not model, it is kept and counted
     /// (<paramref name="countTable"/>) - but a range inside that one table is refused, so the user is told.
     /// </summary>
-    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, string, string>? editTable = null)
+    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, string, string>? editTable = null,
+                                         TextOnlyChangesFound? texts = null)
     {
         if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
         if (countTable is null) ThrowUnlessParagraph(lastBlock);
@@ -1446,14 +1447,24 @@ public sealed partial class DocxWindowedDocument
                 if (!string.Equals(current, edited, StringComparison.Ordinal))
                 {
                     changed = true;
+                    byte[] held = bytes;
                     bytes = Encoding.UTF8.GetBytes(block == firstBlock ? DocxLiveBody.TrimLeadingBodyWhitespace(edited) : edited);
+                    if (texts is { IsTextsOnly: true }) texts.Add(block, held, bytes);
                 }
             }
             builder.Add(bytes, OneBlock);
         }
         if (!changed) return false;
-        SpliceRunLocked(live, firstBlock, lastBlock, builder);
+        SpliceRunLocked(live, firstBlock, lastBlock, builder, texts?.Found());
         return true;
+    }
+
+    /// <summary>A paragraph with the places of a query's match replaced; one that became an item of its list by it, or stopped being one, is noted in <paramref name="texts"/>.</summary>
+    private string ReplacePlacesLocked(int block, string xml, int[] startsAndLengths, string replacement, TextOnlyChangesFound texts)
+    {
+        string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
+        if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
+        return made;
     }
 
     /// <summary>

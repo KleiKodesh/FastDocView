@@ -6407,6 +6407,8 @@ the file); every block outside what was told is drawn before and after and must 
   `CountOpenParagraph`), so whole scans, span rescans, splices and the search agree. doc: DocBinaryBlockScanner `OnParagraphEnd`; rtf: RtfRandomAccessIndexBuilder
   `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
 - rtf: LibreOffice counts such a paragraph when it is the document's first; ours goes by Word's .docx. What Word shows on opening its own .rtf: not checked.
+- The first arm of LibreOffice's bRemove (`GetRemoveThisPara`) is no rule about sections: `StartIndexSectionChecked` sets it for the rest of a paragraph split where an index field
+  begins after other text, and it goes when nothing more comes. Such a paragraph holds a field, which Word and ours count.
 - LibreOffice, read (sw/source/writerfilter/dmapper/DomainMapper.cxx `lcl_utext`: bRemove, bNoNumbering; DomainMapper_Impl.cxx `finishParagraph`, `appendTextPortion`,
   `HasTopAnchoredObjects`, `PushFieldContext`, `appendStarMath`, `appendTextContent`, `PopAnnotation`, `PopSdt`, `EndParaMarkerChange`; DomainMapper.cxx `HandleRedline`;
   ooxml/OOXMLFastContextHandler.cxx `text`, `IsPreserveSpace`; ooxml/model.xml CT_Hyperlink, CT_SimpleField, CT_SdtRun, CT_SmartTagRun, CT_CustomXmlRun).
@@ -6433,13 +6435,22 @@ the file); every block outside what was told is drawn before and after and must 
   the block scanned alone before and after), as the fast one for texts alone leaves the list states at the index's anchors as they were. Only an edit that begins or ends with
   no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`; the scan decides, so a link, a field or a content control that stays keeps the number); an ordinary letter is not. A section end outside every list stays on the fast path.
 - The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a note put in or taken out, a replace in one paragraph, a replace of found text and Replace All,
-  as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, when their blocks count otherwise
-  than before (`NumbersMove`, the comparison undo makes). It says "from here on", so the view reads what it shows after there; FastDocView's branch wip/list-numbers narrows it to the items
+  as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, "Clear All Formatting" (a run's look alone is not
+  asked) and a sort, when their blocks count otherwise than before (`NumbersMove`, the comparison undo makes). It says "from here on", so the view reads what it shows after there; FastDocView's branch wip/list-numbers narrows it to the items
   whose number changed.
   A replace, a join or a deletion over the section's break is refused, as before.
 - Cost: the blocks changed, for an edit, its undo and its redo; the body is not scanned. A replace at many places names the blocks that count otherwise
   (`DocxTextOnlyChanges.Recounted`) and only the list states after them are folded again, lazily. A splice over several section breaks carries all their records (`CarriedSection`)
-  when the new blocks hold the same ones in the same order. As before: a splice of more than half the body scans it (`IsWorthLocal`).
+  when the new blocks hold the same ones in the same order.
+- Whole scans that REMAIN, one for the edit and one for each undo and redo of it. All need a step whose old and new bytes, first changed block to last, are at least half the
+  body's together (`IsWorthLocal`; a smaller one is a local splice), and in which some block changed in more than its text:
+  - a replace (Replace All, at places, or of a query's matches) in which a heading loses all its text or a paragraph of a heading style gets its first (one that ends a section or
+    not): the heading leaves or joins the contents list, or in which a block's fields, notes, bookmarks or saved page breaks change (`TextOnlyChangesFound.Add`, `AddTextOnly`);
+  - a format, a paragraph style, "Clear All Formatting", a sort or a range replace over that much.
+  An undo does not avoid it: it puts back a stretch of that size, so scanning only the stretch, as it was and as it is, reads no less than half of what the scan of the body
+  does. Taking the texts' way needs `DocxBlockRecordTree.ChangeTexts` to add and drop heading records, but it changes records in place: every piece after one in its buffer names
+  its headings by their ordinal, so an added one moves them all. Not built.
+  A replace of a query's matches (`DocxParagraphReplaceFound`, `DocxParagraphReplaceSpans`) goes the texts' way like Replace All: it, its undo and its redo scan nothing.
 - A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries its list states over a save
   and would be wrong. A save from the edited body keeps no index; it is built on the next open, as after every paragraph edit.
 - Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.

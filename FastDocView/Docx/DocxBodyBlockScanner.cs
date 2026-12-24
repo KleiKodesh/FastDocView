@@ -525,6 +525,7 @@ internal sealed class DocxBodyBlockScanner
 
         if (_depth == 0) _isRootTagDone = true;
         if (isSelfClosing && _depth == _putOffRunDepth) _putOffRunDepth = -1;       // <w:r/>
+        if (isSelfClosing) _isInPutOffDeletedText = false;                          // <w:delText/>
 
         if (_bodyDepth >= 0 && _depth == _bodyDepth)
         {
