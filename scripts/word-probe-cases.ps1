@@ -93,7 +93,11 @@ function Invoke-WordCase([string]$caseName, [scriptblock]$caseBlock, [string]$Sa
       if ($null -eq $caseDocument) { throw 'Word gave no document' }
       & $caseBlock $caseDocument
       if ($SaveAs) { $caseDocument.SaveAs2($SaveAs, 16) }
-      while ($script:word.Documents.Count) { $script:word.Documents.Item(1).Close(0) }      # not $caseDocument: Word closes it itself, unused, when the block opens a file
+      do {      # not $caseDocument alone: Word closes it itself, unused, when the block opens a file
+        $caseOpen = $script:word.Documents.Count      # read from a Word that is gone: $null, without an error
+        if ($null -eq $caseOpen) { throw 'Word does not answer any more.' }
+        if ($caseOpen) { $script:word.Documents.Item(1).Close(0) }
+      } while ($caseOpen)
       [WaitForWord]::Limit(0)
       $script:casesMade++
       "CASE $caseName made"
