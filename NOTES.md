@@ -6292,7 +6292,8 @@ ranges whose numbers changed. No host called it, so those items kept the old num
 while `HasListNumberingToFold` says there is work, which includes ranges a read's own fold changed and no step has handed out.
 
 The Pages view and blocks read again while the reader is far from the caret (2026-12-24). LibreOffice does: `SwLayAction::InternalAction` starts at the
-first visible page and skips every page outside the visible area (layact.cxx `IsShortCut`, `bTakeShortcut`); the rest is `SwLayIdle`'s. Ours laid out one
+first visible page (unless the whole layout was asked for) and goes to the first invalid one from there; in the synchronous action it does not format a
+page that starts below the visible area (`bTakeShortcut` = not idle, not complete, layact.cxx `IsShortCut`); the rest is `SwLayIdle`'s. Ours laid out one
 span from the first page in the DOM to the last, and the caret's page stays in the DOM: with the caret at the top and the end of 50,000 items on the
 screen it laid out 14,000 blocks from the top (2.2 s) and then dropped the end's pages (app run 51542465521). Now each run of adjoining pages is laid out
 on its own (`PagedView.cleanShown`, `shownRanges`: the Layout tab's code, 2a853240, for blocks read again, `blocksRefetched`, too; `shownBlocks` for pages drawn
@@ -6303,7 +6304,10 @@ later). The pages between stay dirty: laid out when idle, from the view on, or w
 |---|---|---|
 | VS Code (textModelTokens.ts) | `DefaultBackgroundTokenizer._beginBackgroundTokenization`: steps from a timer until `allStatesValid` | `onDidChangeTokens` |
 | LibreOffice (SwNumberTree.cxx) | `InvalidateChildren` marks, `ValidateHierarchical` counts when a number is asked for | `NotifyInvalidChildren`; frames laid out when idle |
-| Ours | steps the page asks for between edits: 4 ms, 24 ms once no edit came for 150 ms | the ranges, as a `numbers` change |
+| Ours | steps of 4 ms the page asks for when idle, beside the edits; the document is let go between two steps | the blocks of the changed lists only, as a `numbers` change |
+
+Told: from the first item of a list that counts on differently to the last, span by span (`DocxCompactBlockTable.TellChangedItems`), as
+`NotifyInvalidChildren` notifies the changed list's own nodes. Text beside the list and other lists are not told.
 
 LibreOffice never shows the old number, since it holds every node in memory and counts up to the one asked for. Ours reads the body in windows, so
 it draws first and corrects the number a moment later, as VS Code does with colours. Check: `--list-fold`; the app's live check `only_list_numbers`.

@@ -42,6 +42,18 @@ public sealed class DocxListLabelTable
     /// <summary>Whether both tables counted the same list places in the same order (scanned alone: the lists after them then count on alike).</summary>
     internal bool CountsAs(DocxListLabelTable other) => _records.AsSpan(0, _length).SequenceEqual(other._records.AsSpan(0, other._length));
 
+    /// <summary>The list paragraphs kept, in order: each one's id and the numId it was counted under.</summary>
+    internal IEnumerable<(int Id, int NumId)> Paragraphs()
+    {
+        for (int position = 0; position < _length;)
+        {
+            int id = position, numId = (int)Read(ref position);
+            Read(ref position);
+            for (int left = (int)Read(ref position); left > 0; left--) Read(ref position);
+            yield return (id, numId);
+        }
+    }
+
     /// <summary>The label of the paragraph <see cref="Add"/> gave this id.</summary>
     public DocxListLabel this[int id]
     {

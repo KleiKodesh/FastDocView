@@ -225,7 +225,7 @@ public static class DocxListEditStressTest
         string lastLabel = string.Join(" ## ", document.RenderBlocks(lastBlock - 1, 2).Select(b => b.Html));
         Console.WriteLine($"   idle steps: {stepTimes.Count}, longest {stepTimes.Max():F2} ms, total {stepTimes.Sum():F2} ms; changed ranges {string.Join(" ", changed.Select(c => $"{c.FirstBlock}+{c.BlockCount}"))}; steps {string.Join(" ", stepTimes.Select(t => t.ToString("F1")))}");
         // the first span holds the edit (the host draws again the visible blocks below an edit); every span after it is reported
-        TestReport.Check(lastReported && changed.Count == 1 && changed[0].FirstBlock + changed[0].BlockCount == document.BlockCount,
+        TestReport.Check(lastReported && changed.Count == 1 && changed[0].FirstBlock + changed[0].BlockCount == lastBlock + 1,
                          $"the fold reports the renumbered blocks, the last one included ({changed.Count} ranges, {changed.Sum(c => c.BlockCount)} blocks)");
         bool matches = document.LiveIndexMatchesFreshScan(out string problem);
         TestReport.Check(lastLabel.Contains($">{document.BlockCount - 1}.<", StringComparison.Ordinal) && matches,
@@ -242,10 +242,10 @@ public static class DocxListEditStressTest
         document.ListLabelForTest(far);
         int forced = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeRead;
         bool toldYet = document.HasListNumberingToFold;       // every state right, the changed labels not handed out
-        bool stillMore = document.FoldListNumbering(0, changed);
+        while (document.FoldListNumbering(0, changed)) { }
         TestReport.Check(toldYet && !document.HasListNumberingToFold, $"labels a read's fold changed count as work until a step hands them out ({toldYet})");
         bool farReported = changed.Any(c => c.FirstBlock <= far && far < c.FirstBlock + c.BlockCount);
-        TestReport.Check(forced > 1 && !stillMore && farReported,
+        TestReport.Check(forced > 1 && farReported,
                          $"a fold forced by a read is still reported by the next step ({forced} spans folded by the read, far block reported: {farReported})");
         while (document.FoldListNumbering(1, changed)) { }
 
@@ -314,6 +314,80 @@ public static class DocxListEditStressTest
         double readTop = Ms(() => document.RenderBlocks(0, 30));
         double readTopAgain = Ms(() => document.RenderBlocks(0, 30));
         Console.WriteLine($"   draw the top 30 blocks {readTop:F2} ms, again {readTopAgain:F2} ms");
+        RunFoldTellsOnlyTheList(folder);
+    }
+
+    /// <summary>
+    /// What an edit of one list tells: that list's later items, not the text beside it nor another list (LibreOffice
+    /// SwNumberTreeNode::NotifyInvalidChildren notifies the changed list's nodes). An undo and a redo too, a nested level, and
+    /// an edit made before the index was read to the end.
+    /// </summary>
+    private static void RunFoldTellsOnlyTheList(string folder)
+    {
+        const int paragraphs = 30_000, other = 15_000, late = 25_000;
+        string path = Path.Combine(folder, "short-lists-v1.docx");
+        File.Delete(path);
+        // list 1: items 1..3 (the 2nd a level deeper) and two far on; list 2: items at the middle and right beside those
+        WriteBody(path, i => i switch
+        {
+            1 or 3 => ListItem(1, 0, $"item {i}"),
+            2 => ListItem(1, 1, "a deeper item"),
+            late or late + 1 => ListItem(1, i - late, $"item {i}"),
+            other or late + 2 => ListItem(2, 0, $"other list {i}"),
+            _ => Plain($"Paragraph {i}"),
+        }, paragraphs);
+        foreach (bool isWhole in new[] { true, false })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(isWhole ? int.MaxValue : 100);
+            string what = isWhole ? "the index whole" : "the index not read to the end before the edit";
+            List<(int FirstBlock, int BlockCount)> Told()
+            {
+                var changed = new List<(int FirstBlock, int BlockCount)>();
+                while (document.FoldListNumbering(1, changed)) { }
+                return changed;
+            }
+            string Words(List<(int FirstBlock, int BlockCount)> told) => string.Join(" ", told.Select(one => $"{one.FirstBlock}+{one.BlockCount}"));
+            document.ApplyParagraphEdit(1, new DocxParagraphSplit(0, 4));
+            List<(int, int)> added = Told();
+            string? lateItem = document.ListLabelForTest(late + 1), deeper = document.ListLabelForTest(late + 2);
+            TestReport.Check(document.CurrentIndex.AnchorCount > 5 && added.SequenceEqual([(late + 1, 2)]) && lateItem == "4." && deeper == "4.a)",
+                             $"an Enter in a list of a few items tells its later items only, {what}: {Words(added)} ({lateItem} {deeper}, {document.CurrentIndex.AnchorCount} anchors)");
+            document.Undo();
+            List<(int, int)> undone = Told();
+            lateItem = document.ListLabelForTest(late);
+            document.Redo();
+            List<(int, int)> redone = Told();
+            TestReport.Check(undone.SequenceEqual([(late, 2)]) && lateItem == "3." && redone.SequenceEqual([(late + 1, 2)]) && document.ListLabelForTest(late + 1) == "4.",
+                             $"its undo and redo the same, {what}: {Words(undone)} / {Words(redone)}");
+            // the other list's edit does not touch this one
+            document.ApplyParagraphEdit(other + 1, new DocxParagraphSplit(0, 4));
+            List<(int, int)> beside = Told();
+            TestReport.Check(beside.SequenceEqual([(late + 4, 1)]) && document.ListLabelForTest(late + 4) == "(3)",
+                             $"another list's Enter tells that list's item only, {what}: {Words(beside)}");
+            document.ApplyParagraphEdit(100, new DocxParagraphSplit(0, 4));
+            List<(int, int)> plain = Told();
+            TestReport.Check(plain.Count == 0, $"an Enter in plain text tells nothing, {what}: {Words(plain)}");
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), $"the numbers are a fresh scan's, {what} {problem}");
+        }
+    }
+
+    /// <summary>A docx of <paramref name="paragraphs"/> paragraphs over two lists: num 1 (1. / 1.a)) and num 2 ((1)).</summary>
+    private static void WriteBody(string path, Func<int, string> paragraph, int paragraphs)
+    {
+        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+        void Entry(string name, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+            writer.Write(text);
+        }
+        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
+        Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>");
+        Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%1.%2)\"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"(%1)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"1\"/></w:num></w:numbering>");
+        var body = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
+        for (int i = 0; i < paragraphs; i++) body.Append(paragraph(i));
+        Entry("word/document.xml", body.Append("<w:sectPr/></w:body></w:document>").ToString());
     }
 
     /// <summary>The slowest fold steps with their parts: opening the span, scanning chunks, storing states, finding the first invalid anchor.</summary>

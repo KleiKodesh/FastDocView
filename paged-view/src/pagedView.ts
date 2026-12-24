@@ -469,7 +469,7 @@ export class PagedView {
       page += Math.floor(fraction * this.layout.estimatedPages(gap))
     }
     // blocks changed and not laid out again yet (dirty): the count is the one known, not final until the idle steps end
-    return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete && this.dirty.length === 0 }
+    return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete && this.dirty.length === 0 && this.cleaning === 0 }
   }
 
   /** Shows page `page` (1-based) at the top, once the layout has reached it. */
@@ -750,9 +750,6 @@ export class PagedView {
     return this.layOutInPlace(pairs, true)
   }
 
-  /** Blocks whose sections' paper changed and are not laid out again yet (none until the Layout tab's paper changes). */
-  private reflowing: DirtyRange[] = []
-
   private layOutInPlace(pairs: readonly number[], dropsHtml: boolean): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
     trace('in place', () => ({ pairs: pairs.slice(0, 6), dropsHtml, editsPending: this.editsPending }))
@@ -793,7 +790,7 @@ export class PagedView {
     // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
     // (run 50662314269: six rounds each step, each one page higher)
     const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
-    trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
+    trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4) }))
     if (ranges.length === 0) return acc
     let merged = acc
     for (const range of ranges) {
@@ -815,22 +812,15 @@ export class PagedView {
   }
 
   /** The blocks of the pages in the DOM (`inViewOnly`: of those in view) as runs of adjoining pages: [from, end) each, ascending. */
-  private shownRanges(inViewOnly = false): { from: number; end: number }[] {
-    const spans: { from: number; end: number }[] = []
-    const inView = inViewOnly ? new Set(this.visibleEntries().map(entry => this.pageKey(entry))) : null
+  private shownRanges(inViewOnly = false): BlockSpan[] {
+    const spans: BlockSpan[] = []
+    const inView = inViewOnly ? new Set(this.visibleEntries().filter(entry => this.strip.isPage(entry)).map(entry => this.pageKey(entry))) : null
     for (const [key, element] of this.mounted) {
       if (inView && !inView.has(key)) continue
       const blocks = this.pageBlocks.get(element)
       if (blocks && blocks.end > blocks.from) spans.push({ from: blocks.from, end: blocks.end })
     }
-    spans.sort((a, b) => a.from - b.from)
-    const runs: { from: number; end: number }[] = []
-    for (const span of spans) {
-      const last = runs[runs.length - 1]
-      if (last && span.from <= last.end) last.end = Math.max(last.end, span.end)
-      else runs.push({ ...span })
-    }
-    return runs
+    return joinedSpans(spans)
   }
 
   /** An idle step is asked for (requestIdleCallback of the view's own window), or running. */
@@ -958,10 +948,14 @@ export class PagedView {
     const { span, kept } = takeDirty(this.dirty, from, to)
     if (!span) return Promise.resolve(null)
     this.dirty = kept
-    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind)
+    this.cleaning++
+    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind).finally(() => { this.cleaning-- })
     this.onDirtyMeasured?.(changed)
     return changed
   }
+
+  /** Dirty ranges being measured now: no longer dirty, the page count not exact yet. */
+  private cleaning = 0
 
   /** Told when pages over dirty blocks were measured again on being shown (the host drops their thumbnails). */
   onDirtyMeasured: ((changed: Promise<{ fromPage: number; toPage: number } | null>) => void) | null = null
@@ -975,8 +969,25 @@ export class PagedView {
     queueMicrotask(() => {
       const taken = joinedSpans(this.shownDirty)
       this.shownDirty = []
-      if (!this.isDisposed) for (const span of taken) void this.cleanDirty(span.from, span.end - 1)
+      void this.cleanStillShown(taken)
     })
+  }
+  /**
+   * One span after another, each only if its pages are still in the DOM when its turn comes: a jump mounts pages it passes for a
+   * moment, and laying all of them out kept the reader's own waiting (run 51553942999: about 100 pages, 8 s). What is left
+   * stays dirty for the idle steps, as the synchronous SwLayAction leaves the pages that are not visible to SwLayIdle.
+   */
+  private async cleanStillShown(spans: readonly BlockSpan[]): Promise<void> {
+    this.shownRuns++
+    try {
+      for (const { from, end } of spans) {
+        if (this.isDisposed) return
+        if (this.shownRanges().some(one => one.from < end && one.end > from)) await this.cleanDirty(from, end - 1)
+      }
+    } finally {
+      this.shownRuns--
+      this.scheduleIdleLayout()
+    }
   }
   private shownDirty: BlockSpan[] = []
 

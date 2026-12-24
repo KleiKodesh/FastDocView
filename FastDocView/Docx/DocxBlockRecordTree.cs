@@ -1118,14 +1118,15 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// The anchor <paramref name="ordinal"/>'s list state, folded again from the span before it (by the caller, who reads its
     /// bytes): VS Code <c>TrackingTokenizationStateStore.setEndState</c>. The anchor becomes valid; when the state differs from
     /// the one before the edit, the next anchor is invalidated (its old state kept first), else folding stops here - every
-    /// state after it is as it was. Returns whether it changed. No version change: a lazily kept fact, like the cache.
+    /// state after it is as it was. Returns whether it changed, <paramref name="before"/> the old state (null: not known).
+    /// No version change: a lazily kept fact, like the cache.
     /// </summary>
-    public bool SetRefoldedListState(int ordinal, byte[] state)
+    public bool SetRefoldedListState(int ordinal, byte[] state, out byte[]? before)
     {
         (int block, AnchorFacts facts) = AnchorAt(ordinal, forChange: true);
         if (!facts.ListStateInvalid || ordinal == 0) throw new InvalidOperationException("Only an invalid anchor after the first is folded again.");
         if (FirstInvalidListAnchor(ordinal - 1) is not null) throw new InvalidOperationException("The states before it are folded first.");
-        byte[]? old = facts.ListState;
+        byte[]? old = before = facts.ListState;
         bool changed = old is null || !old.AsSpan().SequenceEqual(state);
         AnchorFacts? next = ordinal + 1 < Total.Anchors ? AnchorAt(ordinal + 1, forChange: true).Facts : null;
         // the next anchor's old state, while this one's old state still stands (its delta is from the old chain)

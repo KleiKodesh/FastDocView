@@ -450,6 +450,12 @@ public sealed class DocxDocumentParts
                                      _counter.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
         }
 
+        /// <summary>The lists that count on differently from the two states (<see cref="DocxListCounter.ListsThatDiffer"/>); null: every list.</summary>
+        internal HashSet<int>? ListsThatDiffer(byte[]? previous, byte[] current) => DocxListCounter.ListsThatDiffer(previous, current, _numbering);
+
+        /// <summary>The list <paramref name="numId"/> counts in, or null when it is none.</summary>
+        internal int? ListOf(int numId) => _numbering.AbstractIdOf(numId);
+
         /// <summary>The counter state now (empty when the document has no numbering).</summary>
         public byte[] ExportState() => _counter?.ExportState() ?? [];
 

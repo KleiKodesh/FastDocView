@@ -140,10 +140,45 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         while (!before.IsComplete) ScanMore(before);
         ListSpansFoldedForTest++;
-        bool differs = _index.SetRefoldedListState(invalid, before.Labeller.ExportState());
-        if (!differs) return;
-        // the span starting at this anchor counts from a new state: its labels change (VS Code onDidChangeTokens ranges)
-        AddChanged(_pendingChanged, AnchorAt(invalid).FirstBlock, SpanBlockCount(invalid));
+        TellChangedItems(before);
+        byte[] state = before.Labeller.ExportState();
+        if (!_index.SetRefoldedListState(invalid, state, out byte[]? old)) return;
+        // the span starting at this anchor counts from a new state: which of its blocks that changes is known once it is
+        // scanned - for the next anchor's state (invalid now), or by the last step when there is no next
+        _spanToTell = (invalid, before.Labeller.ListsThatDiffer(old, state));
+    }
+
+    /// <summary>
+    /// The one span counted from a new state whose blocks are not told yet, with the lists that state differs in (null: all):
+    /// only blocks holding an item of such a list have another number. LibreOffice SwNumberTreeNode::NotifyInvalidChildren
+    /// (sw/source/core/SwNumberTree/SwNumberTree.cxx) notifies the nodes of the changed list only, never text beside it.
+    /// </summary>
+    private (int Anchor, HashSet<int>? Lists)? _spanToTell;
+
+    /// <summary>Tells the blocks of the scanned span <paramref name="span"/> whose numbers its new state changed: from the first item of a changed list to the last.</summary>
+    private void TellChangedItems(Span span)
+    {
+        if (_spanToTell is not { } due || due.Anchor != span.Anchor) return;
+        _spanToTell = null;
+        List<int> labelOfBlock = span.Scanner.BlockListLabelIds;
+        int block = 0, first = -1, last = -1;
+        // a block keeps the id of its last list paragraph (a text box holds more): a paragraph is the first block's whose id reaches it
+        foreach ((int id, int numId) in span.Scanner.ListLabels.Paragraphs())
+        {
+            while (block < labelOfBlock.Count && labelOfBlock[block] < id) block++;
+            if (due.Lists is { } lists && !(span.Labeller.ListOf(numId) is { } list && lists.Contains(list))) continue;
+            if (first < 0) first = block;
+            last = block;
+        }
+        if (first >= 0) AddChanged(_pendingChanged, AnchorAt(span.Anchor).FirstBlock + first, last - first + 1);
+    }
+
+    /// <summary>The ranges not handed out yet; a span not looked into yet counts whole.</summary>
+    private List<(int FirstBlock, int BlockCount)> PendingChanged()
+    {
+        var ranges = new List<(int FirstBlock, int BlockCount)>(_pendingChanged);
+        if (_spanToTell is { } due) AddChanged(ranges, AnchorAt(due.Anchor).FirstBlock, SpanBlockCount(due.Anchor));
+        return ranges;
     }
 
     private static void AddChanged(List<(int FirstBlock, int BlockCount)> ranges, int first, int count)
@@ -157,16 +192,17 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// <summary>The ranges no step has handed out yet, taken (a new table after an edit carries them on, shifted by the edit).</summary>
     internal List<(int FirstBlock, int BlockCount)> TakePendingChanged()
     {
-        var taken = new List<(int, int)>(_pendingChanged);
+        List<(int FirstBlock, int BlockCount)> taken = PendingChanged();
         _pendingChanged.Clear();
+        _spanToTell = null;
         _foldSpan = null;
         return taken;
     }
 
     /// <summary>Whether a fold changed labels no <see cref="FoldListStatesFor"/> call has handed out yet.</summary>
-    internal bool HasPendingChanged => _pendingChanged.Count > 0;
+    internal bool HasPendingChanged => _pendingChanged.Count > 0 || _spanToTell is not null;
 
-    internal List<(int FirstBlock, int BlockCount)> PendingChangedCopy() => new(_pendingChanged);
+    internal List<(int FirstBlock, int BlockCount)> PendingChangedCopy() => PendingChanged();
 
     /// <summary>Ranges carried over from the table before an edit (blocks of this table).</summary>
     internal void AddPendingChanged(IEnumerable<(int FirstBlock, int BlockCount)> ranges)
@@ -223,13 +259,15 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             if (worked && Elapsed() > milliseconds) break;
             int? first = _index.FirstInvalidListAnchor(int.MaxValue);
             Spent(3);
-            if (first is not { } invalid) break;
+            // nothing left to fold: the last span counted from a new state is scanned once more for what it changed
+            if (first is null && _spanToTell is null) break;
+            int target = first - 1 ?? _spanToTell!.Value.Anchor;
             // the span before the first invalid state; its own state is valid, so a half-scanned one stays right until that
             // anchor is folded (by a read in between, say) - then it is dropped
-            if (_foldSpan is not null && _foldSpan.Anchor != invalid - 1) { _foldSpan = null; FoldSpansDroppedForTest++; }
+            if (_foldSpan is not null && _foldSpan.Anchor != target) { _foldSpan = null; FoldSpansDroppedForTest++; }
             if (_foldSpan is null)
             {
-                _foldSpan = _spans.TryGetValue(invalid - 1, out Span? cached) && !cached.Heuristic ? cached : NewSpan(invalid - 1);
+                _foldSpan = _spans.TryGetValue(target, out Span? cached) && !cached.Heuristic ? cached : NewSpan(target);
                 Spent(0);
             }
             Span before = _foldSpan;
@@ -241,6 +279,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
                 continue;
             }
             _foldSpan = null;
+            if (first is not { } invalid) { TellChangedItems(before); Spent(2); continue; }
             FoldListState(invalid, before);
             if (_spans.TryGetValue(invalid, out Span? guessed) && guessed.Heuristic) _spans.Remove(invalid);
             Spent(2);
@@ -250,7 +289,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             foreach (var (from, count) in _pendingChanged) AddChanged(changed, from, count);
             _pendingChanged.Clear();
         }
-        bool more = _index.FirstInvalidListAnchor(int.MaxValue) is not null;
+        bool more = _index.FirstInvalidListAnchor(int.MaxValue) is not null || _spanToTell is not null;
         Spent(3);
 #if !NETFRAMEWORK
         if (parts is not null) parts[4] = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;

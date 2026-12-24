@@ -58,6 +58,26 @@ public sealed class DocxListCounter
         return Serialize(changedLists, addedOverrides);
     }
 
+    /// <summary>
+    /// The lists (abstract ids) that count on differently from the two states (both <see cref="ExportState"/> forms): other
+    /// counters, or a start override applied in only one of them. Null when <paramref name="previous"/> is not known: every list.
+    /// </summary>
+    internal static HashSet<int>? ListsThatDiffer(byte[]? previous, byte[] current, DocxNumberingDefinitions definitions)
+    {
+        if (previous is null) return null;
+        (Dictionary<int, int[]> oldLists, HashSet<(int, int)> oldOverrides) = Parse(previous);
+        (Dictionary<int, int[]> newLists, HashSet<(int, int)> newOverrides) = Parse(current);
+        var differ = new HashSet<int>();
+        foreach (KeyValuePair<int, int[]> list in newLists)
+            if (!oldLists.TryGetValue(list.Key, out int[]? old) || !old.AsSpan().SequenceEqual(list.Value)) differ.Add(list.Key);
+        foreach (int list in oldLists.Keys)
+            if (!newLists.ContainsKey(list)) differ.Add(list);
+        oldOverrides.SymmetricExceptWith(newOverrides);
+        foreach ((int numId, _) in oldOverrides)
+            if (definitions.AbstractIdOf(numId) is { } list) differ.Add(list);
+        return differ;
+    }
+
     /// <summary>The full state <paramref name="delta"/> (from <see cref="DeltaState"/>) makes out of <paramref name="previous"/>.</summary>
     public static byte[] ApplyDelta(byte[] previous, byte[] delta)
     {

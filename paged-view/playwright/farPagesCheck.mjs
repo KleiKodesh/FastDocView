@@ -98,5 +98,65 @@ try {
     failures += problems.length
     console.log(`${problems.length > 0 ? 'FAIL' : 'PASS'}  ${how}, the caret's page at the top and the end in view: ${JSON.stringify(seen)}${problems.map(problem => `\n      ${problem}`).join('')}`)
   }
+  // An Enter at the top while the reader has been at the end: every page after it waits to be laid out, the list numbers after it are told at
+  // once, and the reader jumps to the middle. The middle is shown soon and stays, and no page row between is lost.
+  {
+    const { problems, ...seen } = await page.evaluate(async (source) => {
+      const { PagedView } = await import(source)
+      const { createDemoViewport } = await import('/demoViewport.ts')
+      const host = document.getElementById('pages'), problems = []
+      let blocks = 20000, version = 1, view = null
+      const pause = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms))
+      const until = async (what, holds, ms = 60000) => { const began = performance.now(); while (performance.now() - began < ms) { if (holds()) return Math.round(performance.now() - began); await pause() } problems.push(`${what}: not in ${ms} ms`); return -1 }
+      const section = { firstBlockIndex: 0, textWidthTwips: 9000, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
+        pageHeightTwips: 8000, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
+        isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
+      const documentSource = { knownBlockCount: () => blocks, isIndexComplete: () => true, scan: async () => blocks, stylesheet: '', isRightToLeft: false, sections: [section],
+        anchors: [], weights: new Int32Array(blocks).fill(60),
+        renderBlocks: async (first, count) => {
+          const asked = version, known = blocks
+          await pause(5)
+          return Array.from({ length: Math.min(count, known - first) }, (_, i) => ({ index: first + i, html: `<p style="margin:0;font:16px/20px Arial">v${asked} ${first + i} text</p>` }))
+        } }
+      const viewport = createDemoViewport(host, () => view)
+      view = new PagedView(host, documentSource, { viewport })
+      await view.ready
+      await until('the whole layout', () => view.pageInfo().isExact)
+      const pages = view.totalPages()
+      const caretRow = [...view.attached].find(([, row]) => row === 0)[0], detachRow = view.detachRow
+      view.detachRow = function (row) { if (row !== caretRow) detachRow.call(view, row) }
+      const isShown = block => {
+        const box = host.getBoundingClientRect()
+        return [...host.querySelectorAll('.paged-page:not(.paged-page-loading) .paged-page-body .paged-block')].some(one => {
+          const { top, bottom } = one.getBoundingClientRect()
+          return bottom > box.top && top < box.bottom && Math.abs(Number(one.dataset.block) - block) < 40
+        })
+      }
+      await view.goToPage(pages)
+      await until('the end', () => isShown(blocks - 1))
+      await view.goToPage(1)
+      await until('the top', () => isShown(0))
+      let fewest = pages, watching = true
+      const watch = (async () => { while (watching) { fewest = Math.min(fewest, view.totalPages()); await pause(0) } })()
+      // the Enter; the numbers after it, told in steps while its pages are laid out
+      blocks++; version = 2
+      const entered = view.blocksChanged(0, 0, 1)
+      const told = (async () => { for (let from = 2; from < blocks; from += 4000) { await pause(5); await Promise.race([view.blocksRefetched(from, Math.min(blocks, from + 4000) - 1), pause(50)]) } })()
+      await Promise.race([entered, pause(300)])
+      await told
+      const middle = blocks >> 1
+      void view.jumpToBlock(middle)
+      const shownAfter = await until(`block ${middle} shown`, () => isShown(middle), 5000)
+      await until('everything laid out', () => view.state().dirtyBlocks === 0 && view.pageInfo().isExact)
+      if (!isShown(middle)) problems.push(`block ${middle} is not in view any more in the end`)
+      watching = false; await watch
+      if (fewest < pages - 2) problems.push(`page rows were lost: ${pages} pages, ${fewest} at the fewest`)
+      if (view.layout.regions.some(({ run }) => !run)) problems.push('a hole is left between the pages')
+      view.dispose(); viewport.dispose()
+      return { pages, fewest, shownAfter, problems }
+    }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/')}`)
+    failures += problems.length
+    console.log(`${problems.length > 0 ? 'FAIL' : 'PASS'}  an Enter at the top, the numbers after it told, a jump to the middle: ${JSON.stringify(seen)}${problems.map(problem => `\n      ${problem}`).join('')}`)
+  }
 } finally { await browser.close(); await vite.close() }
 process.exit(failures === 0 ? 0 : 1)
