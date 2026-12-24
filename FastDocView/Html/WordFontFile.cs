@@ -152,10 +152,10 @@ internal static class WordFontFile
     }
 
     /// <summary>The family, typographic family and full names (IDs 1 / 16 / 4) in every language, Windows Unicode records.</summary>
-    public static List<string> Names(byte[] name) => Names(name, null);
+    public static List<string> Names(byte[] name) => Names(name, 1, 4, 16);
 
-    /// <summary>The names of one kind: <paramref name="typographicFamily"/> true = ID 16 only, false = IDs 1 / 4; null = all three.</summary>
-    public static List<string> Names(byte[] name, bool? typographicFamily)
+    /// <summary>The names of these kinds (name IDs).</summary>
+    public static List<string> Names(byte[] name, params int[] ids)
     {
         var names = new List<string>();
         int count = U16(name, 2), strings = U16(name, 4);
@@ -163,7 +163,7 @@ internal static class WordFontFile
         {
             int at = 6 + i * 12;
             int platform = U16(name, at), encoding = U16(name, at + 2), id = U16(name, at + 6), length = U16(name, at + 8), offset = U16(name, at + 10);
-            if (id is not (1 or 4 or 16) || (typographicFamily == true && id != 16) || (typographicFamily == false && id == 16) || platform != 3 || encoding is not (0 or 1) || strings + offset + length > name.Length) continue;
+            if (Array.IndexOf(ids, id) < 0 || platform != 3 || encoding is not (0 or 1) || strings + offset + length > name.Length) continue;
             names.Add(Encoding.BigEndianUnicode.GetString(name, strings + offset, length));
         }
         return names;

@@ -141,47 +141,48 @@ internal static class FontLookupTest
         TestReport.Check(opened == 0, $"a family that is not installed opens no font file ({opened} opened)");
     }
 
-    /// <summary>Every name of every font file, as the files' own name tables say it: the look-up gives a face of that name, in the style asked for when there is one.</summary>
+    /// <summary>
+    /// Every family name of every font file, as the files' own name tables say it (IDs 1 and 16): the look-up gives a face of that name, and the style asked
+    /// for when the family has it. A style it has not is Windows' own choice among the family's faces. Full names (ID 4) are only counted: no font list has them.
+    /// </summary>
     private static void EveryName()
     {
         var clock = Stopwatch.StartNew();
-        Dictionary<string, (string Path, int Face)?[]> names = Scan(out int files);
+        List<Face> faces = Scan(out int files);
         double scan = clock.Elapsed.TotalMilliseconds;
         clock.Restart();
         Scan(out _);
         Console.WriteLine($"   TIME  reading the names of all {files} font files: {scan:0} ms, again {clock.Elapsed.TotalMilliseconds:0} ms");
-        int asked = 0;
+        int asked = 0, chosen = 0;
         var wrong = new List<string>();
         clock.Restart();
-        foreach (var name in names)
+        foreach (var family in faces.SelectMany(face => face.Families.Concat(face.TypographicFamilies).Select(name => (Name: name, Face: face))).GroupBy(one => one.Name, one => one.Face, StringComparer.OrdinalIgnoreCase))
             for (int style = 0; style < 4; style++)
             {
                 asked++;
-                (string Path, int Face)? found = WordFontFile.Find(name.Key, (style & 1) != 0, (style & 2) != 0), wanted = Nearest(name.Value, style);
-                if (!Same(found, wanted)) wrong.Add($"{(found is null ? "none" : name.Value[style] is null ? "no such style" : "other face")} | {name.Key} | {(StyleNames[style])}: {Text(found)}, by the files {Text(wanted)}");
+                (string Path, int Index)? found = WordFontFile.Find(family.Key, (style & 1) != 0, (style & 2) != 0);
+                Face? given = found is { } one ? family.FirstOrDefault(face => face.Index == one.Index && string.Equals(face.Path, one.Path, StringComparison.OrdinalIgnoreCase)) : null;
+                bool hasStyle = family.Any(face => face.Style == style);
+                // ID 1 names four styles at most, one face each; ID 16 any number of faces
+                bool isExact = given is not null && (given.Style == style || !hasStyle || !given.Families.Contains(family.Key, StringComparer.OrdinalIgnoreCase));
+                if (isExact) { if (!hasStyle) chosen++; continue; }
+                wrong.Add($"{(found is null ? "none" : given is null ? "another family" : "another style")} | {family.Key} | {StyleNames[style]}: {(found is { } f ? Path.GetFileName(f.Path) + "#" + f.Index : "")}, of {string.Join(", ", family.Select(face => $"{Path.GetFileName(face.Path)}#{face.Index} {StyleNames[face.Style]}").Distinct())}");
             }
-        Console.WriteLine($"   TIME  {asked} look-ups of installed names: {clock.Elapsed.TotalMilliseconds:0} ms");
+        Console.WriteLine($"   TIME  {asked} look-ups of installed families: {clock.Elapsed.TotalMilliseconds:0} ms");
+        Console.WriteLine($"[font] {chosen} asked for a style the family has not: Windows' own choice");
+        List<string> fullNames = faces.SelectMany(face => face.FullNames).Except(faces.SelectMany(face => face.Families.Concat(face.TypographicFamilies)), StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        List<string> lost = fullNames.Where(name => WordFontFile.Find(name) is null).ToList();
+        Console.WriteLine($"[font] full names that are no family's: {fullNames.Count}, not found {lost.Count}, of 31 letters at most: {string.Join("; ", lost.Where(name => name.Length <= 31))}");
         wrong.Sort(StringComparer.Ordinal);      // by cause
         foreach (string one in wrong.Take(200)) Console.WriteLine("[font] " + one);      // "[": the lines Harness modes lets through
-        TestReport.Check(wrong.Count == 0, $"every installed name leads to the file its name table is in ({wrong.Count} of {asked} do not)");
+        TestReport.Check(wrong.Count == 0, $"every installed family leads to a face of its own, in the style asked for when it has one ({wrong.Count} of {asked} do not)");
     }
 
-    private static bool Same((string Path, int Face)? a, (string Path, int Face)? b)
-        => a is null ? b is null : b is not null && a.Value.Face == b.Value.Face && string.Equals(a.Value.Path, b.Value.Path, StringComparison.OrdinalIgnoreCase);
+    private sealed record Face(string Path, int Index, int Style, List<string> Families, List<string> TypographicFamilies, List<string> FullNames);
 
-    private static string Text((string Path, int Face)? one) => one is { } face ? Path.GetFileName(face.Path) + "#" + face.Face : "none";
-
-    private static (string Path, int Face)? Nearest((string Path, int Face)?[] faces, int style)
+    private static List<Face> Scan(out int files)
     {
-        int[] order = style switch { 3 => [3, 1, 2, 0], 2 => [2, 0, 3, 1], 1 => [1, 0, 3, 2], _ => [0, 1, 2, 3] };
-        foreach (int one in order) if (faces[one] is { } face) return face;
-        return null;
-    }
-
-    /// <summary>Family and full names (IDs 1 / 4) to the file and face of each style, from every font file.</summary>
-    private static Dictionary<string, (string Path, int Face)?[]> Scan(out int files)
-    {
-        var names = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
+        var found = new List<Face>();
         files = 0;
         foreach (string folder in WordFontFile.Folders())
         {
@@ -193,23 +194,20 @@ internal static class FontLookupTest
                 try
                 {
                     using FileStream stream = WordFontFile.Open(path);
-                    List<long> faces = WordFontFile.FaceOffsets(stream);
-                    for (int face = 0; face < faces.Count; face++)
+                    List<long> offsets = WordFontFile.FaceOffsets(stream);
+                    for (int index = 0; index < offsets.Count; index++)
                     {
-                        var tables = WordFontFile.Tables(stream, faces[face]);
-                        if (!tables.TryGetValue("name", out var name)) continue;
+                        var tables = WordFontFile.Tables(stream, offsets[index]);
+                        if (!tables.TryGetValue("name", out var table)) continue;
+                        byte[] name = WordFontFile.Read(stream, table);
                         int style = tables.TryGetValue("head", out var head) ? WordFontFile.U16(WordFontFile.Read(stream, head), 44) & 3 : 0;
-                        foreach (string one in WordFontFile.Names(WordFontFile.Read(stream, name), typographicFamily: false))
-                        {
-                            if (!names.TryGetValue(one, out var styles)) names[one] = styles = new (string, int)?[4];
-                            styles[style] ??= (path, face);
-                        }
+                        found.Add(new Face(path, index, style, WordFontFile.Names(name, 1), WordFontFile.Names(name, 16), WordFontFile.Names(name, 4)));
                     }
                 }
                 catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { }
             }
         }
-        return names;
+        return found;
     }
 
     private static double Milliseconds(Action action)

@@ -7,10 +7,11 @@ namespace FastDocView.Html;
 /// service keeps, so no font file is opened. LibreOffice lists the installed fonts from it (vcl/win/gdi/salfont.cxx ImplEnumDWriteSystemFonts,
 /// ImplEnumDWriteCollection), and a browser finds a family in it (Skia, SkFontMgr_win_dw.cpp onMatchFamily: FindFamilyName; not there = no
 /// typeface). Asked here through the GDI names first (IDWriteGdiInterop.CreateFontFromLOGFONT; LibreOffice maps its faces to them with
-/// ConvertFontToLOGFONT): a docx names its fonts by those; then, as the browser, by the collection's own family names, which a name of more
-/// than 31 letters or a typographic family has. A font installed while the program runs is found by its next start (<see cref="WordFontFile"/>
-/// keeps each answer). Called through the interfaces' tables, which needs no COM support of the runtime (the service is compiled ahead of time);
-/// the places and ids compared with Microsoft's dwrite.h (microsoft/win32metadata, RecompiledIdlHeaders/um/dwrite.h, 2026-12-24).
+/// ConvertFontToLOGFONT): a docx names its fonts by those; then by the family names of the collection LibreOffice asks for (families as the font's
+/// author groups them: "Segoe UI Variable"). A full name ("Arial Bold Italic") of more than 31 letters is found by neither, here as in LibreOffice.
+/// A font installed while the program runs is found by its next start (<see cref="WordFontFile"/> keeps each answer).
+/// Called through the interfaces' tables, which needs no COM support of the runtime (the service is compiled ahead of time);
+/// the places and ids compared with Microsoft's dwrite.h to dwrite_3.h (microsoft/win32metadata, RecompiledIdlHeaders/um, 2026-12-24).
 /// Not on Windows: nothing is installed.
 /// </summary>
 internal static unsafe class WindowsFontFamilies
@@ -23,11 +24,17 @@ internal static unsafe class WindowsFontFamilies
     /// <summary>
     /// Has DirectWrite started beside whoever calls, once a process: its first use may wait for the font cache service, and a document's first draw
     /// asks under the document's lock. Called where a host makes its document set, before any document (LibreOffice lists the fonts at its start), and at
-    /// an open without one. A draw that comes before it is done waits for the rest.
+    /// an open without one. A draw that comes before it is done waits for the rest. The measures of Word's equation font come with it: finding and reading
+    /// that file is the dearest look-up a draw makes (77 ms, a cold GitHub machine), and every equation asks for it.
     /// </summary>
     public static void Begin()
     {
-        if (Interlocked.Exchange(ref _isBegun, 1) == 0) _ = Task.Run(() => WordFontFile.Find("Times New Roman"));      // (Word's own default font)
+        if (Interlocked.Exchange(ref _isBegun, 1) == 0) _ = Task.Run(() =>
+        {
+            WordFontFile.Find("Times New Roman");      // (Word's own default font)
+            WordMathFontReader.LineHeight("Cambria Math");
+            WordMathFontReader.Variants("Cambria Math");
+        });
     }
     private static int _isBegun;
 
@@ -110,17 +117,25 @@ internal static unsafe class WindowsFontFamilies
     private static (IntPtr GdiInterop, IntPtr Collection) Open()
     {
         if (Environment.OSVersion.Platform != PlatformID.Win32NT) return default;
-        IntPtr factory = IntPtr.Zero, interop = IntPtr.Zero, collection = IntPtr.Zero;
+        IntPtr factory = IntPtr.Zero, factory6 = IntPtr.Zero, interop = IntPtr.Zero, collection = IntPtr.Zero;
         try
         {
             Guid id = new("b859ee5a-d838-4b5b-a2e8-1adc7d93db48");      // IDWriteFactory
             if (DWriteCreateFactory(0, &id, &factory) < 0) return default;
-            // IDWriteFactory::GetGdiInterop, GetSystemFontCollection (checkForUpdates false)
+            // IDWriteFactory::GetGdiInterop, GetSystemFontCollection
             if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Method(factory, 17))(factory, &interop) < 0) return default;
+            // as LibreOffice: IDWriteFactory6::GetSystemFontCollection (Windows 10 1803), checkForUpdates false, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC
+            Guid newer = new("f3744d80-21f7-42eb-b35d-995bc72fc223");
+            if (((delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)Method(factory, 0))(factory, &newer, &factory6) >= 0
+                && ((delegate* unmanaged[Stdcall]<IntPtr, int, int, IntPtr*, int>)Method(factory6, 51))(factory6, 0, 0, &collection) >= 0) return (interop, collection);
             return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int, int>)Method(factory, 3))(factory, &collection, 0) < 0 ? default : (interop, collection);
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) { return default; }
-        finally { Release(factory); }
+        finally
+        {
+            Release(factory6);
+            Release(factory);
+        }
     }
 
     /// <summary>An interface's method by its place in the table (0 to 2 are IUnknown's).</summary>
