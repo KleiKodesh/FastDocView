@@ -6423,11 +6423,10 @@ A body or cell paragraph that holds a field (a caption Word typed) is edited by 
 | Double click on it, Ctrl+arrows | `swcrsr.cxx` SelectWordWT, GoNextWordWT: the raw text goes to the break iterator, the field a character of its own | a word of its own (`fastDocViewWordOperations.ts`) |
 | Find | the field's character is a separator, its text not found (`findtxt.cxx` lcl_CleanStr) | text beside a field is found and replaced; what is shown of a field is not, while editing (`DocxParagraphFind.FieldMark`: no match takes a field) |
 | Enter in a field mark | split, the mark over both paragraphs | REFUSED in the body (a note does it): the block would hold one end of a field |
-| A field over several paragraphs (a table of contents) | a contents field is an index section (`DomainMapper_Impl.cxx` handleToc, StartIndexSectionChecked); an index is protected unless told otherwise (`tox.cxx` m_bProtected), and a key in a protected place gives `edtwin.cxx` InfoReadOnlyDialog | the paragraphs with only the field's begin or end are refused and the user told (`DocxEditRefusal.Field`); those between are edited |
+| A field over several paragraphs (a table of contents) | a contents field is an index section (`DomainMapper_Impl.cxx` handleToc, StartIndexSectionChecked); an index is protected (`tox.cxx` m_bProtected, kept by `unoidx.cxx` attach and `doctxm.cxx` SwTOXBaseSection; the import sets nothing else), so a key anywhere in the list gives `edtwin.cxx` InfoReadOnlyDialog | the paragraphs with only the field's begin or end are refused and the user told (`DocxEditRefusal.Field`); those between are edited (different; the user's choice) |
 
 - An offset counts such a field as one character; a `w:fldSimple` had none before. So `DocxEditJournal.FormatVersion` is 6. A journal of version 5 is replayed with the old count (`CountsNothing`), and is told
   (`DocxEditJournalFieldsCount`) where the new count begins when edits are added to it: nothing of it is thrown away. An older program that opens such a continued journal stops at that record.
-- Not looked up: whether an index section that the docx import makes keeps tox.cxx's default.
 - Checks: `--field-typing` (DocxFieldTypingTest).
 
 ## Undo across a save, for big documents (2026-12-23)
