@@ -181,9 +181,11 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// </summary>
     public int[]? ChangedBlocks { get; init; }
     /// <summary>
-    /// The edit kept the block count and made a list paragraph that ends a section an item of its list, or none (its first letter,
-    /// its last one gone): the numbers from this block on follow, so a view reads them again, as after an undo
-    /// (<see cref="DocxBlocksChange.RenumbersFrom"/>). Null: no such paragraph (a count changed renumbers all after it anyway).
+    /// The edit kept the block count and changed what its blocks count (a list paragraph that ends a section got its first letter or lost
+    /// its last one; a range or a paragraph style put another list place there): the numbers from this block on follow, so a view reads
+    /// them again, as after an undo (<see cref="DocxBlocksChange.RenumbersFrom"/>). Told for text, notes, ranges, replaces and a paragraph
+    /// style; not for the edits that are made of list changes (<see cref="DocxParagraphSetFormat"/>, a changed or deleted style), whose host
+    /// knows it, nor when the block count changed (everything after is drawn again anyway).
     /// </summary>
     public int? RenumbersFrom { get; init; }
     /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>

@@ -520,8 +520,8 @@ public sealed partial class DocxWindowedDocument
             {
                 _changed = true;
                 Touched(block);
-                // a match was text, so only a paragraph left without any may stop being an item: its old bytes are read for that one alone
-                if (DocxTextOnlyChanges.EmptiesSectionEnd(after)) Renumbers(block, BytesOf(block), after);
+                // only a paragraph left without text, or that had none but white space, may change its place in a list: its old bytes are read for that one alone
+                if (DocxTextOnlyChanges.MayChangeSectionEndItem(made.BeforeMayBeBlank, after)) Renumbers(block, BytesOf(block), after);
                 // a block the replacement left as it was is not listed (its undo would tell it as changed)
                 if (_texts.IsTextsOnly) _texts.AddTextOnly(block, made.BeforeLength, made.BeforeMayBeBlank, after, made.TextDelta);
             }
@@ -623,12 +623,12 @@ public sealed partial class DocxWindowedDocument
 
         /// <summary>
         /// Notes a block whose change made it an item of its list or none (<see cref="DocxWindowedDocument.ChangesSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>):
-        /// the list states after it change, so the index does not follow from the texts alone.
+        /// the list states after it change (<see cref="DocxTextOnlyChanges.Recounted"/>).
         /// </summary>
         private void Renumbers(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
         {
             if (!document.ChangesSectionEndItem(before, after)) return;
-            _texts.IsTextsOnly = false;
+            _texts.Recounted.Add(block);
             _renumbersFrom ??= block + 1;
         }
 
@@ -671,6 +671,8 @@ public sealed partial class DocxWindowedDocument
         private int _count;
         private readonly List<DocxTextOnlyChanges.HeadingChange> _headings = [];
         private readonly List<DocxTextOnlyChanges.PageChange> _pages = [];
+        /// <summary><see cref="DocxTextOnlyChanges.Recounted"/>: told before the block is added.</summary>
+        public readonly List<int> Recounted = [];
         private readonly DocxBlockRecordTree? _records = document._index!.RecordsForEdit();
         /// <summary>The changed blocks come in ascending order: their headings and page breaks read by a cursor that moves forward.</summary>
         private DocxBlockRecordTree.HeadingsAndPagesCursor? _recordsAt;
@@ -690,7 +692,7 @@ public sealed partial class DocxWindowedDocument
                 // runs came or went (a match over several runs): the same facts all the same, when both scan alike
                 DocxBodyBlockScanner was = Scanned(before);
                 scanned = Scanned(after);
-                if (!HaveSameFacts(was, scanned) || !HaveSameSection(before, after)) { IsTextsOnly = false; return; }
+                if (!HaveSameFacts(was, scanned, isRecounted: Recounted.Count > 0 && Recounted[Recounted.Count - 1] == block) || !HaveSameSection(before, after)) { IsTextsOnly = false; return; }
                 textDelta = scanned.BlockTextLengths[0] - was.BlockTextLengths[0];
             }
             AddTextOnly(block, before, after, textDelta, scanned);
@@ -731,12 +733,12 @@ public sealed partial class DocxWindowedDocument
             _count++;
         }
 
-        private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b)
+        private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b, bool isRecounted)
         {
             static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
             static DocxListLabel? LabelOf(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds[0] is var label and >= 0 ? scanner.ListLabels[label] : null;
             return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
-                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && Equals(LabelOf(a), LabelOf(b)) && a.LastListPlace == b.LastListPlace
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || Equals(LabelOf(a), LabelOf(b))) && a.LastListPlace == b.LastListPlace
                    && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
                    && a.PageAnchors.Count == b.PageAnchors.Count;
@@ -752,7 +754,7 @@ public sealed partial class DocxWindowedDocument
         /// <summary>The changes gathered, once; the buffers go back to the pool.</summary>
         public DocxTextOnlyChanges? Found()
         {
-            DocxTextOnlyChanges? found = IsTextsOnly ? new DocxTextOnlyChanges(Part(_blocks), Part(_bytes), Part(_texts), _headings.ToArray(), _pages.ToArray()) : null;
+            DocxTextOnlyChanges? found = IsTextsOnly ? new DocxTextOnlyChanges(Part(_blocks), Part(_bytes), Part(_texts), _headings.ToArray(), _pages.ToArray(), Recounted.ToArray()) : null;
             foreach (int[] buffer in new[] { _blocks, _bytes, _texts }) System.Buffers.ArrayPool<int>.Shared.Return(buffer);
             _blocks = _bytes = _texts = [];
             return found;

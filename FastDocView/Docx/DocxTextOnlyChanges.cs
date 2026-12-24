@@ -2,11 +2,13 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// What a big change that touched only the texts of blocks did to the index (Replace All): the changed blocks (ascending), and by
-/// how much each one's bytes and text grew. Every other fact of a block (kind, style, list item, notes, bookmarks, fields) is as it
+/// how much each one's bytes and text grew. Every other fact of a block (kind, style, notes, bookmarks, fields) is as it
 /// was, so the index follows from these numbers alone, and goes back by them on undo: the body is not read again.
 /// </summary>
+/// <param name="Recounted">The blocks (ascending, among <paramref name="Blocks"/>) that became an item of their list by their text, or stopped
+/// being one (a paragraph that ends a section, <see cref="DocxBodyBlockScanner"/> LookForContent): the list states after them follow.</param>
 internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[] TextDeltas,
-                                           DocxTextOnlyChanges.HeadingChange[] Headings, DocxTextOnlyChanges.PageChange[] Pages)
+                                           DocxTextOnlyChanges.HeadingChange[] Headings, DocxTextOnlyChanges.PageChange[] Pages, int[] Recounted)
 {
     /// <summary>A heading's text before and after.</summary>
     internal readonly record struct HeadingChange(int Block, string Before, string After);
@@ -91,12 +93,13 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
     public static bool MayChangeSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
         !(HoldsText(before) && HoldsText(after)) && (EndsSection(before) || EndsSection(after));
 
-    /// <summary>Whether a paragraph that held text ends a section and holds none now.</summary>
-    public static bool EmptiesSectionEnd(ReadOnlySpan<byte> after) => !HoldsText(after) && EndsSection(after);
+    /// <summary><see cref="MayChangeSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/> without the old bytes (<paramref name="beforeMayBeBlank"/>:
+    /// <see cref="MayBeBlank"/> of them), the w:sectPr the same.</summary>
+    public static bool MayChangeSectionEndItem(bool beforeMayBeBlank, ReadOnlySpan<byte> after) => (beforeMayBeBlank || !HoldsText(after)) && EndsSection(after);
 
     private static bool EndsSection(ReadOnlySpan<byte> paragraph) => paragraph.IndexOf("<w:sectPr"u8) >= 0;
 
-    /// <summary>Whether any w:t of the block holds a character (a space too).</summary>
+    /// <summary>Whether any w:t of the block holds something (<see cref="DocxTextContent"/>).</summary>
     private static bool HoldsText(ReadOnlySpan<byte> block)
     {
         while (block.IndexOf("<w:t"u8) is var open and >= 0)
@@ -104,8 +107,11 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
             block = block.Slice(open);
             int tagEnd = block.IndexOf((byte)'>') + 1;
             if (tagEnd == 0) return false;
-            if (OpensText(block.Slice(0, tagEnd)) && tagEnd < block.Length && block[tagEnd] != (byte)'<') return true;
+            ReadOnlySpan<byte> tag = block.Slice(0, tagEnd);
             block = block.Slice(tagEnd);
+            if (!OpensText(tag)) continue;
+            int length = block.IndexOf((byte)'<');
+            if (new DocxTextContent(tag).HoldsMore(length < 0 ? block : block.Slice(0, length))) return true;
         }
         return false;
     }

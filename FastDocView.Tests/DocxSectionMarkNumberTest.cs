@@ -6,7 +6,7 @@ namespace FastDocView.Tests;
 
 /// <summary>
 /// A list paragraph that ends a section: counted and labelled only when something is in it. The labels are Word's
-/// (scripts/word-section-mark-probe.ps1, run 51504212731, the case of the same name; every case there is this body: "one", the
+/// (scripts/word-section-mark-probe.ps1, runs named in NOTES.md, the case of the same name; every case there is this body: "one", the
 /// paragraph, "three", "four"). Then edits before and in such a paragraph, a break put in and taken out, each against a fresh scan.
 /// </summary>
 public static class DocxSectionMarkNumberTest
@@ -36,10 +36,15 @@ public static class DocxSectionMarkNumberTest
         RunToldRenumbering();
         RunEnterJoinAndPaste();
         RunManySectionEndsOutsideLists();
+        RunManySectionEndItems();
+        RunSectionEndHeadings();
+        RunRangeAndStyle();
         RunBlockOverlays();
         RunFirstLetterCost();
     }
 
+    private const string MathNames = "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"";
+    private const string Frame = "<w:framePr w:w=\"2000\" w:h=\"600\" w:hRule=\"exact\" w:hSpace=\"180\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"page\" w:x=\"8000\" w:y=\"1\"/>";
     private static string Item(string text, int level = 0) => $"<w:p><w:pPr>{Leveled(level)}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
     private static string Mark(string content = "", string? numbering = null, string markProperties = "") =>
         $"<w:p><w:pPr>{numbering ?? Numbering}{(markProperties.Length > 0 ? $"<w:rPr>{markProperties}</w:rPr>" : "")}{Section}</w:pPr>{content}</w:p>";
@@ -69,11 +74,16 @@ public static class DocxSectionMarkNumberTest
             ("first-in-document", Mark() + Item("two") + Item("three"), "- 1. 2."),
             ("only-in-its-section", Item("one") + Mark() + Mark() + Item("three"), "1. - - 2."),
             ("after-table", Around(Table + Mark()), "1. - - 2. 3."),
+            // a framed paragraph before it: LibreOffice counts it, Word does not (run 51682135614)
+            ("after-framed", $"<w:p><w:pPr>{Frame}{Numbering}</w:pPr>{Run("<w:t>one</w:t>")}</w:p>" + Mark() + Item("three") + Item("four"), "1. - 2. 3."),
+            ("after-framed-no-list", Item("one") + $"<w:p><w:pPr>{Frame}</w:pPr>{Run("<w:t>framed</w:t>")}</w:p>" + Mark() + Item("three") + Item("four"), "1. - - 2. 3."),
             ("before-table", Item("one") + Mark() + Table + Item("four"), "1. - - 2."),
             ("text", Around(Mark(Run("<w:t>two</w:t>"))), "1. 2. 3. 4."),
             ("empty-run", Around(Mark("<w:r/>")), "1. - 2. 3."),
             ("empty-text", Around(Mark(Run("<w:t></w:t>", "<w:b/>"))), "1. - 2. 3."),
             ("space", Around(Mark(Run("<w:t xml:space=\"preserve\"> </w:t>"))), "1. 2. 3. 4."),
+            ("space-not-preserved", Around(Mark(Run("<w:t> </w:t>"))), "1. - 2. 3."),
+            ("text-spaces-not-preserved", Around(Mark(Run("<w:t> two </w:t>") + Run("<w:t>x</w:t>"))), "1. 2. 3. 4."),
             ("tab", Around(Mark(Run("<w:tab/>"))), "1. 2. 3. 4."),
             ("line-break", Around(Mark(Run("<w:br/>"))), "1. 2. 3. 4."),
             ("page-break", Around(Mark(Run("<w:br w:type=\"page\"/>"))), "1. 2. 3. 4."),
@@ -112,7 +122,7 @@ public static class DocxSectionMarkNumberTest
     /// <summary>Three of the probe's cases as Word saved them to .doc and .rtf (test-data/word-section-mark): each format counts by a way of its own.</summary>
     private static void RunWordSavedDocAndRtf()
     {
-        string folder = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-section-mark");
+        string folder = Path.Combine(TestReport.DataDirectory, "word-section-mark");
         foreach ((string name, string word) in new[] { ("empty-mode-15", "1. - 2. 3."), ("after-table", "1. - - 2. 3."), ("text", "1. 2. 3. 4.") })
         {
             using (var doc = DocBinary.DocBinaryWindowedDocument.Open(Path.Combine(folder, name + ".doc"), InMemory)) Shows(doc, ".doc");
@@ -132,7 +142,7 @@ public static class DocxSectionMarkNumberTest
     /// </summary>
     private static void RunStoredIndexOfBefore()
     {
-        string cases = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-section-mark");
+        string cases = Path.Combine(TestReport.DataDirectory, "word-section-mark");
         string docx = DocxFormatEditTest.WritePackage("section-mark-stored.docx", Styles, Around(Mark()), List);
         string folder = Path.Combine(Path.GetDirectoryName(docx)!, "section-mark-indexes");
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
@@ -174,7 +184,7 @@ public static class DocxSectionMarkNumberTest
     /// </summary>
     private static void RunSearch()
     {
-        string folder = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-section-mark");
+        string folder = Path.Combine(TestReport.DataDirectory, "word-section-mark");
         string three = Item("three").Replace("<w:r>", "<w:bookmarkStart w:id=\"1\" w:name=\"here\"/><w:r>").Replace("</w:p>", "<w:bookmarkEnd w:id=\"1\"/></w:p>");
         string Referring(string mark) => Item("one") + mark + three + "<w:p>" + Run("<w:t xml:space=\"preserve\">see </w:t>") + Field("REF here \\r", "") + "</w:p>";
         string empty = DocxFormatEditTest.WritePackage("section-mark-search-empty.docx", Styles, Referring(Mark()), List);
@@ -206,14 +216,42 @@ public static class DocxSectionMarkNumberTest
         const string bookmark = "<w:bookmarkStart w:id=\"1\" w:name=\"x\"/><w:bookmarkEnd w:id=\"1\"/>";
         (string Content, bool Counts)[] cases =
         [
-            ("<w:r/><w:hyperlink w:anchor=\"x\">" + bookmark + "</w:hyperlink>", false),
-            ("<w:r></w:r><w:hyperlink w:anchor=\"x\">" + bookmark + "</w:hyperlink>", false),
+            // Word counts a link, a simple field and a content control whatever is in them, a tag, custom XML and a tracked change by what is (run 51682902882)
+            ("<w:hyperlink w:anchor=\"x\"/>", true), ("<w:hyperlink r:id=\"rId5\"></w:hyperlink>", true), ("<w:hyperlink><w:r/></w:hyperlink>", true),
+            ("<w:hyperlink w:anchor=\"x\">" + bookmark + "</w:hyperlink>", true), ("<w:r/><w:hyperlink w:anchor=\"x\">" + bookmark + "</w:hyperlink>", true),
+            ("<w:smartTag><w:hyperlink/></w:smartTag>", true),
+            ("<w:fldSimple w:instr=\"\"/>", true), ("<w:fldSimple w:instr=\" QUOTE \"><w:r/></w:fldSimple>", true),
+            ("<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>", true), ("<w:sdt><w:sdtContent>" + bookmark + "</w:sdtContent></w:sdt>", true),
+            .. new[] { ("smartTag", ""), ("customXml", ""), ("ins", By), ("moveTo", By) }.SelectMany(tag => new[] { "", "<w:r/>", bookmark }.SelectMany(held =>
+                new[] { "", "<w:r/>", "<w:r></w:r>" }.Select(run => ($"{run}<w:{tag.Item1} {tag.Item2}>{held}</w:{tag.Item1}>", false)))),
+            ("<w:smartTag>" + Run("<w:t>two</w:t>") + "</w:smartTag>", true),
+            // an equation by what is in it, a comment by its mark (run 51683550771)
+            ($"<m:oMath {MathNames}/>", false), ($"<m:oMathPara {MathNames}><m:oMathParaPr><m:jc m:val=\"left\"/></m:oMathParaPr><m:oMath></m:oMath></m:oMathPara>", false),
+            ($"<m:oMath {MathNames}><m:r><m:t>x</m:t></m:r></m:oMath>", true), ($"<m:oMathPara {MathNames}><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></m:oMathPara>", true),
+            ("<w:commentRangeStart w:id=\"0\"/><w:commentRangeEnd w:id=\"0\"/>", false), (Run("<w:commentReference w:id=\"0\"/>"), true),
+            (Run("<w:footnoteReference w:id=\"1\"/>"), true), (Run("<w:sym w:font=\"Symbol\" w:char=\"F0B7\"/>"), true),
+            ("<w:r/>" + bookmark, false),
             (Run("", "<w:b/>") + "<w:ins " + By + "><w:bookmarkStart w:id=\"1\" w:name=\"x\"/></w:ins>", false),
             ("<w:r/><w:smartTag><w:smartTagPr/></w:smartTag>", false),
             ("<w:r/><w:hyperlink w:anchor=\"x\">" + Run("<w:t>two</w:t>") + "</w:hyperlink>", true),
             ("<w:r/><w:hyperlink w:anchor=\"x\">" + Run("<w:tab/>") + "</w:hyperlink>", true),
             ("<w:r></w:r>" + Run("<w:tab/>"), true),
             (Run("<w:lastRenderedPageBreak/>") + bookmark, false),
+            (Run("<w:t> </w:t>"), false),
+            ("<w:r xml:space=\"preserve\"><w:t> </w:t></w:r>", false),
+            ($"<w:del {By}>" + Run("<w:delText> </w:delText>") + "</w:del>", false),
+            ($"<w:del {By}>" + Run("<w:delText></w:delText>") + Run("<w:delText/>") + "</w:del>", false),
+            ($"<w:del {By}>" + Run("<w:delText xml:space=\"preserve\"> </w:delText>") + "</w:del>", true),
+            ($"<w:del {By}>" + Run("<w:delText>two</w:delText>") + "</w:del>", true),
+            (Run("<w:t>\u00A0</w:t>"), true), (Run("<w:t>\u3000</w:t>"), true), (Run("<w:t>\u2003</w:t>"), true),
+            (Run("<w:t>\t\r\n </w:t>") + Run("<w:t xml:space=\"default\"> </w:t>"), false),
+            (Run("<w:t>&#32;&#x9;&#xA;&#13;</w:t>"), false),
+            (Run("<w:t> a </w:t>"), true),
+            (Run("<w:t> </w:t>") + Run("<w:t xml:space=\"preserve\"> </w:t>"), true),
+            (Run("<w:t xml:space='preserve'> </w:t>"), true),
+            (Run("<w:t>&amp;</w:t>"), true),
+            (Run("<w:t>&#x20AC;</w:t>"), true),
+            (Run("<w:t>&#97;</w:t>"), true),
         ];
         var wrong = new List<string>();
         using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-scanner.docx", Styles, Around(Mark()), List), InMemory);
@@ -231,6 +269,88 @@ public static class DocxSectionMarkNumberTest
     private static readonly string Filler = $"<w:p><w:r><w:t>{new string('x', 20_000)}</w:t></w:r></w:p>";
 
     /// <summary>
+    /// Many paragraphs that each end a section and leave their list by one replace, over most of the body, and come back by its undo: told from
+    /// the first of them, the body never scanned, the numbers as a fresh scan's.
+    /// </summary>
+    private static void RunManySectionEndItems()
+    {
+        var body = new StringBuilder();
+        for (int i = 0; i < 400; i++) body.Append(i % 10 == 7 ? Mark(Run("<w:t>gone</w:t>")) : Item(i % 50 == 3 ? "gone and more" : $"item {i} {new string('x', 1500)}"));
+        foreach (bool byPlaces in new[] { false, true })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-many-items.docx", Styles, body.ToString(), List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
+            string before = Labels(document);
+            int rescans = DocxWindowedDocument.WholeRescansForTest;
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, byPlaces
+                ? new DocxParagraphReplaceEach(397, [new DocxTextChange(7, 0, 7, 4, ""), new DocxTextChange(397, 0, 397, 4, "")])
+                : new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("gone", true, false), 4, ""));
+            bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
+            string after = Labels(document);
+            document.Undo(out DocxUndoneChange? undone);
+            bool isFreshAgain = document.LiveIndexMatchesFreshScan(out string problemAgain);
+            string back = Labels(document);
+            document.Redo(out DocxUndoneChange? redone);
+            bool isFreshRedone = document.LiveIndexMatchesFreshScan(out string problemRedone);
+            int counted = after.Split(' ').Count(label => label == "-"), scans = DocxWindowedDocument.WholeRescansForTest - rescans;
+            TestReport.Check(outcome.RenumbersFrom == 8 && undone?.Blocks[0].RenumbersFrom == 8 && redone?.Blocks[0].RenumbersFrom == 8 && counted == (byPlaces ? 2 : 40) && back == before && Labels(document) == after
+                             && isFresh && isFreshAgain && isFreshRedone && scans == 0,
+                             $"{counted} section ends left their list by one {(byPlaces ? "edit at places" : "Replace All")}, undone, redone: told from {outcome.RenumbersFrom}, {undone?.Blocks[0].RenumbersFrom}, {redone?.Blocks[0].RenumbersFrom}; {scans} scans of the body {problem}{problemAgain}{problemRedone}");
+        }
+    }
+
+    /// <summary>Two headings that each end a section lose their text by one edit, and get it back: more than texts change (the contents list), still no scan of the body.</summary>
+    private static void RunSectionEndHeadings()
+    {
+        const string heading = "<w:pStyle w:val=\"Head\"/>";
+        string styles = Styles + "<w:style w:type=\"paragraph\" w:styleId=\"Head\"><w:name w:val=\"heading 1\"/><w:pPr>" + Numbering + "<w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+        string body = Item("one") + Mark(Run("<w:t>two</w:t>"), heading) + Item("three") + Mark(Run("<w:t>two</w:t>"), heading) + Item("five") + Filler;
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-headings.docx", styles, body, List), InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "o"));
+        string before = Labels(document);
+        int rescans = DocxWindowedDocument.WholeRescansForTest, headings = document.Headings.Count;
+        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 4, int.MaxValue, new DocxPlainFind("two", true, false), 3, ""));
+        bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
+        string after = Labels(document);
+        document.Undo();
+        bool isFreshAgain = document.LiveIndexMatchesFreshScan(out string problemAgain);
+        int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
+        TestReport.Check(headings == 2 && outcome.RenumbersFrom == 2 && Labels(document) == before && before.StartsWith("1. 2. 3. 4. 5.", StringComparison.Ordinal) && after.StartsWith("1. - 2. - 3.", StringComparison.Ordinal)
+                         && isFresh && isFreshAgain && scans == 0,
+                         $"two headings that end sections emptied by one edit and undone: {before} -> {after}, told from {outcome.RenumbersFrom}, {scans} scans of the body, {headings} headings {problem}{problemAgain}");
+    }
+
+    /// <summary>A range that gives a paragraph another list place, and a numbered style: told, as their undo tells it.</summary>
+    private static void RunRangeAndStyle()
+    {
+        string levels = Item("one") + Item("two") + Item("sub", 1) + Item("three") + Item("four") + Filler, plain = Item("one") + "<w:p><w:r><w:t>two</w:t></w:r></w:p>" + Item("three") + Item("four") + Filler;
+        Check("two paragraphs replaced by two lines", levels, 1, new DocxParagraphReplaceRange(1, 2, 1, ["q", "z"]), 3);
+        Check("two paragraphs of one level replaced by two lines", Around(Item("two")) + Filler, 1, new DocxParagraphReplaceRange(1, 2, 1, ["q", "z"]), null);
+        Check("a numbered style given", plain, 1, new DocxParagraphSetStyle(1, "Counted"), 2);
+        Check("a numbered style given to the last block", Filler + Item("one") + "<w:p><w:r><w:t>two</w:t></w:r></w:p>", 2, new DocxParagraphSetStyle(2, "Counted"), 3);
+        Check("a style without numbering given", plain, 1, new DocxParagraphSetStyle(1, "Normal"), null);
+
+        static void Check(string what, string body, int block, DocxParagraphEdit edit, int? from)
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-range-style.docx", Styles, body, List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
+            string before = Labels(document);
+            int rescans = DocxWindowedDocument.WholeRescansForTest;
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+            string after = Labels(document);
+            document.Undo(out DocxUndoneChange? undone);
+            // the undo draws the range again with the blocks beside it when paragraph properties changed, and tells from after that
+            DocxBlocksChange? back = undone?.Blocks[0];
+            int? undoTold = back?.RenumbersFrom;
+            int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
+            TestReport.Check(outcome.RenumbersFrom == from && undoTold == (from is null ? null : back?.NewLast + 1) && !(undoTold < from) && Labels(document) == before && scans == 0, $"{what}: {before} -> {after}, told from {outcome.RenumbersFrom} (undo {undoTold}), {scans} scans of the body");
+        }
+    }
+
+    /// <summary>
     /// Every way an edit can put the first thing into the paragraph, or take the last out: the edit tells from which block the numbers
     /// follow, the body is not scanned again, and the same edit tells nothing when the paragraph is no list item, or held text before and after.
     /// </summary>
@@ -243,6 +363,12 @@ public static class DocxSectionMarkNumberTest
             ("first letter typed with a format", "", new DocxParagraphReplaceText(0, 0, "a", Format: new DocxRunFormat(Bold: true)), true, 1),
             ("a tab typed", "", new DocxParagraphReplaceText(0, 0, "\t"), true, 1),
             ("last letters deleted", "two", new DocxParagraphReplaceText(0, 3, ""), true, 1),
+            ("a letter typed beside a space Word drops", " ", new DocxParagraphReplaceText(1, 0, "a"), true, 1),
+            ("a space Word drops deleted", " ", new DocxParagraphReplaceText(0, 1, ""), false, 1),
+            ("Replace All, a space Word drops with text", " ", new DocxParagraphReplacePlain(0, 4, int.MaxValue, new(" ", true, false), 1, "x"), true, 0),
+            ("a letter typed into a content control", "<w:sdt><w:sdtContent>" + Run("<w:t> </w:t>") + "</w:sdtContent></w:sdt>", new DocxParagraphReplaceText(0, 0, "a"), false, 1),
+            ("a note put in", "", new DocxParagraphInsertNote(0, WordDocumentNoteKind.Footnote), true, 1),
+            ("a note put in beside text", "two", new DocxParagraphInsertNote(0, WordDocumentNoteKind.Footnote), false, 1),
             ("a letter typed", "two", new DocxParagraphReplaceText(1, 0, "a"), false, 1),
             ("one letter deleted", "two", new DocxParagraphReplaceText(1, 1, ""), false, 1),
             ("all replaced by a letter", "two", new DocxParagraphReplaceText(0, 3, "a"), false, 1),
@@ -263,7 +389,7 @@ public static class DocxSectionMarkNumberTest
             var wrong = new List<string>();
             foreach ((string what, string content, DocxParagraphEdit edit, bool changes, int block) in edits)
             {
-                string runs = content.Length > 0 ? Run($"<w:t>{content}</w:t>") : "";
+                string runs = content.StartsWith("<", StringComparison.Ordinal) ? content : content.Length > 0 ? Run($"<w:t>{content}</w:t>") : "";
                 using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-told.docx", Styles, Around(Mark(runs, numbering)) + Filler, List), InMemory);
                 document.ScanAhead(int.MaxValue);
                 document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(0, 0, "o"));      // the first edit makes the records
@@ -277,8 +403,9 @@ public static class DocxSectionMarkNumberTest
                 if (outcome.RenumbersFrom != expected || moved != expected.HasValue || !isLocal || !isFresh)
                     wrong.Add($"{what}: told {outcome.RenumbersFrom}, expected {expected}; the numbers {string.Join(" ", before)} became {string.Join(" ", after)}; local {isLocal} {problem}");
                 document.Undo(out DocxUndoneChange? undone);
-                if (undone?.Blocks.Length != 1 || undone.Blocks[0].RenumbersFrom != expected || string.Join(" ", before) != Labels(document))
-                    wrong.Add($"{what}, undone: told {undone?.Blocks.FirstOrDefault().RenumbersFrom}, expected {expected}; {Labels(document)}");
+                int? toldBack = edit is DocxParagraphInsertNote ? 2 : expected;       // a note taken back: the later notes' numbers follow, whatever the lists do
+                if (undone?.Blocks.Length != 1 || undone.Blocks[0].RenumbersFrom != toldBack || string.Join(" ", before) != Labels(document))
+                    wrong.Add($"{what}, undone: told {undone?.Blocks.FirstOrDefault().RenumbersFrom}, expected {toldBack}; {Labels(document)}");
             }
             TestReport.Check(wrong.Count == 0, $"{how}: {edits.Length} edits tell from where the numbers follow, or that none do, as their undo{string.Concat(wrong.Select(one => "\n      " + one))}");
         }

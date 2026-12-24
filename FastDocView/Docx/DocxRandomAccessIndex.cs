@@ -328,15 +328,15 @@ public sealed class DocxRandomAccessIndex
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
-                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null)
+                                                       DocxBlockRecordTree.SectionRecord[]? carriedSections = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSections); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
-                                                           DocxBlockRecordTree.SectionRecord? carriedSection)
+                                                           DocxBlockRecordTree.SectionRecord[]? carriedSections)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -414,7 +414,7 @@ public sealed class DocxRandomAccessIndex
             inserted.NoteReferences.Select(n => new DocxBlockRecordTree.NoteRecord(n.BlockIndex, n.Kind, n.NoteId, n.Number > 0)), newAnchors,
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
-            carriedSection is { } section ? [section] : null,
+            carriedSections,
             openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
@@ -440,6 +440,14 @@ public sealed class DocxRandomAccessIndex
     {
         if (RecordsForEdit() is not { } records) return null;
         records.ChangeTexts(changes, isUndone);
+        // the list states after a block that counts otherwise now are folded again lazily, from the anchor after it on, as after a splice
+        foreach (int block in changes.Recounted)
+        {
+            int next = records.AnchorsBefore(block + 1);
+            if (next >= records.Total.Anchors) break;
+            records.ListStateBeforeEdit(next);       // kept as the state to compare with
+            records.InvalidateListState(records.AnchorAt(next).Block);
+        }
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + (isUndone ? -changes.ByteDelta : changes.ByteDelta),
                                          Checkpoints, BlockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {

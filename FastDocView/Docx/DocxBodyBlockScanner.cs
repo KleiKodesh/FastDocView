@@ -83,6 +83,9 @@ internal sealed class DocxBodyBlockScanner
     private bool _isCountPutOff;
     private int _putOffRunDepth = -1;                 // depth of the w:r open now in such a paragraph; -1: none
 
+    private DocxTextContent _putOffText;              // the w:t or w:delText open now in such a paragraph
+    private bool _isInPutOffDeletedText;              // it is a w:delText (told until it closes)
+
     // the w:sectPr being read: a body-level paragraph's pPr child (ends the section at that paragraph)
     // or the body's last child (ends the last section); -1 outside one
     private int _sectionDepth = -1;
@@ -396,8 +399,8 @@ internal sealed class DocxBodyBlockScanner
     {
         if (_isInsideFieldInstruction && _fallbackDepth == 0 && _openFields.Count > 0 && !_openFields[_openFields.Count - 1].isSeparated)
             foreach (byte b in text) _openFields[_openFields.Count - 1].instruction.WriteByte(b);      // net48 MemoryStream has no span overload
+        if (_isCountPutOff && (_isInsideTextRun || _isInPutOffDeletedText) && _putOffText.HoldsMore(text)) CountOpenParagraph();
         if (!_isInsideTextRun || BlockTextLengths.Count == 0) return;
-        if (_isCountPutOff) CountOpenParagraph();
         BlockTextLengths[BlockTextLengths.Count - 1] += text.Length;
         if (_currentHeadingLevel > 0 && _headingText.Length < MaxHeadingTextBytes)
         {
@@ -421,6 +424,8 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.ParagraphStyle => _depth == _bodyDepth + 2,
             KnownTag.NumberingId or KnownTag.NumberingLevel => _depth == _bodyDepth + 3,
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
+            KnownTag.Text => _isCountPutOff && _depth > _bodyDepth,      // its xml:space (DocxTextContent)
+            KnownTag.Other => _isInPutOffDeletedText,
             KnownTag.BookmarkStart => _depth >= _bodyDepth,      // also between paragraphs (a body child of its own)
             KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
                 or KnownTag.SectionTitlePage or KnownTag.SectionVerticalAlignment or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
@@ -502,6 +507,7 @@ internal sealed class DocxBodyBlockScanner
         if (_isClosingTag)
         {
             if (_tag == KnownTag.Text) _isInsideTextRun = false;
+            _isInPutOffDeletedText = false;
             if (_tag == KnownTag.FieldInstruction) _isInsideFieldInstruction = false;
             if (_tag == KnownTag.DeletedContent && _deletedContentDepth > 0) _deletedContentDepth--;
             if (_tag == KnownTag.TextBoxContent && _textBoxContentDepth > 0) _textBoxContentDepth--;
@@ -627,6 +633,9 @@ internal sealed class DocxBodyBlockScanner
                 return;
             case KnownTag.NumberingLevel:
                 if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> levelText) && TryParseInteger(levelText, out int level)) _currentLevel = level;
+                return;
+            case KnownTag.Text or KnownTag.Other:
+                _putOffText = new DocxTextContent(attributes);
                 return;
             default:
                 OnCapturedAttribute(Encoding.ASCII.GetString(_tagAttributes.GetBuffer(), 0, (int)_tagAttributes.Length));
@@ -1006,17 +1015,23 @@ internal sealed class DocxBodyBlockScanner
 
     /// <summary>
     /// A paragraph that holds nothing but the end of its section is no item of its list: not counted, no label. A .docx's numbers
-    /// are Word's (scripts/word-section-mark-probe.ps1): anything in a run but its properties, a field and an equation count;
-    /// bookmarks, a run with nothing in it and a tracked change of the paragraph mark do not. LibreOffice mostly agrees: it takes
-    /// the paragraph out on import, or keeps it without its numbering when it is its section's only one (writerfilter
+    /// are Word's (scripts/word-section-mark-probe.ps1, runs 51504212731, 51682135614, 51682902882, 51683550771). Counted: anything in a
+    /// run but its properties, a link, a simple field and a content control whatever is in them, an equation with something in it. Not
+    /// counted: bookmarks, a comment's range, a run with nothing in it, a tracked change of the paragraph mark, a smart tag, custom XML
+    /// and a tracked change with none of the former in them, white space without xml:space="preserve" (<see cref="DocxTextContent"/>).
+    /// LibreOffice mostly agrees: it takes the paragraph out on import, or keeps it without its numbering when it is its section's only one (writerfilter
     /// DomainMapper.cxx lcl_utext, bRemove and bNoNumbering). Where it does not: NOTES.md, the section on such a paragraph.
     /// </summary>
     private void LookForContent(ReadOnlySpan<byte> name)
     {
         if (name.SequenceEqual("w:r"u8)) { _putOffRunDepth = _depth; return; }
-        bool isInRun = _putOffRunDepth >= 0 && _depth == _putOffRunDepth + 1 && _tag is not (KnownTag.Text or KnownTag.LastRenderedPageBreak)
-                       && !name.SequenceEqual("w:rPr"u8);      // w:t counts by its text (OnText)
-        if (isInRun || _tag == KnownTag.SimpleField || name.StartsWith("m:"u8)) CountOpenParagraph();
+        // w:t and w:delText count by their text (OnText, DocxTextContent)
+        _isInPutOffDeletedText = name.SequenceEqual("w:delText"u8);
+        bool isInRun = _putOffRunDepth >= 0 && _depth == _putOffRunDepth + 1 && _tag is not (KnownTag.Text or KnownTag.LastRenderedPageBreak) && !_isInPutOffDeletedText
+                       && !name.SequenceEqual("w:rPr"u8);
+        // an equation counts by what is in it: the m:oMath, m:oMathPara and the latter's alignment alone are nothing
+        bool isInEquation = name.StartsWith("m:"u8) && !name.StartsWith("m:oMath"u8) && !name.SequenceEqual("m:jc"u8);
+        if (isInRun || isInEquation || _tag is KnownTag.SimpleField or KnownTag.ContentControl || name.SequenceEqual("w:hyperlink"u8)) CountOpenParagraph();
     }
 
     private void CountOpenParagraph()

@@ -6391,8 +6391,12 @@ the file); every block outside what was told is drawn before and after and must 
 - The paragraph that holds a w:sectPr and nothing else gets no number and the list does not count it. Word: scripts/word-section-mark-probe.ps1, run
   51504212731, 46 cases (docx in compatibility modes 11 to 15 alike). LibreOffice 24.2.7 gives the same numbers on those files: writerfilter DomainMapper.cxx
   `lcl_utext` removes such a paragraph with its numbering (bRemove, bNoNumbering).
-- Something in it: text (a space, hidden or tracked text too), a tab, a break, a picture, a field, an equation, an index entry. Nothing: a run without text,
-  an empty w:t, a bookmark, a tracked mark, spacing or a size of its own.
+- Counted in Word (runs 51504212731, 51682902882, 51683550771): text (hidden or deleted too), a tab, a break, a picture, a symbol, a note's or a comment's mark, an index
+  entry, an equation with something in it; and, whatever is in them, even nothing: a link (w:hyperlink), a field (w:fldSimple) and a content control (w:sdt).
+- Nothing in Word (same runs): a run without content, an empty w:t, a bookmark, a comment's range alone, an empty m:oMath, a tracked mark, spacing or a size of its own;
+  and w:smartTag, w:customXml, w:ins and w:moveTo that hold only such.
+- White space (space, tab, line feed, return) at the ends of a w:t or w:delText without xml:space="preserve" on that element is dropped, so alone it is nothing; no-break, em
+  and ideographic spaces are text (runs 51682135614, 51682902882). `DocxTextContent`, for the scanner and the edits alike.
 - DIFFERS between the two, ours as Word and as before: only a line break, or only a page break, in it. Word counts it, LibreOffice does not: it puts the
   break aside (`deferBreak`), finds the paragraph empty and removes it. Open, for the user.
 - docx: at </w:pPr> the scanner knows the paragraph ends a section, not whether content follows: the count waits for it (DocxBodyBlockScanner `LookForContent`,
@@ -6400,26 +6404,38 @@ the file); every block outside what was told is drawn before and after and must 
   `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
 - rtf: LibreOffice counts such a paragraph when it is the document's first; ours goes by Word's .docx. What Word shows on opening its own .rtf: not checked.
 - LibreOffice, read (sw/source/writerfilter/dmapper/DomainMapper.cxx `lcl_utext`: bRemove, bNoNumbering; DomainMapper_Impl.cxx `finishParagraph`, `appendTextPortion`,
-  `HasTopAnchoredObjects`; ooxml/OOXMLFastContextHandler.cxx `text`). Its other conditions beside Word's numbers and ours:
+  `HasTopAnchoredObjects`, `PushFieldContext`, `appendStarMath`, `appendTextContent`, `PopAnnotation`, `PopSdt`, `EndParaMarkerChange`; DomainMapper.cxx `HandleRedline`;
+  ooxml/OOXMLFastContextHandler.cxx `text`, `IsPreserveSpace`; ooxml/model.xml CT_Hyperlink, CT_SimpleField, CT_SdtRun, CT_SmartTagRun, CT_CustomXmlRun).
+  Its conditions beside Word's numbers and ours. The LibreOffice side is read, not run, but for the first two rows:
 
 | `lcl_utext` keeps the number when | Word | Ours |
 |---|---|---|
 | a picture, inline or anchored, or a field is in it | counted (run 51504212731) | counted |
 | a column break is in it | counted (same run) | counted |
-| the paragraph before is in a frame (w:framePr) | not known: probe cases `after-framed`, `after-framed-no-list` | not counted |
-| all before it in its section are empty paragraphs with a deleted mark (bSingleParagraphAfterRedline) | not known: probe case `after-deleted-empty` | not counted |
+| a link or a simple field, even with nothing in it (model.xml: fieldstart at its start; `PushFieldContext` sets bParaHadField) | counted (run 51682902882) | counted |
+| a w:t of white space without preserve: trimmed to nothing, yet `appendTextPortion` sets bParaChanged | not counted (run 51682135614) | not counted: as Word |
+| the paragraph before is in a frame (w:framePr) | not counted (run 51682135614) | not counted: as Word |
+| all before it in its section are empty paragraphs whose mark has a tracked change (bSingleParagraphAfterRedline; `HandleRedline`, `EndParaMarkerChange`) | not counted (run 51682135614; an inserted mark, run 51683550771) | not counted: as Word |
 | it is in the last section group | - | never so for a paragraph with a w:sectPr of its own: `markLastSectionGroup` comes at the body's end |
 
   The only paragraph of its section (bSingleParagraph) stays there, without its number: the same numbers as Word and ours.
-- White space in a w:t without xml:space="preserve": LibreOffice drops it (OOXMLFastContextHandler::text). Ours counts it as something, and draws it. Word: probe cases
-  `space-not-preserved`, `text-spaces-not-preserved`, not run yet. If Word drops it: DocxBodyBlockScanner `OnText`, DocxTextOnlyChanges and the renderer.
+  And it removes the paragraph, where Word and ours count it, when it holds only an equation (`appendStarMath`), a comment's mark (`PopAnnotation`; both go through
+  `appendTextContent`, which does not set bParaChanged) or a content control with nothing in it (`PopSdt` and its cases in `lcl_attribute` do not either). A smart tag and
+  custom XML have no action of their own: nothing, as in Word. xml:space: it takes the nearest one above the text (`IsPreserveSpace`), Word only the element's own.
+- OPEN: the dropped white space is still drawn, counted in lengths, found and edited as text; only the numbers follow Word.
+- OPEN, track changes (step 19): a list item whose mark is deleted (w:rPr/w:del) takes no number of its own in Word, whatever it holds: empty, with text, or its text deleted
+  too (runs 51682135614, 51683317755). Ours counts it, so the items after it are one too high. An inserted mark is counted in both.
 - Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxWindowedDocument.ChangesSectionEndItem`:
   the block scanned alone before and after), as the fast one for texts alone leaves the list states at the index's anchors as they were. Only an edit that begins or ends with
-  no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`); an ordinary letter is not. A section end outside every list stays on the fast path.
-- The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a replace in one paragraph, a replace of found text and Replace All, as undo and redo say it.
+  no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`; the scan decides, so a link, a field or a content control that stays keeps the number); an ordinary letter is not. A section end outside every list stays on the fast path.
+- The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a note put in or taken out, a replace in one paragraph, a replace of found text and Replace All,
+  as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, when their blocks count otherwise
+  than before (`NumbersMove`, the comparison undo makes). It says "from here on", so the view reads what it shows after there; FastDocView's branch wip/list-numbers narrows it to the items
+  whose number changed.
   A replace, a join or a deletion over the section's break is refused, as before.
-- Cost: typing, deleting and a replace over one such paragraph scan no body. A Replace All that turns several of them into non-items (or back) scans the body once, as
-  any splice over more than one w:sectPr (`BlocksStayLocalLocked`).
+- Cost: the blocks changed, for an edit, its undo and its redo; the body is not scanned. A replace at many places names the blocks that count otherwise
+  (`DocxTextOnlyChanges.Recounted`) and only the list states after them are folded again, lazily. A splice over several section breaks carries all their records (`CarriedSection`)
+  when the new blocks hold the same ones in the same order. As before: a splice of more than half the body scans it (`IsWorthLocal`).
 - A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries its list states over a save
   and would be wrong. A save from the edited body keeps no index; it is built on the next open, as after every paragraph edit.
 - Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.
