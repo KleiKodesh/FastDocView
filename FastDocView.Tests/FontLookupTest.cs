@@ -70,7 +70,7 @@ internal static class FontLookupTest
         }
         finally { WordFontFile.UseCloudFontsForTest(null); }
         (string Name, string Searched)[] names = [("游明朝", "yumincho"), ("游ゴシック Light", "yugothiclight"), ("Yu Gothic Light", "yugothiclight"), ("맑은 고딕", "malgungothic"), ("等线 Light", "dengxianlight"),
-                            ("ＭＳ 明朝", "msmincho"), ("HG丸ｺﾞｼｯｸM-PRO", "hgmarugothicmpro"), ("新細明體-ExtB", "pmingliuextb"), ("David", "david"), ("דוד", "דוד"), ("雲明朝 Light", "雲明朝light")];
+                            ("ＭＳ 明朝", "msmincho"), ("HG丸ｺﾞｼｯｸM-PRO", "hgmarugothicmpro"), ("新細明體-ExtB", "pmingliuextb"), ("David", "david"), ("דוד", "דוד"), ("雲明朝 Light", "雲明朝light"), ("HGPｺﾞｼｯｸE Semi", "hgpgothicesemi"), ("MSP明朝 Bold", "mspminchobold")];
         foreach (var one in names) TestReport.Check(FontSearchName.Of(one.Name) == one.Searched, $"the search name of {one.Name}: {FontSearchName.Of(one.Name)}");
 
         string Write(string folder, string file, int style, params string[] names)
@@ -163,6 +163,13 @@ internal static class FontLookupTest
                 asked++;
                 (string Path, int Index)? found = WordFontFile.Find(family.Key, (style & 1) != 0, (style & 2) != 0);
                 Face? given = found is { } one ? family.FirstOrDefault(face => face.Index == one.Index && string.Equals(face.Path, one.Path, StringComparison.OrdinalIgnoreCase)) : null;
+                if (given is null && found is { } other && FacesOf(other.Path).FirstOrDefault(face => face.Index == other.Index) is { } itself)
+                {
+                    // not in the font folders (an app's own font, registered where it is), or a variable font's file, which names its default instance ("X Italic")
+                    List<string> names = [.. itself.Families, .. itself.TypographicFamilies];
+                    Console.WriteLine($"[font] by the file's own names: {family.Key} | {StyleNames[style]}: {other.Path}, variable {itself.IsVariable}: {string.Join("; ", names.Distinct())}");
+                    if (names.Any(name => string.Equals(name, family.Key, StringComparison.OrdinalIgnoreCase) || (itself.IsVariable && name.StartsWith(family.Key + " ", StringComparison.OrdinalIgnoreCase)))) given = itself;
+                }
                 bool hasStyle = family.Any(face => face.Style == style);
                 // ID 1 names four styles at most, one face each; ID 16 any number of faces
                 bool isExact = given is not null && (given.Style == style || !hasStyle || !given.Families.Contains(family.Key, StringComparer.OrdinalIgnoreCase));
@@ -195,22 +202,29 @@ internal static class FontLookupTest
             {
                 if (Path.GetExtension(path).ToLowerInvariant() is not (".ttf" or ".otf" or ".ttc")) continue;
                 files++;
-                try
-                {
-                    using FileStream stream = WordFontFile.Open(path);
-                    List<long> offsets = WordFontFile.FaceOffsets(stream);
-                    for (int index = 0; index < offsets.Count; index++)
-                    {
-                        var tables = WordFontFile.Tables(stream, offsets[index]);
-                        if (!tables.TryGetValue("name", out var table)) continue;
-                        byte[] name = WordFontFile.Read(stream, table);
-                        int style = tables.TryGetValue("head", out var head) ? WordFontFile.U16(WordFontFile.Read(stream, head), 44) & 3 : 0;
-                        found.Add(new Face(path, index, style, WordFontFile.Names(name, 1), WordFontFile.Names(name, 16), WordFontFile.Names(name, 4), tables.ContainsKey("fvar")));
-                    }
-                }
-                catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { }
+                found.AddRange(FacesOf(path));
             }
         }
+        return found;
+    }
+
+    private static List<Face> FacesOf(string path)
+    {
+        var found = new List<Face>();
+        try
+        {
+            using FileStream stream = WordFontFile.Open(path);
+            List<long> offsets = WordFontFile.FaceOffsets(stream);
+            for (int index = 0; index < offsets.Count; index++)
+            {
+                var tables = WordFontFile.Tables(stream, offsets[index]);
+                if (!tables.TryGetValue("name", out var table)) continue;
+                byte[] name = WordFontFile.Read(stream, table);
+                int style = tables.TryGetValue("head", out var head) ? WordFontFile.U16(WordFontFile.Read(stream, head), 44) & 3 : 0;
+                found.Add(new Face(path, index, style, WordFontFile.Names(name, 1), WordFontFile.Names(name, 16), WordFontFile.Names(name, 4), tables.ContainsKey("fvar")));
+            }
+        }
+        catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { }
         return found;
     }
 

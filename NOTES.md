@@ -6162,6 +6162,8 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   but Word draws with them: a family is looked for in the folder of its name. A Japanese document (and the Office theme) names Yu Mincho "游明朝":
   the names are compared as LibreOffice searches them (`FontSearchName.cs`: unotools fontdefs.cxx `GetEnglishSearchFontName` and its table), so the
   same file has the same line heights whenever it is opened. A name in another language that is not in the table is not found, always.
+  A full name ("Times New Roman Pogrubiona kursywa") of more than 31 letters is not found, nor a variable font's full name: a LOGFONT's name is
+  shorter, and LibreOffice lists one name a family (salfont.cxx `ImplGetDWriteName`). What Word draws for such a w:rFonts is not checked.
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
   SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
 - Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first

@@ -45,8 +45,8 @@ internal static class FontSearchName
         if (English.TryGetValue(name, out string? whole)) return whole;
         // Ours: LibreOffice looks up the whole name alone, so that "游ゴシック Light" is none of its names (PhysicalFontCollection.cxx FindFontFamily goes on
         // to a font alike). The Office theme names its heading font so: what follows the name is kept
-        int end = name.Length;
-        while (end > 0 && name[end - 1] <= 127) end--;
-        return English.TryGetValue(name.Substring(0, end), out string? front) ? front + name.Substring(end) : name;
+        for (int end = name.Length - 1; end > 0 && name[end] <= 127; end--)      // the longest name it begins with: "hgpｺﾞｼｯｸe" ends in a letter of its own
+            if (English.TryGetValue(name.Substring(0, end), out string? front)) return front + name.Substring(end);
+        return name;
     }
 }
