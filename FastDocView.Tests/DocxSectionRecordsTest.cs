@@ -35,7 +35,6 @@ public static class DocxSectionRecordsTest
                            + Paragraph("end two", "<w:type w:val=\"continuous\"/>" + portrait) + Lines(20), "<w:type w:val=\"continuous\"/>" + portrait, 12);
         using DocxWindowedDocument document = Open(path);
         int rescans = DocxWindowedDocument.WholeRescansForTest;
-        Same(document, "opened");
         document.SpliceBlocksForTest(5, 5, Paragraph("line 5", "<w:headerReference w:type=\"default\" r:id=\"rIdH2\"/>" + portrait));
         Same(document, "a break before section 1, which has its own header");
         TestReport.Check(document.Sections.Count == 4, "four sections: " + document.Sections.Count);

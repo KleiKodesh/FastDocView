@@ -2611,22 +2611,20 @@ public sealed partial class DocxWindowedDocument
     {
         DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
-        IReadOnlyList<DocxBlockRecordTree.SectionRecord>? sections = null;
-        SectionSplice? changedSections = null;
+        SectionSplice? sections = null;
         bool sectionMoved = false;
         if (oldSection is { } old && scanner.SectionLastBlocks.Count == 1 && SectionPropertiesOf(inserted, out _) is { } newSectPr && newSectPr.AsSpan().SequenceEqual(old.Bytes))
         {
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[0];
-            sections = [old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) }];
+            sections = new SectionSplice([old.Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) }], [], _index!.HeaderFooterParts);
             // the section now ends on another block (same block count): the sections' note numbering is made again
             sectionMoved = first + lastBlock != old.Block;
         }
         else if (scanner.SectionLastBlocks.Count > 0 || oldSection is not null || HoldsSectionEnds(first, removed))
         {
-            changedSections = SectionsAfterSpliceLocked(live, first, removed, start, oldEnd, inserted);
-            if (changedSections is null) return null;
-            sections = changedSections.Inside;
+            sections = SectionsAfterSpliceLocked(live, first, removed, start, oldEnd, inserted);
+            if (sections is null) return null;
             sectionMoved = true;
         }
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
@@ -2635,7 +2633,6 @@ public sealed partial class DocxWindowedDocument
             : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, sections);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
-        changedSections?.ApplyTo(index);
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);

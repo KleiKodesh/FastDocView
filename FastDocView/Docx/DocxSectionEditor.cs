@@ -401,19 +401,6 @@ internal static class DocxSectionEditor
         return setup;
     }
 
-    /// <summary>A w:sectPr's XML without the children a page setup or columns edit writes (w:pgSz, w:pgMar, w:cols): two sections that differ only there compare equal.</summary>
-    internal static string WithoutPageSetup(string sectPrXml)
-    {
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
-        if (section < 0) return sectPrXml;
-        var result = new StringBuilder(sectPrXml);
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
-            if (tags[child].LocalName is "pgSz" or "pgMar" or "cols")
-                result.Remove(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
-        return result.ToString();
-    }
-
     private static string Twips(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static string PageSizeXml(string p, DocxSetPageSetup setup, string? code)

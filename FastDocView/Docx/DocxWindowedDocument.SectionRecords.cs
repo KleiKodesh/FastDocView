@@ -10,14 +10,7 @@ public sealed partial class DocxWindowedDocument
     /// The sections of a splice: those ending in the new blocks (by new block), those after it whose record changed (by their block after
     /// the splice), and the header / footer parts the document now names.
     /// </summary>
-    private sealed record SectionSplice(IReadOnlyList<DocxBlockRecordTree.SectionRecord> Inside, List<(int Block, DocxBlockRecordTree.SectionRecord Section)> After, string[] Parts)
-    {
-        public void ApplyTo(DocxRandomAccessIndex index)
-        {
-            foreach (var (block, section) in After) index.Records!.SetSection(block, section);
-            if (Parts.Length != index.HeaderFooterParts.Length) index.WithHeaderFooterParts(Parts);
-        }
-    }
+    internal sealed record SectionSplice(IReadOnlyList<DocxBlockRecordTree.SectionRecord> Inside, IReadOnlyList<(int Block, DocxBlockRecordTree.SectionRecord Section)> After, string[] Parts);
 
     /// <summary>Whether a section ends in blocks [<paramref name="first"/>, first + <paramref name="count"/>) as the index knows them.</summary>
     private bool HoldsSectionEnds(int first, int count) =>
