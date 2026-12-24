@@ -132,23 +132,33 @@ public static class DocxSwapCrashTest
             }
             TestReport.Check(FirstText(path) == "edited first" && Beside().Length == 0, "and are saved, the old temp file gone: " + Told());
 
-            // asked to rescue first, as the application does: the document was not changed outside, its journal still fits
-            string rescuable = At("rescuable");
-            Kill(rescuable, journals, "aside");
-            bool copied = false;
-            bool rescued = DocxWindowedDocument.RescueEdits(journals, rescuable, _ => copied = true);
-            TestReport.Check(!rescued && !copied && File.Exists(rescuable), "no copy of its own is made of a document set aside: it is put back");
-            using (DocxWindowedDocument document = Open(rescuable))
+            // the kept original and what the save left, as the application opens: rescue first, then the journal
+            foreach (string step in new[] { "before", "aside", "in", "in-replace" })
             {
-                TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.ParagraphText(0) == "edited first", "and its edits come back");
-                document.DiscardJournal();
+                string document = At("rescue-" + step), copy = Path.Combine(folder, "rescue-copy.docx");
+                Kill(document, journals, step);
+                int originals = DocxEditJournal.FindOriginals(DocxEditJournal.PathFor(journals, document)).Count;
+                bool rescued = DocxWindowedDocument.RescueEdits(journals, document, made => made.SaveEditsAsCopy(copy));
+                bool swapped = step.StartsWith("in", StringComparison.Ordinal);
+                using (DocxWindowedDocument opened2 = Open(document))
+                {
+                    DocxEditJournalState state = opened2.AttachJournal(journals);
+                    TestReport.Check(originals == 1 && opened2.ParagraphText(0) == "edited first" && rescued == swapped && state == (swapped ? DocxEditJournalState.Empty : DocxEditJournalState.Recoverable),
+                                     $"ended at \"{step}\": the edit is there (rescued {rescued}, journal {state}, {originals} original kept)");
+                    if (!swapped) opened2.DiscardJournal();
+                }
+                // after the swap the journal is still the old file's: a copy nobody needed, equal to what was saved, never a loss
+                TestReport.Check(File.Exists(copy) == swapped && (!swapped || FirstText(copy) == "edited first"), swapped ? "a copy of its own, equal to the saved one" : "no copy of its own is made");
+                TestReport.Check(DocxEditJournal.FindOriginals(DocxEditJournal.PathFor(journals, document)).Count == 0, "the kept original goes with the journal");
+                File.Delete(copy);
+                foreach (string file in Beside()) File.Delete(file);
             }
-            foreach (string file in Beside()) File.Delete(file);        // the new file of the save cut short, swept an hour later
 
             // after them: the new file is there, the original still beside; another program saves the document, then the user deletes it
             foreach (string step in new[] { "in", "in-replace" })
             {
                 string document = At("deleted-" + step);
+                byte[] before = File.ReadAllBytes(document);
                 Kill(document, journals, step);
                 TestReport.Check(File.Exists(document) && Beside().Length == 1, $"ended after the swap ({step}): the document, the original beside: " + Told());
                 File.SetLastWriteTimeUtc(document, DateTime.UtcNow.AddMinutes(1));
@@ -158,7 +168,7 @@ public static class DocxSwapCrashTest
                 try { Open(document).Dispose(); }
                 catch (FileNotFoundException) { isGone = true; }
                 TestReport.Check(isGone, "deleted by the user after it: it does not come back");
-                TestReport.Check(DocxSetAside.FilesOf(document) is [{ } kept] && Path.GetFileName(kept).StartsWith("deleted-", StringComparison.Ordinal) && File.ReadAllBytes(kept).SequenceEqual(original),
+                TestReport.Check(DocxSetAside.FilesOf(document) is [{ } kept] && Path.GetFileName(kept).StartsWith("deleted-", StringComparison.Ordinal) && File.ReadAllBytes(kept).SequenceEqual(before),
                                  "the original is kept under a name that tells it: " + Told());
                 foreach (string file in DocxSetAside.FilesOf(document)) File.Delete(file);
             }
@@ -183,6 +193,7 @@ public static class DocxSwapCrashTest
     public static void RunChild(string path, string journals, string step)
     {
         if (!step.EndsWith("-replace", StringComparison.Ordinal)) DocxPackageSave.ReplaceForTest = NoReplace;
+        if (step == "before") DocxPackageSave.ReplaceForTest = (_, _, _) => { Process.GetCurrentProcess().Kill(); Thread.Sleep(Timeout.Infinite); };
         step = step.Split('-')[0];
         DocxPackageSave.SwapStepForTest = at => { if (at != step) return; Process.GetCurrentProcess().Kill(); Thread.Sleep(Timeout.Infinite); };
         Edit(path, journals, "edited ");
