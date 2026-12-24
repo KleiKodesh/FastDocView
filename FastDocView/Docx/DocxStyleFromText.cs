@@ -126,6 +126,7 @@ internal static class DocxStyleFromText
     /// <summary>The run holding the text at <paramref name="offset"/> (at a caret: the text before it); without text the first run, null when there is none.</summary>
     private static string? RunAt(string paragraphXml, int offset, bool atCaret)
     {
+        DocxNoteFields.TakenFrom(ref paragraphXml);      // a field is one character with its text's look
         int position = 0;
         (int Start, int End)? last = null, empty = null;
         foreach ((int start, int end, string text) in DocxRunEditor.Runs(paragraphXml))

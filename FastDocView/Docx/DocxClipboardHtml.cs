@@ -146,6 +146,11 @@ internal sealed class DocxClipboardHtml
 
     private void AppendRuns(string paragraphXml, List<DocxEditXmlTag> tags, string prefix, int from, int to, bool startsPastNested, bool? endsPastNested)
     {
+        if (DocxNoteFields.TakenFrom(ref paragraphXml) is { } fields)
+        {
+            (paragraphXml, from, to) = fields.WithResults(fields.WithoutHidden(paragraphXml), from, to);
+            tags = DocxEditXmlTags.Read(paragraphXml);
+        }
         var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         bool endsPast = endsPastNested ?? to >= runs.Sum(one => one.text.Length);

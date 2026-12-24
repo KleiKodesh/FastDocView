@@ -395,9 +395,9 @@ public sealed partial class DocxWindowedDocument
             if (table.Paragraphs.Count == 0) return (null, null);
             string text = table.Text;
             var marks = new List<int>();
-            if (xml.Contains("noteReference", StringComparison.Ordinal))
+            if (xml.Contains("noteReference", StringComparison.Ordinal) || DocxNoteFields.MayHold(xml))
                 foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
-                    foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(paragraph.TextStart + place);
+                    foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(place == DocxParagraphFind.FieldMark ? place : paragraph.TextStart + place);
             return (text, marks.Count > 0 ? marks.ToArray() : null);
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced

@@ -137,8 +137,9 @@ public sealed partial class DocxWindowedDocument
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        DocxNoteFields.CountsNothing = journal.FoundBeforeFieldsCount;
         try { ReplayRecordsLocked(journal); }
-        finally { _replaying = false; }
+        finally { _replaying = DocxNoteFields.CountsNothing = false; }
     }
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
@@ -204,6 +205,7 @@ public sealed partial class DocxWindowedDocument
                     case DocxEditJournalParagraph paragraph: ApplyNamedEditLocked(paragraph.BlockIndex, paragraph.Edit); break;
                     case DocxEditJournalUndo: UndoLocked(); break;
                     case DocxEditJournalRedo: RedoLocked(); break;
+                    case DocxEditJournalFieldsCount: DocxNoteFields.CountsNothing = false; break;
                     case DocxEditJournalOverlaysTaken:
                         if (_live is null) LiveLocked();
                         break;
@@ -1063,6 +1065,13 @@ public sealed partial class DocxWindowedDocument
                 });
                 return new DocxEditOutcome(changed, Replaced: replaced);
             }
+            case DocxParagraphRemoveField remove:
+                return new DocxEditOutcome(ReplaceParagraphsLocked(live, blockIndex, blockIndex, (_, xml) => DocxNoteFields.WithoutFieldBeside(xml, remove.Offset, remove.Backward), countTable: () => { }, editTable: (_, xml) =>
+                {
+                    DocxTableText table = DocxTableText.Read(xml);
+                    DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(remove.Offset)];
+                    return xml.Substring(0, paragraph.Start) + DocxNoteFields.WithoutFieldBeside(table.XmlOf(paragraph), remove.Offset - paragraph.TextStart, remove.Backward) + xml.Substring(paragraph.End);
+                }));
             case DocxParagraphInsertNote insert:
             {
                 WordDocumentNoteKind kind = insert.Kind;

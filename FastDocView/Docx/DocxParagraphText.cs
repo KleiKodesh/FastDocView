@@ -307,7 +307,7 @@ internal static class DocxParagraphText
                             case Part.End: _links++; break;
                         }
                     }
-                    else if (isOwn && !isEmpty && name.SequenceEqual("fldSimple"u8) && MayBeLinkCode(whole)) return Part.Unknown;      // DocxLinks.IsLink decides
+                    else if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link, or a field: DocxNoteFields decides
                 }
                 else if (_depth == 2 + _links && _isInRun)
                 {
@@ -326,31 +326,13 @@ internal static class DocxParagraphText
                     }
                     else if (name.SequenceEqual("tab"u8)) found = Part.Tab;
                     else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) found = Part.Break;
-                    else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8) || name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
+                    else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
+                    else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }
                 // the properties hold no text of the paragraph: gone past in one search, not tag by tag (most of a paragraph's bytes)
                 if (!isEmpty && PassedOver(tag)) continue;
                 if (!isEmpty) _depth++;
                 if (found is { } part) return part;
-            }
-        }
-
-        /// <summary>False: the w:fldSimple's tag surely has no HYPERLINK code (<see cref="DocxLinks.IsLink"/>), so its result is not the paragraph's text.</summary>
-        private static bool MayBeLinkCode(ReadOnlySpan<byte> tag)
-        {
-            while (true)
-            {
-                int at = tag.IndexOf("instr"u8);
-                if (at < 0) return false;
-                tag = tag.Slice(at + 5);
-                int i = 0;
-                while (i < tag.Length && (tag[i] <= ' ' || tag[i] is (byte)'=' or (byte)'"' or (byte)'\'')) i++;
-                if (i >= tag.Length) continue;
-                if (tag[i] >= 0x80) return true;      // white space outside ASCII, perhaps
-                if (tag.Length - i < 9) continue;
-                bool isLink = true;
-                for (int k = 0; k < 9 && isLink; k++) isLink = (tag[i + k] & 0xDF) == "HYPERLINK"u8[k];
-                if (isLink) return true;
             }
         }
 

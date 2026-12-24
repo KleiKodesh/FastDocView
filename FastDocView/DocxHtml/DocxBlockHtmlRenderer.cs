@@ -96,6 +96,7 @@ public sealed class DocxBlockHtmlRenderer
         // on into this block stays a link, a code that runs on stays hidden, a SEQ without a result counts on from there.
         _fields = NewFieldStack(counts: true);
         _fields.Restore(neighbours.OpenFields);
+        _drawnFields.Clear();
         // code notes per open field, as the RTF renderer: a restored field past its separator has none left, one in its code starts empty
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
@@ -435,6 +436,16 @@ public sealed class DocxBlockHtmlRenderer
                 case "fldSimple":
                     yield return new(RenderSimpleField(child, html, paragraphBase));
                     break;
+                case Docx.DocxNoteFields.DrawnStart: _drawnFields.Push((html.Length, Docx.DocxNoteFields.DrawnClass)); break;
+                case Docx.DocxNoteFields.DrawnRangeStart: _drawnFields.Push((html.Length, Docx.DocxNoteFields.DrawnRangeClass)); break;
+                case Docx.DocxNoteFields.DrawnEnd when _drawnFields.Count > 0:
+                {
+                    // (one whose drawing is not whole elements gets none: the page does not type in that paragraph)
+                    (int start, string drawnClass) = _drawnFields.Pop();
+                    if (!Docx.DocxNoteFields.IsWholeElements(html.ToString(start, html.Length - start))) break;
+                    html.Insert(start, $"<span class=\"{drawnClass}\">").Append("</span>");
+                    break;
+                }
                 case "hyperlink" when LinkOpenTagOf(child) is { } linkTag:
                 {
                     string? outerLink = _activeLinkOpenTag;
@@ -537,6 +548,9 @@ public sealed class DocxBlockHtmlRenderer
     private double _baselineShift;
     private string BaselineShiftCss => _baselineShift == 0 ? "" : "position:relative;top:" + (-_baselineShift).ToString(System.Globalization.CultureInfo.InvariantCulture) + "pt;";
 
+
+    /// <summary>Where the fields that have an element of their own (their class with it) began in the HTML (<see cref="Docx.DocxNoteFields.ForDrawing"/>).</summary>
+    private readonly Stack<(int Start, string Class)> _drawnFields = new();
 
     /// <summary>
     /// w:fldSimple (17.16.19): the instruction in w:instr, its runs the cached result; w:dirty / w:fldLock as on w:fldChar.

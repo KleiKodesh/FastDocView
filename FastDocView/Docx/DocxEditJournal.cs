@@ -31,6 +31,9 @@ public sealed record DocxEditJournalRedo : DocxEditJournalRecord;
 /// logged where it happened, so a replay takes them over at the same point and builds the same undo history.
 /// </summary>
 public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
+
+/// <summary>In a journal begun by version 5: from here on a field of the body counts in its paragraph's text (<see cref="DocxNoteFields.CountsNothing"/> before it).</summary>
+public sealed record DocxEditJournalFieldsCount : DocxEditJournalRecord;
 /// <summary>
 /// An undo or redo of a small document's held body, as the change it made: bytes [<paramref name="Start"/>,
 /// <paramref name="Start"/> + <paramref name="RemovedLength"/>) became <paramref name="Inserted"/>. Replayed exactly,
@@ -78,13 +81,15 @@ public sealed partial class DocxEditJournal : IDisposable
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
     /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited; a new note's id recorded.
+    /// 6: a field in a paragraph of the body is edited, and counts in its text. Version 5's records are the same but for that: they are made again as they were
+    /// counted, and what is added to such a journal follows a <see cref="DocxEditJournalFieldsCount"/>.
     /// </summary>
-    private const ushort FormatVersion = 5;
+    private const ushort FormatVersion = 6, FieldsUncountedVersion = 5;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindNotesHeld = 15;      // 11-14: steps over several parts (their branch)
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindNotesHeld = 15, KindFieldsCount = 16;      // 11-14: steps over several parts (their branch)
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphRemoveField = 54;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -223,6 +228,12 @@ public sealed partial class DocxEditJournal : IDisposable
     /// <summary>How many records <see cref="FoundRecords"/> holds.</summary>
     public int FoundRecordCount => _foundCount;
 
+    /// <summary>The records found begin with ones made before a field of the body counted.</summary>
+    public bool FoundBeforeFieldsCount { get; private set; }
+
+    /// <summary>What is appended next must say first that fields count from there on.</summary>
+    private bool _mustTellFieldsCount;
+
     private int _foundCount;
     private long _foundStart;
     private uint _foundSalt;
@@ -300,6 +311,7 @@ public sealed partial class DocxEditJournal : IDisposable
         uint sequence = _nextSequence;
         try
         {
+            if (_mustTellFieldsCount) WriteRecord(_file, sequence++, Encode(new DocxEditJournalFieldsCount()));
             foreach (DocxEditJournalRecord record in records)
             {
                 WriteRecord(_file, sequence, Encode(record));
@@ -307,6 +319,7 @@ public sealed partial class DocxEditJournal : IDisposable
             }
             _file.Flush(flushToDisk: false);
             _nextSequence = sequence;
+            _mustTellFieldsCount = false;
             Interlocked.Increment(ref _changesWritten);
         }
         catch
@@ -398,6 +411,7 @@ public sealed partial class DocxEditJournal : IDisposable
         _documentLastWriteTicksUtc = documentLastWriteTicksUtc;
         _salt = NewSalt();
         _nextSequence = 0;
+        FoundBeforeFieldsCount = _mustTellFieldsCount = false;
         State = DocxEditJournalState.Empty;
         _foundCount = 0;
         _broken = false;
@@ -510,6 +524,7 @@ public sealed partial class DocxEditJournal : IDisposable
         Interlocked.Increment(ref _changesWritten);
         _nextSequence = (uint)count;
         _foundCount = count;
+        _mustTellFieldsCount = FoundBeforeFieldsCount;      // the record that told it may be cut
     }
 
     private void ReadExisting()
@@ -522,7 +537,7 @@ public sealed partial class DocxEditJournal : IDisposable
                         && string.Equals(path, _documentPath, StringComparison.OrdinalIgnoreCase);
             _foundStart = file.Position;
             end = _foundStart;
-            if (ours && version != FormatVersion)
+            if (ours && !IsReplayed(version))
             {
                 // another version's edits, not decoded: only whether anything is there
                 if (file.Position < file.Length) { State = DocxEditJournalState.ChangedOutside; return; }
@@ -534,9 +549,11 @@ public sealed partial class DocxEditJournal : IDisposable
             {
                 // record by record; a change in parts counts only once its last part is read (all or nothing)
                 int partsDue = 0, read = 0;
+                FoundBeforeFieldsCount = _mustTellFieldsCount = version == FieldsUncountedVersion;
                 while (TryReadRecord(file, salt, (uint)read, out DocxEditJournalRecord? record))
                 {
                     read++;
+                    if (record is DocxEditJournalFieldsCount) _mustTellFieldsCount = false;
                     if (partsDue > 0)
                     {
                         if (record is not DocxEditJournalBodyChangePart) break;          // a part was due: the change is torn
@@ -572,8 +589,10 @@ public sealed partial class DocxEditJournal : IDisposable
     internal static bool IsOfAnotherVersion(string journalPath)
     {
         using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return TryReadHeader(file, out ushort version, out _, out _, out _, out _) && version != FormatVersion;
+        return TryReadHeader(file, out ushort version, out _, out _, out _, out _) && !IsReplayed(version);
     }
+
+    private static bool IsReplayed(ushort version) => version is FormatVersion or FieldsUncountedVersion;
 
     private static bool ReadExactly(Stream file, byte[] buffer, int count)
     {
@@ -650,6 +669,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
                 case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
+                case DocxEditJournalFieldsCount: writer.Write(KindFieldsCount); break;
                 case DocxEditJournalBodyChangePart part:
                     writer.Write(KindBodyChangePart);
                     writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
@@ -789,6 +809,7 @@ public sealed partial class DocxEditJournal : IDisposable
                             writer.Write(matches.Find.Query); writer.Write(matches.Find.MatchCase); writer.Write(matches.Find.WholeWord); writer.Write(matches.Find.IsRegex);
                             writer.Write(matches.Replacement);
                             break;
+                        case DocxParagraphRemoveField removeField: writer.Write(ParagraphRemoveField); writer.Write(removeField.Offset); writer.Write(removeField.Backward); break;
                         case DocxParagraphInsertNote insertNote:
                             writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset); writer.Write(insertNote.NoteId);
                             break;
@@ -872,6 +893,7 @@ public sealed partial class DocxEditJournal : IDisposable
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
             case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
+            case KindFieldsCount: return new DocxEditJournalFieldsCount();
             case KindBodyChangePart:
             {
                 int partLength = reader.ReadInt32();
@@ -944,6 +966,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphReplaceMatches => ReadReplaceMatches(reader),
                     ParagraphReplaceSpans => ReadReplaceSpans(reader),
                     ParagraphReplaceEach => ReadReplaceEach(reader),
+                    ParagraphRemoveField => new DocxParagraphRemoveField(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32(), NoteId: reader.ReadInt32()),
                     ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote, reader.ReadInt32()),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),

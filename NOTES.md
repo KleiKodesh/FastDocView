@@ -6405,10 +6405,30 @@ gets is decided from its XML alone, so a journal replayed later makes the same e
 - Offsets are counted differently from now on: a simple field that is not a link (`w:fldSimple` PAGE) had no length in an edited note, now it is one character. So
   `DocxEditJournal.FormatVersion` has to rise with this. What was edited before is written as before: every place of plain, `w:hyperlink` and simple HYPERLINK paragraphs, replaced and
   formatted, gives the same XML as the paragraph editors alone (`DocxNoteFieldsTest.RunAsBefore`).
-- The body's paragraphs are not changed by this: one holding a field's code is refused as before.
+- The body's paragraphs are edited by the same rules since 2026-12-24 ("Fields in an edited paragraph").
 - Not yet: typing beside a link that holds a field (its side is not told).
 - Checks: `--note-edit` (DocxNoteFieldsTest). Its random check (`RunRandom`) makes about 36,000 edits of 6,000 notes with fields in fields, and compares after each the text the edits count and the fields each letter is
   in, every end paired with its own begin. docx-package-save.yml: Word opens a note with a field split by Enter, alone and inside a link, finds each field with its text in both paragraphs, and keeps it in its own save.
+
+## Fields in an edited paragraph (2026-12-24)
+
+A body or cell paragraph that holds a field (a caption Word typed) is edited by the rules of "Fields in an edited note", from the same class: the paragraph editors take the fields out
+(`DocxNoteFields.TakenFrom`), make the edit over the stands and put them back. A paragraph without `fldChar` / `fldSimple` costs one IndexOf. What the body has besides:
+
+| | LibreOffice | Ours |
+|---|---|---|
+| Backspace right after a field mark's end, Delete right before its start, nothing selected | the mark goes, its text stays: `delete.cxx` SwWrtShell::DelLeft, DelRight ask getFieldmarkAt and call the fieldmark deletion (`docbm.cxx` deleteFieldmarkAt). Hidden or shown codes are not asked about | the same (`WithoutFieldBeside`, edit `DocxParagraphRemoveField`): the outermost of several that end together. Not for HYPERLINK, an attribute there |
+| The caret at a mark's edge | two places, inside and outside its end character | one, taken as outside: the last letter INSIDE the field is taken by Delete, by a selection, or after the field's own removal |
+| Left / Right, Shift, over a text field | one character: the raw text goes to the break iterator (`swcrsr.cxx` LeftRight) | one step (page: `drawnCharacterStepHere`) |
+| Double click on it, Ctrl+arrows | `swcrsr.cxx` SelectWordWT, GoNextWordWT: the raw text goes to the break iterator, the field a character of its own | a word of its own (`fastDocViewWordOperations.ts`) |
+| Find | the field's character is a separator, its text not found (`findtxt.cxx` lcl_CleanStr) | text beside a field is found and replaced; what is shown of a field is not, while editing (`DocxParagraphFind.FieldMark`: no match takes a field) |
+| Enter in a field mark | split, the mark over both paragraphs | REFUSED in the body (a note does it): the block would hold one end of a field |
+| A field over several paragraphs (a table of contents) | a contents field is an index section (`DomainMapper_Impl.cxx` handleToc, StartIndexSectionChecked); an index is protected unless told otherwise (`tox.cxx` m_bProtected), and a key in a protected place gives `edtwin.cxx` InfoReadOnlyDialog | the paragraphs with only the field's begin or end are refused and the user told (`DocxEditRefusal.Field`); those between are edited |
+
+- An offset counts such a field as one character; a `w:fldSimple` had none before. So `DocxEditJournal.FormatVersion` is 6. A journal of version 5 is replayed with the old count (`CountsNothing`), and is told
+  (`DocxEditJournalFieldsCount`) where the new count begins when edits are added to it: nothing of it is thrown away. An older program that opens such a continued journal stops at that record.
+- Not looked up: whether an index section that the docx import makes keeps tox.cxx's default.
+- Checks: `--field-typing` (DocxFieldTypingTest).
 
 ## Undo across a save, for big documents (2026-12-23)
 

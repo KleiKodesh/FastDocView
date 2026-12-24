@@ -22,6 +22,7 @@ internal static class DocxParagraphMark
     /// </summary>
     private static bool IsAllUpTo(string paragraphXml, int to)
     {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return to == 0;
         int length = 0, first = -1, last = -1;

@@ -90,7 +90,7 @@ public static class DocxParagraphEditor
     public static string Text(string paragraphXml) => Text(paragraphXml, keepsCodes: false);
 
     /// <summary>The same. <paramref name="keepsCodes"/>: a field's code and a tracked deletion have no text (for an edit of the look), else refused.</summary>
-    public static string Text(string paragraphXml, bool keepsCodes) => string.Concat(DocxRunEditor.Runs(paragraphXml, keepsCodes).Select(run => run.text));
+    public static string Text(string paragraphXml, bool keepsCodes) => DocxNoteFields.TakenFrom(ref paragraphXml) is not null ? DocxNoteFields.TextOfStands(paragraphXml, keepsCodes) : string.Concat(DocxRunEditor.Runs(paragraphXml, keepsCodes).Select(run => run.text));
 
     /// <summary>
     /// The run and offset in it for <paramref name="textOffset"/> of the paragraph's text: the run the place ends (the one
@@ -137,6 +137,8 @@ public static class DocxParagraphEditor
     /// <param name="typedOver">The text takes the place of a selection already deleted (<see cref="DocxLinks.OutsideAt"/>); with a length it always does.</param>
     internal static string ReplaceText(string paragraphXml, int offset, int length, string text, Func<int, int, bool>? removesReferenceAt, bool typedOver = false, bool keepsLinks = false)
     {
+        if (DocxNoteFields.Replaced([paragraphXml], offset, offset + length, [text], false, false,
+                (stands, from, to, lines) => [ReplaceText(stands[0], from, to - from, lines[0], removesReferenceAt, typedOver, keepsLinks)]) is { } withFields) return withFields[0];
         bool removedReference = false;
         if (removesReferenceAt is not null)
         {
@@ -173,6 +175,20 @@ public static class DocxParagraphEditor
     internal static string ReplaceEach(string paragraphXml, IReadOnlyList<(int From, int To, string Text)> changes)
     {
         if (changes.Count == 0) return paragraphXml;
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is { } fields)
+        {
+            if (!fields.HasRanges) return fields.Edited(paragraphXml, stands, xml => ReplaceEach(xml, changes));
+            // what a deletion leaves of a field that is a range is told for one place at a time
+            for (int i = changes.Count - 1; i >= 0; i--)
+            {
+                if (i > 0 && changes[i].From < changes[i - 1].To)
+                    throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {changes[i].From}..{changes[i].To} is out of order.");
+                (int from, int to, string with) = changes[i];
+                paragraphXml = DocxNoteFields.Replaced([paragraphXml], from, to, [with], false, false, (held, start, end, lines) => [ReplaceEach(held[0], [(start, end, lines[0])])])![0];
+            }
+            return paragraphXml;
+        }
         bool removedReference = false;
         if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) >= 0)
         {
@@ -346,6 +362,15 @@ public static class DocxParagraphEditor
         return Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$") ? null : properties;
     }
 
+    /// <summary>The paragraph's two halves at <paramref name="offset"/> of its text (<see cref="RunAt"/>, <see cref="Split"/>), a field whole in one of them.</summary>
+    public static (string first, string second) SplitAt(string paragraphXml, int offset)
+    {
+        if (DocxNoteFields.Replaced([paragraphXml], offset, offset, ["", ""], false, false, (stands, from, _, _) => SplitAt(stands[0], from) is var halves ? [halves.first, halves.second] : []) is { } withFields)
+            return (withFields[0], withFields[1]);
+        (int run, int within) = RunAt(paragraphXml, offset);
+        return Split(paragraphXml, run, within);
+    }
+
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
     public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
     {
@@ -450,6 +475,7 @@ public static class DocxParagraphEditor
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
+        if (DocxNoteFields.Replaced(paragraphs, offset, endOffset, lines, runsIn, runsOut, (stands, from, to, with) => ReplaceRange(stands, from, to, with, runsIn, runsOut, afterEnd)) is { } withFields) return withFields;
         // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
             && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
