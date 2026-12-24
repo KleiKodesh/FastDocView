@@ -6,33 +6,66 @@ namespace FastDocView.Html;
 /// Whether Windows has a font family, and the file of its face: asked of DirectWrite's system font collection, which the Windows font cache
 /// service keeps, so no font file is opened. LibreOffice lists the installed fonts from it (vcl/win/gdi/salfont.cxx ImplEnumDWriteSystemFonts,
 /// ImplEnumDWriteCollection), and a browser finds a family in it (Skia, SkFontMgr_win_dw.cpp onMatchFamily: FindFamilyName; not there = no
-/// typeface). Asked here through the GDI names (IDWriteGdiInterop.CreateFontFromLOGFONT; LibreOffice maps its faces to them with ConvertFontToLOGFONT):
-/// a docx names its fonts by those. Called through the interfaces' tables (dwrite.h), which needs no COM support of the runtime
+/// typeface). Asked here through the GDI names first (IDWriteGdiInterop.CreateFontFromLOGFONT; LibreOffice maps its faces to them with
+/// ConvertFontToLOGFONT): a docx names its fonts by those; then, as the browser, by the collection's own family names, which a name of more than 31
+/// letters or a typographic family has. A font installed while the program runs is found by its next start (<see cref="WordFontFile"/> keeps each answer). Called through the interfaces' tables (dwrite.h), which needs no COM support of the runtime
 /// (the service is compiled ahead of time). Not on Windows: nothing is installed.
 /// </summary>
 internal static unsafe class WindowsFontFamilies
 {
     private const int LongestName = 31;      // LF_FACESIZE without its closing zero
 
-    /// <summary>IDWriteGdiInterop, for the life of the process (a shared factory's objects may be used by any thread); zero: no DirectWrite here.</summary>
-    private static readonly Lazy<IntPtr> GdiInterop = new(OpenGdiInterop, LazyThreadSafetyMode.ExecutionAndPublication);
+    /// <summary>IDWriteGdiInterop and IDWriteFontCollection, for the life of the process (a shared factory's objects may be used by any thread); zero: no DirectWrite here.</summary>
+    private static readonly Lazy<(IntPtr GdiInterop, IntPtr Collection)> Windows = new(Open, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>The file and face Windows draws a family's style with (no such style: the face it makes it from); null when the family is not installed.</summary>
     public static (string Path, int Face)? Find(string family, bool bold, bool italic)
     {
-        if (family.Length is 0 or > LongestName || GdiInterop.Value == IntPtr.Zero) return null;
+        if (family.Length == 0 || Windows.Value.Collection == IntPtr.Zero) return null;
+        IntPtr font = ByGdiName(family, bold, italic);
+        if (font == IntPtr.Zero) font = ByFamilyName(family, bold, italic);
+        return font == IntPtr.Zero ? null : FileOf(font);
+    }
+
+    /// <summary>An IDWriteFont, to be released; zero: no such family.</summary>
+    private static IntPtr ByGdiName(string family, bool bold, bool italic)
+    {
+        if (family.Length > LongestName) return IntPtr.Zero;
         LogFont wanted = default;
         wanted.Height = -12;
         wanted.Weight = bold ? 700 : 400;
         wanted.Italic = italic ? (byte)1 : (byte)0;
         wanted.CharSet = 1;      // DEFAULT_CHARSET
         for (int i = 0; i < family.Length; i++) wanted.FaceName[i] = family[i];
+        IntPtr interop = Windows.Value.GdiInterop, font = IntPtr.Zero;
+        // IDWriteGdiInterop::CreateFontFromLOGFONT: DWRITE_E_NOFONT when the family is not installed
+        return ((delegate* unmanaged[Stdcall]<IntPtr, LogFont*, IntPtr*, int>)Method(interop, 3))(interop, &wanted, &font) < 0 ? IntPtr.Zero : font;
+    }
 
-        IntPtr font = IntPtr.Zero, face = IntPtr.Zero, file = IntPtr.Zero, loader = IntPtr.Zero, localLoader = IntPtr.Zero;
+    /// <summary>An IDWriteFont, to be released; zero: no such family.</summary>
+    private static IntPtr ByFamilyName(string name, bool bold, bool italic)
+    {
+        IntPtr collection = Windows.Value.Collection, family = IntPtr.Zero, font = IntPtr.Zero;
+        uint index;
+        int isThere;
+        // IDWriteFontCollection::FindFamilyName, GetFontFamily
+        fixed (char* at = name)
+            if (((delegate* unmanaged[Stdcall]<IntPtr, char*, uint*, int*, int>)Method(collection, 5))(collection, at, &index, &isThere) < 0 || isThere == 0) return IntPtr.Zero;
+        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Method(collection, 4))(collection, index, &family) < 0) return IntPtr.Zero;
         try
         {
-            // IDWriteGdiInterop::CreateFontFromLOGFONT: DWRITE_E_NOFONT when the family is not installed
-            if (((delegate* unmanaged[Stdcall]<IntPtr, LogFont*, IntPtr*, int>)Method(GdiInterop.Value, 3))(GdiInterop.Value, &wanted, &font) < 0) return null;
+            // IDWriteFontFamily::GetFirstMatchingFont, after IDWriteFontList's three and GetFamilyNames (normal stretch 5; style: normal 0, italic 2)
+            return ((delegate* unmanaged[Stdcall]<IntPtr, int, int, int, IntPtr*, int>)Method(family, 7))(family, bold ? 700 : 400, 5, italic ? 2 : 0, &font) < 0 ? IntPtr.Zero : font;
+        }
+        finally { Release(family); }
+    }
+
+    /// <param name="font">Released here.</param>
+    private static (string Path, int Face)? FileOf(IntPtr font)
+    {
+        IntPtr face = IntPtr.Zero, file = IntPtr.Zero, loader = IntPtr.Zero, localLoader = IntPtr.Zero;
+        try
+        {
             // IDWriteFont::CreateFontFace, IDWriteFontFace::GetIndex, GetFiles (a face of one file: every OpenType face)
             if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Method(font, 13))(font, &face) < 0) return null;
             int index = (int)((delegate* unmanaged[Stdcall]<IntPtr, uint>)Method(face, 5))(face);
@@ -61,18 +94,19 @@ internal static unsafe class WindowsFontFamilies
         }
     }
 
-    private static IntPtr OpenGdiInterop()
+    private static (IntPtr GdiInterop, IntPtr Collection) Open()
     {
-        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return IntPtr.Zero;
-        IntPtr factory = IntPtr.Zero, interop = IntPtr.Zero;
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT) return default;
+        IntPtr factory = IntPtr.Zero, interop = IntPtr.Zero, collection = IntPtr.Zero;
         try
         {
             Guid id = new("b859ee5a-d838-4b5b-a2e8-1adc7d93db48");      // IDWriteFactory
-            if (DWriteCreateFactory(0, &id, &factory) < 0) return IntPtr.Zero;
-            // IDWriteFactory::GetGdiInterop
-            return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Method(factory, 17))(factory, &interop) < 0 ? IntPtr.Zero : interop;
+            if (DWriteCreateFactory(0, &id, &factory) < 0) return default;
+            // IDWriteFactory::GetGdiInterop, GetSystemFontCollection (checkForUpdates false)
+            if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Method(factory, 17))(factory, &interop) < 0) return default;
+            return ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int, int>)Method(factory, 3))(factory, &collection, 0) < 0 ? default : (interop, collection);
         }
-        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) { return IntPtr.Zero; }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException) { return default; }
         finally { Release(factory); }
     }
 

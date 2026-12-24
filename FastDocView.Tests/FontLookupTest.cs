@@ -29,6 +29,15 @@ internal static class FontLookupTest
         EveryName();
     }
 
+    /// <summary>The first look-up of a process, alone (nothing of ours compiled or drawn beside it but the look-up): what Windows itself takes.</summary>
+    public static void RunFirst()
+    {
+        TestReport.Step("The first font look-up of a process, alone");
+        double first = Milliseconds(() => WordFontFile.Find(NotInstalled)), next = Milliseconds(() => WordFontFile.Find("Another Such Family 8"));
+        Console.WriteLine($"   TIME  the first look-up of a process {first:0.0} ms, the next {next:0.00} ms");
+        TestReport.Check(WordFontFile.OpenedFiles == 0, $"no font file opened ({WordFontFile.OpenedFiles})");
+    }
+
     /// <summary>Two paragraphs in a font that is not installed, drawn first thing in the process, while an edit's read asks for the document.</summary>
     private static void FirstDraw()
     {
@@ -73,7 +82,7 @@ internal static class FontLookupTest
                 if (!Same(found, wanted)) wrong.Add($"{name.Key} / {style}: {Text(found)}, by the files {Text(wanted)}");
             }
         Console.WriteLine($"   TIME  {asked} look-ups of installed names: {clock.Elapsed.TotalMilliseconds:0} ms");
-        foreach (string one in wrong.Take(150)) Console.WriteLine("   DIFF  " + one);
+        foreach (string one in wrong.Take(200)) Console.WriteLine("[font] " + one);      // "[": the lines Harness modes lets through
         TestReport.Check(wrong.Count == 0, $"every installed name leads to the file its name table is in ({wrong.Count} of {asked} do not)");
     }
 
