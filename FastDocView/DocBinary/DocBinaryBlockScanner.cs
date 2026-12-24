@@ -152,8 +152,11 @@ internal sealed class DocBinaryBlockScanner
         DocBinaryParagraphHtmlRenderer.TableParagraphInfo table = _renderer.ReadTableInfo(start, end);
         (WordParagraphFormatting formatting, int styleIndex) = _renderer.ResolveParagraph(start, end);
         // Every list paragraph advances its counter, cell paragraphs included — a list that runs through a table keeps counting.
-        string? label = formatting.NumberingId > 0 ? _listCounter.Next(formatting.NumberingId, formatting.NumberingLevel) : null;
-        if (_renderer.IsWord6)
+        // One that holds nothing but the end of its section does not (Word: scripts/word-section-mark-probe.ps1, run 51504212731; LibreOffice
+        // takes its numbering off, ww8par.cxx SwWW8ImplReader::HandlePageBreakChar).
+        bool isCounted = mark != '\u000C' || end - start > 1;
+        string? label = isCounted && formatting.NumberingId > 0 ? _listCounter.Next(formatting.NumberingId, formatting.NumberingLevel) : null;
+        if (_renderer.IsWord6 && isCounted)
             label = _listCounter.NextWord6(formatting.Word6NumberingLevel, formatting.Word6Numbering, _renderer.Word6OutlineAt?.Invoke(start), _styles.Fonts);
         string? context = label is { Length: > 0 } ? _listCounter.ContextOf(formatting.NumberingId, formatting.NumberingLevel) : null;
         if (table.IsInTable || mark == '\u0007')

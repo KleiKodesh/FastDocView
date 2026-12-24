@@ -6337,3 +6337,21 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## A list paragraph that ends a section is an item only with something in it (2026-12-24; docx, doc, rtf)
+
+- The paragraph that holds a w:sectPr and nothing else gets no number and the list does not count it. Word: scripts/word-section-mark-probe.ps1, run
+  51504212731, 46 cases (docx in compatibility modes 11 to 15 alike). LibreOffice 24.2.7 gives the same numbers on those files: writerfilter DomainMapper.cxx
+  `lcl_utext` removes such a paragraph with its numbering (bRemove, bNoNumbering).
+- Something in it: text (a space, hidden or tracked text too), a tab, a break, a picture, a field, an equation, an index entry. Nothing: a run without text,
+  an empty w:t, a bookmark, a tracked mark, spacing or a size of its own.
+- DIFFERS between the two, ours as Word and as before: only a line break, or only a page break, in it. Word counts it, LibreOffice does not: it puts the
+  break aside (`deferBreak`), finds the paragraph empty and removes it. Open, for the user.
+- docx: at </w:pPr> the scanner knows the paragraph ends a section, not whether content follows: the count waits for it (DocxBodyBlockScanner `LookForContent`,
+  `CountOpenParagraph`), so whole scans, span rescans, splices and the search agree. doc: DocBinaryBlockScanner `OnParagraphEnd`; rtf: RtfRandomAccessIndexBuilder
+  `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
+- rtf: LibreOffice counts such a paragraph when it is the document's first; ours goes by Word's .docx. What Word shows on opening its own .rtf: not checked.
+- Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxTextOnlyChanges.ChangesSectionEndItem`;
+  Replace All: `EmptiesSectionEnd`), as the fast one for texts alone leaves the list states at the index's anchors as they were. No scan of the body.
+Known gap: the host is not told that a typed letter renumbers (only undo and redo say `RenumbersFrom`).
+Check: `--section-mark-number` (also first in `--editing`); Word's own .doc and .rtf in test-data/word-section-mark.
