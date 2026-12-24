@@ -9,6 +9,7 @@
 # m is the cases the probe came to: one that makes them from a list says itself when an entry is missing. No two may have one name.
 # A block reads the probe's variables, but for $SaveAs, $Seconds and the $case... ones used below. A program it runs (not a Word call) does not
 # fail the case by its exit code.
+# A property Word fails to give is empty in a block, without an error: an empty answer in a green log may be a failed read.
 # A probe that stops before that line has its Word closed when PowerShell ends.
 # $script:word is the Word in use. What Word refuses on purpose is an answer: catch it in the block and print it with another word than FAILED.
 Add-Type -TypeDefinition @'
