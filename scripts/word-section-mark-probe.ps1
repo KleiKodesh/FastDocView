@@ -145,6 +145,11 @@ Case 'inserted-text' (Around (Mark "<w:ins $who><w:r><w:t>two</w:t></w:r></w:ins
 Case 'deleted-text' (Around (Mark "<w:del $who><w:r><w:delText>two</w:delText></w:r></w:del>")) 'continuous'
 Case 'inserted-mark' (Around (Mark '' $item '' "<w:ins $who/>")) 'continuous'
 Case 'deleted-mark' (Around (Mark '' $item '' "<w:del $who/>")) 'continuous'
+# An item that ends no section, its mark deleted or inserted: 'after-deleted-empty' shows that Word gives the empty one no number of its own
+Case 'item-mark-deleted-empty' (Around "<w:p><w:pPr>$item<w:rPr><w:del $who/></w:rPr></w:pPr></w:p>") 'continuous'
+Case 'item-mark-deleted-text' (Around "<w:p><w:pPr>$item<w:rPr><w:del $who/></w:rPr></w:pPr><w:r><w:t>two</w:t></w:r></w:p>") 'continuous'
+Case 'item-mark-deleted-all' (Around "<w:p><w:pPr>$item<w:rPr><w:del $who/></w:rPr></w:pPr><w:del $who><w:r><w:delText>two</w:delText></w:r></w:del></w:p>") 'continuous'
+Case 'item-mark-inserted-empty' (Around "<w:p><w:pPr>$item<w:rPr><w:ins $who/></w:rPr></w:pPr></w:p>") 'continuous'
 # 5. Does the empty paragraph take a line? A page full but for it: 13.8 pt lines of Arial 12, 648 pt high, 46 of them
 foreach ($lines in 45, 46, 47) {
   Case "full-page-$lines" ((-join (1..$lines | ForEach-Object { Item "l$_" })) + (Mark) + (Item 'after')) ''
