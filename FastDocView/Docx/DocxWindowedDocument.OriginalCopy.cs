@@ -44,8 +44,11 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 times = KeepOriginal(wanted, out isDropped, out bool isAway);
-                // no later flush may come, when the typing has stopped: looked for again here, as long as another program's save may take
-                if (isAway && ++triesAway <= TriesForAFileAway)
+                // no later flush may come, when the typing has stopped: looked for again here, as long as another program's save may take;
+                // one that stayed away so long (a stick pulled out) is looked for once a flush, until it is seen again
+                bool looksAgain = isAway && !_staysAway && ++triesAway <= TriesForAFileAway;
+                if (!looksAgain) _staysAway = isAway;
+                if (looksAgain)
                 {
                     BeforeOriginalStepForTest?.Invoke("away");
                     Thread.Sleep(100);
@@ -64,6 +67,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     private const int TriesForAFileAway = 10;
+    private volatile bool _staysAway;
 
     /// <summary>The copies being made or waiting for their turn (<see cref="OriginalGateOf"/>).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<OriginalToKeep, byte> OriginalsUnderWay = new();

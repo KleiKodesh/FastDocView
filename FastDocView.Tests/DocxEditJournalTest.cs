@@ -854,17 +854,27 @@ public static class DocxEditJournalTest
                 try { document.KeepOriginal(); return ""; }
                 catch (Exception exception) { return exception.GetType().Name; }
             }
+            int looks = 0;
+            document.BeforeOriginalStepForTest = step => { if (step == "away") looks++; };
             File.Move(path, path + ".away");
             string error = Error();
-            int before = Kept();
+            int first = looks, before = Kept();
             Directory.Move(inner, inner + "-gone");
             string withoutFolder = Error();
             Directory.Move(inner + "-gone", inner);
             TestReport.Check(error.Length == 0 && withoutFolder.Length == 0 && before == 0 && Kept() == 0, $"a file away is no error ({error}), nor with its folder ({withoutFolder}); nothing is kept");
-            int looks = 0;
-            document.BeforeOriginalStepForTest = step => { if (step == "away" && ++looks == 2) File.Move(path + ".away", path); };
+            TestReport.Check(first == 10 && looks == 10, $"one that stays away is waited for once, not at every flush ({first} looks, then {looks - first})");
+            File.Move(path + ".away", path);
             document.KeepOriginal();
-            TestReport.Check(looks == 2 && Kept() == 1, $"back while the same call looks again: kept, with nothing more typed ({looks} looks, {Kept()} kept)");
+            TestReport.Check(Kept() == 1, $"back before a later call: kept ({Kept()})");
+
+            document.DiscardJournal();
+            document.ApplyParagraphEdit(FirstEditableParagraph(document), new DocxParagraphReplaceText(0, 0, "x"));
+            looks = 0;
+            document.BeforeOriginalStepForTest = step => { if (step == "away" && ++looks == 2) File.Move(path + ".away", path); };
+            File.Move(path, path + ".away");
+            document.KeepOriginal();
+            TestReport.Check(looks == 2 && Kept() == 1, $"away again and back while the same call looks: kept, with nothing more typed ({looks} looks, {Kept()} kept)");
         }
         Directory.Delete(journals, recursive: true);
         Directory.Delete(inner, recursive: true);

@@ -2083,7 +2083,7 @@ conversion of the sample book (212 MB, 123,183 blocks). Before -> after:
   it on. Combining marks (niqqud) add no width. WordFontMetrics reads hmtx through the Windows cmap (format 4 / 12), the kern
   table's format 0 pairs and hhea ascender - descender + line gap (Word's line height for DrawingML text: Times New Roman
   1.1499 em, not its win metrics 1.1074 - times-block-list is 29 pt only with hhea) from the installed font file
-  (WordFontFile: Windows font folders, read only, common families by their known file name, else one name-table scan), once
+  (WordFontFile, read only; which file: "Finding a font's file"), once
   per family per process; without a file, embedded tables for Calibri / Cambria / Times New Roman / Arial (DocxChartFontWidths,
   DocxCalibriKerning). Word evidence: with the theme's a:cs set to David and "Hebr" = Arial, Word sizes the Hebrew as Arial
   (hebrew-david-block-list 29 pt; David's metrics give 32), so the script font wins over a:cs, as in DocxTheme.FontFor.
@@ -2107,8 +2107,7 @@ conversion of the sample book (212 MB, 123,183 blocks). Before -> after:
   Japanese / Chinese break between characters (default kinsoku); a line with East Asian text is 1.3 x the font's hhea
   height (Yu Mincho, Malgun Gothic, SimSun multi-line fixtures fit only with it); Office's cloud fonts
   (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, read only) are searched, where Yu Mincho lives; (5) font lookups hold
-  no lock while reading files: known files are found per family, the name map of all font files is a Lazy built once
-  only when a family needs it, metrics per family / style are Lazy entries of a ConcurrentDictionary. LibreOffice
+  no lock of their own while reading files: one look-up per family and style, and metrics per family / style are Lazy entries of a ConcurrentDictionary. LibreOffice
   (oox/source/drawingml/textcharacterproperties.cxx, textfont.cxx) passes the faces to VCL and measures at render time,
   so Word's drawings are the reference.
   2026-11-24 (seventh round, shaping): (1) GSUB reverse chaining single substitution (type 8, through extension lookups)
@@ -6152,9 +6151,17 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
-- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s and a fetch of two blocks waited
-  as long. The copy was outside the lock already; the look for one kept before (`File.Exists`, a folder listing, deletes, the file's stamp) and the
-  move at the end were inside it and inside the host's `Use`. The log had one time for all three, so which step stood still is not known. Now
+- Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
+  every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
+  51506762990, a GitHub Windows machine: 274 files, 1789 ms cold, 44 ms when another process had just read them). Now DirectWrite is asked, whose
+  font collection the Windows font cache service keeps; no font file is opened (same run: a family not installed 0.2 ms once DirectWrite had started).
+  DirectWrite's own start is made beside the opening of the first document (`WindowsFontFamilies.Begin`), not in its first draw.
+  LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
+  SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
+- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first
+  draw of the same document as long (50 466 ms). Most likely that draw held the document's lock while it read every font file ("Finding a font's
+  file"; the log does not name the step) and the copy waited for the lock: its look for an original kept before (`File.Exists`, a folder listing,
+  deletes, the file's stamp) and its move at the end were inside the lock and inside the host's `Use`. Now
   the lock is held for the document's own values only, asked again before the move and after it. VS Code (`workingCopyBackupService.ts`
   `backup`): one queue per backup, the state asked again when its turn comes, a temporary file moved over the backup and deleted on a failure.
   Its delete (`doDiscardBackup`) waits in the queue; ours does not wait, and the copy that ends too late deletes itself. While the copy is at any step:

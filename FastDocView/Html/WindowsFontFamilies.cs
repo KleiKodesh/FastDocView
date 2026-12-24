@@ -7,9 +7,11 @@ namespace FastDocView.Html;
 /// service keeps, so no font file is opened. LibreOffice lists the installed fonts from it (vcl/win/gdi/salfont.cxx ImplEnumDWriteSystemFonts,
 /// ImplEnumDWriteCollection), and a browser finds a family in it (Skia, SkFontMgr_win_dw.cpp onMatchFamily: FindFamilyName; not there = no
 /// typeface). Asked here through the GDI names first (IDWriteGdiInterop.CreateFontFromLOGFONT; LibreOffice maps its faces to them with
-/// ConvertFontToLOGFONT): a docx names its fonts by those; then, as the browser, by the collection's own family names, which a name of more than 31
-/// letters or a typographic family has. A font installed while the program runs is found by its next start (<see cref="WordFontFile"/> keeps each answer). Called through the interfaces' tables (dwrite.h), which needs no COM support of the runtime
-/// (the service is compiled ahead of time). Not on Windows: nothing is installed.
+/// ConvertFontToLOGFONT): a docx names its fonts by those; then, as the browser, by the collection's own family names, which a name of more
+/// than 31 letters or a typographic family has. A font installed while the program runs is found by its next start (<see cref="WordFontFile"/>
+/// keeps each answer). Called through the interfaces' tables, which needs no COM support of the runtime (the service is compiled ahead of time);
+/// the places and ids compared with Microsoft's dwrite.h (microsoft/win32metadata, RecompiledIdlHeaders/um/dwrite.h, 2026-12-24).
+/// Not on Windows: nothing is installed.
 /// </summary>
 internal static unsafe class WindowsFontFamilies
 {
@@ -17,6 +19,16 @@ internal static unsafe class WindowsFontFamilies
 
     /// <summary>IDWriteGdiInterop and IDWriteFontCollection, for the life of the process (a shared factory's objects may be used by any thread); zero: no DirectWrite here.</summary>
     private static readonly Lazy<(IntPtr GdiInterop, IntPtr Collection)> Windows = new(Open, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// Has DirectWrite started beside whoever calls, once a process: its first use may wait for the font cache service, and a document's first draw
+    /// asks under the document's lock. A draw that comes before it is done waits for the rest.
+    /// </summary>
+    public static void Begin()
+    {
+        if (Interlocked.Exchange(ref _isBegun, 1) == 0) _ = Task.Run(() => WordFontFile.Find("Times New Roman"));      // (Word's own default font)
+    }
+    private static int _isBegun;
 
     /// <summary>The file and face Windows draws a family's style with (no such style: the face it makes it from); null when the family is not installed.</summary>
     public static (string Path, int Face)? Find(string family, bool bold, bool italic)

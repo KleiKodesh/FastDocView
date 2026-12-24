@@ -125,6 +125,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     internal static DocxWindowedDocument Open(string filePath, DocxPackageForm form, string packagePath, WordIndexPolicy? policy,
                                               IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation)
     {
+        Html.WindowsFontFamilies.Begin();
         policy ??= WordIndexPolicy.Default;
         var info = new FileInfo(filePath);
         string indexPath = policy.IndexPathFor(filePath);

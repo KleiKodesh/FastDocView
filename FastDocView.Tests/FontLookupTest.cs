@@ -11,6 +11,7 @@ namespace FastDocView.Tests;
 internal static class FontLookupTest
 {
     private const string NotInstalled = "No Such Family 7";
+    private static readonly string[] StyleNames = ["regular", "bold", "italic", "bold italic"];
 
     public static void Run()
     {
@@ -79,9 +80,10 @@ internal static class FontLookupTest
             {
                 asked++;
                 (string Path, int Face)? found = WordFontFile.Find(name.Key, (style & 1) != 0, (style & 2) != 0), wanted = Nearest(name.Value, style);
-                if (!Same(found, wanted)) wrong.Add($"{name.Key} / {style}: {Text(found)}, by the files {Text(wanted)}");
+                if (!Same(found, wanted)) wrong.Add($"{(found is null ? "none" : name.Value[style] is null ? "no such style" : "other face")} | {name.Key} | {(StyleNames[style])}: {Text(found)}, by the files {Text(wanted)}");
             }
         Console.WriteLine($"   TIME  {asked} look-ups of installed names: {clock.Elapsed.TotalMilliseconds:0} ms");
+        wrong.Sort(StringComparer.Ordinal);      // by cause
         foreach (string one in wrong.Take(200)) Console.WriteLine("[font] " + one);      // "[": the lines Harness modes lets through
         TestReport.Check(wrong.Count == 0, $"every installed name leads to the file its name table is in ({wrong.Count} of {asked} do not)");
     }
