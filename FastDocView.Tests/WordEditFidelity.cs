@@ -73,6 +73,13 @@ public static class WordEditFidelity
         };
     }
 
+    /// <summary>A plain text's lines as the page sends them (fastDocViewPasteText.ts pastedTextLines): its last line end makes no line.</summary>
+    private static string[] PastedLines(JsonElement op)
+    {
+        string[] lines = op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray();
+        return lines.Length > 1 && lines[lines.Length - 1].Length == 0 ? lines.Take(lines.Length - 1).ToArray() : lines;
+    }
+
     private static void Apply(DocxWindowedDocument document, JsonElement op, bool entersByReplace = false)
     {
         string Text(string name) => op.GetProperty(name).GetString()!;
@@ -105,7 +112,7 @@ public static class WordEditFidelity
                 }
                 break;
             case "join": document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); break;
-            case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray())); break;
+            case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, PastedLines(op))); break;
             case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")), ToDocumentEnd: toEnd)); break;
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
@@ -363,7 +370,7 @@ public static class WordEditFidelity
             string name = testCase.GetProperty("name").GetString()!;
             if (only is not null && !Regex.IsMatch(name, only)) continue;
             string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
-            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, Word", "ours, service").Concat(PartDifferences(ours, saved)).ToList());
+            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, service", "ours, Word").Concat(PartDifferences(ours, saved)).ToList());
             if (testCase.TryGetProperty("undo", out _)) continue;
             if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
             compared++;
@@ -384,6 +391,18 @@ public static class WordEditFidelity
             .Concat(a.Keys.Intersect(b.Keys).Where(part => (part.Contains("/media/") || part.Contains("theme") || part.StartsWith("customXml/", StringComparison.Ordinal)) && !a[part].AsSpan().SequenceEqual(b[part])).Select(part => part + " differs"));
     }
 
+    /// <summary>
+    /// What a drawing or a settings part may differ by though the documents are the same: all there is, each with its reason. Neighbouring runs of one look are drawn as one (Word joins and splits
+    /// them as it likes); doNotIncludeSubdocsInStats is put into the settings by Word itself, on its own edit too (type-hebrew.word.docx), not on every save.
+    /// </summary>
+    private static readonly HashSet<string> WordsOwnSettings = ["doNotIncludeSubdocsInStats"];
+
+    private static string Joined(string html)
+    {
+        for (string before = ""; before != html;) html = Regex.Replace(before = html, @"(<span style=""[^""]*"">)([^<]*)</span>\1", "$1$2");
+        return html;
+    }
+
     /// <summary>The blocks the service draws otherwise in the one file than in the other.</summary>
     private static IEnumerable<string> DrawingDifferences(string words, string turns)
     {
@@ -391,7 +410,7 @@ public static class WordEditFidelity
         {
             using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             document.ScanAhead(int.MaxValue);
-            return document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToArray();
+            return document.RenderBlocks(0, document.BlockCount).Select(block => Joined(block.Html)).ToArray();
         }
         string[] a = Drawn(words), b = Drawn(turns);
         if (a.Length != b.Length) yield return $"{a.Length} blocks drawn of Word's, {b.Length} of the turns'";
@@ -476,7 +495,7 @@ public static class WordEditFidelity
     {
         foreach (XElement element in root.Descendants().ToList())
         {
-            if (SessionElements.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
+            if (SessionElements.Contains(element.Name.LocalName) || WordsOwnSettings.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
             // the editing session's ids; an id that only ties a drawing's copies together
             foreach (XAttribute attribute in element.Attributes().ToList())
                 if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight" or "tplc") attribute.Remove();

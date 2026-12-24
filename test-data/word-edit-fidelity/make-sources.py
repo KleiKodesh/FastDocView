@@ -321,6 +321,17 @@ def tables_body():
         f'<w:tr>{share("share one")}{share("share two")}{share("share three")}</w:tr></w:tbl>',
         p(r('last of tables')), f'<w:sectPr>{PAGE}</w:sectPr>'])
 
+def places_body():
+    """places a table or a text is put at: right indent, a list item, a page break before; letters of both directions"""
+    q = chr(34)
+    return ''.join([
+        p(r('opening of places')),
+        p(r('narrowed words here'), f'<w:ind w:left={q}400{q} w:right={q}900{q}/>'),
+        p(r('listed words here'), f'<w:pStyle w:val={q}ListParagraph{q}/><w:numPr><w:ilvl w:val={q}0{q}/><w:numId w:val={q}1{q}/></w:numPr>'),
+        p(r('latin words here')), p(r('שלום לכל הלומדים', HEB), '<w:bidi/><w:rPr><w:rtl/></w:rPr>'),
+        p(r('paged words here'), '<w:pageBreakBefore/>'),
+        p(r('last of places')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -446,6 +457,12 @@ for number, name in enumerate(('tables-v1.docx', 'tables14-v1.docx')):
         'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
         'word/settings.xml': (settings, CT + 'settings+xml', 'settings', 'rId5'),
     })
+_para[0] = 0x77000000
+package('places-v1.docx', f'<w:document {NS}><w:body>{places_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),

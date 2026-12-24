@@ -108,7 +108,8 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
   after. A style the user puts on text loses `w:semiHidden`; one that comes with a note or comment keeps it. `List Bullet` / `List Number` 1-5 bring a list of their own.
 - Header and footer tab stops are A4's (4513, 9026: Hebrew Word's); English Word writes Letter's (4680, 9360).
 - A theme font in a file without a theme part (`Title`, `heading 1`): Word shows its default theme's (Aptos Display); LibreOffice's import
-  finds no font and sets an empty name (`DomainMapper.cxx lcl_attribute`, `ThemeHandler.cxx getFontNameForTheme`); ours keeps the text's font (`DocxStyleCascade.ApplyRunProperties`).
+  finds no font and sets an empty name (`DomainMapper.cxx lcl_attribute`, `DomainMapper_Impl.cxx getFontNameForTheme`), its kind staying the default font's, so it shows a
+  serif of the machine (`PhysicalFontCollection.cxx FindFontFamily`); ours shows Times New Roman (`DocxStyleCascade.ThemelessFont`).
 - The page shows them as LibreOffice's import reads them (`StyleSheetTable.cxx ApplyStyleSheetsImpl`, `ApplyNumberingStyleNameToParaStyles`): the defaults, the styles from the base
   down, the style's list under its own indents. No difference found by reading; not compared as pictures.
 
@@ -128,15 +129,31 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 
 - A new table's columns together: the text's width less half a point in a document of Word 2013's layout (compatibility mode 15), wider by the cells'
   margins in an older one (`table-new`, `table-new-minimal`). Its Table Grid is based on Normal Table, added too when the document has none.
-- As LibreOffice, not Word: a new column takes its room from the others, the table keeps its width (`swnewtable.cxx SwTable::NewInsertCol`; `table-column-*`); a row
-  below a merged cell goes under its last row (`lcl_LineIndex`; `table-merged-row-below`); the new cells take the place's writing direction and alignment alone (`ndtbl.cxx
-  SwDoc::InsertTable`; `table-in-*`: Word's take its style, indents and look).
+- As LibreOffice, not Word: a new column takes its room from the others, the table keeps its width (`swnewtable.cxx SwTable::NewInsertCol`; `table-column-after`, `-before`, ...);
+  so it does when columns are deleted: the columns beside them share the room, half each, at the table's edge all to the one (`swnewtable.cxx PrepareDeleteCol`; `table-column-delete*`,
+  `table-columns-of-span`; Word leaves the others as wide as they were and the table narrower, a row that ended in the deleted part shorter); a row below a merged cell goes under its last
+  row (`lcl_LineIndex`; `table-merged-row-below`); a cell split into rows leaves an automatic height automatic (`SwTable::NewSplitRow`; `table-split-rows`).
+- As Word, not LibreOffice: a new table's cells are paragraphs like the one it is put at, style, spacing, alignment, direction and its mark's look, without its list, page break before
+  and frame; its indents are the table's, `w:tblInd` and narrower columns (`table-in-*`). LibreOffice's take the direction and the alignment alone (`ndtbl.cxx SwDoc::InsertTable`).
+
+## Plain text pasted
+
+- Its last line end makes no paragraph, wherever it is pasted (`paste-break-*`): Word and LibreOffice alike (`parasc.cxx SwASCIIParser::ReadChars`: "We skip the last one at the end").
+  Lines put after plain text are plain, whatever the look of the paragraph's mark (`paste-bold-mark-end`).
+
+## Letters of the other direction
+
+- Latin typed or pasted into a right-to-left run is written in runs of its own without `w:rtl`, Hebrew in a left-to-right one in runs with it (`DocxTextDirection`): measured in Word
+  (`type-hebrew`, back and forth), as LibreOffice's export splits its text (`writerwordglue.cxx GetPseudoCharRuns`). Digits, spaces between words of the other direction and Hebrew in a
+  Latin paragraph are LibreOffice's rule, not measured yet (`type-*-in-hebrew`, `type-hebrew-*`). Replace and Replace All leave the run whole.
 
 ## Where ours differs, and why
 
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
+- `style-delete-base`: a named exception to "commands by LibreOffice" (the user, 2026-12-23: styles as Word's): what a deleted style gave goes into the styles based on it, so their text keeps
+  its look, as Word; LibreOffice only puts them on the deleted one's parent (`format.cxx SwFormat::Destr`: `DerivedFrom()`), and the look is lost (`DocxStyleUpdate.WithBase`).
 - `list-new-bullet`: ours writes the bullet character U+2022, Word the Symbol font's; both draw a round bullet.
 
 ## Open (the cases marked "open"; full runs 51201347420 and 51202452789)
@@ -152,9 +169,9 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
 - `clear-*`, `all-clear-*`: LibreOffice's rule, see Clearing; Word takes the character style, the language, the list and the writing direction too, and keeps the highlight.
-- `paste-break-*`, `paste-red-end-break`: a pasted text's last break makes a paragraph; Word drops it.
-- `style-delete-base`: a style based on a deleted one goes on from that one's base (`format.cxx SwFormat::Destr`); Word writes what it gave into it.
-- `table-columns-of-span`, `table-split-rows`, `table-in-text-14`: Word leaves a row shorter; sets the halves' heights; joins two tables side by side.
+- `table-in-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both.
+- `table-column-*`, `table-columns-*`, `table-split-rows`: LibreOffice's rules, see Tables; `table-in-text-14`: Word joins two tables side by side, ours stay two, as LibreOffice's.
+- `color-over-field`: a paragraph with a field is not typed in; with the work on fields in the body.
 - `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.

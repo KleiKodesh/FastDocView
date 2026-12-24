@@ -120,8 +120,7 @@
     "at": "| after note",
     "text": "NEXT"
    }
-  ],
-  "open": "gap: text typed right after a note's mark goes before it"
+  ]
  },
  {
   "name": "type-in-comment",
@@ -582,7 +581,8 @@
      "color": "C00000"
     }
    }
-  ]
+  ],
+  "open": "gap: typing in a paragraph with a field is refused; with the owner of fields in the body"
  },
  {
   "name": "bold-table",
@@ -770,8 +770,7 @@
      "list": "none"
     }
    }
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-number",
@@ -788,8 +787,7 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-bullet",
@@ -807,8 +805,7 @@
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-minimal",
@@ -825,8 +822,7 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "style-heading",
@@ -1102,7 +1098,8 @@
     "at": "grid| two",
     "command": "DeleteColumns"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
  },
  {
   "name": "table-delete",
@@ -3678,7 +3675,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: the List Paragraph style is not put on a new list's items nor taken off",
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it",
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
@@ -3963,8 +3960,7 @@
     "at": "centered| first words",
     "to": "centered first| words"
    }
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "clear-list-text",
@@ -3987,8 +3983,7 @@
     "at": "|list alone",
     "to": "list| alone"
    }
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "clear-cells-across",
@@ -3999,8 +3994,7 @@
     "at": "|celltwo first",
     "to": "celltwo| second"
    }
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "clear-cell-part",
@@ -4011,8 +4005,7 @@
     "at": "|celltwo first",
     "to": "celltwo| first"
    }
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "note-new-old",
@@ -4887,8 +4880,7 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "link-note-clear-part",
@@ -4904,8 +4896,7 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+  ]
  },
  {
   "name": "link-note-align",
@@ -5392,7 +5383,8 @@
     "at": "non|esmall",
     "style": "Normal"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-based-heading",
@@ -5533,7 +5525,8 @@
     "at": "non|esmall",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-based-heavy",
@@ -5674,7 +5667,8 @@
     "at": "non|esmall",
     "style": "Heavy A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-based-deep",
@@ -5815,7 +5809,8 @@
     "at": "non|esmall",
     "style": "Deep A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-based-slant",
@@ -5956,7 +5951,8 @@
     "at": "non|esmall",
     "style": "Slant A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "clear-based",
@@ -6239,7 +6235,8 @@
     "at": "non|esmall",
     "style": "Normal"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-defaults-heading",
@@ -6380,7 +6377,8 @@
     "at": "non|esmall",
     "style": "heading 1"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-defaults-heavy",
@@ -6521,7 +6519,8 @@
     "at": "non|esmall",
     "style": "Heavy A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-defaults-deep",
@@ -6662,7 +6661,8 @@
     "at": "non|esmall",
     "style": "Deep A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "style-defaults-slant",
@@ -6803,7 +6803,8 @@
     "at": "non|esmall",
     "style": "Slant A"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
  },
  {
   "name": "clear-defaults",
@@ -6999,8 +7000,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-bold-mark-end",
@@ -7027,8 +7027,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "LibreOffice's rule: the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  ]
  },
  {
   "name": "table-in-centre",
@@ -7053,7 +7052,7 @@
     "columns": 2
    }
   ],
-  "open": "LibreOffice's rule: the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  "open": "Word writes the cells' w:tcW as wide as without the indent (4675) beside its own narrower columns (w:gridCol 4315); ours writes the columns' width in both"
  },
  {
   "name": "table-in-rtl",
@@ -7065,8 +7064,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "LibreOffice's rule: the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  ]
  },
  {
   "name": "table-in-bold",
@@ -7078,8 +7076,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "LibreOffice's rule: the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  ]
  },
  {
   "name": "table-at-end-bold",
@@ -7091,8 +7088,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "LibreOffice's rule: the new cells take the writing direction and the alignment of the paragraph they are put at, as LibreOffice (ndtbl.cxx SwDoc::InsertTable); Word's take its style, indents and look too"
+  ]
  },
  {
   "name": "table-in-cell",
@@ -7155,7 +7151,7 @@
     "columns": 3
    }
   ],
-  "open": "gap: a table put right after another stays a table of its own; Word makes one of the two"
+  "open": "LibreOffice's rule: a table put right after another stays a table of its own; Word makes one of the two"
  },
  {
   "name": "table-column-in-span",
@@ -7191,7 +7187,7 @@
     "command": "DeleteColumns"
    }
   ],
-  "open": "gap: the cell over deleted columns gives them up, the next ones stay; Word leaves the row shorter"
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
  },
  {
   "name": "table-rows-two-below",
@@ -7228,7 +7224,7 @@
     "columns": 1
    }
   ],
-  "open": "gap: Word divides the row's drawn height between the two and sets it; ours leaves an automatic height automatic"
+  "open": "LibreOffice's rule: an automatic row height stays automatic, as LibreOffice (swnewtable.cxx SwTable::NewSplitRow, \"Into equal proportions\" off by default); Word divides the drawn height between the two and sets it"
  },
  {
   "name": "table-split-three",
@@ -7255,8 +7251,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-break-end",
@@ -7271,8 +7266,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-break-one-line",
@@ -7286,8 +7280,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-break-in-empty",
@@ -7303,8 +7296,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-break-whole",
@@ -7320,8 +7312,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "paste-break-start",
@@ -7336,8 +7327,7 @@
      ""
     ]
    }
-  ],
-  "open": "gap: a pasted text's last break makes a paragraph, as any other; Word drops it at a paragraph's end or start"
+  ]
  },
  {
   "name": "replace-one",
@@ -7419,8 +7409,7 @@
     "style": "Heavy A",
     "id": "HeavyA"
    }
-  ],
-  "open": "LibreOffice's rule: a style based on a deleted one goes on from the deleted one's base, as LibreOffice (format.cxx SwFormat::Destr); Word writes what it gave into it"
+  ]
  },
  {
   "name": "note-type-middle",
@@ -7507,5 +7496,179 @@
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
+ },
+ {
+  "name": "table-in-right-indent",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|narrowed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-list-item",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|listed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-page-break-before",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|paged words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "type-latin-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "word "
+   }
+  ]
+ },
+ {
+  "name": "type-latin-words-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "two words, "
+   }
+  ]
+ },
+ {
+  "name": "type-latin-digits-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "part 12 "
+   }
+  ]
+ },
+ {
+  "name": "type-digits-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "12 "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-in-latin",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin |words",
+    "text": "שלום "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-digits-in-latin",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin |words",
+    "text": "פרק 12 "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-at-latin-end",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin words here|",
+    "text": " שלום רב"
+   }
+  ]
+ },
+ {
+  "name": "table-column-delete-last",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| three",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-under-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| two",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-columns-delete-to-one",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven two",
+    "to": "uneven three|",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-share",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| two",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-share-first",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| one",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
  }
 ]
