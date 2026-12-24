@@ -69,6 +69,14 @@ internal static class DocxLinkEditTest
         string entries = Write("links-edges-v1.docx", Entry("One") + "<w:p>" + T("middle") + "</w:p>" + Entry("Two"));
         string journals = Path.Combine(TestReport.OutputDirectory, "package-save", "edges-journals");
         string[] left = [];
+        On(Write("links-edges-saved-v1.docx", Entry("One") + "<w:p>" + T("middle") + "</w:p>" + Entry("Two")), document =>
+        {
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
+            document.CheckDelete(0, 0, 2, 0);
+            bool held = document.HoldsCheckedDeleteForTest;
+            document.SaveEdits();
+            TestReport.Check(held && !document.HoldsCheckedDeleteForTest, "a save lets go of what a check made");
+        });
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
         On(entries, document =>
         {
@@ -102,6 +110,13 @@ internal static class DocxLinkEditTest
             document.Undo();
             document.Undo();
             TestReport.Check(made && All().SequenceEqual(original), "and so is one after another edit");
+            // what a check made is let go of by whatever comes next (it may hold a whole table)
+            bool Held(Action then) { document.CheckDelete(0, 0, 2, 0); bool held = document.HoldsCheckedDeleteForTest; then(); return !held || document.HoldsCheckedDeleteForTest; }
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
+            bool undone = Held(() => document.Undo()), redone = Held(() => document.Redo()), run = Held(() => document.ApplyEdit(1, new DocxRunInsertText(0, 0, "y")));
+            document.Undo();
+            document.Undo();
+            TestReport.Check(!undone && !redone && !run && All().SequenceEqual(original), $"an undo, a redo and a run's edit let go of what a check made ({undone}, {redone}, {run})");
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 2, 0, [""]));
             TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 2, "deleted between two links by offsets: both stay");
             document.Undo();

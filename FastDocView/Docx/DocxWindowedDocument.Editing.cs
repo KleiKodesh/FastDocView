@@ -505,7 +505,11 @@ public sealed partial class DocxWindowedDocument
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex); }
                 JournalOrTakeBack(new DocxEditJournalEdit(blockIndex, edit), TakeBackLastLocked);
             }
-            finally { _releasableFile?.Release(); }
+            finally
+            {
+                _checkedDelete = null;
+                _releasableFile?.Release();
+            }
         }
     }
 
@@ -581,9 +585,12 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What <see cref="CheckDelete"/> made, for the delete that follows it (the text around the range: a paragraph or two, the tables at its ends), good for this range of
-    /// this body as it stands (its version). Let go of by the next edit, whichever it is.
+    /// this body as it stands (its version). Let go of by the next edit, whichever it is, an undo, a redo and a save.
     /// </summary>
     private ((DocxLiveBody Live, long Version, int Block, int Offset, int EndBlock, int EndOffset) Range, List<(string Xml, bool IsBlock)> Parts)? _checkedDelete;
+
+    /// <summary>For tests: whether what a check made is still held.</summary>
+    internal bool HoldsCheckedDeleteForTest => _checkedDelete is not null;
 
     /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the range's place, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
     private List<(string Xml, bool IsBlock)> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
@@ -2911,7 +2918,11 @@ public sealed partial class DocxWindowedDocument
                 LastEditStages = _stages.ToString();
                 return block;
             }
-            finally { _releasableFile?.Release(); }
+            finally
+            {
+                _checkedDelete = null;
+                _releasableFile?.Release();
+            }
         }
     }
 
@@ -2938,7 +2949,11 @@ public sealed partial class DocxWindowedDocument
                 LastEditStages = _stages.ToString();
                 return block;
             }
-            finally { _releasableFile?.Release(); }
+            finally
+            {
+                _checkedDelete = null;
+                _releasableFile?.Release();
+            }
         }
     }
 
@@ -3088,6 +3103,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
+            _checkedDelete = null;
             try
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
