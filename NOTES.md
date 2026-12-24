@@ -6510,8 +6510,24 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 - The space after of a paragraph that holds only a break stays on its page, as LibreOffice's: `flowfrm.cxx` `SwFlowFrame::CalcUpperSpace` counts the space of
   the frame before on the same page only. It stood after the break here and moved the next page's text down, but only where a pass ran on through
   the break: a page came out otherwise from its own pass (golden file 2, page 3353; test-data/paged-breaks/space-after-break-v1.docx).
+- The space over a page's first paragraph after a break (`CalcUpperSpace`, `frmtool.cxx` lcl_PartiallyCollapseUpper, writerfilter `DomainMapper.cxx`
+  lcl_startParagraphGroup). `break-space-14/15-v1.docx` hold the .docx rows (`breakEndCheck.mjs`), hon-yosef.doc the .doc one:
+
+  | Before it stands | LibreOffice | Ours |
+  |---|---|---|
+  | .docx: a paragraph that ended with a page break | none, in every compatibility mode (PROP_PARA_TOP_MARGIN 0 under the deferred break) | none (`takesWaitingBreak`) |
+  | .docx: nothing, the paragraph itself begins with the break | none from Word 2013's mode on, else its own | the same (`DocxBlockHtmlRenderer`) |
+  | .doc: a paragraph of a break alone | its own less the space after before it, never under 0 | the same: 16.8 less 10 in hon-yosef.doc, 6.75 pt in Word |
+  | .docx, Word 2013's mode: a page break before of its own | none (`calcmove.cxx` SwFrame::IsCollapseUpper) | its own less the space after before it: open |
+  | .rtf: a paragraph of a break alone | the mark's paragraph stands on the new page as a line, with its space after, then the paragraph's own in full | no such line: open |
+  | .docx: text, then the break, in one paragraph | nothing of that paragraph on the new page (24.2, its PDF) | the mark's line and its space after, as in Word: open |
+
+- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 209 and its space after; block 210, an empty line of 12 pt, goes to page 24.
+  LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
+- Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
+  each paragraph, a small page) take 20 and 16 pages here, LibreOffice 24.2 lays out 7 and 7. Before that work 17 and 12, with most of their letters on no page.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
   pages beside LibreOffice's), `breakLiftCheck.mjs` (nothing lost or moved by the lift);
   `break-words.yml` runs them, and lays out 50,000 paragraphs beside the baseline: the same page starts (2273 pages), the whole

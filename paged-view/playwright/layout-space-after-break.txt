@@ -1,0 +1,15 @@
+samples/dor-hamelaktim-shabbat.doc
+samples/dor-hamelaktim-shabbat.docx
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug65649.docx
+test-data/apache-tika/testWORD_2006ml.doc
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/fdo78420.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf102466.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf160049_anchorMargin14.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf160049_anchorMargin15.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/wDateValueFormat.docx
+test-data/paged-real/hon-yosef-libreoffice.docx
+test-data/paged-real/hon-yosef.doc
+test-data/paged-breaks/space-after-break-v1.docx
+test-data/paged-breaks/break-space-14-v1.docx
+test-data/paged-breaks/break-space-15-v1.docx

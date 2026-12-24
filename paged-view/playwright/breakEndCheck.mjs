@@ -48,6 +48,12 @@ const EXCEPTIONS = {
 
 const folder = path.join(repository, 'test-data/paged-breaks')
 const files = fs.readdirSync(folder).filter(file => /^break-end-.*-v1\.(docx?|rtf|odt)$/.test(file) && file.includes(filter)).sort()
+// the space over a page's first paragraph, in points under the top margin. .doc: hon-yosef.doc's heading, 16.8 before it less the 10 after the break's
+// paragraph (LibreOffice frmtool.cxx lcl_PartiallyCollapseUpper; Word draws it 6.75 down)
+const spaces = [
+  ...['14', '15'].map(mode => ({ file: `break-space-${mode}-v1.docx`, first: '^S0[1-9]$', want: { S01: 0, S02: 0, S03: 0, S04: 0 } })),
+  { file: '../paged-real/hon-yosef.doc', first: '^אגב:$', want: { 'אגב:': 6.8 } },
+].filter(one => one.file.includes(filter))
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
@@ -146,8 +152,25 @@ try {
     console.log(`${problems.length > 0 ? 'FAIL' : 'ok  '} ${file}: ${pages.join('|')}${problems.map(problem => `\n       ${problem}`).join('')}`)
     await page.close()
   }
+  // the space a page's first paragraph has over it, after a paragraph of a break alone (break-space-*, make-break-space-fixtures.py): none in a .docx,
+  // whatever its own space before and the space after the break's (LibreOffice DomainMapper.cxx lcl_startParagraphGroup, and its own PDF)
+  for (const { file, first, want } of spaces) {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 6000 } })
+    await page.addInitScript(asTheApp)
+    await page.goto(vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`)
+    await page.evaluate(f => window.__pagedViewTest.open(f), path.join(folder, file))
+    await page.evaluate(() => window.__pagedViewTest.setZoom(1))
+    const read = () => page.evaluate(first => Object.fromEntries([...document.querySelectorAll('.paged-page-body')].flatMap(body => [...body.querySelectorAll('.paged-block > *')].filter(p => new RegExp(first).test(p.textContent.trim()))
+      .map(p => [p.textContent.trim(), (p.getBoundingClientRect().top - body.getBoundingClientRect().top) * 0.75])).sort((a, b) => a[0] < b[0] ? -1 : 1)), first)
+    let shown = {}
+    for (let i = 0; i < 80; i++) { const now = await read(); if (JSON.stringify(now) === JSON.stringify(shown) && Object.keys(now).length === Object.keys(want).length) break; shown = now; await page.waitForTimeout(250) }
+    const isRight = Object.keys(shown).length === Object.keys(want).length && Object.entries(want).every(([name, points]) => Math.abs(shown[name] - points) < 0.2)
+    if (!isRight) failures++
+    console.log(`${isRight ? 'ok  ' : 'FAIL'} ${path.basename(file)}: points under the top margin ${Object.values(shown).map(points => points.toFixed(2)).join(', ')}; want ${Object.values(want).join(', ')}`)
+    await page.close()
+  }
 } finally {
   await browser.close(); await vite.close(); devServer?.kill()
 }
-console.log(failures === 0 && files.length > 0 ? `ALL PASSED (${files.length} files)` : `${failures} of ${files.length} FAILED`)
-process.exit(failures === 0 && files.length > 0 ? 0 : 1)
+console.log(failures === 0 && files.length + spaces.length > 0 ? `ALL PASSED (${files.length + spaces.length} files)` : `${failures} of ${files.length + spaces.length} FAILED`)
+process.exit(failures === 0 && files.length + spaces.length > 0 ? 0 : 1)

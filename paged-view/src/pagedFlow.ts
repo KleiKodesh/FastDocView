@@ -165,7 +165,6 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     const holder = document.createElement('div')
     holder.append(template.content)
     previousIsBreakOnly = isBreakOnly(holder)
-    if (previousIsBreakOnly && previousParagraph) previousParagraph.afterPt = 0      // its space after stays on its own page (below)
   }
   for (const item of items) {
     const sectionIndex = sectionIndexAt(sections, item.index)
@@ -183,6 +182,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // the breaks stand in the paragraph itself, beside its runs, before anything is put beside them
     const marks = [...block.querySelectorAll('.page-break, .column-break')]
     for (const mark of marks) liftBreak(mark, root)
+    const takesWaitingBreak = previousBreakWaits
     previousBreakWaits = root !== null && joinsBreaks(item.index) && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
     // still leaves that page empty); Chromium drops a forced break at a column's start, so the line gets a sliver of height
@@ -227,6 +227,9 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
     // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
     if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) setSpace(root as HTMLElement, 'marginTop', '0pt')
+    // .docx: the paragraph that takes the page break waiting from the one before has no space before, in every compatibility mode (LibreOffice
+    // DomainMapper.cxx lcl_startParagraphGroup: PROP_PARA_TOP_MARGIN 0 under isBreakDeferred(PAGE_BREAK), set before the paragraph's own)
+    if (isParagraph && takesWaitingBreak && (pointsOf(root.style.marginTop) ?? 0) !== 0) setSpace(root, 'marginTop', '0pt')
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) setSpace(root, 'marginTop', `${Math.max(0, before - previousParagraph.afterPt)}pt`)
@@ -234,8 +237,10 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // a paragraph of a break alone ends its page there: its space after is on that page, never at the next one's top (LibreOffice
     // flowfrm.cxx SwFlowFrame::CalcUpperSpace counts the space of a frame before it on the same page only). After the break it moved
     // the next page's text down where a pass ran on through it, and not where a pass began at that page
-    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
+    // (what the next paragraph's space before loses by it, above, it loses all the same: lcl_PartiallyCollapseUpper there, and Word:
+    // hon-yosef.doc's heading after the break stands 6.75 pt down, 16.8 less the 10 after the break's paragraph)
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
+    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
     previousEndsWithBreak = rootEndsWithBreak
     previousIsBreakOnly = block.classList.contains('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block

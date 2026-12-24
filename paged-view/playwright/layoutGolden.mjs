@@ -62,18 +62,32 @@ const drawnLetters = () => [...document.querySelectorAll('.paged-page')].filter(
   }
   return [page.dataset.pageKey, seen, outside]
 })
-async function letters(page, starts) {
+/** The room under the last block of the page that begins at a block (px), and the height of that page's first block when it is an empty line. */
+const foot = block => {
+  const page = [...document.querySelectorAll('.paged-page')].find(one => one.dataset.block === String(block)), body = page?.querySelector('.paged-page-body')
+  if (!body) return null
+  const box = body.getBoundingClientRect(), first = body.querySelector('.paged-block')?.firstElementChild
+  // the pieces in the page's own column, their space after with them: the next paragraph's line stands under it
+  const bottoms = [...body.querySelectorAll('.paged-block')].flatMap(one => [...one.getClientRects()]).filter(one => one.left < box.right && one.right > box.left && one.top < box.bottom).map(one => one.bottom)
+  return { room: box.bottom - Math.max(...bottoms), line: first?.classList.contains('paged-empty-line') ? first.getBoundingClientRect().height : null }
+}
+async function letters(page, starts, i) {
   const pagesOf = new Map(), all = new Set()
+  let before = null                                                 // the page before's room
   const last = Math.min(starts.length, LETTER_PAGES)
   for (let number = 1; number <= last; number++) {
     await page.evaluate(k => window.__pagedViewTest.goToPage(k), number)
-    let before = ''
+    let drawn = ''
     for (let i = 0; i < 40; i++) {
       await page.waitForTimeout(40)
       const now = await page.evaluate(() => [...document.querySelectorAll('.paged-page')].map(one => `${one.dataset.pageKey}${one.className}`).join('|'))
-      if (now === before && !now.includes('paged-page-loading')) break
-      before = now
+      if (now === drawn && !now.includes('paged-page-loading')) break
+      drawn = now
     }
+    // a page that begins with an empty line: whether it had room at the foot of the page before
+    const at = await page.evaluate(foot, starts[number - 1].block)
+    if (at?.line != null && before != null) console.log(`FOOT ${i} page=${number - 1} room=${before.room.toFixed(2)} next=${starts[number - 1].block} line=${at.line.toFixed(2)}`)
+    before = at
     for (const [key, seen, outside] of await page.evaluate(drawnLetters)) {
       for (const letter of seen) { if (!pagesOf.has(letter)) pagesOf.set(letter, new Set()); pagesOf.get(letter).add(key) }
       for (const letter of outside) all.add(letter)
@@ -175,7 +189,7 @@ try {
       reason = String(error?.message ?? error)
     }
     if ((lettersFile || checkLettersFile) && !isWarmup && status === 'complete') {
-      const found = (await within(letters(page, starts).catch(error => ({ error: String(error?.message ?? error).split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160) })), 300_000))?.value ?? { error: 'no answer' }
+      const found = (await within(letters(page, starts, i).catch(error => ({ error: String(error?.message ?? error).split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160) })), 300_000))?.value ?? { error: 'no answer' }
       if (found.error) { console.log(`LETTERS ${i} error=${found.error}`); if (checkLettersFile) lettersWorse++ }
       else {
         console.log(`LETTERS ${i} seen=${found.seen} lost=${found.lost} twice=${found.twice}`)

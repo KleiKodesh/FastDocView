@@ -927,3 +927,5 @@ test-data/paged-breaks/break-end-two-start-v1.docx
 test-data/paged-breaks/break-end-two-start-v1.rtf
 test-data/paged-breaks/break-in-run-v1.docx
 test-data/paged-breaks/space-after-break-v1.docx
+test-data/paged-breaks/break-space-14-v1.docx
+test-data/paged-breaks/break-space-15-v1.docx
