@@ -51,6 +51,14 @@ internal static class FontLookupTest
         string semi = Write("HGPGothicE", "4.ttf", 0, "HGPGothicE Semi", "HGPｺﾞｼｯｸE Semi");
         Write("Of A Name Without A Table", "5.ttf", 0, "Of A Name Without A Table", "雲明朝");
         File.WriteAllText(Path.Combine(cloud, "HGMinchoE", "broken.ttf"), "no font");
+        // as Yu Gothic: the light weight, regular by its style too, is of the same typographic family (ID 16); two families, so that in one the light file is listed first
+        string light = Path.Combine(cloud, "HGSGothicE", "1.ttf"), plain = Write("HGSGothicE", "2.ttf", 0, "HGSGothicE", "HGSｺﾞｼｯｸE");
+        File.WriteAllBytes(light, FontOf(0, ["HGSGothicE Light"], "HGSGothicE"));
+        string otherPlain = Write("HGSMinchoE", "1.ttf", 0, "HGSMinchoE");
+        File.WriteAllBytes(Path.Combine(cloud, "HGSMinchoE", "2.ttf"), FontOf(0, ["HGSMinchoE Light"], "HGSMinchoE"));
+        Directory.CreateDirectory(Path.Combine(cloud, "HGPMinchoE"));
+        string grouped = Path.Combine(cloud, "HGPMinchoE", "1.ttf");
+        File.WriteAllBytes(grouped, FontOf(0, ["HGPMinchoE Light"], "HGPMinchoE"));
         try
         {
             WordFontFile.UseCloudFontsForTest(cloud);
@@ -60,13 +68,16 @@ internal static class FontLookupTest
             TestReport.Check(WordFontFile.Find("ＨＧ明朝Ｅ") == (regular, 0) && WordFontFile.Find("hgminchoe", true, false) == (bold, 0) && WordFontFile.Find("HG明朝E", true, true) == (bold, 0),
                              "in full-width letters, in English, each style its file, bold italic by the nearest");
             TestReport.Check(WordFontFile.Find("HG創英角ｺﾞｼｯｸUB") == (soei, 0), "a second family");
+            TestReport.Check(WordFontFile.Find("HGSｺﾞｼｯｸE") == (plain, 0) && WordFontFile.Find("HGSGothicE Light") == (light, 0) && WordFontFile.Find("HGSMinchoE") == (otherPlain, 0),
+                             "the regular face, not a light one of the same typographic family, whichever file is listed first");
+            TestReport.Check(WordFontFile.Find("HGPMinchoE") == (grouped, 0), "a typographic family's name that no face has for itself");
             TestReport.Check(WordFontFile.Find("HGPｺﾞｼｯｸE Semi") == (semi, 0) && WordFontFile.Find("HGPGothicE Semi") == (semi, 0) && WordFontFile.Find("HGPGothicE Demi") is null,
                              "a weight of a family, in the family's folder; one that is not there: none");
             opened = WordFontFile.OpenedFiles;
             TestReport.Check(WordFontFile.Find("雲明朝") is null && WordFontFile.Find("雲明朝 ") is null && WordFontFile.OpenedFiles == opened, "a name not in the table: none, whenever asked, and no file searched for it");
             TestReport.Check(WordFontFile.Find("--") is null, "a name of signs alone: none");
             WordFontFile.UseCloudFontsForTest(null);
-            TestReport.Check(WordFontFile.Find("HGSMinchoE") is null, "no such folder: none, no error");
+            TestReport.Check(WordFontFile.Find("HGPSoeiKakugothicUB") is null, "no such folder: none, no error");
         }
         finally { WordFontFile.UseCloudFontsForTest(null); }
         (string Name, string Searched)[] names = [("游明朝", "yumincho"), ("游ゴシック Light", "yugothiclight"), ("Yu Gothic Light", "yugothiclight"), ("맑은 고딕", "malgungothic"), ("等线 Light", "dengxianlight"),
@@ -82,9 +93,10 @@ internal static class FontLookupTest
         }
     }
 
-    /// <summary>A font file of a head and a name table alone (OpenType 1.9 "Font file"): its family name in English, then in Japanese.</summary>
-    private static byte[] FontOf(int style, string[] names)
+    /// <summary>A font file of a head and a name table alone (OpenType 1.9 "Font file"): its family name in English, then in Japanese; its typographic family (ID 16), when given.</summary>
+    private static byte[] FontOf(int style, string[] families, string? typographicFamily = null)
     {
+        string[] names = typographicFamily is null ? families : [.. families, typographicFamily];
         var name = new List<byte>();
         void Word(List<byte> to, int value) { to.Add((byte)(value >> 8)); to.Add((byte)value); }
         void Long(List<byte> to, int value) { Word(to, value >> 16); Word(to, value & 0xFFFF); }
@@ -93,7 +105,7 @@ internal static class FontLookupTest
         for (int i = 0; i < names.Length; i++)
         {
             int length = names[i].Length * 2;
-            foreach (int value in new[] { 3, 1, i == 0 ? 0x409 : 0x411, 1, length, offset }) Word(name, value);
+            foreach (int value in new[] { 3, 1, i == 0 || i == families.Length ? 0x409 : 0x411, i < families.Length ? 1 : 16, length, offset }) Word(name, value);
             offset += length;
         }
         foreach (string one in names) name.AddRange(System.Text.Encoding.BigEndianUnicode.GetBytes(one));
@@ -125,19 +137,18 @@ internal static class FontLookupTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         document.RunTexts(0);        // this path's own first run is not the font's
-        long opened = WordFontFile.OpenedFiles;
+        int opened = 0;      // by the draw's own thread: Begin reads an equation's font beside it
         double drawn = 0, waited = 0;
         using (var begun = new ManualResetEventSlim())
         {
-            Task drawing = Task.Run(() => { begun.Set(); drawn = Milliseconds(() => document.RenderBlocks(0, 2)); });
+            Task drawing = Task.Run(() => { begun.Set(); int before = WordDrawTimes.Take().FontFiles; drawn = Milliseconds(() => document.RenderBlocks(0, 2)); opened = WordDrawTimes.Take().FontFiles - before; });
             begun.Wait();
             Thread.Sleep(5);
             waited = Milliseconds(() => document.RunTexts(1));
             drawing.Wait();
         }
-        opened = WordFontFile.OpenedFiles - opened;
         double second = Milliseconds(() => document.RenderBlocks(0, 2));
-        Console.WriteLine($"   TIME  first draw of 2 paragraphs in a font that is not installed: {drawn:0.0} ms, {opened} font files opened; another read of the document meanwhile waited {waited:0.0} ms; the second draw {second:0.00} ms");
+        Console.WriteLine($"   TIME  first draw of 2 paragraphs in a font that is not installed: {drawn:0.0} ms, {opened} font files opened to find it; another read of the document meanwhile waited {waited:0.0} ms; the second draw {second:0.00} ms");
         TestReport.Check(opened == 0, $"a family that is not installed opens no font file ({opened} opened)");
     }
 

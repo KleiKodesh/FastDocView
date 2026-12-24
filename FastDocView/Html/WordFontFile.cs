@@ -11,7 +11,7 @@ namespace FastDocView.Html;
 /// (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, one folder per family, downloaded on demand) are not installed in Windows, but Word
 /// draws with them: a family Windows does not have is looked for in the folder of its name (<see cref="FontSearchName"/>).
 /// LibreOffice does not look there (vcl/win/gdi/salfont.cxx WinSalGraphics::GetDevFontList: the system's fonts and its own). Not on Windows every look-up is null.
-/// A missing style falls back to the nearest installed one (bold italic: bold, italic, regular).
+/// A missing style: of an installed family Windows chooses the face, of a cloud font the nearest one is taken (bold italic: bold, italic, regular).
 /// </summary>
 internal static class WordFontFile
 {
@@ -42,7 +42,6 @@ internal static class WordFontFile
     public static FileStream Open(string path)
     {
         Interlocked.Increment(ref _openedFiles);
-        WordDrawTimes.AddFontFile();
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
     }
 
@@ -53,7 +52,7 @@ internal static class WordFontFile
     /// <summary>The file and face of an installed family's regular face; null when no font file has that name.</summary>
     public static (string Path, int Face)? Find(string family) => Find(family, false, false);
 
-    /// <summary>The file and face of an installed family in a style (else the nearest installed style); null when no font file has that name.</summary>
+    /// <summary>The file and face of a family in a style (a style it has not: see the class); null when no font file has that name.</summary>
     public static (string Path, int Face)? Find(string family, bool bold, bool italic)
     {
         int style = (bold ? 1 : 0) | (italic ? 2 : 0);
@@ -80,10 +79,13 @@ internal static class WordFontFile
                 if (name.Length > length && wanted.StartsWith(name, StringComparison.Ordinal)) (folder, length) = (one, name.Length);
             }
             if (folder is null) return null;
+            // a typographic family name (ID 16) counts only when no face has the name as its family / full name (IDs 1 / 4): Windows resolves a family by ID 1,
+            // and Yu Gothic Light's ID 16 is Yu Gothic too, in the same style, so that the first file listed took the regular slot (SmartArt sizes 2500 for 2800)
             var faces = new (string Path, int Face)?[4];
+            var typographic = new (string Path, int Face)?[4];
             foreach (string path in Directory.EnumerateFiles(folder))
-                if (IsFontFile(path)) AddFaces(path, faces, wanted);
-            return Pick(faces, style);
+                if (IsFontFile(path)) AddFaces(path, faces, typographic, wanted);
+            return Pick(faces, style) ?? Pick(typographic, style);
         }
         catch (Exception exception) when (IsUnreadable(exception)) { return null; }
     }
@@ -98,18 +100,21 @@ internal static class WordFontFile
         return null;
     }
 
-    /// <summary>Records each face of a file under its style, when one of its names is <paramref name="wanted"/> (a <see cref="FontSearchName"/>).</summary>
-    private static void AddFaces(string path, (string Path, int Face)?[] faces, string wanted)
+    /// <summary>Records each face of a file under its style, when its family or full name is <paramref name="wanted"/> (a <see cref="FontSearchName"/>), or its typographic family's.</summary>
+    private static void AddFaces(string path, (string Path, int Face)?[] faces, (string Path, int Face)?[] typographic, string wanted)
     {
         try
         {
+            WordDrawTimes.AddSearchedFile();
             using FileStream stream = Open(path);
             List<long> offsets = FaceOffsets(stream);
             for (int face = 0; face < offsets.Count; face++)
             {
                 var tables = Tables(stream, offsets[face]);
-                if (!tables.TryGetValue("name", out var name) || !Names(Read(stream, name)).Any(one => FontSearchName.Of(one) == wanted)) continue;
-                faces[StyleOf(stream, tables)] ??= (path, face);
+                if (!tables.TryGetValue("name", out var name)) continue;
+                byte[] names = Read(stream, name);
+                var named = Names(names, 1, 4).Any(one => FontSearchName.Of(one) == wanted) ? faces : Names(names, 16).Any(one => FontSearchName.Of(one) == wanted) ? typographic : null;
+                if (named is not null) named[StyleOf(stream, tables)] ??= (path, face);
             }
         }
         catch (Exception exception) when (IsUnreadable(exception)) { }
