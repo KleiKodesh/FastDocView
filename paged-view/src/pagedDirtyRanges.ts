@@ -33,6 +33,20 @@ export function mergeDirtyRanges(dirty: readonly DirtyRange[], pairs: readonly n
   return merged
 }
 
+/** Blocks [from, end) of a page, or of pages that follow each other. */
+export interface BlockSpan { from: number; end: number }
+
+/** `spans` ordered, those that meet or overlap joined (a page starts in the block the page before it ends in, or in the next one). */
+export function joinedSpans(spans: readonly BlockSpan[]): BlockSpan[] {
+  const joined: BlockSpan[] = []
+  for (const { from, end } of [...spans].sort((a, b) => a.from - b.from)) {
+    const before = joined[joined.length - 1]
+    if (before && from <= before.end) before.end = Math.max(before.end, end)
+    else joined.push({ from, end })
+  }
+  return joined
+}
+
 /** True when `pairs` are [first, last] pairs, each first <= last, strictly ascending and disjoint. */
 export function isOrderedPairs(pairs: readonly number[]): boolean {
   if (pairs.length % 2 !== 0) return false
