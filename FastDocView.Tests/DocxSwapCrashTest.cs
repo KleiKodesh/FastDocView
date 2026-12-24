@@ -143,6 +143,7 @@ public static class DocxSwapCrashTest
                 TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.ParagraphText(0) == "edited first", "and its edits come back");
                 document.DiscardJournal();
             }
+            foreach (string file in Beside()) File.Delete(file);        // the new file of the save cut short, swept an hour later
 
             // after them: the new file is there, the original still beside; another program saves the document, then the user deletes it
             foreach (string step in new[] { "in", "in-replace" })
