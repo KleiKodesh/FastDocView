@@ -45,8 +45,11 @@ try {
         Check 'underlined, shaded' ($run.Underline -eq 1) "underline $($run.Underline), shading $($run.Shading.BackgroundPatternColor), highlight $($run.HighlightColorIndex)"
       }
       'two-blanks' { Check 'double blanks and the tab' ($text -match "one  two\|three  four`tfive") ($text -replace "`t", '<tab>') }
+      # (a no-break space is not a blank: a match has real ones)
+      'edge-blanks' { Check 'one blank at each end, two tabs' ($text -match "BEFORE two`t`tthree AFTER") ($text -replace "`t", '<tab>') }
+      'line-blanks' { Check "one blank at the lines' ends" ($text -match " one \| two `t three \|?") ($text -replace "`t", '<tab>') }
       'cell' { Check 'letters in the line, no table' ($document.Tables.Count -eq 0 -and $text -match 'BEFOREowAFTER') "$($document.Tables.Count) $text" }
-      'list-item' { Check 'one line end after the item' ($text -match 'item one\|after') $text }
+      'list-item' { Check 'one line end after the item' ($text -match 'item one\|after  it') $text }
       'one-page' { Check 'nothing but the text' ($text -match 'BEFOREab\|cd') $text }
     }
     $document.Close(0)
