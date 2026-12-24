@@ -6166,7 +6166,8 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   - the file changed outside: nothing, unless the copy was whole already.
   - an undo of all edits and then a delete of the notebook: the copy stops at the next megabyte (`CopyWhileWanted`) and the document's file is let go before
     the disk has the copy, so a delete that wants the file for itself waits for one megabyte's reading at most;
-  - the file away for a moment (a program that saves by deleting and renaming): no error, nothing kept, the next flush asks again;
+  - the file away for a moment (a program that saves by deleting and renaming): no error; the call looks again for a second (nothing more may be typed, so no
+    next flush would ask), then the next flush does. Its folder or drive missing is no error either;
   - a call that comes only after another copy of the file saved it: nothing, and the newer original stays (the file's stamp is compared before anything is deleted).
 - The host answers a flush once the journal is on the disk and lets `KeepOriginal` run by itself: a save, a close and the page's next edits wait for no
   copy (VS Code `workingCopyBackupTracker.ts` `scheduleBackup`: a timer of its own, its error logged).

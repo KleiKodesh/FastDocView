@@ -835,27 +835,39 @@ public static class DocxEditJournalTest
         }
     }
 
-    /// <summary>The file away for a moment (another program saving it): no error, nothing kept; the next call, with the file back, keeps it.</summary>
+    /// <summary>
+    /// The file away (another program saving it; its folder gone): no error, nothing kept; the next call, with the file back, keeps it, and so does the
+    /// same call when the file comes back while it looks again (nothing more is typed, so no next call comes).
+    /// </summary>
     private static void KeptOnceTheFileIsBack(string source, string folder)
     {
-        string path = Path.Combine(folder, "keep-away.docx"), journals = Path.Combine(folder, "journals-keep-away");
+        string inner = Path.Combine(folder, "keep-away"), path = Path.Combine(inner, "keep-away.docx"), journals = Path.Combine(folder, "journals-keep-away");
+        Directory.CreateDirectory(inner);
         File.Copy(source, path, overwrite: true);
         using (DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
         {
             document.AttachJournal(journals);
             document.ApplyParagraphEdit(FirstEditableParagraph(document), new DocxParagraphReplaceText(0, 0, "x"));
-            string error = "";
+            int Kept() => Directory.GetFiles(journals, "*.original.docx*").Length;
+            string Error()
+            {
+                try { document.KeepOriginal(); return ""; }
+                catch (Exception exception) { return exception.GetType().Name; }
+            }
             File.Move(path, path + ".away");
-            try { document.KeepOriginal(); }
-            catch (Exception exception) { error = exception.GetType().Name; }
-            int before = Directory.GetFiles(journals, "*.original.docx*").Length;
-            File.Move(path + ".away", path);
+            string error = Error();
+            int before = Kept();
+            Directory.Move(inner, inner + "-gone");
+            string withoutFolder = Error();
+            Directory.Move(inner + "-gone", inner);
+            TestReport.Check(error.Length == 0 && withoutFolder.Length == 0 && before == 0 && Kept() == 0, $"a file away is no error ({error}), nor with its folder ({withoutFolder}); nothing is kept");
+            int looks = 0;
+            document.BeforeOriginalStepForTest = step => { if (step == "away" && ++looks == 2) File.Move(path + ".away", path); };
             document.KeepOriginal();
-            TestReport.Check(error.Length == 0 && before == 0 && Directory.GetFiles(journals, "*.original.docx").Length == 1,
-                $"a file away for a moment is no error ({error}); its original is kept once it is back");
+            TestReport.Check(looks == 2 && Kept() == 1, $"back while the same call looks again: kept, with nothing more typed ({looks} looks, {Kept()} kept)");
         }
         Directory.Delete(journals, recursive: true);
-        File.Delete(path);
+        Directory.Delete(inner, recursive: true);
     }
 
     /// <summary>A call for a closed copy that comes only after another copy of the file saved it and was edited again: the newer original stays.</summary>
