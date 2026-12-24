@@ -39,7 +39,15 @@ public sealed record DocxEditJournalOverlaysTaken : DocxEditJournalRecord;
 /// <paramref name="Note"/>: the note content the change set with it (a note made or its text edited), else null.
 /// <paramref name="Parts"/>: how many <see cref="DocxEditJournalBodyChangePart"/> records follow with the rest of the inserted
 /// bytes (a change larger than one part is written a part at a time, never as one array or one record).
-public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0, DocxEditJournalStyle[]? Styles = null) : DocxEditJournalRecord;
+public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byte[] Inserted, int CaretBlock, DocxEditJournalNote? Note = null, int Parts = 0, DocxEditJournalStyle[]? Styles = null) : DocxEditJournalRecord
+{
+    /// <summary>In place of the caret's block: no change and no undo step, only a note's XML held for the change recorded after it.</summary>
+    private const int HeldNoteOnly = -1;
+
+    public static DocxEditJournalBodyChange HeldNote(DocxEditJournalNote note) => new(0, 0, [], HeldNoteOnly, note);
+
+    public bool IsHeldNote => CaretBlock == HeldNoteOnly && RemovedLength == 0 && Inserted.Length == 0 && Parts == 0;
+}
 
 /// <summary>More of a <see cref="DocxEditJournalBodyChange"/>'s inserted bytes, in order.</summary>
 public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJournalRecord;

@@ -2255,6 +2255,11 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void ReplayBodyChangeLocked(DocxLiveBody live, DocxEditJournalBodyChange change, DocxPieceRunBuilder? partsRun = null)
     {
+        if (change.IsHeldNote)
+        {
+            if (change.Note is { Xml: { } xml } held) live.Keep(held.Kind, held.Id, xml);
+            return;
+        }
         if (change.Styles is null) { ReplayBodyAloneLocked(live, change, partsRun, null); return; }
         // the styles it set too, as the cascade has them now for its undo; known while the blocks are indexed
         DocxLiveBody.StyleChange[] styles = change.Styles.Select(style => new DocxLiveBody.StyleChange(style.Id, _styles.DefinitionOf(style.Id), style.Xml)).ToArray();
@@ -2841,7 +2846,10 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// An undo / redo is logged as itself, but one of a change made before the journal (the history taken over across a
-    /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold.
+    /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold. Before it, the
+    /// notes the change refers to that are held here: the save may have dropped them from the file with their references. (LibreOffice
+    /// keeps a deleted footnote with the undo step: undobj.cxx SwUndoSaveContent::DelContentIndex, AddTextAttr.) The change's own bytes are
+    /// scanned for them, only when notes are held.
     /// </summary>
     private IEnumerable<DocxEditJournalRecord> UndoRedoRecord(DocxEditJournalRecord record)
     {
@@ -2854,6 +2862,10 @@ public sealed partial class DocxWindowedDocument
         DocxPieceRun inserted = change.Inserted;
         int parts = (int)Math.Max(0, (inserted.Length - 1) / JournalPartBytes);
         DocxEditJournalNote? note = change.Note is { } set ? new DocxEditJournalNote(set.Kind, set.Id, set.After) : null;
+        if (_live.Notes.Count > 0 && inserted.Length > 0 && ScanRunAlone(inserted, 0) is { } scanned)
+            foreach (DocxNoteReference reference in scanned.NoteReferences)
+                if (_live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held) && (note is null || (note.Kind, note.Id) != (reference.Kind, reference.NoteId)))
+                    yield return DocxEditJournalBodyChange.HeldNote(new DocxEditJournalNote(reference.Kind, reference.NoteId, held));
         yield return new DocxEditJournalBodyChange(checked((int)change.Start), checked((int)change.RemovedLength),
                                                    inserted.Read(0, (int)Math.Min(JournalPartBytes, inserted.Length)), change.CaretBlock, note, parts,
                                                    change.Styles?.Select(style => new DocxEditJournalStyle(style.Id, style.After)).ToArray());

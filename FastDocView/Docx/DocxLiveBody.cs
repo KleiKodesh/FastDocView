@@ -317,7 +317,7 @@ internal sealed partial class DocxLiveBody
 
     /// <summary>
     /// Holds a note's XML as its part has it now, when no edit holds it (a save is about to drop it from the part: an undo
-    /// bringing its reference back finds it here). Not an undo step: the note's content does not change.
+    /// bringing its reference back finds it here), or as a journal kept it for that undo. Not an undo step: the note's content does not change.
     /// </summary>
     public void Keep(WordDocumentNoteKind kind, int id, string xml)
     {

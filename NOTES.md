@@ -6337,3 +6337,12 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## The notes an undo past a save brings back, after a crash (2026-12-24)
+
+Paragraphs with notes deleted, saved (the notes leave their part), the deletion undone, the program ended: the journal replayed the references without
+their notes, and after the next save the notes were empty: the text was lost. Now `UndoRedoRecord` writes the notes held for the change's references before the change
+itself, one record each (`DocxEditJournalBodyChange.HeldNote`: the body-and-note record, empty, caret block -1); a replay holds them (`DocxLiveBody.Keep`), no undo
+step. Work: the bytes the undo puts back, scanned once, only when notes are held.
+LibreOffice does: a deleted footnote goes into the undo step's own history (undobj.cxx `SwUndoSaveContent::DelContentIndex`, `AddTextAttr`), so both return together.
+An application version from before this reads such a record as an undo step of its own. Check: `--note-edit`.
