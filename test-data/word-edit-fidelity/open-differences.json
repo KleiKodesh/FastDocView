@@ -732,6 +732,14 @@
   "note-new-word": [
     "4 lines, 86EEE05E3C391971, pages 2 / 3"
   ],
+  "paste-at-title-end": [
+    "2 lines, 5AAA5612BB086168, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"TitleA\" /><spacing before=\"600\" /></pPr><r><t>two</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"BodyA\" /><spacing before=\"600\" /></pPr><r><t>two</t></r></p>"
+  ],
+  "paste-at-title-end-word": [
+    "2 lines, 5AAA5612BB086168, pages 1 / 1"
+  ],
   "replace-all": [
     "2 lines, 53F87B1273D2800D, pages 2 / 2",
     "word/document.xml Word:   <p><r><t>tracked before </t></r><ins author=\"Reader\" date=\"2026-01-02T03:04:00Z\"><r><t>inserted </t></r></ins><r><t>terms tracked after</t></r></p>",

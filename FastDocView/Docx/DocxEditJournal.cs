@@ -44,6 +44,12 @@ public sealed record DocxEditJournalBodyChange(int Start, int RemovedLength, byt
 /// <summary>More of a <see cref="DocxEditJournalBodyChange"/>'s inserted bytes, in order.</summary>
 public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJournalRecord;
 
+/// <summary>
+/// Notes a <see cref="DocxEditJournalBodyChange"/> after it brings references of, as they are held: one deleted before a save is in the
+/// history alone, not in the saved file a replay starts from. No change of its own: nothing to undo.
+/// </summary>
+public sealed record DocxEditJournalNotesHeld(DocxEditJournalNote[] Notes) : DocxEditJournalRecord;
+
 /// <summary>A style as a change set it: its w:style XML (null: deleted).</summary>
 public sealed record DocxEditJournalStyle(string Id, string? Xml);
 
@@ -71,13 +77,13 @@ public sealed partial class DocxEditJournal : IDisposable
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
     /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
-    /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited.
+    /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited; a new note's id recorded.
     /// </summary>
     private const ushort FormatVersion = 5;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindNotesHeld = 15;      // 11-14: steps over several parts (their branch)
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
@@ -655,12 +661,11 @@ public sealed partial class DocxEditJournal : IDisposable
                     writer.Write(change.Start); writer.Write(change.RemovedLength); writer.Write(change.CaretBlock);
                     if (change.Parts > 0) { writer.Write(change.Parts); writer.Write(change.Note is not null); }
                     writer.Write(change.Inserted.Length); writer.Write(change.Inserted);
-                    if (change.Note is { } note)
-                    {
-                        writer.Write((byte)note.Kind); writer.Write(note.Id);
-                        writer.Write(note.Xml is not null);
-                        if (note.Xml is not null) writer.Write(note.Xml);
-                    }
+                    if (change.Note is { } note) WriteNote(writer, note);
+                    break;
+                case DocxEditJournalNotesHeld held:
+                    writer.Write(KindNotesHeld); writer.Write(held.Notes.Length);
+                    foreach (DocxEditJournalNote one in held.Notes) WriteNote(writer, one);
                     break;
                 case DocxEditJournalEdit { BlockIndex: int block, Edit: DocxRunEdit edit }:
                     writer.Write(KindEdit);
@@ -778,7 +783,7 @@ public sealed partial class DocxEditJournal : IDisposable
                             writer.Write(matches.Replacement);
                             break;
                         case DocxParagraphInsertNote insertNote:
-                            writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset);
+                            writer.Write(insertNote.Kind == WordDocumentNoteKind.Endnote ? ParagraphInsertEndnote : ParagraphInsertNote); writer.Write(insertNote.Offset); writer.Write(insertNote.NoteId);
                             break;
                         case DocxSetNoteProperties noteProperties:
                             writer.Write(ParagraphSetNoteProperties); writer.Write((byte)noteProperties.Kind); writer.Write(noteProperties.Position);
@@ -837,6 +842,20 @@ public sealed partial class DocxEditJournal : IDisposable
     private static DocxParagraphCreateStyle ReadCreateStyle(BinaryReader reader, string? styleId) =>
         new(reader.ReadInt32(), reader.ReadString(), reader.ReadInt32(), reader.ReadInt32(), reader.ReadBoolean() ? ReadRunFormat(reader) : null, styleId);
 
+    private static void WriteNote(BinaryWriter writer, DocxEditJournalNote note)
+    {
+        writer.Write((byte)note.Kind); writer.Write(note.Id);
+        writer.Write(note.Xml is not null);
+        if (note.Xml is not null) writer.Write(note.Xml);
+    }
+
+    private static DocxEditJournalNote ReadNote(BinaryReader reader)
+    {
+        byte kind = reader.ReadByte();
+        if (kind > 1) throw new InvalidDataException("Bad note kind in a record.");
+        return new DocxEditJournalNote((WordDocumentNoteKind)kind, reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null);
+    }
+
     private static DocxEditJournalRecord Decode(byte[] bytes, int offset, int length)
     {
         using var reader = new BinaryReader(new MemoryStream(bytes, offset, length, writable: false), Encoding.UTF8);
@@ -879,14 +898,16 @@ public sealed partial class DocxEditJournal : IDisposable
                 if (start < 0 || removed < 0 || insertedLength < 0 || insertedLength > MaxRecordLength) throw new InvalidDataException("Bad body change record.");
                 byte[] inserted = reader.ReadBytes(insertedLength);
                 DocxEditJournalNote? note = null;
-                if (hasNote)
-                {
-                    byte noteKind = reader.ReadByte();
-                    if (noteKind > 1) throw new InvalidDataException("Bad note kind in a body change record.");
-                    int id = reader.ReadInt32();
-                    note = new DocxEditJournalNote((WordDocumentNoteKind)noteKind, id, reader.ReadBoolean() ? reader.ReadString() : null);
-                }
+                if (hasNote) note = ReadNote(reader);
                 return new DocxEditJournalBodyChange(start, removed, inserted, caret, note, parts);
+            }
+            case KindNotesHeld:
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || count > length) throw new InvalidDataException("Bad note count.");
+                var notes = new DocxEditJournalNote[count];
+                for (int i = 0; i < count; i++) notes[i] = ReadNote(reader);
+                return new DocxEditJournalNotesHeld(notes);
             }
             case KindEdit:
                 int block = reader.ReadInt32();
@@ -916,8 +937,8 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphReplaceMatches => ReadReplaceMatches(reader),
                     ParagraphReplaceSpans => ReadReplaceSpans(reader),
                     ParagraphReplaceEach => ReadReplaceEach(reader),
-                    ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32()),
-                    ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote),
+                    ParagraphInsertNote => new DocxParagraphInsertNote(reader.ReadInt32(), NoteId: reader.ReadInt32()),
+                    ParagraphInsertEndnote => new DocxParagraphInsertNote(reader.ReadInt32(), WordDocumentNoteKind.Endnote, reader.ReadInt32()),
                     ParagraphSetNoteProperties => ReadSetNoteProperties(reader),
                     ParagraphSetFormat => new DocxParagraphSetFormat(reader.ReadInt32(), DocxParagraphFormat.Decode(reader.ReadString())),
                     ParagraphInsertTable => new DocxInsertTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32()),

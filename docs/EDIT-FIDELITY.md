@@ -30,9 +30,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 |---|---|---|---|---|
 | Typing, delete (`ReplaceText`) | `DocxParagraphEditor.ReplaceText`, `DocxRunEditor` | the run's `w:t` / `w:tab` / `w:br` | `type-*`, `delete-*` | same as Word |
 | Typing in an empty line | `DocxRunEditor.WithFirstRun` | a run with the mark's look | `type-in-empty-*` | fixed |
-| Enter (`Split`; in a table `ReplaceRange` of two empty lines) | `DocxParagraphEditor.Split`, `PutNextStyleLocked` | two `w:p`; new mark's `w:rPr`; `w:next`'s style | `enter-*`, `mark-enter-*` | fixed |
+| Enter (`Split`; in a table `ReplaceRange` of two empty lines) | `DocxParagraphEditor.Split`, `WithNextStyleLocked` | two `w:p`; new mark's `w:rPr`; `w:next`'s style | `enter-*`, `mark-enter-*` | fixed |
 | Join (`JoinNext`) | `DocxParagraphEditor.Join` | one `w:p` | `join-*` | fixed |
-| Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
+| Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange`, `WithNextStyleLocked` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
 | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
 | Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks marks and Grow Font fixed; open: runs inside a tracked insertion |
 | Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: a character style stays |
@@ -63,6 +63,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - Enter: the second half has not the first's own page break before, keep with next and keep lines (LibreOffice: `ndtxt.cxx SwTextNode::MakeNewTextNode`; Word keeps them).
 - Enter at the end of a paragraph whose style has a `w:next`: that style, the direct properties and the look kept, an outline paragraph's own list not (the same function);
   Word drops all but the style (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`, `edge-enter-empty-heading`).
+- Plain lines pasted there: each the next style of the one before it, as each is split off (LibreOffice: `parasc.cxx SwASCIIParser::ReadChars`); Word keeps the
+  heading's style on all (`paste-at-title-end`, open).
 - Enter and tracked changes (`edge-enter-*`): the second half's mark stays inserted or deleted, the new one is not; the change of the paragraph's
   properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, with its look.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first and something of the last (`join-empty-*`,

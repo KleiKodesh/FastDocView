@@ -442,7 +442,11 @@ public static class DocxParagraphEditor
     /// </summary>
     /// <param name="runsIn">The deletion comes in from before the first paragraph (a table's cell before): the note references at its edge go too.</param>
     /// <param name="runsOut">The deletion goes on past the last paragraph (into the next cell): as <paramref name="runsIn"/> at the end.</param>
-    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false)
+    /// <param name="afterEnd">A paragraph split off at the end of the one before it, as that one's style has it go on (its next style): asked at each split,
+    /// as each line is put in and split after (LibreOffice, sw/source/filter/ascii/parasc.cxx SwASCIIParser::ReadChars; ndtxt.cxx SwTextNode::SplitContentNode, nSplitPos == nTextLen).
+    /// It answers the same for the same paragraph.</param>
+    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false,
+        Func<string, string>? afterEnd = null)
     {
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
@@ -479,23 +483,30 @@ public static class DocxParagraphEditor
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
         (string head, string tail) = Split(current, firstRun, firstRunOffset);
         result.Add(head);
+        string Rest(string rest) => afterEnd is not null && HoldsNothing(rest) ? afterEnd(rest) : rest;
+        tail = Rest(tail);
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
-        // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split).
-        string? template = LineTemplate(tail);
-        (string Before, string After)? around = Around(template);
+        // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split for each rest there is,
+        // the styles that follow one another).
+        var shapes = new Dictionary<string, ((string Before, string After)? Around, string Next)>(StringComparer.Ordinal);
         for (int i = 1; i < lines.Count - 1; i++)
         {
             string line = lines[i];
-            if (around is { } filled && IsPlainLine(line))
+            if (IsPlainLine(line))
             {
-                result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
-                continue;
+                if (!shapes.TryGetValue(tail, out ((string Before, string After)? Around, string Next) shape)) shapes[tail] = shape = (Around(LineTemplate(tail)), Rest(tail));
+                if (shape.Around is { } filled)
+                {
+                    result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
+                    tail = shape.Next;
+                    continue;
+                }
             }
             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
             (int run, int runOffset) = RunAt(withLine, line.Length);
             (string first, string second) = Split(withLine, run, runOffset);
             result.Add(first);
-            if (!string.Equals(second, tail, StringComparison.Ordinal)) { tail = second; template = LineTemplate(tail); around = Around(template); }
+            tail = Rest(second);
         }
         string lastLine = lines[lines.Count - 1];
         result.Add(lastLine.Length > 0 ? ReplaceText(tail, 0, 0, lastLine) : tail);

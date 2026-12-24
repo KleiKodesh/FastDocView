@@ -114,6 +114,7 @@ public static class DocxParagraphMarkTest
         Enter(0, 0);
         TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"H\"/>") && !document.BlockXml(1).Contains("pStyle"), "Enter in an empty heading: the next style too: " + document.BlockXml(1));
         while (document.CanUndo) document.Undo();
+        RunPastedLinesChecks(styles);
         document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Bold: true)));
         TestReport.Check(document.BlockXml(2) == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last", Bold)}</w:p>", "a format over all of one paragraph's text formats its mark: " + document.BlockXml(2));
         document.Undo();
@@ -231,6 +232,59 @@ public static class DocxParagraphMarkTest
         TestReport.Check(updated.Contains("Of a line") && !updated.Contains("<w:b ") && !updated.Contains("w:jc"), "and a style updated there: " + updated);
     }
 
+    /// <summary>
+    /// Plain lines pasted: each goes in with its text and a split after it (LibreOffice, parasc.cxx SwASCIIParser::ReadChars), so where nothing follows the
+    /// place every line has the next style of the one before it.
+    /// </summary>
+    private static void RunPastedLinesChecks(string styles)
+    {
+        styles += "<w:style w:type=\"paragraph\" w:styleId=\"Q\"><w:name w:val=\"Question\"/><w:next w:val=\"A\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"A\"><w:name w:val=\"Answer\"/><w:next w:val=\"Q\"/></w:style>";
+        string Styled(string id, string text) => $"<w:p><w:pPr><w:pStyle w:val=\"{id}\"/><w:jc w:val=\"center\"/></w:pPr>{R(text)}</w:p>";
+        string path = DocxFormatEditTest.WritePackage("pasted-next-styles-v1.docx", styles, Styled("T", "own") + Styled("Q", "ask") + Styled("T", "")
+            + $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc>{Styled("T", "cell")}</w:tc></w:tr></w:tbl><w:p>{R("last")}</w:p>");
+        string journals = Path.Combine(TestReport.OutputDirectory, "package-save", "pasted-next-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string left;
+        static string StylesOf(string xml) => string.Join(" ", Regex.Matches(xml, "<w:p>.*?</w:p>").Select(p => Regex.Match(p.Value, "<w:pStyle w:val=\"([^\"]+)\"") is { Success: true } id ? id.Groups[1].Value : "-"));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+            void Pasted(string what, int block, int at, string[] lines, string expected, int endBlock = -1, int endAt = -1)
+            {
+                string before = All();
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(at, endBlock < 0 ? block : endBlock, endAt < 0 ? at : endAt, lines));
+                string xml = string.Concat(Enumerable.Range(block, block == 3 ? 1 : lines.Length).Select(document.BlockXml)), made = StylesOf(xml);
+                bool isCentered = Regex.Matches(xml, "<w:jc ").Count == lines.Length;
+                document.Undo();
+                TestReport.Check(made == expected && isCentered && All() == before, $"{what}: {made}");
+            }
+            Pasted("lines pasted at a title's end: each the next style of the one before", 0, 3, ["one", "two", "three", "four"], "T H - -");
+            Pasted("an empty line first and last", 0, 3, ["", "two", ""], "T H -");
+            Pasted("inside it: all titles", 0, 2, ["one", "two", "three"], "T T T");
+            Pasted("at its start", 0, 0, ["one", "two", "three"], "T T T");
+            Pasted("in an empty one", 2, 0, ["one", "two"], "T H");
+            Pasted("two styles that name each other", 1, 3, ["1", "2", "3", "4", "5"], "Q A Q A Q");
+            Pasted("lines written otherwise too (a tab, a space at the edge)", 1, 3, ["1", "\t2", " 3", "4", "5 "], "Q A Q A Q");
+            Pasted("over the rest of a title", 0, 1, ["one", "two"], "T H", 0, 3);
+            Pasted("over all from inside one to another's end", 0, 1, ["one", "two"], "T H", 1, 3);
+            Pasted("in a cell", 3, 4, ["one", "two", "three"], "T H -");
+            string[] many = [.. Enumerable.Range(0, 20_000).Select(i => "line " + i)];
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(3, 1, 3, many));
+            TestReport.Check(StylesOf(document.BlockXml(1) + document.BlockXml(2) + document.BlockXml(20_000)) == "Q A A" && document.ParagraphText(20_000) == "line 19999", $"20,000 lines, their styles in turn: {document.LastEditStages}");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(3, 0, 3, ["one", "two", "three"]));
+            left = All();
+            document.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && string.Concat(Enumerable.Range(0, recovered.BlockCount).Select(recovered.BlockXml)) == left, "the pasted lines replayed from the journal: the same bytes");
+        recovered.DiscardJournal();
+    }
+
     /// <summary>Two paragraphs in a cell, and Grow Font from the size each run shows, one size for every script (NOTES.md); a heading's Enter replayed from the journal.</summary>
     private static void RunCellsAndSizesChecks()
     {
@@ -270,6 +324,9 @@ public static class DocxParagraphMarkTest
             const string Two = "<w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"30\"/></w:rPr>";
             TestReport.Check(Grown(R("אב", Two)).Contains(Size(34, 34)) && Grown(R("ab", Two)).Contains(Size(24, 24)) && Grown(R("אב") + R("12", Two)).Contains(Size(34, 34)) && Grown(R("12", Two.Replace("</w:rPr>", "<w:rtl/></w:rPr>"))).Contains(Size(34, 34)),
                              "Hebrew grows from the size it shows, w:szCs, digits after it too");
+            string Digits(string flag) => Grown(R("12", Two.Replace("</w:rPr>", $"<w:{flag}/></w:rPr>")));
+            TestReport.Check(new[] { "rtl w:val=\"1\"", "cs w:val=\"true\"", "rtl w:val=\"on\"" }.All(flag => Digits(flag).Contains(Size(34, 34))) && new[] { "rtl w:val=\"0\"", "cs w:val=\"false\"" }.All(flag => Digits(flag).Contains(Size(24, 24))),
+                             "digits alone: w:rtl and w:cs as they are written, on or off: " + Digits("rtl w:val=\"1\"") + Digits("rtl w:val=\"0\""));
             DocxParagraphShapeMemo memo = DocxParagraphShapeMemo.Formatting(grow);
             foreach (string content in new[] { R("ab", Two), R("אב", Two), R("12", Two), R("אב", Two) + R("12", Two) + R("ab", Two), R("גד", Two), R("cd", Two) })
                 TestReport.Check(memo.Apply(P(content)).xml == Grown(content), "a size step on paragraphs of one shape, by their script: " + content);

@@ -1546,7 +1546,8 @@
      "two"
     ]
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: each pasted line is split off as an Enter does (parasc.cxx ReadChars), so what follows a title's end has its next style; Word keeps the title's"
  },
  {
   "name": "style-heading-props",

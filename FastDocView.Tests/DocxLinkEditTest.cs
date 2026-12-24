@@ -77,6 +77,31 @@ internal static class DocxLinkEditTest
             string[] original = All();
             document.CheckDelete(0, edge, 2, edge);
             TestReport.Check(All().SequenceEqual(original) && !document.CanUndo, "a delete that is only checked edits nothing and makes no undo step");
+            // the check makes what the delete puts in the range's place (a stage of the edit's time): the delete after it does not make it again
+            bool Cut(int start, int end)
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(start, 2, end, [""]));
+                return document.LastEditStages.Contains("range=");
+            }
+            bool made = Cut(edge, edge);
+            string[] cut = All();
+            document.Undo();
+            TestReport.Check(!made && cut.Length == original.Length - 2 && All().SequenceEqual(original), "a cut's delete takes what its check made");
+            made = Cut(edge, edge);
+            TestReport.Check(made && All().SequenceEqual(cut), "once: the same delete later is made anew, to the same bytes");
+            document.Undo();
+            document.CheckDelete(0, 0, 2, 0);
+            made = Cut(0, edge);
+            string[] other = All();
+            document.Undo();
+            TestReport.Check(made && Cut(0, edge) && All().SequenceEqual(other), "another range than the checked one is made anew");
+            document.Undo();
+            document.CheckDelete(0, 0, 2, 0);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
+            made = Cut(0, 0);
+            document.Undo();
+            document.Undo();
+            TestReport.Check(made && All().SequenceEqual(original), "and so is one after another edit");
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 2, 0, [""]));
             TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 2, "deleted between two links by offsets: both stay");
             document.Undo();
@@ -233,6 +258,10 @@ internal static class DocxLinkEditTest
         string[] afterIt = At(emptyRun, 2);
         Same(string.Join("|", afterIt.Select(Shown)), "[LI]|**", "Enter at the end of a link whose last run was emptied: no link without text in the new paragraph");
         TestReport.Check(!afterIt[1].Contains("hyperlink", StringComparison.Ordinal), "nor an invisible one");
+        const string PageBreak = "<w:lastRenderedPageBreak/>";      // where Word last broke the page: no content
+        string broken = P(T("x") + Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>"));
+        Same(DocxParagraphEditor.ReplaceText(broken, 1, 3, ""), P(T("x")), "a link's text deleted, Word's page break mark left: the link goes");
+        Same(DocxParagraphEditor.ReplaceText(P(Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>")), 0, 3, ""), P("<w:r></w:r>"), "alone in its paragraph: one empty run stays, without the mark");
         string emptyStart = DocxParagraphEditor.ReplaceText(P(T("a") + Link(T("LI", "<w:rPr><w:b/></w:rPr>") + T("NK"))), 1, 2, "");
         TestReport.Check(!At(emptyStart, 1)[0].Contains("hyperlink", StringComparison.Ordinal), "Enter before a link whose first run was emptied: none left behind");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link, P(T("next"))], 4, 2, [""]).Select(Shown)), "ab[LI_]xt", "deleted from inside a link into the next paragraph");

@@ -5998,6 +5998,7 @@ A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in b
 |---|---|---|
 | Enter | the second half has the first's properties but page break before, keep with next, no split (`ndtxt.cxx` SwTextNode::MakeNewTextNode) | the second half keeps them |
 | Enter at a heading's end | the next style; direct properties and the look stay, an outline paragraph's own list goes (MakeNewTextNode, ChgFormatColl) (`DocxWindowedDocument.NextStyle.cs`) | the next style, all direct ones gone |
+| Plain lines pasted | each is put in and split after (`parasc.cxx` SwASCIIParser::ReadChars), so where nothing follows the caret each line has the next style of the one before it (`SplitContentNode`, nSplitPos == nTextLen). Plain text alone: a copy from a document brings its styles (`DocumentContentOperationsManager.cxx` CopyImplImpl), as our rich paste does; RTF and HTML there: not read | every line keeps the heading's style (`paste-at-title-end`) |
 | A style over direct formatting | paragraph by paragraph: numbering, a page break before and the direction stay (`docfmt.cxx` lcl_RstAttr), the numbering goes when the style names another list (`docst.cxx` ApplyStyles, bResetListAttrs); of the text's look only what spans exactly the whole paragraph goes, a character style stays (`txtedt.cxx` RstTextAttr) (`DocxStylePut.cs`) | paragraph properties go; of the text's, what most of the first paragraph has |
 | Grow Font | from the shown size of the text's script, 2 pt more, one size for every script (`txtattr.cxx` FN_GROW_FONT_SIZE) (`DocxWindowedDocument.FontSizes.cs`) | each script's size from its own, on the size list |
 | Range from a paragraph's start into another | the last one's properties (`docedt.cxx` sw_GetJoinFlags), the first's page break before (sw_JoinText); the first's when the range ends at the last one's end | the last one's always |
@@ -6323,7 +6324,9 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
     tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
   - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
-    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice), and what that made is the delete's
+    when it comes next (`_checkedDelete`, the same body and range; any edit lets go of it): a cut makes it once. LibreOffice asks a flag alone (`basesh.cxx` SID_CUT:
+    `IsSelObjProtected`), copies, then deletes once (`swdtflvr.cxx` SwTransferable::Cut: `DeleteSelection`).
   - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
     them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
@@ -6339,6 +6342,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   bold word selected to its end: bold; half of it selected: plain). Links go by the same rule. From a paragraph's start with a part of the last run: that run's.
   Ours takes the letter before, always. Not yet: the second half of the rule.
 - Enter in a link where only emptied runs are left on one side makes no link there (`DocxLinks.WithoutEmptied` on both halves).
+- Emptied is what holds nothing for a paragraph too (`DocxParagraphEditor.HoldsNothing`, one rule): Word's note of where a page broke (w:lastRenderedPageBreak) is no content.
 - Why the edges are LibreOffice's and not Word's: the user decided on 2026-12-22 that open questions of the editor follow LibreOffice's source; Word
   decides how a saved file must look. Word's own behaviour there, measured, is just above.
 - Checks: `--link-edit` (in `--editing`); docx-package-save.yml: the schema, real Word against its own bold on the same words, LibreOffice.
@@ -6404,7 +6408,9 @@ Ours differs because the document is not held in memory: a step names bytes, and
   each autosave kept one more closed document in memory.
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
-- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`). A note whose reference it brings back may be in the history alone (deleted before the
+  save, so not in the file): its text goes before the change (`DocxEditJournalNotesHeld`), and a new note's record holds its id. Without them a replay after a crash
+  gave a new note the old one's id, and the old one its text.
 - Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
   `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
   live document had: its journal knows only the typing after the save. Note and style steps never join.
@@ -6513,7 +6519,8 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
   Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
-- A style the step itself made, or a rename: no other block; the step's own range.
+- A style the step itself made, or a rename: no other block; the step's own range. A redo knows the style while the blocks are scanned (`ReachWithStylesOf`): its list
+  and its frame count, as they do for the undo.
 - The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
   differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
   LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
