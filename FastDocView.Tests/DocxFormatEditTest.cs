@@ -32,6 +32,7 @@ public static class DocxFormatEditTest
         RunShapeTextMatcherCheck();
         RunFontGroupChecks();
         RunQuickStylesCheck();
+        RunFromStylesCheck();
     }
 
     /// <summary>Home > Font's strike, sub / superscript, underline styles, font name, grow / shrink and change case.</summary>
@@ -89,6 +90,84 @@ public static class DocxFormatEditTest
             TestReport.Check(recovered.ParagraphText(0) == "One two" && xml.Contains("<w:sz w:val=\"22\"/>") && xml.Contains("\"wave\"") && xml.Contains("\"subscript\"")
                              && xml.Contains("w:cs=\"Arial\""), "the new kinds replay from the journal: " + xml);
         }
+    }
+
+    /// <summary>
+    /// What an edit takes from the styles when it is made: a size that grows from the character, paragraph or table style's (LibreOffice
+    /// txtattr.cxx ExecCharAttrArgs), a toggle from how the first text is now (ExecCharAttr), after an undo too; the journal's replay gives the same.
+    /// </summary>
+    private static void RunFromStylesCheck()
+    {
+        const string Styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/><w:szCs w:val=\"24\"/></w:rPr></w:rPrDefault></w:docDefaults>"
+            + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"N\"><w:name w:val=\"Normal\"/></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Big\"><w:name w:val=\"Big\"/><w:rPr><w:b/><w:bCs/><w:sz w:val=\"40\"/><w:szCs w:val=\"52\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"character\" w:styleId=\"Small\"><w:name w:val=\"Small\"/><w:rPr><w:sz w:val=\"16\"/><w:szCs w:val=\"16\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"table\" w:styleId=\"T\"><w:name w:val=\"T\"/><w:rPr><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/></w:rPr>"
+            + "<w:tblStylePr w:type=\"firstRow\"><w:rPr><w:b/><w:sz w:val=\"36\"/><w:szCs w:val=\"36\"/></w:rPr></w:tblStylePr></w:style>";
+        const string Row = "<w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr>";
+        const string Body = "<w:p/><w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr><w:r><w:t>one </w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"Small\"/></w:rPr><w:t>two</w:t></w:r><w:r><w:rPr><w:sz w:val=\"20\"/></w:rPr><w:t> three</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:t>plain</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr><w:r><w:t>same shape</w:t></w:r></w:p>"
+            + "<w:tbl><w:tblPr><w:tblStyle w:val=\"T\"/><w:tblLook w:val=\"0020\" w:firstRow=\"1\"/></w:tblPr>" + Row + Row + "</w:tbl><w:p><w:r><w:t>last</w:t></w:r></w:p>";
+        static string Sizes(string xml) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(xml, "<w:sz w:val=\"(\\d+)\"/><w:szCs w:val=\"(\\d+)\"/>").Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value + "/" + m.Groups[2].Value));
+        string path = WritePackage("format-from-styles-v1.docx", Styles, Body), journals = path + "-journals";
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        string[] made;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            void Edit(int block, int from, int endBlock, int to, DocxRunFormat format) => document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(from, endBlock, to, format));
+            Edit(0, 0, 5, 4, new DocxRunFormat { GrowSteps = 1 });
+            TestReport.Check(Sizes(document.BlockXml(1)) == "44/56 18/18 22/56", "each run grows from its own size, its character style's or its paragraph style's: " + Sizes(document.BlockXml(1)));
+            TestReport.Check(Sizes(document.BlockXml(2)) == "24/28" && Sizes(document.BlockXml(3)) == "44/56", "whole paragraphs in the range from their own styles: " + Sizes(document.BlockXml(2)) + ", " + Sizes(document.BlockXml(3)));
+            TestReport.Check(Sizes(document.BlockXml(4)) == "40/40 32/32", "a table's rows from the table style, the first from its first-row part: " + Sizes(document.BlockXml(4)));
+            document.Undo();
+            Edit(1, 0, 1, 3, new DocxRunFormat(Clear: true));
+            Edit(1, 0, 1, 3, new DocxRunFormat { GrowSteps = -1 });
+            TestReport.Check(Sizes(document.BlockXml(1)).StartsWith("36/48"), "cleared, then shrunk: from the style's size: " + document.BlockXml(1));
+            document.Undo(); document.Undo();
+
+            bool Bold(int block) => document.BlockXml(block).Contains("<w:b/>");
+            var toggle = new DocxRunFormat { Toggle = "bold" };
+            Edit(2, 0, 2, 5, toggle);
+            TestReport.Check(Bold(2), "bold turned on");
+            document.Undo();
+            Edit(2, 0, 2, 5, toggle);
+            TestReport.Check(Bold(2), "bold, undo, bold: on");
+            Edit(2, 0, 2, 5, toggle);
+            TestReport.Check(document.BlockXml(2).Contains("<w:b w:val=\"0\"/>"), "and again: off");
+            Edit(0, 0, 2, 5, toggle);
+            TestReport.Check(document.BlockXml(1).Contains("<w:b w:val=\"0\"/>") && !Bold(2), "by the first text's style, past an empty paragraph: off everywhere");
+            Edit(4, 0, 4, 4, toggle);
+            TestReport.Check(document.BlockXml(4).Contains("<w:b w:val=\"0\"/>"), "bold by the table style's first row: off");
+            foreach ((string name, string on) in new[] { ("italic", "<w:i/>"), ("underline", "<w:u w:val=\"single\"/>"), ("strike", "<w:strike/>"), ("superscript", "\"superscript\""), ("subscript", "\"subscript\"") })
+            {
+                Edit(5, 0, 5, 4, new DocxRunFormat { Toggle = name });
+                bool isOn = document.BlockXml(5).Contains(on);
+                Edit(5, 0, 5, 4, new DocxRunFormat { Toggle = name });
+                TestReport.Check(isOn && !document.BlockXml(5).Contains(on), name + " on, then off");
+            }
+            Edit(5, 0, 5, 4, new DocxRunFormat { Toggle = "subscript" });
+            document.ApplyParagraphEdit(2, new DocxParagraphInsertNote(5));
+            foreach (string text in new[] { "note", "" })
+                document.ApplyParagraphEdit(2, new DocxParagraphEditNote(0, [text.Length > 0 ? new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [text]))
+                    : new DocxNoteStep(0, new DocxParagraphFormatRange(1, 0, 5, new DocxRunFormat { Toggle = "italic" }))]));
+            TestReport.Check(document.NoteForEditing(2, 0).Html.Contains("italic"), "a note's text turned italic");
+            TestReport.Check(DocxFormatRefused(() => Edit(2, 0, 2, 5, new DocxRunFormat { Toggle = "blink" })), "another toggle is refused");
+            made = Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).Append(document.NoteForEditing(2, 0).Html).ToArray();
+            document.FlushJournalToDisk();
+        }
+        using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+        recovered.ScanAhead(int.MaxValue);
+        TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable
+                         && Enumerable.Range(0, recovered.BlockCount).Select(recovered.BlockXml).Append(recovered.NoteForEditing(2, 0).Html).SequenceEqual(made), "the journal's replay gives the same document");
+    }
+
+    private static bool DocxFormatRefused(Action edit)
+    {
+        try { edit(); return false; }
+        catch (ArgumentException) { return true; }
     }
 
     /// <summary>The shape memo's hand matcher of text elements finds exactly the regex's matches (random markup, fixed seed).</summary>

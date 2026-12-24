@@ -863,8 +863,9 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
+                if (format.Format.Toggle is not null) format = format with { Format = format.Format.Toggled(FirstLookLocked(blockIndex, format)) };
                 int unformatted = 0;
-                var looks = new DocxParagraphFormatter.RunLooks(format.Format);
+                var looks = new DocxParagraphFormatter.RunLooks(format.Format, _styles);
                 var whole = DocxParagraphShapeMemo.Formatting(looks, format.ResetParagraphs);
                 // tables left as they are, counted from the blocks' bytes as the edit reads them (the index's kinds would scan the body again)
                 int tables = 0;
@@ -885,6 +886,7 @@ public sealed partial class DocxWindowedDocument
                 {
                     // a change of case reads the text: no paragraph is formatted by its shape
                     // a paragraph the range runs through: formatted whole (paragraphs of one shape formatted once)
+                    looks.Cell = default;
                     if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml);
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? format.EndOffset : int.MaxValue;
@@ -892,8 +894,9 @@ public sealed partial class DocxWindowedDocument
                     return FormatPart(xml, from, to, block == format.EndBlock ? format.EndOffset : int.MaxValue);
                 }, countTable: () => tables++, editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0,
                     block == format.EndBlock ? format.EndOffset : int.MaxValue,
-                    (paragraph, from, to, isWhole) => isWhole && from < to && !format.Format.DependsOnText ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to)));
-                return new DocxEditOutcome(changed, unformatted, tables);
+                    (paragraph, from, to, isWhole) => isWhole && from < to && !format.Format.DependsOnText && !looks.DependsOnStyles ? FormatWhole(paragraph) : FormatPart(paragraph, from, to, to),
+                    looks.DependsOnStyles ? CellStyles(cell => looks.Cell = cell) : null));
+                return new DocxEditOutcome(changed, unformatted, tables) { JournalAs = format };
             }
             case DocxParagraphSetStyle style:
             {

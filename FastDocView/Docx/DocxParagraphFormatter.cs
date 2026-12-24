@@ -1,5 +1,8 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using FastDocView.DocxHtml;
+using FastDocView.Html;
 
 namespace FastDocView.Docx;
 
@@ -28,9 +31,13 @@ namespace FastDocView.Docx;
 /// <item><see cref="FontName"/>: <c>w:rFonts</c> with ascii, hAnsi, eastAsia and cs all that face (§17.3.2.26; the Cs face draws Hebrew,
 /// so all four are set, theme fonts dropped); "" removes it.</item>
 /// <item><see cref="GrowSteps"/>: Word's Grow / Shrink Font (Ctrl+Shift+&gt; / &lt;): each run's size moves that many steps on Word's
-/// size list (<see cref="GrowHalfPoints"/>), <c>w:sz</c> and <c>w:szCs</c> each from its own value (one missing: from the other).
-/// Limit: a run with neither grows from <see cref="GrowBaseHalfPoints"/> (the caller sends the size shown at the selection's
-/// start), not from its own style's size as Word does - the formatter edits one paragraph's XML and does not resolve styles.</item>
+/// size list (<see cref="GrowHalfPoints"/>), <c>w:sz</c> and <c>w:szCs</c> each from its own value, else from what the run's
+/// styles give it (character, paragraph, table; LibreOffice: the item set GetCurAttr reads has the styles' size too, and several
+/// sizes grow each from its own, sw/source/uibase/shells/txtattr.cxx SwTextShell::ExecCharAttrArgs, FN_GROW_FONT_SIZE), else from the
+/// other, else from <see cref="GrowBaseHalfPoints"/>.</item>
+/// <item><see cref="Toggle"/>: one of <see cref="Toggles"/> turned over by what the range's first text is when the edit is made
+/// (LibreOffice: SwTextShell::ExecCharAttr reads GetCurAttr in the command itself), whatever was undone or edited since it was asked
+/// for. The journal keeps what it came to.</item>
 /// <item><see cref="ChangeCase"/>: Word's Change Case (Home > Font Aa): the range's characters themselves change ("lower", "upper",
 /// "sentence", "title" = Capitalize Each Word, "toggle"), one character for one (lengths and offsets kept); text without case
 /// (Hebrew) stays. It depends on the text, so whole paragraphs are not formatted by shape (<see cref="DependsOnText"/>).</item>
@@ -54,8 +61,28 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     public string? FontName { get; init; }
     public string? ChangeCase { get; init; }
     public int? GrowSteps { get; init; }
-    /// <summary>The size (half-points) <see cref="GrowSteps"/> starts from for a run without its own <c>w:sz</c>.</summary>
+    /// <summary>The size (half-points) <see cref="GrowSteps"/> starts from where neither the run nor its styles name one.</summary>
     public int GrowBaseHalfPoints { get; init; } = 22;
+
+    public string? Toggle { get; init; }
+    public static readonly IReadOnlyList<string> Toggles = ["bold", "italic", "underline", "strike", "superscript", "subscript"];
+
+    /// <summary>The format with <see cref="Toggle"/> made the opposite of <paramref name="now"/>.</summary>
+    internal DocxRunFormat Toggled(WordRunFormatting now)
+    {
+        DocxRunFormat format = this with { Toggle = null };
+        return Toggle switch
+        {
+            null => format,
+            "bold" => format with { Bold = !now.EffectiveIsBold },
+            "italic" => format with { Italic = !now.EffectiveIsItalic },
+            "underline" => format with { Underline = !now.IsUnderlined },
+            "strike" => format with { Strike = !(now.IsStrikethrough || now.IsDoubleStrikethrough) },
+            "superscript" => format with { VertAlign = now.IsSuperscript ? "baseline" : "superscript" },
+            "subscript" => format with { VertAlign = now.IsSubscript ? "baseline" : "subscript" },
+            _ => throw new ArgumentException($"Toggle \"{Toggle}\" is not one of {string.Join(", ", Toggles)}."),
+        };
+    }
 
     /// <summary>Whether the edit reads the text itself (a change of case), not only the runs' markup.</summary>
     public bool DependsOnText => ChangeCase is not null;
@@ -110,7 +137,7 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     public void Validate()
     {
         if (!Clear && Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null
-            && UnderlineStyle is null && Strike is null && VertAlign is null && FontName is null && ChangeCase is null && GrowSteps is null)
+            && UnderlineStyle is null && Strike is null && VertAlign is null && FontName is null && ChangeCase is null && GrowSteps is null && Toggle is null)
             throw new ArgumentException("The format sets nothing.");
         if (Color is { Length: > 0 } color && color != "auto" && !Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z"))
             throw new ArgumentException($"Color \"{color}\" is not six hex digits (RRGGBB) or \"auto\".");
@@ -126,6 +153,8 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
             throw new ArgumentException($"Change case \"{ChangeCase}\" is not one of {string.Join(", ", CaseChanges)}.");
         if (FontName is { Length: > 0 } font && (font.Length > 31 || font.Any(char.IsControl)))
             throw new ArgumentException($"Font name \"{font}\" is not a font name (at most 31 characters, ST_String §17.3.2.26).");
+        if (Toggle is not null && !Toggles.Contains(Toggle))
+            throw new ArgumentException($"Toggle \"{Toggle}\" is not one of {string.Join(", ", Toggles)}.");
         if (GrowBaseHalfPoints < 2 || GrowBaseHalfPoints > 3277)
             throw new ArgumentException($"Grow base {GrowBaseHalfPoints} half-points is outside 2..3277.");
     }
@@ -212,19 +241,49 @@ public static class DocxParagraphFormatter
     public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format) => FormatRange(paragraphXml, from, to, new RunLooks(format), out _);
 
     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
-    internal sealed class RunLooks(DocxRunFormat format)
+    /// <paramref name="styles"/>: the document's, for sizes that grow from what the styles give (null: none is known).
+    internal sealed class RunLooks(DocxRunFormat format, DocxStyleCascade? styles = null)
     {
         private const int MaxLooks = 4096;
         public readonly DocxRunFormat Format = format;
-        private readonly Dictionary<(string prefix, string look), string> _made = [];
+        private readonly Dictionary<(string prefix, string look, string styles), string> _made = [];
+        /// <summary>Whether an edit depends on the styles around the paragraph, not on its XML alone.</summary>
+        public bool DependsOnStyles => styles is not null && Format.GrowSteps is not null;
+        /// <summary>The table style and its parts the paragraphs that come now are under; null: none.</summary>
+        public (string? Style, DocxTableConditions Conditions) Cell { get; set; }
+        private WordRunFormatting? _paragraph;
+        private string _styles = "";
+
+        /// <summary>The paragraph the next runs are of.</summary>
+        public void Enter(string paragraphXml)
+        {
+            if (!DependsOnStyles) return;
+            string? style = StyleOf(paragraphXml);
+            string key = $"{Cell.Style}\u0001{(int)Cell.Conditions}\u0001{style}";
+            if (_paragraph is not null && key == _styles) return;
+            _paragraph = styles!.ResolveParagraphStyleInTable(Cell.Style, style, Cell.Conditions).RunFormatting;
+            _styles = key;
+        }
+
+        /// <summary>The run properties' inner XML with the format set; null when nothing is left.</summary>
+        public string? With(string properties, string prefix) => WithFormat(properties, prefix, Format, _paragraph is null ? null : SizesOf);
+
+        /// <summary>The w:sz and w:szCs a run of the paragraph has from its styles, 0 for none.</summary>
+        private (int Latin, int Complex) SizesOf(string? characterStyle)
+        {
+            XElement? look = characterStyle is null ? null
+                : new XElement(DocxStyleCascade.W + "rPr", new XElement(DocxStyleCascade.W + "rStyle", new XAttribute(DocxStyleCascade.W + "val", characterStyle)));
+            WordRunFormatting run = styles!.ResolveRun(_paragraph!, look);
+            return (run.FontSizeHalfPoints, run.ComplexScriptFontSizeHalfPoints);
+        }
 
         /// <summary>The whole w:rPr for a run whose own is <paramref name="look"/> inside; "" for none.</summary>
         public string Formatted(string prefix, string look)
         {
-            if (_made.TryGetValue((prefix, look), out string? made)) return made;
-            made = WithFormat(look, prefix, Format) is { } properties ? $"<{prefix}rPr>{properties}</{prefix}rPr>" : "";
+            if (_made.TryGetValue((prefix, look, _styles), out string? made)) return made;
+            made = With(look, prefix) is { } properties ? $"<{prefix}rPr>{properties}</{prefix}rPr>" : "";
             if (_made.Count >= MaxLooks) _made.Clear();
-            return _made[(prefix, look)] = made;
+            return _made[(prefix, look, _styles)] = made;
         }
     }
 
@@ -233,6 +292,7 @@ public static class DocxParagraphFormatter
     {
         DocxRunFormat format = looks.Format;
         format.Validate();
+        looks.Enter(paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
         nestedRuns = NestedRunCount(tags, runs, from, to);
@@ -255,7 +315,7 @@ public static class DocxParagraphFormatter
             if (run.PropertiesStart < 0)
             {
                 string held = paragraphXml.Substring(run.Start, run.End - run.Start);
-                result.Append(paragraphXml, copied, run.Start - copied).Append(DocxRunEditor.SetRunProperties(held, WithFormat(RunPropertiesOf(held), prefix, format)));
+                result.Append(paragraphXml, copied, run.Start - copied).Append(DocxRunEditor.SetRunProperties(held, looks.With(RunPropertiesOf(held), prefix)));
                 copied = run.End;
                 return;
             }
@@ -292,7 +352,7 @@ public static class DocxParagraphFormatter
             string before = "", after = "";
             if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo, keepsCodes: true);
             if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom, keepsCodes: true);
-            string formatted = DocxRunEditor.SetRunProperties(run, WithFormat(RunPropertiesOf(run), prefix, format));
+            string formatted = DocxRunEditor.SetRunProperties(run, looks.With(RunPropertiesOf(run), prefix));
             result.Append(paragraphXml, copied, start - copied).Append(before).Append(formatted).Append(after);
             copied = end;
         }
@@ -547,8 +607,39 @@ public static class DocxParagraphFormatter
         return "";
     }
 
-    /// <summary>The run properties' inner XML with <paramref name="format"/> set; null when nothing is left.</summary>
-    private static string? WithFormat(string properties, string prefix, DocxRunFormat format)
+    private static string? StyleOf(string paragraphXml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
+        return DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(paragraphXml, "pStyle"), prefix + "val");
+    }
+
+    /// <summary>The run properties a <see cref="DocxRunFormat.Toggle"/> is decided by.</summary>
+    private static readonly HashSet<string> ToggleProperties = new(StringComparer.Ordinal) { "rStyle", "b", "bCs", "i", "iCs", "strike", "dstrike", "u", "vertAlign", "rtl", "cs" };
+
+    /// <summary>
+    /// How the first character at or after <paramref name="from"/> of the paragraph looks, its styles with it (<paramref name="cell"/>: the
+    /// table's); null when no text of it is there.
+    /// </summary>
+    internal static WordRunFormatting? LookAt(string paragraphXml, int from, DocxStyleCascade styles, (string? Style, DocxTableConditions Conditions) cell = default)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Empty) return null;
+        int position = 0;
+        foreach (DocxRunEditor.RunRead run in DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true))
+        {
+            position += run.Text.Length;
+            if (run.Text.Length == 0 || position <= from) continue;
+            string prefix = tags[0].Prefix;
+            string own = KeepChildren(RunPropertiesOf(paragraphXml.Substring(run.Start, run.End - run.Start)), prefix, "rPr", (name, isOwn) => isOwn && ToggleProperties.Contains(name));
+            XElement? look = own.Length == 0 ? null : XElement.Parse($"<{prefix}rPr xmlns{(prefix.Length == 0 ? "" : ":" + prefix.TrimEnd(':'))}=\"{DocxStyleCascade.W.NamespaceName}\">{own}</{prefix}rPr>");
+            return styles.ResolveRun(styles.ResolveParagraphStyleInTable(cell.Style, StyleOf(paragraphXml), cell.Conditions).RunFormatting, look);
+        }
+        return null;
+    }
+
+    /// <summary>The run properties' inner XML with <paramref name="format"/> set; null when nothing is left. <paramref name="styleSizes"/>:
+    /// the w:sz and w:szCs the paragraph's styles and a character style give (0: none), null when they are not known.</summary>
+    private static string? WithFormat(string properties, string prefix, DocxRunFormat format, Func<string?, (int Latin, int Complex)>? styleSizes)
     {
         string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
         if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", DocxRunFormat.KeptByClear);
@@ -581,12 +672,19 @@ public static class DocxParagraphFormatter
         {
             // each script's size grows from its own value: w:sz draws Latin text, w:szCs right-to-left / complex-script text
             // (§17.3.2.38 / §17.3.2.39), so a Hebrew run with only w:szCs grows from w:szCs; one missing falls back to the other
-            int? OwnSize(string name)
+            string? Own(string name)
             {
-                Match own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}\s+{Regex.Escape(prefix)}val=""(\d+)""");
-                return own.Success && int.TryParse(own.Groups[1].Value, out int value) ? value : null;
+                Match own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}\s+{Regex.Escape(prefix)}val=""([^""]*)""");
+                return own.Success ? DocxEditXmlText.Unescape(own.Groups[1].Value) : null;
             }
+            int? OwnSize(string name) => int.TryParse(Own(name), out int value) ? value : null;
             int? latin = OwnSize("sz"), complex = OwnSize("szCs");
+            if (styleSizes is not null && (latin is null || complex is null))
+            {
+                (int styleLatin, int styleComplex) = styleSizes(Own("rStyle"));
+                latin ??= styleLatin > 0 ? styleLatin : null;
+                complex ??= styleComplex > 0 ? styleComplex : null;
+            }
             string Grown(int from) => DocxRunFormat.GrowHalfPoints(from, steps).ToString(System.Globalization.CultureInfo.InvariantCulture);
             properties = Set(Set(properties, prefix, "sz", Element("sz", Grown(latin ?? complex ?? format.GrowBaseHalfPoints))),
                              prefix, "szCs", Element("szCs", Grown(complex ?? latin ?? format.GrowBaseHalfPoints)));

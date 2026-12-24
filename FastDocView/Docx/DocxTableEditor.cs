@@ -91,8 +91,9 @@ internal static partial class DocxTableEditor
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
     /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
     /// <paramref name="edit"/> that refuses them); over the whole table each paragraph is edited from 0 to int.MaxValue.
+    /// <paramref name="next"/>: told of each paragraph before its edit.
     /// </summary>
-    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
+    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit, Action<DocxTableText, DocxTableText.Paragraph>? next = null)
     {
         DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
         if (table.Paragraphs.Count == 0) return tableXml;
@@ -101,6 +102,7 @@ internal static partial class DocxTableEditor
         {
             foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
             {
+                next?.Invoke(table, paragraph);
                 string held = table.XmlOf(paragraph), edited = edit(held, 0, int.MaxValue, true);
                 if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
             }
@@ -113,6 +115,7 @@ internal static partial class DocxTableEditor
         {
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int from = i == first ? offset - paragraph.TextStart : 0, to = i == last ? endOffset - paragraph.TextStart : paragraph.TextLength;
+            next?.Invoke(table, paragraph);
             string held = table.XmlOf(paragraph), edited = edit(held, from, to, from == 0 && to == paragraph.TextLength);
             if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
         }

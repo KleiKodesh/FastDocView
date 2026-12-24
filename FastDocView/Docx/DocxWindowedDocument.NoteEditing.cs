@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using FastDocView.Html;
 
 namespace FastDocView.Docx;
 
@@ -17,33 +18,45 @@ public sealed partial class DocxWindowedDocument
         string before = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
         string edited = before;
         int unformatted = 0;
-        try { foreach (DocxNoteStep step in edit.Steps) edited = NoteStepLocked(edited, step, ref unformatted); }
+        var made = (DocxNoteStep[])edit.Steps.Clone();      // as the journal keeps them: what a toggle came to
+        try { for (int i = 0; i < made.Length; i++) edited = NoteStepLocked(edited, ref made[i], ref unformatted); }
         // the place is the note's, not the body block's: never told as a body paragraph to draw again
         catch (DocxPlaceOutsideParagraphException exception) { throw new DocxEditRefusedException($"The note's text is not what the edit was made on: {exception.Message}"); }
         if (edited == before) return new DocxEditOutcome(false, unformatted);
         // the body is not touched (as DocxParagraphSetNoteText)
         live.Replace(0, 0, "", blockIndex, reference.Kind, reference.NoteId, edited, NoteXmlFromPartLocked(reference.Kind, reference.NoteId));
         NoteContentChangedLocked();
-        return new DocxEditOutcome(true, unformatted);
+        return new DocxEditOutcome(true, unformatted) { JournalAs = edit with { Steps = made } };
     }
 
-    private string NoteStepLocked(string noteXml, DocxNoteStep step, ref int unformatted)
+    private string NoteStepLocked(string noteXml, ref DocxNoteStep step, ref int unformatted)
     {
+        int first = step.Paragraph;
         switch (step.Edit)
         {
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock,
+                return DocxNoteEditor.EditParagraphs(noteXml, first, range.EndBlock,
                     paragraphs => DocxNoteEditor.ReplaceRange(paragraphs, range.Offset, range.EndOffset, range.Lines));
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
+                if (format.Format.Toggle is not null)
+                {
+                    WordRunFormatting? look = null;
+                    List<(int start, int end)> held = DocxNoteEditor.ParagraphSpans(noteXml);
+                    for (int i = first; look is null && i <= format.EndBlock && i < held.Count; i++)
+                        look = DocxParagraphFormatter.LookAt(noteXml.Substring(held[i].start, held[i].end - held[i].start), i == first ? format.Offset : 0, _styles);
+                    format = format with { Format = format.Format.Toggled(look ?? new WordRunFormatting()) };
+                    step = step with { Edit = format };
+                }
+                var looks = new DocxParagraphFormatter.RunLooks(format.Format, _styles);
                 int nested = 0;
-                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => paragraphs.Select((paragraph, i) =>
+                string formatted = DocxNoteEditor.EditParagraphs(noteXml, first, format.EndBlock, paragraphs => paragraphs.Select((paragraph, i) =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 ? format.EndOffset : int.MaxValue;
                     nested += DocxParagraphFormatter.NestedRunCount(paragraph, from, to);
-                    string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, format.Format);
+                    string ranged = from == to ? paragraph : DocxParagraphFormatter.FormatRange(paragraph, from, to, looks, out _);
                     return format.ResetParagraphs ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }).ToList());
                 unformatted += nested;
@@ -56,10 +69,10 @@ public sealed partial class DocxWindowedDocument
                 var context = new ParagraphFormatContext(this, 0);
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
                 string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
+                return DocxNoteEditor.EditParagraphs(noteXml, first, paragraphFormat.EndBlock,
                     paragraphs => paragraphs.Select((paragraph, i) =>
                     {
-                        context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
+                        context.Around = () => (Paragraph(first + i - 1), Paragraph(first + i + 1));
                         return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
                     }).ToList());
             }

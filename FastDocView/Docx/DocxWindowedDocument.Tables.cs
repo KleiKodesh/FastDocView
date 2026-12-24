@@ -25,6 +25,47 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
+    /// <summary>Tells <paramref name="told"/> the table style and its parts each table paragraph that comes is under.</summary>
+    private Action<DocxTableText, DocxTableText.Paragraph> CellStyles(Action<(string? Style, DocxTableConditions Conditions)> told)
+    {
+        DocxTableCellConditions? conditions = null;
+        DocxTableText.Table? of = null;
+        DocxTableText.Cell? last = null;
+        return (table, paragraph) =>
+        {
+            if (ReferenceEquals(paragraph.Cell, last)) return;
+            last = paragraph.Cell;
+            if (conditions is null || !ReferenceEquals(of, last.Row.Table)) conditions = new DocxTableCellConditions(table, of = last.Row.Table, _styles);
+            told(conditions.StyleId is null ? default : (conditions.StyleId, conditions.Of(last)));
+        };
+    }
+
+    /// <summary>How the first text of a format's range looks: past empty paragraphs, in a table too; plain when it has none.</summary>
+    private WordRunFormatting FirstLookLocked(int blockIndex, DocxParagraphFormatRange format)
+    {
+        for (int block = blockIndex; block <= format.EndBlock && block < _blocks.BlockCount; block++)
+        {
+            int from = block == blockIndex ? format.Offset : 0;
+            string xml = CurrentBlockXmlLocked(block).TrimStart();
+            if (!IsTableXml(xml))
+            {
+                if (DocxParagraphFormatter.LookAt(xml, from, _styles) is { } look) return look;
+                continue;
+            }
+            DocxTableText table = DocxTableText.Read(xml, keepsCodes: true);
+            _ = table.Text;      // its paragraphs' places
+            (string? Style, DocxTableConditions Conditions) cell = default;
+            var next = CellStyles(under => cell = under);
+            foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
+            {
+                if (paragraph.TextEnd <= from) continue;
+                next(table, paragraph);
+                if (DocxParagraphFormatter.LookAt(table.XmlOf(paragraph), Math.Max(0, from - paragraph.TextStart), _styles, cell) is { } look) return look;
+            }
+        }
+        return new WordRunFormatting();
+    }
+
     /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's (<see cref="DocxTableText"/>).</summary>
     private static string TextOfBlock(string xml, bool keepsCodes = false) =>
         IsTableXml(xml) ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);

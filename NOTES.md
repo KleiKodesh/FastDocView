@@ -6291,3 +6291,15 @@ Ours differs because the document is not held in memory: a step names bytes, and
   `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
   live document had: its journal knows only the typing after the save. Note and style steps never join.
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
+
+## Editing: toggles and grown sizes read the text when the edit is made (2026-12-24)
+
+- The page cannot know both when it sends them: an undo or an earlier edit may still be on its way (Bold, Undo, Bold left the text plain), and a
+  style's size is not on the run. LibreOffice reads the text in the command itself: `SwTextShell::ExecCharAttr` and `ExecCharAttrArgs`
+  (txtattr.cxx, FN_GROW_FONT_SIZE: `GetCurAttr`, the styles' size included; several sizes grow each from its own).
+- `DocxRunFormat.Toggle`: turned over by the first text of the range (`FirstLookLocked`, past empty paragraphs, styles included). The journal keeps what
+  it came to (`JournalAs`), so a replay decides nothing.
+- `GrowSteps`: `w:sz` and `w:szCs` each from the run's own, else its character / paragraph / table style's (`RunLooks`), else the other's, else
+  `GrowBaseHalfPoints`. LibreOffice puts one size on all scripts; we keep a run's two sizes apart. The journal keeps the steps: the styles are the file's.
+- In a table the shape memo is not used for it: a cell's look comes from the table style's part it is in.
+Check: `--editing` (`DocxFormatEditTest.RunFromStylesCheck`).
