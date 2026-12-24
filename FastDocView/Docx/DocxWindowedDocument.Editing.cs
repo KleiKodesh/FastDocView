@@ -530,23 +530,67 @@ public sealed partial class DocxWindowedDocument
                 LastEditStages = _stages.ToString();
                 return outcome;
             }
-            finally { _releasableFile?.Release(); }
+            finally
+            {
+                _checkedDelete = null;
+                _releasableFile?.Release();
+            }
         }
     }
 
     /// <summary>
     /// [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) becomes
     /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
-    /// formatting and styles are applied to the new paragraphs before the splice (still one change). <paramref name="checksOnly"/>: only refused as the edit would be.
+    /// formatting and styles are applied to the new paragraphs before the splice (still one change).
     /// </summary>
-    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, bool checksOnly = false)
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
+    {
+        bool deletes = pastedParagraphs is null && lines.Length == 1 && lines[0].Length == 0;
+        List<(string Xml, bool IsBlock)> parts = _checkedDelete is { } made && deletes && made.Range == (live, live.Tree.Version, blockIndex, offset, endBlock, endOffset)
+            ? made.Parts : RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs);
+        if (blockIndex == endBlock && IsTableLocked(blockIndex))
+        {
+            if (string.Equals(CurrentBlockXmlLocked(blockIndex), parts[0].Xml, StringComparison.Ordinal)) return new DocxEditOutcome(false);
+            SpliceBlocksLocked(live, blockIndex, blockIndex, parts[0].Xml);
+            return new DocxEditOutcome(true);
+        }
+        // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
+        // each is one block, as the editor made it
+        DocxPieceRunBuilder pasted = live.NewRunBuilder();
+        bool firstPart = true;
+        foreach ((string xml, bool isBlock) in parts)
+        {
+            string part = firstPart ? DocxLiveBody.TrimLeadingBodyWhitespace(xml) : xml;
+            if (part.Length == 0) continue;
+            firstPart = false;
+            byte[] bytes = Encoding.UTF8.GetBytes(part);
+            // gaps are body-level markup blocks, possibly several: their starts found as the index pass does
+            pasted.Add(bytes, isBlock ? OneBlock : BlockStartsOfInserted(bytes));
+        }
+        SpliceRunLocked(live, blockIndex, endBlock, pasted);
+        return new DocxEditOutcome(true);
+    }
+
+    /// <summary>
+    /// What <see cref="CheckDelete"/> made, for the delete that follows it (the text around the range: a paragraph or two, the tables at its ends), good for this range of
+    /// this body as it stands (its version). Let go of by the next edit, whichever it is.
+    /// </summary>
+    private ((DocxLiveBody Live, long Version, int Block, int Offset, int EndBlock, int EndOffset) Range, List<(string Xml, bool IsBlock)> Parts)? _checkedDelete;
+
+    /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the range's place, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
+    private List<(string Xml, bool IsBlock)> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
         ThrowUnlessParagraphOrTable(endBlock);
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
         if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
-        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly);
+        if (blockIndex == endBlock && IsTableLocked(blockIndex))
+        {
+            string edited = ReplacedInTableLocked(CurrentBlockXmlLocked(blockIndex), offset, endOffset, lines, pastedParagraphs, fromStart, toEnd);
+            Stage("range");
+            return [(edited, true)];
+        }
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
@@ -554,8 +598,7 @@ public sealed partial class DocxWindowedDocument
         if (IsTableLocked(blockIndex) && offset > 0)
         {
             string table = CurrentBlockXmlLocked(blockIndex);
-            DocxPastedParagraph[]? pastedHere = pastedParagraphs;
-            startTable = DocxTableEditor.ReplaceRange(table, offset, TextOfBlock(table).Length, lines, pastedHere is null ? null : (made, at) => FormatPastedLocked(made, at, pastedHere), runsOut: true);
+            startTable = ReplacedInTableLocked(table, offset, TextOfBlock(table).Length, lines, pastedParagraphs, runsIn: false, runsOut: true);
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
@@ -593,33 +636,20 @@ public sealed partial class DocxWindowedDocument
         try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
-        if (checksOnly) return default;
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
         else PutNextStyleLocked(replacedParagraphs, lines);
-        // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
-        // each is one block, as the editor made it
-        DocxPieceRunBuilder pasted = live.NewRunBuilder();
-        bool firstPart = true;
-        void AddPart(string xml, bool paragraph)
-        {
-            string part = firstPart ? DocxLiveBody.TrimLeadingBodyWhitespace(xml) : xml;
-            if (part.Length == 0) return;
-            firstPart = false;
-            byte[] bytes = Encoding.UTF8.GetBytes(part);
-            // gaps are body-level markup blocks, possibly several: their starts found as the index pass does
-            pasted.Add(bytes, paragraph ? OneBlock : BlockStartsOfInserted(bytes));
-        }
-        if (startTable is not null) AddPart(startTable, paragraph: true);       // one block, as a paragraph is
-        foreach (string paragraph in replacedParagraphs) AddPart(paragraph, paragraph: true);
-        if (gaps.Length > 0) AddPart(gaps.ToString(), paragraph: false);
-        if (endTable is not null) AddPart(endTable, paragraph: true);
-        SpliceRunLocked(live, blockIndex, endBlock, pasted);
-        return new DocxEditOutcome(true);
+        var parts = new List<(string Xml, bool IsBlock)>(replacedParagraphs.Count + 3);
+        if (startTable is not null) parts.Add((startTable, true));       // one block, as a paragraph is
+        foreach (string paragraph in replacedParagraphs) parts.Add((paragraph, true));
+        if (gaps.Length > 0) parts.Add((gaps.ToString(), false));
+        if (endTable is not null) parts.Add((endTable, true));
+        Stage("range");
+        return parts;
     }
 
     /// <summary>
     /// Throws what deleting [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) would throw
-    /// (<see cref="DocxParagraphReplaceRange"/>), and edits nothing: a cut asks before it writes the clipboard.
+    /// (<see cref="DocxParagraphReplaceRange"/>), and edits nothing: a cut asks before it writes the clipboard, and its delete then takes what was made here.
     /// </summary>
     public void CheckDelete(int blockIndex, int offset, int endBlock, int endOffset)
     {
@@ -631,7 +661,10 @@ public sealed partial class DocxWindowedDocument
             {
                 ThrowIfJournalWaiting();
                 ThrowUnlessParagraphOrTable(blockIndex);
-                ReplaceRangeLocked(LiveForEditLocked(), blockIndex, offset, endBlock, endOffset, [""], null, checksOnly: true);
+                DocxLiveBody live = LiveForEditLocked();
+                List<(string Xml, bool IsBlock)> parts = RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, [""], null);
+                // (a range in one block is deleted as text: nothing would take it)
+                _checkedDelete = endBlock > blockIndex ? ((live, live.Tree.Version, blockIndex, offset, endBlock, endOffset), parts) : null;
             }
             finally { _releasableFile?.Release(); }
         }

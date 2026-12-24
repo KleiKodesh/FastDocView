@@ -77,6 +77,31 @@ internal static class DocxLinkEditTest
             string[] original = All();
             document.CheckDelete(0, edge, 2, edge);
             TestReport.Check(All().SequenceEqual(original) && !document.CanUndo, "a delete that is only checked edits nothing and makes no undo step");
+            // the check makes what the delete puts in the range's place (a stage of the edit's time): the delete after it does not make it again
+            bool Cut(int start, int end)
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(start, 2, end, [""]));
+                return document.LastEditStages.Contains("range=");
+            }
+            bool made = Cut(edge, edge);
+            string[] cut = All();
+            document.Undo();
+            TestReport.Check(!made && cut.Length == original.Length - 2 && All().SequenceEqual(original), "a cut's delete takes what its check made");
+            made = Cut(edge, edge);
+            TestReport.Check(made && All().SequenceEqual(cut), "once: the same delete later is made anew, to the same bytes");
+            document.Undo();
+            document.CheckDelete(0, 0, 2, 0);
+            made = Cut(0, edge);
+            string[] other = All();
+            document.Undo();
+            TestReport.Check(made && Cut(0, edge) && All().SequenceEqual(other), "another range than the checked one is made anew");
+            document.Undo();
+            document.CheckDelete(0, 0, 2, 0);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
+            made = Cut(0, 0);
+            document.Undo();
+            document.Undo();
+            TestReport.Check(made && All().SequenceEqual(original), "and so is one after another edit");
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 2, 0, [""]));
             TestReport.Check(Count(document.BlockXml(0), "<w:hyperlink ") == 2, "deleted between two links by offsets: both stay");
             document.Undo();

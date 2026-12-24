@@ -6323,7 +6323,9 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
     tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
   - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
-    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice).
+    for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice), and what that made is the delete's
+    when it comes next (`_checkedDelete`, the same body and range; any edit lets go of it): a cut makes it once. LibreOffice asks a flag alone (`basesh.cxx` SID_CUT:
+    `IsSelObjProtected`), copies, then deletes once (`swdtflvr.cxx` SwTransferable::Cut: `DeleteSelection`).
   - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
     them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
