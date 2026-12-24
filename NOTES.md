@@ -6504,6 +6504,8 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   followed, as the reader's text would be pages away. Read anew at each step (before 2026-12-24) it took another block each time: about 24 blocks back at every
   turn and undo. It is looked for on rows drawn by the new layout only: an overscan row still waiting for its task shows the old pages, and is drawn first
   when the block is on it. Down, the place is the block's top; sideways its page's leading edge (a page begun before the view: the part of its width that is past).
+  A scroll of the reader's always ends it, one in the frame the scroller takes for the rows told to it too: the view is elsewhere than the kept row's place then
+  (before, the place was read where they had gone, and the step took them back; VS Code reads its place at the time of the change, in one task).
   Before all this the scroller had no kept row to hold: an idle step over the 50 pages around the reader left them at its first page (block 5000, run 51113293107).
 - A page holds the next page's first blocks too, cut off past its column or below its body: the reader's block is looked for among what is
   seen of a page only, and a block running on from the page before by the text its page starts with (`placeOnDrawnPage`). Looked for in all

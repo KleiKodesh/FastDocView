@@ -114,6 +114,49 @@ try {
     if (wrong > 0 || starts.length !== expected.length) problems.push(`${part}: ${starts.length} pages, ${wrong} of them starting where none did on this paper before (${expected.length} pages): ${only(starts, expected).slice(0, 5)} for ${only(expected, starts).slice(0, 5)}, then ${starts.slice(starts.indexOf(only(starts, expected)[0]) - 2).slice(0, 5)}`)
     if (result.gone > 0 || result.moved > 0) problems.push(`${part}: block ${result.kept.block} left its place in ${result.gone + result.moved} of ${result.frames} frames (at most ${result.most} px, ${result.gone} without it)`)
   }
+  // The reader scrolls while the pages are laid out again (Page Down, the wheel: the browser's own scroll): the view stays where they went, no
+  // step brings it back to where it was before
+  {
+    const scrolls = await page.evaluate(async () => {
+      const test = window.__pagedViewTest, host = document.getElementById('pages'), wrong = []
+      let seen = 0
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+      await test.jumpToBlock(Math.floor(test.pageStarts().at(-1).block * 0.4))
+      for (let i = 0; i < 30; i++) await frame()
+      const tops = () => new Map([...document.querySelectorAll('.paged-page:not(.paged-page-loading)')].flatMap(page => { const body = page.querySelector('.paged-page-body').getBoundingClientRect()
+        return [...page.querySelectorAll('.paged-page-body .paged-block[data-block]')].filter(one => page.dataset.block !== one.dataset.block || !(Number(page.dataset.offset) > 0)).flatMap(one => {
+          const rect = [...one.getClientRects()].find(one => one.height > 0 && one.left + one.width / 2 > body.left && one.left + one.width / 2 < body.right && one.top < body.bottom - 1 && one.bottom > body.top)
+          return rect ? [[Number(one.dataset.block), Math.round(rect.top)]] : [] }) }))
+      let count = 0, waiting = null
+      // the scroll in the time the scroller takes for the rows told to it, where the view is known only after it
+      window.__whileRowsSettle = () => {
+        if (waiting || count >= 40) return
+        const before = tops()
+        host.scrollTop += 300
+        waiting = { before, after: tops() }
+        count++
+      }
+      void test.turnPaper()
+      for (let i = 0; i < 40 || (!test.pageInfo().isExact && i < 4000); i++) {
+        await frame()
+        if (!waiting) continue
+        for (let k = 0; k < 2; k++) await frame()
+        // a block seen in all three: 300 px up, and there it stays
+        const { before, after } = waiting, now = tops()
+        const one = [...after.keys()].find(block => before.has(block) && now.has(block) && after.get(block) > 0 && after.get(block) < host.clientHeight && Math.abs(before.get(block) - after.get(block) - 300) <= 1)
+        if (one !== undefined && now.get(one) - after.get(one) > 100) wrong.push(`block ${one}: ${before.get(one)}, scrolled to ${after.get(one)}, then ${now.get(one)}`)
+        if (one !== undefined) seen++
+        waiting = null
+      }
+      window.__whileRowsSettle = undefined
+      void test.turnPaper()
+      for (let done = 0, i = 0; done < 8 && i < 4000; i++) { await frame(); done = test.pageInfo().isExact ? done + 1 : 0 }
+      return { count, seen, wrong }
+    })
+    console.log(`scrolled ${scrolls.count} times while the pages were laid out again (${scrolls.seen} followed), brought back ${scrolls.wrong.length} times`)
+    if (scrolls.seen === 0) problems.push('no scroll in the time the scroller takes')
+    if (scrolls.wrong.length > 0) problems.push(`a scroll of the reader's taken back: ${scrolls.wrong.slice(0, 5).join('; ')}`)
+  }
   // The paper turned and turned back, five times over, in every arrangement: what the reader sees first is there after each change, and
   // the view is where it began at the end (nothing adds up). In rows of pages down: the first block in view, at its place. Sideways: the
   // page it is on, at its place along the row.

@@ -208,6 +208,8 @@ function rowAfter(row: number, change: PagedRowsChange): number {
 
 /** What the background relayouts keep in view (PagedView.stableView). */
 interface StableView { block: number; offset: number; y: number; part: number; at: { row: number; offset: number } | null; shown?: Promise<void> }
+/** A stable view read from the pages, and where its row will be when the row changes keep it (null: replaced). */
+type CapturedView = StableView & { keptAt: { row: number; offset: number } | null }
 
 /** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
 function renumberedRanges(ranges: { first: number; last: number }[], edit: BlocksEdit): { first: number; last: number }[] {
@@ -2143,7 +2145,7 @@ export class PagedView {
   }
 
   /** The stable view, read from the pages still drawn, when the first row in view is replaced by `changes` or drawn again; null: it stays as it is. */
-  private captureStableView(changes: readonly PagedRowsChange[]): (StableView & { isRowKept: boolean }) | null {
+  private captureStableView(changes: readonly PagedRowsChange[]): CapturedView | null {
     const at = this.viewport?.firstVisible()
     if (!at || (at.row === 0 && at.offset <= 0)) { this.stableView = null; return null }       // (the document's top stays the top)
     let row = at.row
@@ -2157,10 +2159,11 @@ export class PagedView {
     // (a page to be drawn again lost its key: layOutBlocks; on new paper every page is: repaperShown)
     if (!isReplaced && !this.isRepapering && !rows[0]![0].querySelector('.paged-page:not([data-page-key])')) return null
     const known = this.stableView
-    if (known && this.isViewAt(known.at)) return { ...known, isRowKept: !isReplaced }
+    const keptAt = isReplaced ? null : { row, offset: at.offset }
+    if (known && this.isViewAt(known.at)) return { ...known, keptAt }
     const isSideways = this.isSideways(), size = this.viewport!.size(), viewLength = isSideways ? size.width : size.height
     const edge = this.viewEdge(rows[0]![0], at.offset)
-    let crossing: (StableView & { isRowKept: boolean }) | null = null
+    let crossing: CapturedView | null = null
     for (const [container] of rows) {
       for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) {
         const sheet = page.getBoundingClientRect(), along = this.pastEdge(sheet, edge), length = sheet.width / edge.scale
@@ -2172,7 +2175,7 @@ export class PagedView {
           if (!place || (!isSideways && (place.bottom - edge.at) / edge.scale <= 0)) continue
           const y = isSideways ? along : this.pastEdge(place, edge)
           if (y >= viewLength) return crossing
-          const found = { block, offset, y, part: isSideways && y < 0 ? y / length : 0, at: null, isRowKept: !isReplaced }
+          const found = { block, offset, y, part: isSideways && y < 0 ? y / length : 0, at: null, keptAt }
           if (y >= 0 && (offset === 0 || isSideways)) return found   // the first block that begins in view, else the one running through it
           crossing ??= found
           if (isSideways) break                                     // the page's first
@@ -2222,15 +2225,16 @@ export class PagedView {
   }
 
   /** Shows the rows where `stable` is now, by the pages' starts and the blocks' weights: exact once they are drawn (recoverStableView). */
-  private showStableView({ isRowKept, ...stable }: StableView & { isRowKept: boolean }): void {
+  private showStableView({ keptAt, ...stable }: CapturedView): void {
     if (!this.viewport || this.isDisposed) return
     const kept: StableView = this.stableView = { ...stable, at: null }
     const shown = (isShown: boolean) => {
       if (this.stableView !== kept) return
       if (isShown) kept.at = this.viewport?.firstVisible() ?? null
-      else this.stableView = null                                // a jump came meanwhile
+      else this.stableView = null                                // a jump or the reader's scroll came meanwhile
     }
-    if (isRowKept) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(true)); return }   // the scroller holds the row
+    // the scroller holds the row: is the view elsewhere once it has, the reader scrolled meanwhile (a key, the wheel) and is not brought back
+    if (keptAt) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(this.isViewAt(keptAt))); return }
     this.rebuildStrip()
     const top = this.anchorY({ block: stable.block, offset: stable.offset, delta: 0 }), entry = this.entryAt(top)
     const first = this.entryBlock(entry), end = entry + 1 < this.strip.length ? this.entryBlock(entry + 1) : this.layout.blockCount

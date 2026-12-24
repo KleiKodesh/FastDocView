@@ -109,6 +109,12 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
       rows.forEach((row, index) => { if (near.has(row)) pages?.attachRow(index, row) })
       attachShown()
     },
+    // a frame at the latest, as the app's scroller (WindowedScroller.vue whenUpdated)
+    // (whileRowsSettle: a check's scroll in that time, stableViewCheck.mjs)
+    rowsSettled: () => new Promise<void>(resolve => {
+      (globalThis as { __whileRowsSettle?: () => void }).__whileRowsSettle?.()
+      requestAnimationFrame(() => resolve())
+    }),
     rowsReplaced(start) {
       const pages = view()
       for (const row of rows.splice(0)) { observer.unobserve(row); pages?.detachRow(row) }
