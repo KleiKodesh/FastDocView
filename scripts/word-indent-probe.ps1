@@ -97,7 +97,8 @@ function Paragraph([string]$case) {
   if ($o.table) { $xml = "<w:tbl><w:tblPr><w:tblStyle w:val=`"$($o.table)`"/><w:tblW w:w=`"5000`" w:type=`"dxa`"/><w:tblLook w:val=`"0020`" w:firstRow=`"1`"/></w:tblPr><w:tblGrid><w:gridCol w:w=`"5000`"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=`"5000`" w:type=`"dxa`"/></w:tcPr>$xml</w:tc></w:tr></w:tbl><w:p/>" }
   $xml
 }
-$word = New-Object -ComObject Word.Application
+. "$PSScriptRoot/word-probe-cases.ps1"
+Start-ProbeWord
 $script:opened = 0
 function Open([string]$styles, [string]$settings, [string]$body) {
   # hundreds of files one after another: Word now and then gives no document back
@@ -111,9 +112,7 @@ function Open([string]$styles, [string]$settings, [string]$body) {
 }
 try {
   # hidden: shown, an unactivated Word stops at a dialog after some documents. The watchdog ends a Word that hangs all the same.
-  $word.Visible = $false; $word.DisplayAlerts = 0
-  $null = Start-Job { Start-Sleep 1500; Stop-Process -Name WINWORD -Force }
-  "Word $($word.Version) build $($word.Build)"
+  [WaitForWord]::Limit(1500)
   if ($Part -eq 'parts') {
     "`n=== a table style's first row"
     foreach ($t in 'TR', 'TRF', 'TRT') {
@@ -428,4 +427,4 @@ try {
   }
   foreach ($c in '|', '|left=1000', 'SL|') { Try-Ways 'N' '' @('||num=1', $c) 2; Try-Ways 'N' '' @('||num=3', $c) 2; Try-Ways 'N' '' @('|left=1500|num=1', $c) 2 }
   foreach ($c in '||num=1', '|left=1000|num=1', '|left=1440 hanging=360|num=1', '|left=2000|num=3') { Try-Ways 'B' '' @($c) 1; Try-Ways 'N' '' @($c) 1 }
-} finally { $word.Quit(0) }
+} finally { Stop-ProbeWord }
