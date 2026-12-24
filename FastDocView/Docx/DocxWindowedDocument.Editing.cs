@@ -1140,6 +1140,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// Whether the block is in the list of headings now (O(log n)). Asked before and after typing in it: when it is not, both times, the
+    /// host's outline holds as it is and need not be read again.
+    /// </summary>
+    public bool IsHeadingBlock(int block) { lock (_readLock) return _index?.IsHeading(block) == true; }
+
+    /// <summary>
     /// Counts up whenever the notes as the host lists them may have changed: a reference came, went or moved to another block,
     /// a number changed, a note's text changed. The host lists the notes again only then (not after typing).
     /// </summary>
