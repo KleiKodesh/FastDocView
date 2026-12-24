@@ -114,6 +114,62 @@ try {
     if (wrong > 0 || starts.length !== expected.length) problems.push(`${part}: ${starts.length} pages, ${wrong} of them starting where none did on this paper before (${expected.length} pages): ${only(starts, expected).slice(0, 5)} for ${only(expected, starts).slice(0, 5)}, then ${starts.slice(starts.indexOf(only(starts, expected)[0]) - 2).slice(0, 5)}`)
     if (result.gone > 0 || result.moved > 0) problems.push(`${part}: block ${result.kept.block} left its place in ${result.gone + result.moved} of ${result.frames} frames (at most ${result.most} px, ${result.gone} without it)`)
   }
+  // The paper turned and turned back, five times over, in every arrangement: what the reader sees first is there after each change, and
+  // the view is where it began at the end (nothing adds up). In rows of pages down: the first block in view, at its place. Sideways: the
+  // page it is on, at its place along the row.
+  // In the long document one page beside none, in a shorter one (hon-yosef, its notes with it) every arrangement.
+  const isShort = process.argv[2] !== undefined, turned = [[file, 'vertical', 'none', isShort ? [0.45, 0.8] : [0.45]]]
+  for (const [mode, spread] of [['vertical', 'none'], ['vertical', 'pair-first'], ['vertical', 'single-first'], ['horizontal-rtl', 'none'], ['horizontal-ltr', 'none']])
+    if (!isShort || spread !== 'none' || mode !== 'vertical') turned.push([isShort ? file : 'test-data/paged-real/hon-yosef-libreoffice.docx', mode, spread, [0.45, 0.8]])
+  let opened = file
+  for (const [name, mode, spread, parts] of turned) for (const part of parts) {
+    if (name !== opened) {
+      await page.evaluate(name => window.__pagedViewTest.open(name), name)
+      await page.waitForFunction(() => window.__pagedViewTest.pageInfo()?.isExact, null, { timeout: 180_000, polling: 200 })
+      opened = name
+    }
+    const steps = await page.evaluate(async ({ mode, spread, part }) => {
+      const test = window.__pagedViewTest, host = document.getElementById('pages'), isSideways = mode !== 'vertical'
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+      const settled = async () => {
+        const began = performance.now()
+        for (let done = 0; done < 8 && performance.now() - began < 120_000; done = test.pageInfo().isExact && !document.querySelector('.paged-page-loading') ? done + 1 : 0) await frame()
+      }
+      const onPages = () => {
+        const view = host.getBoundingClientRect(), found = []
+        for (const page of document.querySelectorAll('.paged-page')) {
+          const body = page.querySelector('.paged-page-body').getBoundingClientRect(), sheet = page.getBoundingClientRect()
+          const along = isSideways ? (mode === 'horizontal-rtl' ? view.right - sheet.right : sheet.left - view.left) : 0
+          if (isSideways && (along >= view.width || along + sheet.width <= 0)) continue
+          for (const element of page.querySelectorAll('.paged-page-body .paged-block[data-block]')) {
+            if (page.dataset.block === element.dataset.block && Number(page.dataset.offset) > 0) continue
+            const rect = [...element.getClientRects()].find(one => one.height > 0 && one.left + one.width / 2 > body.left && one.left + one.width / 2 < body.right && one.top < body.bottom - 1 && one.bottom > body.top)
+            if (rect) found.push({ block: Number(element.dataset.block), at: Math.round(isSideways ? along : rect.top - view.top) })
+          }
+        }
+        return found
+      }
+      const length = isSideways ? host.clientWidth : host.clientHeight
+      const firstInView = () => onPages().filter(one => one.at >= 0 && one.at < length).sort((a, b) => a.block - b.block)[0]
+      await test.setArrangement(mode, spread)
+      await settled()
+      await test.jumpToBlock(Math.floor(test.pageStarts().at(-1).block * part))
+      if (!isSideways) test.scrollBy(300)
+      await settled()
+      if (document.querySelector('.paged-page-loading')) throw new Error('the pages in view are not drawn')
+      const kept = firstInView(), steps = [`block ${kept.block} at ${kept.at}`]
+      for (let change = 0; change < 10; change++) {
+        void test.turnPaper()
+        await settled()
+        const now = onPages().filter(one => one.block === kept.block).sort((a, b) => Math.abs(a.at - kept.at) - Math.abs(b.at - kept.at))[0], first = firstInView()
+        steps.push({ moved: now ? now.at - kept.at : null, first: first ? first.block - kept.block : null })
+      }
+      return steps
+    }, { mode, spread, part })
+    const changes = steps.slice(1), wrong = changes.filter(one => one.moved === null || Math.abs(one.moved) > 2).length
+    console.log(`${mode} ${spread} ${part}: ${steps[0]}; after each turn, px moved / blocks to the first in view: ${changes.map(one => `${one.moved ?? 'gone'}/${one.first}`).join(' ')}`)
+    if (wrong > 0) problems.push(`${mode} ${spread} ${part}: the reader's place left in ${wrong} of ${changes.length} changes`)
+  }
 } finally {
   await browser.close(); await vite.close(); devServer?.kill()
 }

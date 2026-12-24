@@ -206,6 +206,9 @@ function rowAfter(row: number, change: PagedRowsChange): number {
   return change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1))
 }
 
+/** What the background relayouts keep in view (PagedView.stableView). */
+interface StableView { block: number; offset: number; y: number; part: number; at: { row: number; offset: number } | null; shown?: Promise<void> }
+
 /** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
 function renumberedRanges(ranges: { first: number; last: number }[], edit: BlocksEdit): { first: number; last: number }[] {
   const { first, oldLast, newLast } = edit, delta = newLast - oldLast
@@ -798,7 +801,8 @@ export class PagedView {
         this.drawnByEdit = null
       }
       if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
-      this.recoverStableView()
+      if (kind === 'edit') this.stableView = null                // the text itself changed: the caret is what the host keeps in view
+      else this.recoverStableView()
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
         performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
@@ -1184,9 +1188,9 @@ export class PagedView {
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
         if (!reflows) {
-        const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
-        if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
-          this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
+          const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
+          if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
+            this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
         }
         // the live test's frame log: what ran in a long frame (set by the test rig only)
         if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
@@ -1971,6 +1975,7 @@ export class PagedView {
       }
     }
     const change = rows.publish(sizes)
+    if (isNewArrangement || this.rowsZoom !== zoom) this.stableView = null
     this.rowsZoom = zoom
     if (!this.viewport) return
     if (isNewArrangement) {
@@ -2118,18 +2123,29 @@ export class PagedView {
   }
 
   /**
-   * What a background relayout keeps at the top of the view when it replaces the row there: the block and how far (CSS px at the zoom)
-   * its top lies past the view's. As VS Code's StableViewport (viewModelImpl.ts _captureStableViewport / recoverViewportStart: the model
-   * position of the first line in view and its delta, kept when the lines are wrapped again). The scroller alone can hold a kept row
-   * only: a step that laid out the 50 pages around the reader again left them up to 50 pages away (notebook-live 51113293107).
+   * What the background relayouts keep in view: the block, and how far (CSS px at the zoom) its top lies past the view's; sideways, how
+   * far its page's leading edge does (before the view's edge: as a part of the page's width, `part`). As VS Code's ViewportStart
+   * (viewModelImpl.ts: the model position of the first line in view and its delta, held until a scroll invalidates it - onDidScroll -
+   * and put back by StableViewport.recoverViewportStart when the lines are wrapped again): one place through all the steps of a
+   * relayout and every relayout after it, so that nothing adds up over turns and undos. LibreOffice keeps the document position of the
+   * visible area only (SwView::DocSzChgd, viewport.cxx) and brings the cursor back into it (SwCursorShell::UpdateCursor, crsrsh.cxx).
+   * The scroller alone can hold a kept row only: a step that laid out the 50 pages around the reader again left them up to 50 pages
+   * away (notebook-live 51113293107).
    * `offset`: 0 where the block begins, else the text the page starts with inside it (a block running on from the page before).
+   * `at`: where the view was left; the reader scrolled when it is elsewhere. null: on its way there.
    */
-  private stableView: { block: number; offset: number; y: number; at?: { row: number; offset: number } | null; shown?: Promise<void> } | null = null
+  private stableView: StableView | null = null
+
+  /** The view is where the relayouts left it (nobody scrolled since). */
+  private isViewAt(place: { row: number; offset: number } | null | undefined): boolean {
+    const at = this.viewport?.firstVisible()
+    return !!at && !!place && at.row === place.row && Math.abs(at.offset - place.offset) <= 1
+  }
 
   /** The stable view, read from the pages still drawn, when the first row in view is replaced by `changes` or drawn again; null: it stays as it is. */
-  private captureStableView(changes: readonly PagedRowsChange[]): { block: number; offset: number; y: number; isRowKept: boolean } | null {
+  private captureStableView(changes: readonly PagedRowsChange[]): (StableView & { isRowKept: boolean }) | null {
     const at = this.viewport?.firstVisible()
-    if (!at || (at.row === 0 && at.offset <= 0) || this.isSideways()) return null        // (the document's top stays the top)
+    if (!at || (at.row === 0 && at.offset <= 0)) { this.stableView = null; return null }       // (the document's top stays the top)
     let row = at.row
     const isReplaced = changes.some(change => {
       if (row >= change.at && row < change.at + change.removed) return true
@@ -2140,25 +2156,43 @@ export class PagedView {
     if (rows.length === 0 || rows[0]![1] !== at.row) return null
     // (a page to be drawn again lost its key: layOutBlocks; on new paper every page is: repaperShown)
     if (!isReplaced && !this.isRepapering && !rows[0]![0].querySelector('.paged-page:not([data-page-key])')) return null
-    const viewLength = this.viewport!.size().height
-    const box = rows[0]![0].getBoundingClientRect(), scale = box.height / Math.max(1, rows[0]![0].offsetHeight) || 1
-    const viewTop = box.top + at.offset * scale
-    let crossing: { block: number; offset: number; y: number; isRowKept: boolean } | null = null
+    const known = this.stableView
+    if (known && this.isViewAt(known.at)) return { ...known, isRowKept: !isReplaced }
+    const isSideways = this.isSideways(), size = this.viewport!.size(), viewLength = isSideways ? size.width : size.height
+    const edge = this.viewEdge(rows[0]![0], at.offset)
+    let crossing: (StableView & { isRowKept: boolean }) | null = null
     for (const [container] of rows) {
       for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) {
+        const sheet = page.getBoundingClientRect(), along = this.pastEdge(sheet, edge), length = sheet.width / edge.scale
+        if (isSideways && along + length <= 0) continue
+        if (isSideways && along >= viewLength) return crossing
         for (const element of page.querySelectorAll<HTMLElement>('.paged-page-body .paged-block[data-block]')) {
           const block = Number(element.dataset.block), offset = block === Number(page.dataset.block) ? Number(page.dataset.offset) : 0
           const place = this.placeOnDrawnPage(page, block, offset)
-          if (!place || (place.bottom - viewTop) / scale <= 0) continue
-          const y = (place.top - viewTop) / scale
+          if (!place || (!isSideways && (place.bottom - edge.at) / edge.scale <= 0)) continue
+          const y = isSideways ? along : this.pastEdge(place, edge)
           if (y >= viewLength) return crossing
-          const found = { block, offset, y, isRowKept: !isReplaced }
-          if (y >= 0 && offset === 0) return found                 // the first block that begins in view, else the one running through it
+          const found = { block, offset, y, part: isSideways && y < 0 ? y / length : 0, at: null, isRowKept: !isReplaced }
+          if (y >= 0 && (offset === 0 || isSideways)) return found   // the first block that begins in view, else the one running through it
           crossing ??= found
+          if (isSideways) break                                     // the page's first
         }
       }
     }
     return crossing
+  }
+
+  /** The view's leading edge on the screen, and the scale the pages are drawn at, by the first row in view and the px into it. */
+  private viewEdge(first: HTMLElement, offset: number): { at: number; scale: number } {
+    const box = first.getBoundingClientRect(), scale = box.height / Math.max(1, first.offsetHeight) || 1
+    const { axis, isRightToLeft } = this.arrangement()
+    return { at: axis === 'vertical' ? box.top + offset * scale : isRightToLeft ? box.right - offset * scale : box.left + offset * scale, scale }
+  }
+
+  /** How far a rectangle's leading edge lies past the view's, along the rows (CSS px at the zoom). */
+  private pastEdge(rect: DOMRect, edge: { at: number; scale: number }): number {
+    const { axis, isRightToLeft } = this.arrangement()
+    return (axis === 'vertical' ? rect.top - edge.at : isRightToLeft ? edge.at - rect.right : rect.left - edge.at) / edge.scale
   }
 
   /**
@@ -2188,41 +2222,60 @@ export class PagedView {
   }
 
   /** Shows the rows where `stable` is now, by the pages' starts and the blocks' weights: exact once they are drawn (recoverStableView). */
-  private showStableView(stable: { block: number; offset: number; y: number; isRowKept: boolean }): void {
+  private showStableView({ isRowKept, ...stable }: StableView & { isRowKept: boolean }): void {
     if (!this.viewport || this.isDisposed) return
-    const kept: NonNullable<typeof this.stableView> = this.stableView = { block: stable.block, offset: stable.offset, y: stable.y, at: null }
+    const kept: StableView = this.stableView = { ...stable, at: null }
     const shown = (isShown: boolean) => {
       if (this.stableView !== kept) return
       if (isShown) kept.at = this.viewport?.firstVisible() ?? null
       else this.stableView = null                                // a jump came meanwhile
     }
-    if (stable.isRowKept) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(true)); return }   // the scroller holds the row
+    if (isRowKept) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(true)); return }   // the scroller holds the row
     this.rebuildStrip()
     const top = this.anchorY({ block: stable.block, offset: stable.offset, delta: 0 }), entry = this.entryAt(top)
     const first = this.entryBlock(entry), end = entry + 1 < this.strip.length ? this.entryBlock(entry + 1) : this.layout.blockCount
-    const part = end > first ? this.layout.weight(first, Math.min(stable.block, end)) / Math.max(1, this.layout.weight(first, end)) : 0
+    const part = end > first && !this.isSideways() ? this.layout.weight(first, Math.min(stable.block, end)) / Math.max(1, this.layout.weight(first, end)) : 0
     const { row, offset } = this.rowPositionAt(top + part * this.entryHeight(entry) - stable.y / this.zoom)
     kept.shown = this.viewport.showRow(row, offset).then(shown)
   }
 
-  /** The pages are drawn: the kept block goes back to its very place in the view, before the frame is painted. */
+  /**
+   * The pages are drawn: the kept block goes back to its very place in the view, before the frame is painted. Read from the rows drawn
+   * by the new layout only: a row still waiting for the overscan task shows the pages from before. Is the block on one of those by
+   * now, that row is drawn first.
+   */
   private recoverStableView(): void {
     const stable = this.stableView
-    this.stableView = null
+    if (!stable) return
     const at = this.viewport?.firstVisible()
-    if (!stable?.at || !at || !this.viewport?.nudge || at.row !== stable.at.row || Math.abs(at.offset - stable.at.offset) > 1) return     // the reader scrolled
-    let first: HTMLElement | null = null
-    for (const [container, row] of this.attached) if (row === at.row) first = container
+    if (!at || !this.viewport?.nudge || !this.isViewAt(stable.at)) { this.stableView = null; return }     // the reader scrolled
+    const first = [...this.attached].find(([, row]) => row === at.row)?.[0]
     if (!first) return
-    const box = first.getBoundingClientRect(), scale = box.height / Math.max(1, first.offsetHeight) || 1
-    for (const [container] of [...this.attached].sort((a, b) => a[1] - b[1])) {
-      let place: DOMRect | null = null
-      for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) if ((place = this.placeOnDrawnPage(page, stable.block, stable.offset))) break
-      if (!place) continue
-      const move = Math.round((place.top - box.top) / scale - at.offset - stable.y)
-      if (move !== 0) { this.viewport.nudge(move); this.drawOverscanInView() }
-      return
+    const waiting = this.overscanToDraw, edge = this.viewEdge(first, at.offset)
+    let place = this.placeOfStable(stable)
+    if (!place && waiting) {
+      const { row } = this.rowPositionOf({ block: stable.block, offset: stable.offset, delta: 0 })
+      const holder = [...this.attached].find(([container, shown]) => shown === row && waiting.has(container))?.[0]
+      if (holder) { waiting.delete(holder); this.attachRow(row, holder); place = this.placeOfStable(stable) }
     }
+    if (!place) return
+    const sheet = place.page.getBoundingClientRect()
+    const move = Math.round(this.isSideways() ? this.pastEdge(sheet, edge) - (stable.part < 0 ? stable.part * sheet.width / edge.scale : stable.y)
+      : this.pastEdge(place.rect, edge) - stable.y)
+    if (move !== 0) { this.viewport.nudge(move); this.drawOverscanInView() }
+    stable.at = this.viewport.firstVisible()
+  }
+
+  /** Where the kept text is on the pages drawn by the layout as it is now, and on which. */
+  private placeOfStable(stable: StableView): { page: HTMLElement; rect: DOMRect } | null {
+    for (const [container] of [...this.attached].sort((a, b) => a[1] - b[1])) {
+      if (this.overscanToDraw?.has(container)) continue
+      for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) {
+        const rect = this.placeOnDrawnPage(page, stable.block, stable.offset)
+        if (rect) return { page, rect }
+      }
+    }
+    return null
   }
 
   private tellRowChange(change: PagedRowsChange): void {
@@ -2235,6 +2288,7 @@ export class PagedView {
       if (change && (change.removed > 0 || change.inserted > 0)) {
         this.rowChangesTold++
         for (const [container, row] of this.attached) this.attached.set(container, rowAfter(row, change))
+        if (this.stableView?.at) this.stableView.at.row = rowAfter(this.stableView.at.row, change)
       }
       this.viewport.rowsChanged(change)
     }

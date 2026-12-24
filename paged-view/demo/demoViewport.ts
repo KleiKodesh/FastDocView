@@ -56,7 +56,7 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   }
 
   const rowStart = (row: HTMLElement) => isHorizontal
-    ? (isRightToLeft ? content.offsetWidth - row.offsetLeft - row.offsetWidth : row.offsetLeft) : row.offsetTop
+    ? (isRightToLeft ? content.offsetLeft + content.offsetWidth - row.offsetLeft - row.offsetWidth : row.offsetLeft) : row.offsetTop
   const scrolled = () => isHorizontal ? Math.abs(scrollBox.scrollLeft) : scrollBox.scrollTop
 
   /** The rows in view and near it hold their pages at once: the observer tells of them a frame later. */
@@ -90,7 +90,11 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
       attachShown()
       return true
     },
-    nudge(px) { if (!isHorizontal) scrollBox.scrollTop += px },
+    nudge(px) {
+      if (isHorizontal) scrollBox.scrollLeft += isRightToLeft ? -px : px
+      else scrollBox.scrollTop += px
+      attachShown()
+    },
     scrollAcross(left) { if (!isHorizontal) scrollBox.scrollLeft = left },
     rowsChanged(change) {
       const at = this.firstVisible(), held = at ? rows[at.row]! : null

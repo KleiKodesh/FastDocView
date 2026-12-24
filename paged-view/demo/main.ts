@@ -82,6 +82,15 @@ setInterval(() => {
     Object.assign(opened, { sections: opened.sections.map(section => ({ ...section, textWidthTwips: section.textWidthTwips + 2 * twips, columnLeftTwips: section.columnLeftTwips - twips })) })
     return view.sectionsChanged([0, opened.knownBlockCount() - 1])
   },
+  // every section's paper turned on its side and back, as Layout > Orientation in the app does; the side margins stay
+  turnPaper: () => {
+    if (!view || !opened) return null
+    Object.assign(opened, { sections: opened.sections.map(section => {
+      const width = section.pageWidthTwips ?? 12240, height = section.pageHeightTwips ?? 15840
+      return { ...section, pageWidthTwips: height, pageHeightTwips: width, textWidthTwips: section.textWidthTwips + height - width }
+    }) })
+    return view.sectionsChanged([0, opened.knownBlockCount() - 1])
+  },
   // the page starts as the saved page index gives them back
   savedPageStarts: () => view && decodePagedLayout(encodePagedLayout(view.snapshot().layout)).regions
     .flatMap(region => region.kind === 'run' ? Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)) : []),
