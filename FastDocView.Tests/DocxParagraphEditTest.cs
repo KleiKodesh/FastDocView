@@ -142,6 +142,11 @@ public static class DocxParagraphEditTest
 
     private static void RunUnitChecks()
     {
+        // an empty paragraph written as one tag, white space or a comment after it in its block: the text joined goes inside its tags
+        const string Rich = "<w:p><w:pPr><w:jc w:val=\"both\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>";
+        string after = DocxParagraphEditor.JoinAll(["<w:p w:rsidR=\"1\" />\n  ", Rich]), marked = DocxParagraphEditor.JoinAll(["<w:p/><!-- c </w:p> -->", "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p>"]);
+        TestReport.Check(after == "<w:p w:rsidR=\"1\"><w:pPr><w:jc w:val=\"both\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>\n  " && marked == "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p><!-- c </w:p> -->",
+                         $"joined to an empty paragraph with something after it: {after.TrimEnd()} | {marked}");
         string paragraph = $"<w:p {W} w14:paraId=\"1A2B3C4D\" w14:textId=\"77777777\"><w:pPr><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Hello world</w:t></w:r><w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:r><w:t>Tail</w:t></w:r></w:p>";
         (string first, string second) = DocxParagraphEditor.Split(paragraph, 0, 5);
         TestReport.Check(Texts(first) == "Hello" && Texts(second) == " world|Tail", "split inside a run: text on both sides");

@@ -609,13 +609,15 @@ public static class DocxParagraphEditor
         }
         var content = new StringBuilder();
         foreach (string part in contents) content.Append(part);
-        DocxEditXmlTag firstOpen = firstTags[0];
-        string first = firstXml;
-        if (firstOpen.Kind == DocxEditXmlTagKind.Empty) first = Regex.Replace(firstXml, @"\s*/>$", ">") + $"</{firstOpen.Name}>";
-        if (content.Length == 0) return first;
-        int closeAt = first.LastIndexOf("</", StringComparison.Ordinal);
-        return first.Substring(0, closeAt) + content + first.Substring(closeAt);
+        // by the paragraph's own tags: white space or a comment may follow it in its block
+        if (firstTags[0].Kind == DocxEditXmlTagKind.Empty) return Opened(firstXml, firstTags[0], content.ToString());
+        int closeAt = firstTags[DocxEditXmlTags.CloseOf(firstTags, 0)].Start;
+        return firstXml.Substring(0, closeAt) + content + firstXml.Substring(closeAt);
     }
+
+    /// <summary>The paragraph written as one empty tag <paramref name="empty"/> (its first), with content; what follows it in its block stays.</summary>
+    private static string Opened(string xml, DocxEditXmlTag empty, string content) =>
+        xml.Substring(0, empty.End - 2).TrimEnd() + ">" + content + $"</{empty.Name}>" + xml.Substring(empty.End);
 
     /// <summary>Whether the paragraph holds nothing drawn: markers between characters and runs without content at most.</summary>
     internal static bool HoldsNothing(string xml) => HoldsNothing(xml, ParagraphTags(xml));
@@ -652,7 +654,7 @@ public static class DocxParagraphEditor
                 if (from[child].LocalName == "pPr" && from[child].Prefix == from[0].Prefix)
                     properties = fromXml.Substring(from[child].Start, from[DocxEditXmlTags.CloseOf(from, child)].End - from[child].Start);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty)
-            return properties.Length == 0 ? xml : Regex.Replace(xml, @"\s*/>$", ">") + properties + $"</{tags[0].Name}>";
+            return properties.Length == 0 ? xml : Opened(xml, tags[0], properties);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
             if (tags[child].LocalName == "pPr" && tags[child].Prefix == tags[0].Prefix)
                 return xml.Substring(0, tags[child].Start) + properties + xml.Substring(tags[DocxEditXmlTags.CloseOf(tags, child)].End);
