@@ -143,7 +143,8 @@ internal static class FontLookupTest
 
     /// <summary>
     /// Every family name of every font file, as the files' own name tables say it (IDs 1 and 16): the look-up gives a face of that name, and the style asked
-    /// for when the family has it. A style it has not is Windows' own choice among the family's faces. Full names (ID 4) are only counted: no font list has them.
+    /// for when the family has it. A style it has not is Windows' own choice among the family's faces. Full names (ID 4) are in no font list, but GDI
+    /// finds a face by them: those it cannot are told by their cause.
     /// </summary>
     private static void EveryName()
     {
@@ -170,15 +171,18 @@ internal static class FontLookupTest
             }
         Console.WriteLine($"   TIME  {asked} look-ups of installed families: {clock.Elapsed.TotalMilliseconds:0} ms");
         Console.WriteLine($"[font] {chosen} asked for a style the family has not: Windows' own choice");
-        List<string> fullNames = faces.SelectMany(face => face.FullNames).Except(faces.SelectMany(face => face.Families.Concat(face.TypographicFamilies)), StringComparer.OrdinalIgnoreCase).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        List<string> lost = fullNames.Where(name => WordFontFile.Find(name) is null).ToList();
-        Console.WriteLine($"[font] full names that are no family's: {fullNames.Count}, not found {lost.Count}, of 31 letters at most: {string.Join("; ", lost.Where(name => name.Length <= 31))}");
+        var families = new HashSet<string>(faces.SelectMany(face => face.Families.Concat(face.TypographicFamilies)), StringComparer.OrdinalIgnoreCase);
+        var lost = faces.SelectMany(face => face.FullNames.Select(name => (Name: name, face.IsVariable))).Where(one => !families.Contains(one.Name) && WordFontFile.Find(one.Name) is null).Distinct().ToList();
+        // A LOGFONT's name holds 31 letters; a variable font's file has a full name for its default instance alone
+        List<string> unexplained = lost.Where(one => one.Name.Length <= 31 && !one.IsVariable).Select(one => one.Name).ToList();
+        Console.WriteLine($"[font] full names not found: {lost.Count(one => one.Name.Length > 31)} of more than 31 letters, {lost.Count(one => one.Name.Length <= 31 && one.IsVariable)} of variable fonts, {unexplained.Count} others: {string.Join("; ", unexplained)}");
+        TestReport.Check(unexplained.Count == 0, "a full name GDI can hold is found, but a variable font's");
         wrong.Sort(StringComparer.Ordinal);      // by cause
         foreach (string one in wrong.Take(200)) Console.WriteLine("[font] " + one);      // "[": the lines Harness modes lets through
         TestReport.Check(wrong.Count == 0, $"every installed family leads to a face of its own, in the style asked for when it has one ({wrong.Count} of {asked} do not)");
     }
 
-    private sealed record Face(string Path, int Index, int Style, List<string> Families, List<string> TypographicFamilies, List<string> FullNames);
+    private sealed record Face(string Path, int Index, int Style, List<string> Families, List<string> TypographicFamilies, List<string> FullNames, bool IsVariable);
 
     private static List<Face> Scan(out int files)
     {
@@ -201,7 +205,7 @@ internal static class FontLookupTest
                         if (!tables.TryGetValue("name", out var table)) continue;
                         byte[] name = WordFontFile.Read(stream, table);
                         int style = tables.TryGetValue("head", out var head) ? WordFontFile.U16(WordFontFile.Read(stream, head), 44) & 3 : 0;
-                        found.Add(new Face(path, index, style, WordFontFile.Names(name, 1), WordFontFile.Names(name, 16), WordFontFile.Names(name, 4)));
+                        found.Add(new Face(path, index, style, WordFontFile.Names(name, 1), WordFontFile.Names(name, 16), WordFontFile.Names(name, 4), tables.ContainsKey("fvar")));
                     }
                 }
                 catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { }
