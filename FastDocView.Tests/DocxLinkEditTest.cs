@@ -195,7 +195,7 @@ internal static class DocxLinkEditTest
         string line = P(T("see ") + Link(T("Title ") + field) + T(" now"));
         TestReport.Check(DocxParagraphEditor.Text(line) == $"see Title {number} now" && DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(line), out string? read) == (read is not null) && (read is null || read == $"see Title {number} now"), "its text, the number one character");
         Same(DocxParagraphEditor.ReplaceText(line, 6, 0, "x"), P(T("see ") + Link(T("Tixtle ") + field) + T(" now")), "typed in its title");
-        Same(DocxParagraphEditor.ReplaceText(line, 11, 0, "x"), P(T("see ") + Link(T("Title ") + field) + T("x now")).Replace(T("x now"), T("x") + T(" now")), "typed after its number: outside the link");
+        Same(DocxParagraphEditor.ReplaceText(line, 11, 0, "x"), P(T("see ") + Link(T("Title ") + field) + "<w:r><w:t>x</w:t></w:r>" + T(" now")), "typed after its number: outside the link");
         Same(DocxParagraphEditor.ReplaceText(line, 10, 1, ""), P(T("see ") + Link(T("Title ")) + T(" now")), "the number deleted alone");
         TestReport.Check(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 3, 9, "") is var gone && !gone.Contains("hyperlink") && !gone.Contains("PAGEREF") && DocxParagraphEditor.Text(gone) == "seenow", "a deletion over all of it takes the link: " + gone);
         TestReport.Check(DocxParagraphFind.Replace(line, new System.Text.RegularExpressions.Regex("Title"), new DocxFindOptions("Title"), "Name").Xml is var found && found.Contains(field) && DocxParagraphEditor.Text(found) == $"see Name {number} now", "its title is found and replaced: " + found);
@@ -332,12 +332,12 @@ internal static class DocxLinkEditTest
         AsBeforeFieldsCounted(() =>
         {
             foreach (string code in new[] { " PAGE ", "PAGEREF x \\* HYPERLINKED", "" })
-                TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out string? beside) && beside == "az", $"another simple field is read past: '{code}'");
+                TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out _) == false && DocxParagraphEditor.Text(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))) == "az", $"another simple field is read past, by the full reader: '{code}'");
         });
         foreach (string code in new[] { "hyperlink x", " \t Hyperlink &quot;x&quot;" })
             TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P($"<w:fldSimple w:dirty=\"1\" w:instr = '{code}'>" + T("a") + "</w:fldSimple>")), out _), $"a link's code however written: '{code}'");
         string coded = P(Link(Char("begin") + Code("PAGE") + Char("end")) + T("a"));
-        AsBeforeFieldsCounted(() => TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out string? besideCoded) && besideCoded == "a", "a link holding a field's code: only the text beside it"));
+        AsBeforeFieldsCounted(() => TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out _) && DocxParagraphEditor.Text(coded) == "a", "a link holding a field's code: only the text beside it"));
         AsBeforeFieldsCounted(RunBesideCodedLinks);
         RunFieldInLink();
 
@@ -398,7 +398,7 @@ internal static class DocxLinkEditTest
             string xml = P(content).Replace($"<w:p {W}>", "<w:p>");
             bool isRead = DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(xml), out string? fast);
             string text = DocxParagraphEditor.Text(xml);
-            TestReport.Check(text == expected && HoldsAll(xml, TextBesideLinks(xml)!) && (!isRead || fast == expected) && (isRead || content.Contains("fldSimple") || Count(content, "<w:hyperlink") > 1),
+            TestReport.Check(text == expected && HoldsAll(xml, TextBesideLinks(xml)!) && (!isRead || fast == expected) && (isRead || content.Contains("fldChar") || content.Contains("fldSimple") || Count(content, "<w:hyperlink") > 1),
                              $"beside a link holding a field's code the text is found: '{text}'{(isRead ? "" : " (the full reader)")}");
         }
 

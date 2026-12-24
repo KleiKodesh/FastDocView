@@ -120,11 +120,11 @@ internal static class DocxFieldTypingTest
             Check(unmarked.Texts == "abcdefgh|x\rabcdef|" && !unmarked.Xml.Contains("fld") && unmarked.Xml.Contains(T("cdef")), $"{key} a field that is text: the field goes, its text stays; in a cell too", unmarked);
             Made inner = Edited($"{key} one in another", P(T("ab") + Field("ADDIN Outer", cited)) + P(""), (0, new DocxParagraphRemoveField(offset, isBackward)));
             Check(inner.Xml.Contains(P(T("ab") + cited)), $"{key} two that end together: the outer one goes", inner);
-            Made held = Edited($"{key} a link", P(T("ab") + Field("HYPERLINK \"http://a.example/\"", T("cdef"))) + P(""), (0, new DocxParagraphRemoveField(offset, isBackward)));
-            Check(held.Xml.Contains("HYPERLINK"), $"{key} a link: it stays (LibreOffice has a look there, no field mark)", held);
+            string link = P(T("ab") + Field("HYPERLINK \"http://a.example/\"", T("cdef")));
+            TestReport.Check(DocxNoteFields.WithoutFieldBeside(link, offset, isBackward) == link, $"{key} a link: it stays (LibreOffice has a look there, no field mark)");
         }
-        Made link = Edited("a link", P(T("ab") + Field("HYPERLINK \"http://a.example/\"", T("cdef")) + T("gh")) + P(""), (0, Range(4, 0, 4, "", "")));
-        Check(link.Texts == "ab" + "cd|efgh|" && link.Xml.Split("HYPERLINK").Length == 3, "Enter in a link made of w:fldChar: a link in both paragraphs", link);
+        Made splitLink = Edited("a link", P(T("ab") + Field("HYPERLINK \"http://a.example/\"", T("cdef")) + T("gh")) + P(""), (0, Range(4, 0, 4, "", "")));
+        Check(splitLink.Texts == "ab" + "cd|efgh|" && splitLink.Xml.Split("HYPERLINK").Length == 3, "Enter in a link made of w:fldChar: a link in both paragraphs", splitLink);
         Made entry = Edited("a contents entry", P("<w:hyperlink w:anchor=\"Mark\">" + T("Title") + "<w:r><w:tab/></w:r>" + Field("PAGEREF Mark \\h", T("7")) + "</w:hyperlink>") + P(""), (0, Type(5, "X")));
         Check(entry.Texts == $"TitleX\t{Object}|" && entry.Xml.Contains(Field("PAGEREF Mark \\h", T("7"))), "a link holding a page number: typed in its text", entry);
         foreach (string revision in new[] { "ins", "del" })

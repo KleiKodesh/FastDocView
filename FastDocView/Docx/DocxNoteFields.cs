@@ -301,8 +301,8 @@ internal sealed class DocxNoteFields
     /// <summary>A replayed edit of a journal made before the body's fields were edited: a field counts nothing there, and one made of w:fldChar is refused.</summary>
     [ThreadStatic] internal static bool CountsNothing;
 
-    /// <summary>Whether the paragraph may hold a field (one search: most hold none).</summary>
-    public static bool MayHold(string paragraphXml) => !CountsNothing && paragraphXml.IndexOf("fld", StringComparison.Ordinal) >= 0;
+    /// <summary>Whether the paragraph may hold a field to take out (one search: most hold none); not one whose fields are out already, stands in their places, which may still hold a link made of w:fldSimple.</summary>
+    public static bool MayHold(string paragraphXml) => !CountsNothing && paragraphXml.IndexOf("fld", StringComparison.Ordinal) >= 0 && paragraphXml.IndexOf(Mark + "=\"", StringComparison.Ordinal) < 0;
 
     /// <summary>
     /// The fields of a paragraph of the body, <paramref name="paragraphXml"/> then being what is left with their stands in it; null: it holds none that stands for
