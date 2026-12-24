@@ -2455,6 +2455,10 @@
     "to": "שמאליתא|"
    }
   ],
+  "accept": [
+   "^word/document\\.xml Word:   <p><r><rPr><highlight val=\"yellow\" /></rPr><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> [a-z ]+</t></r></p>$",
+   "^word/document\\.xml ours:   <p><r><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> [a-z ]+</t></r></p>$"
+  ],
   "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
  },
  {

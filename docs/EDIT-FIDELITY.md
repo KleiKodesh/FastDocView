@@ -109,8 +109,8 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
 - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph.
-- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting kept it in one run of
-  six, `clear-looks-all`: held as either); clearing all of a paragraph's part leaves its paragraph properties, clearing
+- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting on one word (`clear-looks-all`)
+  took it in most runs and kept it in some, the same file and Word: that one word is compared without it, by the case's "accept", which `--record` cannot lose); clearing all of a paragraph's part leaves its paragraph properties, clearing
   whole paragraphs takes the writing direction and the numbering too.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2). The
