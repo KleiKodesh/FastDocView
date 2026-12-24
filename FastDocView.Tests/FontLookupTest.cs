@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using FastDocView.Docx;
+using FastDocView.Html;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// What finding a font's file costs, in a process of its own (the first look-up is the dear one), and whether every installed name leads to the
+/// right file. Only on Windows: elsewhere no font file is looked for.
+/// </summary>
+internal static class FontLookupTest
+{
+    private const string NotInstalled = "No Such Family 7";
+
+    public static void Run()
+    {
+        TestReport.Step("Font look-ups: a document's first draw, a family that is not installed, every installed name");
+        if (Environment.OSVersion.Platform != PlatformID.Win32NT)
+        {
+            TestReport.Check(WordFontFile.Find(NotInstalled) is null, "not on Windows: no font file, no error");
+            return;
+        }
+        FirstDraw();
+        double missing = Milliseconds(() => WordFontFile.Find("Another Such Family 8"));
+        double again = Milliseconds(() => WordFontFile.Find(NotInstalled));
+        double installed = Milliseconds(() => WordFontFile.Find("Arial"));
+        double equation = Milliseconds(() => WordMathFontReader.LineHeight("Cambria Math"));
+        Console.WriteLine($"   TIME  look-ups after it: another family not installed {missing:0.0} ms, the first one again {again:0.000} ms, Arial {installed:0.0} ms, an equation's font {equation:0.0} ms");
+        EveryName();
+    }
+
+    /// <summary>Two paragraphs in a font that is not installed, drawn first thing in the process, while an edit's read asks for the document.</summary>
+    private static void FirstDraw()
+    {
+        string path = DocxFormatEditTest.WritePackage("font-lookup-v1.docx", "",
+            string.Concat(Enumerable.Range(0, 2).Select(i => $"<w:p><w:r><w:rPr><w:rFonts w:ascii=\"{NotInstalled}\" w:hAnsi=\"{NotInstalled}\" w:cs=\"{NotInstalled}\"/></w:rPr><w:t>paragraph {i}</w:t></w:r></w:p>")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.RunTexts(0);        // this path's own first run is not the font's
+        long opened = WordFontFile.OpenedFiles;
+        double drawn = 0, waited = 0;
+        using (var begun = new ManualResetEventSlim())
+        {
+            Task drawing = Task.Run(() => { begun.Set(); drawn = Milliseconds(() => document.RenderBlocks(0, 2)); });
+            begun.Wait();
+            Thread.Sleep(5);
+            waited = Milliseconds(() => document.RunTexts(1));
+            drawing.Wait();
+        }
+        opened = WordFontFile.OpenedFiles - opened;
+        double second = Milliseconds(() => document.RenderBlocks(0, 2));
+        Console.WriteLine($"   TIME  first draw of 2 paragraphs in a font that is not installed: {drawn:0.0} ms, {opened} font files opened; another read of the document meanwhile waited {waited:0.0} ms; the second draw {second:0.00} ms");
+        TestReport.Check(opened == 0, $"a family that is not installed opens no font file ({opened} opened)");
+    }
+
+    /// <summary>Every name of every font file, as the files' own name tables say it: the look-up gives a face of that name, in the style asked for when there is one.</summary>
+    private static void EveryName()
+    {
+        var clock = Stopwatch.StartNew();
+        Dictionary<string, (string Path, int Face)?[]> names = Scan(out int files);
+        double scan = clock.Elapsed.TotalMilliseconds;
+        clock.Restart();
+        Scan(out _);
+        Console.WriteLine($"   TIME  reading the names of all {files} font files: {scan:0} ms, again {clock.Elapsed.TotalMilliseconds:0} ms");
+        int asked = 0;
+        var wrong = new List<string>();
+        clock.Restart();
+        foreach (var name in names)
+            for (int style = 0; style < 4; style++)
+            {
+                asked++;
+                (string Path, int Face)? found = WordFontFile.Find(name.Key, (style & 1) != 0, (style & 2) != 0), wanted = Nearest(name.Value, style);
+                if (!Same(found, wanted)) wrong.Add($"{name.Key} / {style}: {Text(found)}, by the files {Text(wanted)}");
+            }
+        Console.WriteLine($"   TIME  {asked} look-ups of installed names: {clock.Elapsed.TotalMilliseconds:0} ms");
+        foreach (string one in wrong.Take(150)) Console.WriteLine("   DIFF  " + one);
+        TestReport.Check(wrong.Count == 0, $"every installed name leads to the file its name table is in ({wrong.Count} of {asked} do not)");
+    }
+
+    private static bool Same((string Path, int Face)? a, (string Path, int Face)? b)
+        => a is null ? b is null : b is not null && a.Value.Face == b.Value.Face && string.Equals(a.Value.Path, b.Value.Path, StringComparison.OrdinalIgnoreCase);
+
+    private static string Text((string Path, int Face)? one) => one is { } face ? Path.GetFileName(face.Path) + "#" + face.Face : "none";
+
+    private static (string Path, int Face)? Nearest((string Path, int Face)?[] faces, int style)
+    {
+        int[] order = style switch { 3 => [3, 1, 2, 0], 2 => [2, 0, 3, 1], 1 => [1, 0, 3, 2], _ => [0, 1, 2, 3] };
+        foreach (int one in order) if (faces[one] is { } face) return face;
+        return null;
+    }
+
+    /// <summary>Family and full names (IDs 1 / 4) to the file and face of each style, from every font file.</summary>
+    private static Dictionary<string, (string Path, int Face)?[]> Scan(out int files)
+    {
+        var names = new Dictionary<string, (string Path, int Face)?[]>(StringComparer.OrdinalIgnoreCase);
+        files = 0;
+        foreach (string folder in WordFontFile.Folders())
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (string path in Directory.EnumerateFiles(folder))
+            {
+                if (Path.GetExtension(path).ToLowerInvariant() is not (".ttf" or ".otf" or ".ttc")) continue;
+                files++;
+                try
+                {
+                    using FileStream stream = WordFontFile.Open(path);
+                    List<long> faces = WordFontFile.FaceOffsets(stream);
+                    for (int face = 0; face < faces.Count; face++)
+                    {
+                        var tables = WordFontFile.Tables(stream, faces[face]);
+                        if (!tables.TryGetValue("name", out var name)) continue;
+                        int style = tables.TryGetValue("head", out var head) ? WordFontFile.U16(WordFontFile.Read(stream, head), 44) & 3 : 0;
+                        foreach (string one in WordFontFile.Names(WordFontFile.Read(stream, name), typographicFamily: false))
+                        {
+                            if (!names.TryGetValue(one, out var styles)) names[one] = styles = new (string, int)?[4];
+                            styles[style] ??= (path, face);
+                        }
+                    }
+                }
+                catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { }
+            }
+        }
+        return names;
+    }
+
+    private static double Milliseconds(Action action)
+    {
+        var clock = Stopwatch.StartNew();
+        action();
+        return clock.Elapsed.TotalMilliseconds;
+    }
+}

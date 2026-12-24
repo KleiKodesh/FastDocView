@@ -48,7 +48,15 @@ internal static class WordFontFile
             foreach (string family in Directory.EnumerateDirectories(Path.Combine(local, "Microsoft", "FontCache", "4", "CloudFonts"))) yield return family;
     }
 
-    public static FileStream Open(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    public static FileStream Open(string path)
+    {
+        Interlocked.Increment(ref _openedFiles);
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    }
+
+    /// <summary>For the tests: how many font files this process has opened.</summary>
+    internal static long OpenedFiles => Interlocked.Read(ref _openedFiles);
+    private static long _openedFiles;
 
     /// <summary>The file and face of an installed family's regular face; null when no font file has that name.</summary>
     public static (string Path, int Face)? Find(string family) => Find(family, false, false);
