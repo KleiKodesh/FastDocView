@@ -106,7 +106,62 @@ public static class DocxNoteEditTest
         DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
         RunNotebook(WordIndexMode.InMemory);
+        RunReplayAfterSave(WordIndexMode.Sidecar);
+        RunReplayAfterSave(WordIndexMode.InMemory);
         RunMarks();
+    }
+
+    /// <summary>
+    /// Notes deleted before a save and brought back after it, then a crash: the replay has the file alone, without those notes. It
+    /// gives every note the id and the text it had.
+    /// </summary>
+    private static void RunReplayAfterSave(WordIndexMode mode)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), path = Path.Combine(folder, $"note-replay-{mode}-v1.docx"), journals = Path.Combine(folder, "replay-journals");
+        Directory.CreateDirectory(folder);
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        WritePackage(path, string.Concat(Enumerable.Range(0, 12).Select(i => $"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r></w:p>")));
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
+        DocxEditHistory? history;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            foreach (int block in new[] { 2, 5 })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3));
+                document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of {block}"]));
+            }
+            document.ApplyParagraphEdit(2, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
+            document.SaveEdits();
+            history = document.TakeEditHistory();
+        }
+        string State(DocxWindowedDocument document) => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml))
+            + string.Concat(document.CurrentIndex.NoteReferences.Select(note => $"|{note.BlockIndex}: {string.Join("/", document.NoteText(note.BlockIndex, 0))}"));
+        string left;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AdoptEditHistory(history!);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(8, new DocxParagraphInsertNote(3));
+            document.Undo();
+            document.Undo();        // the second deletion, made before the save
+            document.ApplyParagraphEdit(9, new DocxParagraphInsertNote(3));
+            document.ApplyParagraphEdit(9, new DocxParagraphSetNoteText(0, ["note of 9"]));
+            left = State(document);
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable, $"a journal over notes from before the save ({mode})");
+            string replayed;
+            try { replayed = State(document); }
+            catch (Exception exception) { replayed = exception.Message; }
+            TestReport.Check(left.Contains("|5: note of 5|9: note of 9") && replayed == left, $"replayed: each note's id and text as they were ({mode}): {left.Substring(left.IndexOf('|'))} / {(replayed.Contains('|') ? replayed.Substring(replayed.IndexOf('|')) : replayed)}{(replayed.Split('|')[0] == left.Split('|')[0] ? "" : " (other ids)")}");
+            document.DiscardJournal();
+        }
     }
 
     /// <summary>Notes made, changed and deleted, saved, and undone past the save: a body over the file (a big document) and one held.</summary>

@@ -6408,7 +6408,9 @@ Ours differs because the document is not held in memory: a step names bytes, and
   each autosave kept one more closed document in memory.
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
-- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`).
+- The journal logs an undo past the save as a body change, as before (`UndoRedoRecord`). A note whose reference it brings back may be in the history alone (deleted before the
+  save, so not in the file): its text goes before the change (`DocxEditJournalNotesHeld`), and a new note's record holds its id. Without them a replay after a crash
+  gave a new note the old one's id, and the old one its text.
 - Typing that goes on in the same place after a save is a step of its own (`DocxLiveBody.Pushed`): VS Code's `doSave` closes the element (editStack.ts
   `canAppend` is then false). LibreOffice's `SwUndoInsert::CanGrouping` (unins.cxx) does not ask about a save. Joined, a replay after a crash undid less than the
   live document had: its journal knows only the typing after the save. Note and style steps never join.

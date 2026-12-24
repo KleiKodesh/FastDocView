@@ -211,6 +211,14 @@ public sealed partial class DocxWindowedDocument
                         ReplayBodyChangeLocked(LiveLocked() ?? throw new InvalidDataException("A body change of a document whose body is not held."), change,
                                                change.Parts > 0 ? partsRun : null);
                         break;
+                    case DocxEditJournalNotesHeld held:
+                        DocxLiveBody holder = LiveLocked() ?? throw new InvalidDataException("Notes of a document whose body is not held.");
+                        foreach (DocxEditJournalNote note in held.Notes)
+                        {
+                            holder.Keep(note.Kind, note.Id, note.Xml!);
+                            SeeNoteIdLocked(holder, note.Kind, note.Id);
+                        }
+                        break;
                 }
                 applied = read;
                 inParts = null;
@@ -1051,7 +1059,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphInsertNote insert:
             {
                 WordDocumentNoteKind kind = insert.Kind;
-                int noteId = NextNoteIdLocked(kind);
+                int noteId = insert.NoteId >= 0 ? insert.NoteId : NextNoteIdLocked(kind);
+                SeeNoteIdLocked(live, kind, noteId);
                 string paragraph = CurrentBlockXmlLocked(blockIndex);
                 string edited = DocxNoteEditor.InsertReference(paragraph, insert.Offset, kind, noteId);
                 string note = DocxNoteEditor.NoteXml(kind, noteId, [""]);
@@ -1059,7 +1068,7 @@ public sealed partial class DocxWindowedDocument
                 ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);
                 int ordinal = -1;
                 for (int i = 0; i < inBlock.Length; i++) if (inBlock[i].Kind == kind && inBlock[i].NoteId == noteId) ordinal = i;
-                return new DocxEditOutcome(true, NoteOrdinal: ordinal);
+                return new DocxEditOutcome(true, NoteOrdinal: ordinal) { JournalAs = insert with { NoteId = noteId } };      // a replay gives it the same id
             }
             case DocxParagraphSetNoteText text:
             {
@@ -1207,6 +1216,13 @@ public sealed partial class DocxWindowedDocument
         return ceiling + 1;
     }
     private readonly int?[] _noteIdCeiling = new int?[2];
+
+    /// <summary>An id a journal's record brought: never given out again either.</summary>
+    private void SeeNoteIdLocked(DocxLiveBody live, WordDocumentNoteKind kind, int id)
+    {
+        live.SeeNoteId(kind, id);
+        if (_noteIdCeiling[(int)kind] < id) _noteIdCeiling[(int)kind] = id;
+    }
 
     /// <summary>A note's content changed (no block did): its rendered HTML goes, the host is told by <see cref="NoteVersion"/>.</summary>
     private void NoteContentChangedLocked()
@@ -2937,6 +2953,7 @@ public sealed partial class DocxWindowedDocument
             yield return record;
             yield break;
         }
+        foreach (DocxEditJournalNotesHeld held in NotesHeldFor(change.Inserted)) yield return held;
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
         DocxPieceRun inserted = change.Inserted;
         int parts = (int)Math.Max(0, (inserted.Length - 1) / JournalPartBytes);
@@ -2946,6 +2963,24 @@ public sealed partial class DocxWindowedDocument
                                                    change.Styles?.Select(style => new DocxEditJournalStyle(style.Id, style.After)).ToArray());
         for (long at = JournalPartBytes; at < inserted.Length; at += JournalPartBytes)
             yield return new DocxEditJournalBodyChangePart(inserted.Read(at, (int)Math.Min(JournalPartBytes, inserted.Length - at)));
+    }
+
+    /// <summary>The held notes the bytes refer to, a record for each part's length of them.</summary>
+    private IEnumerable<DocxEditJournalNotesHeld> NotesHeldFor(DocxPieceRun inserted)
+    {
+        if (_live is not { Notes.Count: > 0 } live || inserted.IndexOf("noteReference"u8, 0) < 0 || ScanRunAlone(inserted, 0) is not { } scanned) yield break;
+        var notes = new List<DocxEditJournalNote>();
+        long characters = 0;
+        foreach (DocxNoteReference reference in scanned.NoteReferences)
+        {
+            if (!live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml)) continue;
+            notes.Add(new DocxEditJournalNote(reference.Kind, reference.NoteId, xml));
+            if ((characters += xml.Length) < JournalPartBytes) continue;
+            yield return new DocxEditJournalNotesHeld(notes.ToArray());
+            notes.Clear();
+            characters = 0;
+        }
+        if (notes.Count > 0) yield return new DocxEditJournalNotesHeld(notes.ToArray());
     }
 
     /// <summary>For tests: the next range edit's index update throws (as a file changed outside would), after the body changed.</summary>

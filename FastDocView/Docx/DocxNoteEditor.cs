@@ -9,7 +9,8 @@ namespace FastDocView.Docx;
 /// text and a new note with one empty paragraph that starts with the note's own mark. One splice of the paragraph plus the new
 /// note: one undo step.
 /// </summary>
-public sealed record DocxParagraphInsertNote(int Offset, WordDocumentNoteKind Kind = WordDocumentNoteKind.Footnote) : DocxParagraphEdit;
+/// <param name="NoteId">The new note's id (the journal's, so a replay gives the same); -1: one never given before.</param>
+public sealed record DocxParagraphInsertNote(int Offset, WordDocumentNoteKind Kind = WordDocumentNoteKind.Footnote, int NoteId = -1) : DocxParagraphEdit;
 
 /// <summary>
 /// Word's "Footnote and Endnote" dialog applied to the whole document: every section's w:footnotePr / w:endnotePr (CT_FtnProps /
