@@ -6502,7 +6502,8 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
   Only a w:sectPr whose bytes differ: typing in a section's last paragraph, which holds an unchanged one, tells that paragraph alone.
-- A style the step itself made, or a rename: no other block; the step's own range.
+- A style the step itself made, or a rename: no other block; the step's own range. A redo knows the style while the blocks are scanned (`ReachWithStylesOf`): its list
+  and its frame count, as they do for the undo.
 - The blocks beside the range (`BesideReach`), only when the first / last block's style, spacing, indents, borders, list, frame or deleted mark
   differ, or blocks were put in or taken out: borders join, contextual and automatic spacing, a drop cap's or deleted mark's text drawn in the next paragraph.
   LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
