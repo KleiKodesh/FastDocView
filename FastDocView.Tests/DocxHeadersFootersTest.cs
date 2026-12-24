@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using FastDocView.Docx;
 
 namespace FastDocView.Tests;
 
@@ -267,7 +268,8 @@ public static class DocxHeadersFootersTest
         After("a key in a plain paragraph", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x")), 2, now => now == first);
         After("a key in the text a REF shows", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X")), 2, now => Regex.Matches(now, "marXked").Count == 2);
         After("a paragraph with a note deleted: the next note's number", () => document.SpliceBlocksForTest(2, 2, ""), 2, now => now.Contains("marXked"));
-        After("its undo", () => document.Undo(), 2, now => Regex.Matches(now, "own note").Count == 1);
+        // the footer, the next note (its number), and the note back in the text: the save above took it out of its part and holds its XML now (DocxLiveBody.Keep)
+        After("its undo", () => document.Undo(), 3, now => Regex.Matches(now, "own note").Count == 1);
     }
 
     private static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings)

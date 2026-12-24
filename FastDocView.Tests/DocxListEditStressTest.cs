@@ -314,10 +314,10 @@ public static class DocxListEditStressTest
         int foldedForFacts = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeFacts;
         document.ApplyParagraphEdit(farRead, new DocxParagraphReplaceText(0, 0, "y"));
         int foldedForKey = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeFacts - foldedForFacts;
-        string? label = document.ListLabelForTest(farRead + 1);
+        string? label = document.ListLabelForTest(farRead + 1);     // blocks count from 0, items from 1
         table = document.LiveTableForTest;
         var factsAfter = (table.BlockStartOffset(farRead), table.BlockKindOf(farRead), table.StyleIdOf(farRead), table.BlockTextLengthOf(farRead) - 1);
-        TestReport.Check(foldedForFacts == 0 && facts == factsAfter && label == $"{farRead + 1}.",
+        TestReport.Check(foldedForFacts == 0 && facts == factsAfter && label == $"{farRead + 2}.",
                          $"a far block's facts after an edit in the list above fold no state ({foldedForFacts}) and are the folded ones ({facts} / {factsAfter}); its neighbour's number asked for is right ({label})");
         Console.WriteLine($"   typing there folded {foldedForKey} spans");
         while (document.FoldListNumbering(1, changed)) { }
