@@ -6573,7 +6573,7 @@ A range delete edits its first and last paragraph; what lies between goes whole.
 |---|---|---|---|
 | The two ends | `SwUndoDelete` constructor: `SaveContent`, their text and attributes | `delete`: `deleteNodeTail`, `deleteNodeHead` | `DocxParagraphEditor.ReplaceRange`, as before |
 | Between them | one `MoveNodes` into the undo nodes; no text read | `deleteNodes`; no text read | the bytes gone through once for marks, 256 KB at a time (`TakeOutBlocksLocked`, `DocxTakenOutParagraphs.Pass`). Ours has no list of marks: they stand in the text. A paragraph of anything but runs, notes and marks is read and edited on its own |
-| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | all kept, in order (unchanged) |
+| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | the same (`DocxRangeContent.Paired`); by the numbers in the bytes, no text read |
 | Emptied runs, their looks, spelling marks | gone with their nodes | none | gone. Before, the joined paragraph kept every run of the range, emptied (550 KB in one paragraph for 50,000 plain ones) |
 | What the change does to blocks after it | `SwNodes::Delete`: the outline list told of outline nodes, the numbering rule only of nodes whose number shows (`HasNumberingWhichNeedsLayoutUpdate`) | line counts in the tree | told by names in the bytes (`HoldsListItemsOnly`: a field, a section break, numbering, a numbered style); a scan only when a field or section break is among them |
 | Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
@@ -6582,8 +6582,7 @@ The records taken out are references into buffers that only grow, kept from 64 b
 The first anchor inside blocks put back is folded again for its list state, and what differs goes on from there: the state before it may have changed since.
 What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side it says that numbers after the range follow, without comparing them.
 
-Not as LibreOffice, unchanged by this: marks with both ends inside stay; a picture, symbol, no-break hyphen, content control, tracked insertion or comment reference inside stays in the joined paragraph;
-a whole field's code or a section break inside refuses the delete, where LibreOffice deletes them.
+Not as LibreOffice: a whole field's code or a section break inside refuses the delete, a tracked insertion and a comment's marks inside stay. LibreOffice deletes them.
 A first paragraph without any run takes typed text in its own mark's look, no longer in that of a run from the middle.
 
 `DocxParagraphShapeMemo` is not for this any more (none of a delete's paragraphs was found in it). Formatting and putting a style keep it: 50,000 formatted paragraphs, 65 edited.
@@ -6591,3 +6590,30 @@ Paste and typing over a selection go the same way as the delete; Replace All, ta
 
 Fixed on the way: an empty paragraph written as one tag (`<w:p/>`) with white space or a comment after it, as the first of a join, got the joined text outside its tags; the edit was mostly refused.
 Check: `--range-delete` (also in `--editing`). Speed: `.github/bench/EditSpeed`, "cut 50,000".
+
+### What a deletion takes beside the text
+
+Which content goes is what the command does: LibreOffice decides. How what stays is written is Word's. LibreOffice: undobj.cxx `DelContentIndex`, `IsDestroyFrameAnchoredAtChar`; docbm.cxx
+`deleteMarks`; ndtxt.cxx `EraseText`; formatcontentcontrol.hxx. Word: 16.0.17932, scripts/word-delete-content-probe.ps1, run 51555235206. Ours: `DocxRangeContent`.
+
+| In or at the range | LibreOffice | Word | Ours before | Ours |
+|---|---|---|---|---|
+| Picture in the line, symbol, no-break or soft hyphen, aligned tab, formula | a character: goes | goes | stayed | goes |
+| Object anchored inside | goes | goes | stayed | goes |
+| Object anchored at the range's edge | stays; goes when its paragraph is taken whole up to there and the range is over paragraphs | stays | stayed | LibreOffice's |
+| Whole content control, smart tag, direction run | goes | goes | stayed | goes |
+| Locked content control | goes (the lock is "mostly just remembered") | refuses the whole delete | stayed | LibreOffice's |
+| Control of whole paragraphs between the ends | goes | goes | refused | goes |
+| A range that ends inside a control | the rest of the control stays (`CalcBreaks` leaves out its end's character) | the same | refused | refused: a control is one thing in the text |
+| Bookmark with an end inside, the other inside or at the edge | goes | goes | stayed | goes |
+| Bookmark over exactly the range | goes when the range is whole paragraphs, else stays as a point | goes | stayed | LibreOffice's |
+| Bookmark with one end inside | stays, that end where the range was | the same | the same | the same |
+| Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
+| Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
+| Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
+| Bookmark with its ends in two cells of a table that stays | not read | not measured | stays | stays |
+
+An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
+edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+Find and replace leaves what its match runs over: the match does not show it.
+Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).

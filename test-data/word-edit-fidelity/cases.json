@@ -4732,5 +4732,294 @@
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
+ },
+ {
+  "name": "delete-object-picture",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "pica o|ne",
+    "to": "pica t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-anchored",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "flob o|ne",
+    "to": "flob t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-anchored-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence02 h|ere",
+    "to": "fence03 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-picture-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence04 h|ere",
+    "to": "fence05 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-symbols",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "symb o|ne",
+    "to": "symb f|ive"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-control",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "ctla o|ne",
+    "to": "ctla t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-control-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence07 h|ere",
+    "to": "fence08 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrka o|ne",
+    "to": "mrka t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence10 h|ere",
+    "to": "fence11 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-half",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "span o|ne",
+    "to": "span h|eld"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-ref-bookmark",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrkc o|ne",
+    "to": "mrkc t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-toc-bookmark-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence13 h|ere",
+    "to": "fence14 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-across",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence14 h|ere",
+    "to": "fence16 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-formula",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "math o|ne",
+    "to": "math t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-smart-tag",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "smart o|ne",
+    "to": "smart t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-direction-run",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "bidi o|ne",
+    "to": "bidi t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-permission",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "perm o|ne",
+    "to": "perm t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-text-box-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence20 h|ere",
+    "to": "fence21 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-block-control",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence21 h|ere",
+    "to": "fence99 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-many-objects",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "pica o|ne",
+    "to": "ctla t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-many-marks",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrka o|ne",
+    "to": "boxa t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-toc-bookmark-whole",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|mrkd one",
+    "to": "mrkd two|"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-anchored-edges",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "trail t|wo",
+    "to": "fence04 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-exactly",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|mrka held",
+    "to": "mrka held|"
+   }
+  ],
+  "open": "LibreOffice's rule: a bookmark over exactly the text deleted in one paragraph stays, at a point (undobj.cxx DelContentIndex); Word takes it"
+ },
+ {
+  "name": "delete-object-point-at-start",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrkb o|ne",
+    "to": "mrkb t|wo"
+   }
+  ],
+  "open": "LibreOffice's rule: a bookmark at a point goes when it is at the start of the range (undobj.cxx DelContentIndex); Word leaves it"
+ },
+ {
+  "name": "delete-object-anchored-whole-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|lead one",
+    "to": "fence03 h|ere"
+   }
+  ],
+  "open": "LibreOffice's rule: an object anchored in a paragraph taken whole goes with it, at the edge too (undobj.cxx IsDestroyFrameAnchoredAtChar); Word leaves it"
  }
 ]
