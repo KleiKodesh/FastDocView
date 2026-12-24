@@ -1973,8 +1973,9 @@ public sealed partial class DocxWindowedDocument
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
         // a field code's text, a section break or the first letter of (last out of) a paragraph that ends a section: the splice
         // path decides (counters, layouts); the fast path keeps the block's bookmarks and index entries from its own scan
-        if (DocxTextOnlyChanges.ChangesSectionEndItem(Encoding.UTF8.GetBytes(current), Encoding.UTF8.GetBytes(edited)) || !SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
-            || (current.Contains("sectPr", StringComparison.Ordinal) && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
+        bool endsSection = current.Contains("sectPr", StringComparison.Ordinal);
+        if ((endsSection && DocxTextOnlyChanges.ChangesSectionEndItem(Encoding.UTF8.GetBytes(current), Encoding.UTF8.GetBytes(edited))) || !SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
+            || (endsSection && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
         {
             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
             return;

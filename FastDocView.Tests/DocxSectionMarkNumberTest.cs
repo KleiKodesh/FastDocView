@@ -28,6 +28,8 @@ public static class DocxSectionMarkNumberTest
         TestReport.Step("Docx: a list paragraph that ends a section is counted only when something is in it, as Word does");
         RunWordCases();
         RunWordSavedDocAndRtf();
+        RunStoredIndexOfBefore();
+        RunSearch();
         RunEditChecks();
         RunRandomEdits();
     }
@@ -113,6 +115,67 @@ public static class DocxSectionMarkNumberTest
                 TestReport.Check(labels == word, $"{name}{format}: {labels} (Word {word})");
             }
         }
+    }
+
+    /// <summary>
+    /// An index stored with the version before (its labels counted the empty paragraph) is not read: it is built again and stored with
+    /// this version. The same file with this version's number is read (so it is the number that decides).
+    /// </summary>
+    private static void RunStoredIndexOfBefore()
+    {
+        string cases = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-section-mark");
+        string docx = DocxFormatEditTest.WritePackage("section-mark-stored.docx", Styles, Around(Mark()), List);
+        string folder = Path.Combine(Path.GetDirectoryName(docx)!, "section-mark-indexes");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        foreach ((string path, int version) in new[] { (docx, DocxRandomAccessIndex.FormatVersion),
+                     (Path.Combine(cases, "empty-mode-15.doc"), DocBinary.DocBinaryBlockIndex.FormatVersion), (Path.Combine(cases, "empty-mode-15.rtf"), Rtf.RtfRandomAccessIndex.FormatVersion) })
+        {
+            var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = folder };
+            string index = policy.IndexPathFor(path), format = Path.GetExtension(path);
+            (bool wasStored, string first) = Opened();
+            byte[] stored = File.ReadAllBytes(index);
+            int at = 1 + stored[0];                                              // the magic (a length byte and its letters), then the version
+            bool isVersion = BitConverter.ToInt32(stored, at) == version;
+            (bool isRead, _) = Opened();
+            BitConverter.GetBytes(version - 1).CopyTo(stored, at);
+            File.WriteAllBytes(index, stored);
+            (bool isOldRead, string labels) = Opened();
+            bool isNew = BitConverter.ToInt32(File.ReadAllBytes(index), at) == version;
+            TestReport.Check(!wasStored && isVersion && isRead && !isOldRead && isNew && labels == first && labels.StartsWith("1. - 2. 3."),
+                             $"{format}: an index stored as version {version - 1} is built anew: {labels} (this version read {isRead}, the old one read {isOldRead}, stored anew {isNew})");
+
+            (bool HasStored, string Labels) Opened()
+            {
+                using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
+                document.ScanAhead(int.MaxValue);
+                WordIndexDecision decision = document switch
+                {
+                    DocxWindowedDocument word => word.Decision,
+                    DocBinary.DocBinaryWindowedDocument doc => doc.Decision,
+                    _ => ((Rtf.RtfWindowedDocument)document).Decision,
+                };
+                return (decision.HasCachedIndex, Labels(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// The search without an index reads numbers by a scan of its own: over Word's files, and over a reference to the number of the item
+    /// after the break (REF \r with no stored result: worked out from the list), it finds what the opened document shows.
+    /// </summary>
+    private static void RunSearch()
+    {
+        string folder = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-section-mark");
+        string three = Item("three").Replace("<w:r>", "<w:bookmarkStart w:id=\"1\" w:name=\"here\"/><w:r>").Replace("</w:p>", "<w:bookmarkEnd w:id=\"1\"/></w:p>");
+        string Referring(string mark) => Item("one") + mark + three + "<w:p>" + Run("<w:t xml:space=\"preserve\">see </w:t>") + Field("REF here \\r", "") + "</w:p>";
+        string empty = DocxFormatEditTest.WritePackage("section-mark-search-empty.docx", Styles, Referring(Mark()), List);
+        string full = DocxFormatEditTest.WritePackage("section-mark-search-full.docx", Styles, Referring(Mark(Run("<w:t>two</w:t>"))), List);
+        List<string> files = QuickSearchTest.FilesOf([folder, empty, full]);
+        TestReport.Check(files.Count >= 11, $"{files.Count} files to search");
+        QuickSearchTest.Compare(files, ["three", "four", "2", "3", "see 2", "see 3", "o"]);
+        int Hits(string path, string query) => WordDocumentQuickSearch.Find(path, query, new WordDocumentSearchOptions(MatchCase: false), default, InMemory).Item1.Count;
+        TestReport.Check(Hits(empty, "see 2") == 1 && Hits(empty, "see 3") == 0 && Hits(full, "see 3") == 1 && Hits(full, "see 2") == 0,
+                         $"a reference to the item after the break is searched as 2 when the paragraph is empty ({Hits(empty, "see 2")}, {Hits(empty, "see 3")}), 3 when it holds text ({Hits(full, "see 3")}, {Hits(full, "see 2")})");
     }
 
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";

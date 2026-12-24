@@ -6377,4 +6377,6 @@ the file); every block outside what was told is drawn before and after and must 
 - Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxTextOnlyChanges.ChangesSectionEndItem`;
   Replace All: `EmptiesSectionEnd`), as the fast one for texts alone leaves the list states at the index's anchors as they were. No scan of the body.
 Known gap: the host is not told that a typed letter renumbers (only undo and redo say `RenumbersFrom`).
-Check: `--section-mark-number` (also first in `--editing`); Word's own .doc and .rtf in test-data/word-section-mark.
+- Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.
+Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits and undo; Word's own files in
+test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).
