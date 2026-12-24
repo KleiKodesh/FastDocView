@@ -422,6 +422,20 @@ public sealed class DocxDocumentParts
             return counter.Count(numId, level);
         }
 
+        /// <summary>The abstract id of the list; null: not a list.</summary>
+        internal int? ListOf(int numId) => _numbering.AbstractIdOf(numId);
+
+        /// <summary>The abstract id of the list when its label at <paramref name="level"/> (null: at any) shows a counter ("%1."); null: it does not, as a bullet's.</summary>
+        internal int? NumberedListOf(int numId, int? level = null)
+        {
+            if (_numbering.AbstractIdOf(numId) is not { } abstractId) return null;
+            DocxNumberingDefinitions.LevelDefinition?[] levels = _numbering.LevelsOf(numId, abstractId);
+            bool isNumbered = level is { } one ? ShowsCounter(levels[Math.Max(0, Math.Min(levels.Length - 1, one))]) : levels.Any(ShowsCounter);
+            return isNumbered ? abstractId : null;
+
+            static bool ShowsCounter(DocxNumberingDefinitions.LevelDefinition? definition) => definition is { Format: not ("bullet" or "none") } && definition.Text.Contains('%');
+        }
+
         /// <summary>The label of a list paragraph <see cref="Count"/> counted, from the counters it returned then.</summary>
         public DocxListLabel LabelOf(int numId, int level, int[] counters)
         {

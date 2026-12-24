@@ -286,6 +286,53 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             ListStateAt(lastAnchor);
     }
 
+    /// <summary>How far <see cref="ItemsOfListsFrom"/> scans: 128 KB of the body, the blocks near the edit.</summary>
+    private const int ItemScanBytes = 2 * ChunkSize;
+
+    /// <summary>
+    /// The blocks from <paramref name="block"/> on whose labels show a number of these lists (abstract ids), [first, last] pairs, and from which
+    /// block on others may (null: none). LibreOffice tells an item's later siblings and what is under them (SwNumberTree.cxx NotifyInvalidChildren), kept
+    /// in a tree of its items; here the blocks near are scanned for them, and a span farther off is passed over when the counters kept at
+    /// the anchor after it say that it counts none of these lists.
+    /// </summary>
+    internal (List<int> Pairs, int? From) ItemsOfListsFrom(int block, HashSet<int> lists)
+    {
+        var pairs = new List<int>();
+        int left = ItemScanBytes;
+        DocxDocumentParts.DocxListLabeller? labeller = null;
+        bool drewHeuristically = DrawsHeuristically;
+        DrawsHeuristically = true;      // which list an item is in does not hang on the counters before it
+        try
+        {
+            for (int anchor = block < BlockCount ? _index.AnchorIndexOf(block) : AnchorCount, first = anchor; anchor < AnchorCount; anchor++)
+            {
+                if (anchor > first && anchor + 1 < AnchorCount && _index.FirstInvalidListAnchor(anchor + 1) is null
+                    && !DocxHtml.DocxListCounter.Counts(AnchorAt(anchor + 1).ListStateDelta, lists, (labeller ??= _labellerFactory()).ListOf)) continue;
+                Span span = GetSpan(anchor);
+                int spanFirst = AnchorAt(anchor).FirstBlock;
+                for (int local = Math.Max(0, block - spanFirst); ; local++)
+                {
+                    // the last block started is known whole only once the next one starts or the span ends
+                    while (!span.IsComplete && span.Scanner.BlockStartOffsets.Count <= local + 1)
+                    {
+                        if (left <= 0) return (pairs, spanFirst + local);
+                        long scanned = span.ScannedTo;
+                        ScanMore(span);
+                        left -= (int)(span.ScannedTo - scanned);
+                    }
+                    if (local >= span.Scanner.BlockStartOffsets.Count) break;
+                    if (span.Scanner.BlockListLabelIds[local] is var id && (id < 0 || span.Scanner.ListLabels.NumberedListOf(id) is not { } list || !lists.Contains(list))) continue;
+                    int item = spanFirst + local;
+                    if (pairs.Count > 0 && pairs[pairs.Count - 1] == item - 1) pairs[pairs.Count - 1] = item;
+                    else if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) return (pairs, item);
+                    else pairs.AddRange([item, item]);
+                }
+            }
+            return (pairs, null);
+        }
+        finally { DrawsHeuristically = drewHeuristically; }
+    }
+
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>
     private Span EnsureStarted(int blockIndex, out int localIndex)
     {

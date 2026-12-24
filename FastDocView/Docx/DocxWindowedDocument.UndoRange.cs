@@ -72,12 +72,43 @@ public sealed partial class DocxWindowedDocument
         if (reach.After) oldLast = JoinedAfter(Math.Min(oldLast + 1, before.Count - 1) + added) - added;
         // blocks taken out reach the ones beside them (ReachOf), so the range holds one on both sides, unless the document is empty now
         int newLast = Math.Max(first, oldLast + added);
+        int? renumbersFrom = renumbers ? newLast + 1 : null;
+        int[]? renumbered = null;
+        if (!renumbers && (reach.Lists is { Count: > 0 } || reach.Footnotes || reach.Endnotes)) (renumbered, renumbersFrom) = NumbersAfter(newLast + 1);
         return new DocxBlocksChange(first, oldLast, newLast)
         {
-            RenumbersFrom = renumbers ? newLast + 1 : null,
+            RenumbersFrom = renumbersFrom,
+            Renumbered = renumbered,
             ChangedBlocks = newLast == oldLast && !reach.Before && !reach.After ? changedBlocks : null,
         };
 
+        // the later items of the lists and the later notes, as far as they are known one by one; from the range on where a field may show one of the
+        // numbers that changed: LibreOffice brings its fields up to date when idle, here a block is drawn with its fields
+        (int[]?, int?) NumbersAfter(int from)
+        {
+            if (_index is not { } index || _blocks is not DocxCompactBlockTable table) return (null, from);
+            (List<int> pairs, int? on) items = reach.Lists is { Count: > 0 } lists ? table.ItemsOfListsFrom(from, lists) : ([], null),
+                                       notes = reach.Footnotes || reach.Endnotes ? index.NotesFrom(from, reach.Footnotes, reach.Endnotes) : ([], null);
+            if (reach.Lists is { Count: > 0 })
+            {
+                if (index.MayNumbersBeReferredTo(before.First, Math.Max(before.First, before.OldLast + added)) || (items.on is { } rest && index.MayNumbersBeReferredTo(rest, count - 1))) return (null, from);
+                for (int k = 0; k < items.pairs.Count; k += 2)
+                {
+                    if (index.MayNumbersBeReferredTo(items.pairs[k], items.pairs[k + 1])) return (null, from);
+                    items.pairs[k + 1] = JoinedAfter(items.pairs[k + 1]);
+                }
+            }
+            int[]? all = DocxBlocksChange.Union(items.pairs.ToArray(), notes.pairs.ToArray());
+            int? on = items.on is { } a && notes.on is { } b ? Math.Min(a, b) : items.on ?? notes.on;
+            if (all is null) return (null, from);
+            if (on is { } end)      // the pairs stand before it
+            {
+                int kept = 0;
+                while (kept < all.Length && all[kept] < end) { all[kept + 1] = Math.Min(all[kept + 1], end - 1); kept += 2; }
+                Array.Resize(ref all, kept);
+            }
+            return (all.Length > 0 ? all : null, on < count ? on : null);
+        }
         int[]? WithDrawing(int[] pairs)
         {
             var blocks = new SortedSet<int>();
@@ -150,7 +181,8 @@ public sealed partial class DocxWindowedDocument
         || _styles.ParagraphStyles().Any(style => _styles.HasDropCapStyle(style.Id));
 
     /// <summary>What a change does outside its own blocks (<see cref="ReachOf"/>).</summary>
-    private readonly record struct Reach(bool IsWhole = false, bool Renumbers = false, bool Before = false, bool After = false, bool Joins = false);
+    private readonly record struct Reach(bool IsWhole = false, bool Renumbers = false, bool Before = false, bool After = false, bool Joins = false,
+                                         HashSet<int>? Lists = null, bool Footnotes = false, bool Endnotes = false);
 
     /// <summary>Past this many bytes, and most of the body, a step's blocks are not scanned for what they number: taken as renumbering.</summary>
     private const long ReachScanBytes = 1 << 20;
@@ -159,7 +191,8 @@ public sealed partial class DocxWindowedDocument
     /// What changing the blocks <paramref name="now"/> to <paramref name="then"/> does outside them.
     /// Whole: a style others are in changed or went (a new or renamed one: none is), or a w:sectPr did - it holds for all the
     /// blocks before it back to the last one (ECMA-376 17.6.17), so blocks before the range change too.
-    /// Renumbers: another list place or count of numbered notes in them - the numbers after them move. Fields counted (SEQ) are
+    /// Renumbers: the numbers after them may move, any; Lists, Footnotes, Endnotes: those of the lists whose places in them differ (abstract
+    /// ids; a bullet has no number), or of the notes of a kind whose count does. Fields counted (SEQ) are
     /// compared by their state after the range, by the caller. A note's text, and texts alone (Replace All), do neither.
     /// Before / After: the block beside the range draws otherwise too (<see cref="BesideFactsOf"/>).
     /// </summary>
@@ -172,8 +205,16 @@ public sealed partial class DocxWindowedDocument
         if (now.Length + then.Length > Math.Max(ReachScanBytes, live.Length / 2)) return new Reach(false, true, true, true);
         if (ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after) return new Reach(false, true, true, true);
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
-        return new Reach(false, !before.ListLabels.CountsAs(after.ListLabels) || Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote)
-                       || Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote), reachesBefore, reachesAfter);
+        HashSet<int>? lists = null;
+        if (!before.ListLabels.CountsAs(after.ListLabels))
+        {
+            lists = [];
+            before.ListLabels.AddNumberedLists(lists);
+            after.ListLabels.AddNumberedLists(lists);
+        }
+        return new Reach(Before: reachesBefore, After: reachesAfter, Lists: lists,
+                         Footnotes: Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote),
+                         Endnotes: Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote));
 
         static int Counted(DocxBodyBlockScanner scanner, WordDocumentNoteKind kind) => scanner.NoteReferences.Count(note => note.Kind == kind && note.Number > 0);
     }

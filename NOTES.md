@@ -6336,10 +6336,12 @@ frame a paragraph listening for its node, so the range is told instead.
 
 What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
 - A note's text: no body block changed; the range is the block that refers to it.
-- `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
-  each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
-  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
-  the body is not scanned for it: taken as renumbering.
+- `Renumbered`, [first, last] pairs of later blocks: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old
+  and the new blocks, each scanned alone): the later items of those lists; a counted footnote or endnote more or less: the later blocks with one. They are
+  read again where they are; nothing moves. Typing or bold in a list item changes none of these, nor does an item of a list that shows no number (bullets).
+- `RenumbersFrom`, every block from there on: where the later ones were not looked for one by one. Other field counters after the range
+  (`OpenFieldsAt`: SEQ); a step of more than 1 MB and half the body; past 128 KB of text or 256 notes after the edit; and when a field elsewhere may
+  show one of the changed numbers (the item holds a bookmark or is a heading: REF, STYLEREF).
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
@@ -6355,8 +6357,9 @@ when the bytes hold a frame or a deleted mark, or a style has a drop cap (`MayDr
 The host's lists (lengths, headings, note references, saved page breaks) go with the change: `ListsOf` reads those of the changed blocks alone, `ListsVersion`
 counts every change of them and goes on over a save (`DocxToldChanges`). VS Code: `_increaseVersionId` in `_doApplyEdits`, a view skips a version it has
 (viewModelLines.ts `onModelLinesInserted`). Past `MaxListedBlocks` (4,096), or told whole: the host reads them whole.
-After a list item came or went every later block is told (`RenumbersFrom`). LibreOffice does: tells the later items of that list alone
-(SwNumberTree.cxx `NotifyInvalidChildren`). Ours has no such tree yet; to be closed.
+After a list item came or went LibreOffice tells the later items of that list alone, and what is under them (SwNumberTree.cxx `NotifyInvalidChildren`), from a
+tree of its items. Ours has no such tree: `DocxCompactBlockTable.ItemsOfListsFrom` scans the blocks after the edit, and passes over a span farther off when
+the counters kept at the anchor after it say that it counts none of these lists. The last span has no anchor after it: told from there on when not scanned.
 Known gap, for an edit and for its undo:
 - REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
   drawn again. LibreOffice does: works all reference fields out again when idle, if fields update by themselves and are marked dirty (`GetNextIdleJob`, DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).

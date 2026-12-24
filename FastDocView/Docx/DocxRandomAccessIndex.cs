@@ -631,6 +631,35 @@ public sealed class DocxRandomAccessIndex
         }
     }
 
+    /// <summary>Whether a field elsewhere may show the number of a list item in blocks [<paramref name="first"/>, <paramref name="last"/>]: one holds a bookmark
+    /// (REF) or is a heading (STYLEREF, a caption's chapter number). True when not known.</summary>
+    internal bool MayNumbersBeReferredTo(int first, int last)
+    {
+        if (last < first) return false;
+        if (_records is null || FreshRecords is not { } records) return true;
+        DocxBlockRecordTree.Metrics from = records.CountsBefore(first), to = records.CountsBefore(last + 1);
+        return to.Bookmarks > from.Bookmarks || to.Headings > from.Headings;
+    }
+
+    /// <summary>The blocks from <paramref name="first"/> on that hold a note reference of these kinds, [first, last] pairs, and the block from which on they were
+    /// not looked for (null: none).</summary>
+    internal (List<int> Pairs, int? From) NotesFrom(int first, bool footnotes, bool endnotes)
+    {
+        var pairs = new List<int>();
+        if (_records is null || FreshRecords is not { } records) return (pairs, first);
+        for (int note = records.NotesBefore(first), left = MaxNotesListed; note < records.Total.Notes; note++, left--)
+        {
+            DocxNoteReference reference = records.NoteAt(note);
+            if (left == 0) return (pairs, reference.BlockIndex);
+            if (!(reference.Kind == WordDocumentNoteKind.Footnote ? footnotes : endnotes) || (pairs.Count > 0 && pairs[pairs.Count - 1] == reference.BlockIndex)) continue;
+            if (pairs.Count > 0 && pairs[pairs.Count - 1] == reference.BlockIndex - 1) pairs[pairs.Count - 1]++;
+            else pairs.AddRange([reference.BlockIndex, reference.BlockIndex]);
+        }
+        return (pairs, null);
+    }
+
+    private const int MaxNotesListed = 256;
+
     /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
     internal bool IsHeading(int block)
     {

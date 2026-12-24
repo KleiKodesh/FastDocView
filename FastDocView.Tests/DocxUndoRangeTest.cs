@@ -81,25 +81,30 @@ public static class DocxUndoRangeTest
             void Told(string what, int block, DocxParagraphEdit edit, DocxBlocksChange undone, DocxBlocksChange redone)
             {
                 DocxEditOutcome made = document.ApplyParagraphEdit(block, edit);
-                TestReport.Check(made.Change is { } edited && edited with { ChangedBlocks = null } == redone, $"{what} ({where}): the edit itself told {made.Change}");
+                TestReport.Check(made.Change is { } edited && Same(edited, redone), $"{what} ({where}): the edit itself told {made.Change}");
                 if (!made.Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
                 document.Undo(out DocxUndoneChange? undo);
                 document.Redo(out DocxUndoneChange? redo);
                 document.Undo();
-                TestReport.Check(undo is { Blocks: [var u], Parts: [] } && u with { ChangedBlocks = null } == undone && redo is { Blocks: [var r], Parts: [] } && r with { ChangedBlocks = null } == redone,
+                TestReport.Check(undo is { Blocks: [var u], Parts: [] } && Same(u, undone) && redo is { Blocks: [var r], Parts: [] } && Same(r, redone),
                                  $"{what} ({where}): undo {string.Join(" ", undo?.Blocks ?? [])}, redo {string.Join(" ", redo?.Blocks ?? [])}");
             }
-            DocxBlocksChange One(int block, bool renumbers = false) => new(block, block, block) { RenumbersFrom = renumbers ? block + 1 : null };
+            static bool Same(DocxBlocksChange one, DocxBlocksChange other) =>
+                one with { ChangedBlocks = null, Renumbered = null } == other with { Renumbered = null } && (one.Renumbered ?? []).SequenceEqual(other.Renumbered ?? []);
+            DocxBlocksChange One(int block, int[]? renumbered = null) => new(block, block, block) { Renumbered = renumbered };
+            // the later items of the list (two of each ten blocks, but a section's last one), and the later notes
+            int[] Later(int block, int from, int to, int moved) => Enumerable.Range(block + 1, 399 - block).Where(i => i % 10 >= from && i % 10 <= to && i is not (133 or 266)).GroupBy(i => i / 10)
+                .SelectMany(ten => new[] { ten.First() + moved, ten.Last() + moved }).ToArray();
             Told("typing in a paragraph", Plain, new DocxParagraphReplaceText(0, 0, "x"), One(Plain), One(Plain));
             Told("typing in a list item", Item, new DocxParagraphReplaceText(0, 0, "x"), One(Item), One(Item));
             Told("bold in a list item", Item, new DocxParagraphFormatRange(0, Item, 4, new DocxRunFormat(Bold: true)), One(Item), One(Item));
             Told("Enter", Plain, new DocxParagraphSplit(0, 2), new(Plain, Plain + 1, Plain), new(Plain, Plain, Plain + 1));
-            Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { RenumbersFrom = Item + 1 }, new(Item, Item, Item + 1) { RenumbersFrom = Item + 2 });
+            Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { Renumbered = Later(Item, 3, 4, 0) }, new(Item, Item, Item + 1) { Renumbered = Later(Item, 3, 4, 1) });
             Told("a join", Plain, new DocxParagraphJoinNext(), new(Plain, Plain, Plain + 1), new(Plain, Plain + 1, Plain));
             Told("lines pasted over paragraphs", 20, new DocxParagraphReplaceRange(1, 22, 1, ["a", "b", "c", "d", "e"]), new(20, 25, 23), new(20, 23, 25));      // the last one takes the first one's style, so the one after it too
             Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
-            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { RenumbersFrom = 23 }, new(19, 22, 22) { RenumbersFrom = 23 });
-            Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, renumbers: true), One(Plain, renumbers: true));
+            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22), new(19, 22, 22));
+            Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, Later(Plain, 5, 5, 0)), One(Plain, Later(Plain, 5, 5, 0)));
             Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain), new(Plain, Plain, Plain + 2));
             Told("a note's text", Note, new DocxParagraphSetNoteText(0, ["other text"]), One(Note), One(Note));
             Told("typing in a section's last paragraph", SectionEnd, new DocxParagraphReplaceText(0, 0, "x"), One(SectionEnd), One(SectionEnd));
@@ -124,7 +129,7 @@ public static class DocxUndoRangeTest
         {
             var changes = new List<DocxBlocksChange>();
             foreach (DocxBlocksChange step in steps) DocxBlocksChange.Add(changes, step);
-            return string.Join(" ", changes.Select(c => $"{c.First}-{c.OldLast}>{c.NewLast}{(c.RenumbersFrom is { } from ? "+" + from : "")}{(c.ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"));
+            return string.Join(" ", changes.Select(c => $"{c.First}-{c.OldLast}>{c.NewLast}{(c.Renumbered is { } later ? $"({string.Join(",", later)})" : "")}{(c.RenumbersFrom is { } from ? "+" + from : "")}{(c.ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"));
         }
         TestReport.Check(Of(new(5, 5, 5), new(90, 91, 91), new(6, 6, 6)) == "5-91>91[5,6,90,91]", "steps in place: one change, only their blocks");
         TestReport.Check(Of(new(5, 6, 5), new(5, 5, 6)) == "5-6>6", "an Enter undone and made again: its two blocks");
@@ -132,6 +137,8 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 5, 9), new(7, 20, 8)) == "5-16>8", "one over the other's end: up to where the second reached, by the first numbering");
         TestReport.Check(Of(new(5, 5, 5) { RenumbersFrom = 6 }, new(90, 90, 90) { RenumbersFrom = 91 }) == "5-90>90+6[5,5,90,90]", "two footnotes: the numbers from the first one on");
         TestReport.Check(Of(new(5, 5, 5) { RenumbersFrom = 6 }, new(4, 5, 4)) == "4-5>4+5", "the numbers from there on follow the blocks");
+        TestReport.Check(Of(new(5, 5, 6) { Renumbered = [9, 9, 20, 22] }, new(6, 6, 7) { Renumbered = [10, 10] }) == "5-5>7(10,10,21,23)", "two Enters in a list: the later items moved with the second");
+        TestReport.Check(Of(new(5, 5, 5) { Renumbered = [20, 22] }, new(4, 21, 5)) == "4-21>5(6,6)", "items in a later range are told by it");
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
@@ -217,10 +224,10 @@ public static class DocxUndoRangeTest
                     needlesslyWhole++;
                     wholeNames[names] = wholeNames.TryGetValue(names, out int n) ? n + 1 : 1;
                 }
-                if (changes.Any(change => change.IsWhole || change.RenumbersFrom is not null))
+                if (changes.Any(change => change.IsWhole || change.RenumbersFrom is not null || change.Renumbered is not null))
                 {
                     wide++;
-                    if (Followed(before, changes.Select(change => change with { RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
+                    if (Followed(before, changes.Select(change => change with { RenumbersFrom = null, Renumbered = null, IsWhole = false }).ToList()) is var narrow
                         && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is null || pair.First == pair.Second)) needlesslyWide++;
                 }
                 wrong ??= Difference(expected, after) ?? held.Follow(document, told, ref wholeReads);
@@ -301,6 +308,7 @@ public static class DocxUndoRangeTest
                 blocks.RemoveRange(change.First, change.OldLast - change.First + 1);
                 blocks.InsertRange(change.First, new string?[change.NewLast - change.First + 1]);
             }
+            if (change.Renumbered is { } later) for (int k = 0; k < later.Length; k += 2) for (int block = later[k]; block <= later[k + 1]; block++) blocks[block] = null;
             if (change.RenumbersFrom is { } from) for (int block = from; block < blocks.Count; block++) blocks[block] = null;
         }
         return blocks.ToArray();

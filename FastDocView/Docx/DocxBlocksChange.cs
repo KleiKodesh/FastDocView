@@ -30,6 +30,10 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     /// counted note or a counted field came, went or changed, so the numbers after it follow (VS Code has no such text: a line's text is its own).</summary>
     public int? RenumbersFrom { get; init; }
 
+    /// <summary>The later blocks that read otherwise, where they are known one by one: [first, last] pairs ascending, numbered as after the change, all
+    /// before <see cref="RenumbersFrom"/> when that is told too; null: none.</summary>
+    public int[]? Renumbered { get; init; }
+
     /// <summary>Blocks anywhere may look otherwise: a style that others are in, or a section's properties (page size, columns,
     /// headers, how notes count - of the blocks before its end). The range is then the document's.</summary>
     public bool IsWhole { get; init; }
@@ -57,20 +61,40 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
         changes[changes.Count - 1] = last.Then(next, inPlace);
     }
 
-    private DocxBlocksChange Then(DocxBlocksChange next, bool inPlace) =>
-        new(Math.Min(First, next.First),
+    private DocxBlocksChange Then(DocxBlocksChange next, bool inPlace)
+    {
+        int[] first = next.Moved(Renumbered ?? []), second = next.Renumbered ?? [];
+        int[]? renumbered = Union(first, second);
+        int? from = Earlier(RenumbersFrom is not { } earlier ? null : earlier > next.OldLast ? earlier + next.Added : Math.Min(earlier, next.First), next.RenumbersFrom);
+        if (renumbered is null) from = Earlier(from, Earlier(first.Length > 0 ? first[0] : null, second.Length > 0 ? second[0] : null));
+        return new(Math.Min(First, next.First),
             next.OldLast > NewLast ? next.OldLast - Added : OldLast,
             NewLast > next.OldLast ? NewLast + next.Added : next.NewLast)
         {
-            RenumbersFrom = Earlier(RenumbersFrom is not { } from ? null : from > next.OldLast ? from + next.Added : Math.Min(from, next.First), next.RenumbersFrom),
+            RenumbersFrom = from,
+            Renumbered = renumbered is { Length: > 0 } ? renumbered : null,
             IsWhole = IsWhole || next.IsWhole,
             ChangedBlocks = inPlace ? Union(ChangedBlocks ?? [First, OldLast], next.ChangedBlocks ?? [next.First, next.OldLast]) : null,
         };
+    }
+
+    /// <summary>Blocks numbered as before this change, as after it; those in its own range are told by the range when the count changed.</summary>
+    private int[] Moved(int[] pairs)
+    {
+        if (Added == 0) return pairs;
+        var moved = new List<int>(pairs.Length);
+        for (int k = 0; k < pairs.Length; k += 2)
+        {
+            if (pairs[k] < First) moved.AddRange([pairs[k], Math.Min(pairs[k + 1], First - 1)]);
+            if (pairs[k + 1] > OldLast) moved.AddRange([Math.Max(pairs[k], OldLast + 1) + Added, pairs[k + 1] + Added]);
+        }
+        return moved.ToArray();
+    }
 
     private static int? Earlier(int? one, int? other) => one is { } a && other is { } b ? Math.Min(a, b) : one ?? other;
 
     /// <summary>Two ascending [first, last] lists as one; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs.</summary>
-    private static int[]? Union(int[] one, int[] other)
+    internal static int[]? Union(int[] one, int[] other)
     {
         var pairs = new List<int>();
         for (int i = 0, j = 0; i < one.Length || j < other.Length;)
