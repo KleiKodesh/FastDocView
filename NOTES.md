@@ -6333,21 +6333,26 @@ hyphenation; page break, blank page, headers and footers on the page (first page
   (harness 50558631337): two splices with continuesStep were two undo steps - the same holds for `DocxSetNoteProperties` over several
   sections (not changed here).
 - Limits: a paper side 1..31680 twips ([MS-OI29500] 2.1.220 note on §17.6.13, which LibreOffice's FormatFrameSize cites); the text
-  area at least 284 twips (LibreOffice's MINBODY as PageMarginControl::SetMetricFieldMaxValues uses it - its value 284 twips is from
-  sw/inc/swtypes.hxx, not checked in this session); a landscape page is wider than high.
+  area at least 57 twips (1 mm: LibreOffice's MINBODY, PageMarginControl.hxx, as PageMarginControl::SetMetricFieldMaxValues uses it); a landscape page is wider than high.
 - Local: the section's record is carried with the layout the new block's own scan reads (`TryIndexSpliceLocked`,
   `SameExceptCarriedProperties`: w:sectPr equal but for note properties / w:pgSz / w:pgMar), its header / footer story ids and first
   block kept; no whole rescan (harness: `WholeRescansForTest` unchanged over edits, undo, redo; `LiveIndexMatchesFreshScan`).
 - The ribbon (app, `ribbon/groups/PageSetupGroup.vue`): Word's margin presets (the same values as LibreOffice's sidebar,
   sw/source/uibase/sidebar/PageMarginUtils.hxx: Narrow 720, Moderate 1080 left / right, Normal 1440, Wide 2880 left / right),
   Portrait / Landscape, Letter / Legal / Executive / A3 / A4 / A5 / B5 (JIS). Applied to the section of the selection's first block.
-- Orientation differs from Word? Word's own behaviour when turning (whether it rotates the margins) is not checked; ours follows
+- Orientation: Word turns the margins with the paper (run 49487831388); a command goes by LibreOffice, so ours follows
   LibreOffice's PageOrientationControl::ExecuteOrientationChange: the size is swapped, the margins kept and only shrunk (the larger of a
   pair) when they would leave less than MINBODY.
 - Pages view: `PagedView.sectionsChanged(pairs)` - the blocks of each section whose page setup changed are marked dirty without
   dropping their HTML; the shown pages are laid out now, the rest in idle steps (as blocksChangedInPlace). The page view reads the
   sections again only when an edit's blocks hold a section's end (`FastDocViewPagedView.vue followSections`).
 - Mirrored margins (Word's "Mirrored" preset sets settings w:mirrorMargins, a document setting) are not in the gallery yet.
+
+- A page whose margins leave almost no body keeps 1 mm of it (`MIN_BODY_TWIPS`; 1 in before 2026-12-24, half an inch under a header), and every page
+  still holds a line: with 0, 300 and 800 twips left, six documents (notes, tables, breaks, columns) end; page counts beside soffice 24.2's: breaks 334 to
+  335 and 118 to 118 (800 twips), notes 40 to 42. soffice itself did not finish one of them in ten minutes (a note, 300 twips).
+- Known, on master too: an exact line of 20 pt is 26.67 px and Chromium's box 26.672 (1/64 px steps), so a page that such lines fill to the last
+  twip holds one line fewer (exact 11, 14 and 20 pt of nine sizes tried; soffice: only 13 pt).
 
 #### Page setup: source read side by side (brief dogma 9, 2026-12-20)
 
@@ -6364,7 +6369,7 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 
 | Step | LibreOffice / VS Code | Ours | Difference and why |
 |---|---|---|---|
-| Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins; if body < MINBODY the larger margin of the pair shrinks, one undo context | Word's rule (measured with real Word, run 49487831388): the margins turn with the paper (to landscape T=old L, R=old T, B=old R, L=old B; back the inverse), header / footer / gutter stay; then fitted as LibreOffice (MinBody 57) | Word wins for .docx: LibreOffice keeps the margins, Word turns them |
+| Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins; if body < MINBODY the larger margin of the pair shrinks, one undo context | The same (app PageSetupGroup.vue, DocxSetPageSetup.Fitted, MinBody 57) | None. Real Word turns the margins with the paper (run 49487831388: to landscape T=old L, R=old T, B=old R, L=old B); a command goes by LibreOffice |
 | A selection over several sections | The page style of the page the cursor is on only: SwView::ExecTabWin -> SwFEShell::GetCurPageDesc (fedesc.cxx: GetCurrFrame's page), ChgPageDesc | The section of the selection's first block | The same but for the end asked: LibreOffice takes the cursor's end of the selection. Word's "Selected sections" needs one undo step over several splices (above) |
 | Margin presets | PageMarginUtils.hxx: 720/1080/1136/1440/2880 twips presets, mirrored | Normal/Narrow/Moderate/Wide (Word's names) | No mirrored preset yet |
 | Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc | one DocxLiveBody splice of the w:sectPr block, kind PageSetup | Same: one step. Word applies to "this section"; LO to the page style (all pages using it) |
@@ -6401,10 +6406,11 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 | Write w:cols | FormatColumns_Impl: w:num, w:space only for even columns, w:equalWidth true/false, w:sep, a w:col w:w (+ w:space but on the last) per uneven column | the same attributes; w:equalWidth left out for even columns (absent = even when no w:col, as every reader here and LO's handler treat it); w:sep only when on; one column: `<w:cols w:space=".."/>` | Word's new document writes `<w:cols w:space="720"/>`; the w:cols Word writes is logged in CI ("Word writes:") |
 | Place in w:sectPr | StartSection aOrder | after headerReference..pgNumType, before formProt..docGrid (ECMA-376 §17.6.17) | Same; schema check (Open XML SDK) in the harness |
 | Read | SectionColumnHandler: space default 720, equalWidth default false; DomainMapper: even when equalWidth, uneven when w:col given, num 1 = none | `ColumnsOf`: the same rules (and as DocxBodyBlockScanner reads them for the layout) | Same |
-| Presets | viewtab.cxx SID_ATTR_PAGE_COLUMN: 1, 2, 3 even with gutter 0; 4 / 5 two columns, one W/3 wide | One / Two / Three even 720 apart (Word's 0.5 in); Left / Right: the narrow column (W-720)/3 on that side, 720 apart | Word keeps a 0.5 in space; LO's sidebar none. Word's exact Left / Right widths are not checked (Word's ribbon presets are not reachable by COM) |
+| Presets | viewtab.cxx SID_ATTR_PAGE_COLUMN: 1, 2, 3 even with gutter 0; 4 / 5 two columns, one W/3 wide | One / Two / Three even 720 apart (Word's 0.5 in); Left / Right are not offered, nor widths of their own in the dialog for a section without them, until the Pages view draws columns of different widths (app PageSetupGroup.vue) | Word keeps a 0.5 in space; LO's sidebar none. Word's exact Left / Right widths are not checked (Word's ribbon presets are not reachable by COM) |
 | Limits | column.cxx: at most nMaxCols 99 and GetActualSize / (gutter + MINLAY); a column >= MINLAY (23 twips) | 1..45 columns (Word's Columns dialog limit - from memory, not checked), each column >= 23 twips | Word writes no more than its dialog allows |
 | Layout after the change | pagechg.cxx UpdateAttr_ RES_COL -> ChgColumns on that page body only, SetCompletePaint; content saved and restored | the service flags PageSetupChanged; FastDocViewPagedView re-reads the sections and lays out only the section whose key (columnCount, spacing, separator in pageSetupKey) changed - shown pages now, the rest idle | Same scope (that section's pages) |
 | Uneven widths drawn | SwColumnFrame per column with its own width | the Pages view draws CSS multicol: equal columns only (spacing averaged by the scanner) | CSS multicol cannot give columns their own widths; the file keeps the widths exactly (Left / Right look like Two in the view) |
+| Line between | paintfrm.cxx SwLayoutFrame::PaintColLines: in every gap, over the height of the frame's print area, beside an empty column too | `drawColumnLines` (pagedFlow.ts): a background line per gap over the section's height on the page | None since 2026-12-24 (CSS column-rule drew none beside an empty column) |
 | Fidelity (canon 10) | - | docx-package-save.yml step "Columns both ways with Word": Word opens our columns-v1.docx and reports count / spacing / line / evenness / widths as we wrote them; a file Word saved (3 with a line, 2 uneven, 1) read by us as Word reports it | Results in the CI run log |
 
 ### Shown pages after an in-place relayout (Columns redo, smaller margins): source read

@@ -8,6 +8,8 @@ export const PIXELS_PER_TWIP = 96 / 1440
 const LETTER_WIDTH_TWIPS = 12240
 const LETTER_HEIGHT_TWIPS = 15840
 const DEFAULT_MARGIN_TWIPS = 1440
+/** The least height of a page's body, 1 mm: what LibreOffice leaves between the margins (PageMarginControl.hxx MINBODY). A page holds a line all the same. */
+export const MIN_BODY_TWIPS = 57
 const DEFAULT_COLUMN_SPACING_TWIPS = 720
 
 /** A page's size and text area in CSS pixels. */
@@ -40,8 +42,7 @@ export function pageGeometry(section: PagedSection): PageGeometry {
   const bottom = section.bottomMarginTwips >= 0 ? section.bottomMarginTwips : DEFAULT_MARGIN_TWIPS
   const textWidth = section.textWidthTwips > 0 ? section.textWidthTwips : pageWidthTwips - 2 * DEFAULT_MARGIN_TWIPS
   const left = section.columnLeftTwips >= 0 ? section.columnLeftTwips : Math.max(0, (pageWidthTwips - textWidth) / 2)
-  // A body narrower than a line (broken margins) still lays out: at least 1 in high.
-  const bodyHeightTwips = Math.max(1440, pageHeightTwips - top - bottom)
+  const bodyHeightTwips = Math.max(MIN_BODY_TWIPS, pageHeightTwips - top - bottom)
   const geometry = {
     pageWidth: px(pageWidthTwips), pageHeight: px(pageHeightTwips),
     bodyLeft: px(left), bodyTop: px(top), bodyWidth: px(textWidth), bodyHeight: px(bodyHeightTwips),

@@ -238,10 +238,11 @@ export const maySplit = (row: HTMLTableRowElement) => !row.hasAttribute('data-ca
  * down to the repeated rows). Chromium's avoid is soft, so a run of keeping rows taller than the page still splits.
  * Where every row keeps, the block keeps the table on one page (keepsWithNext); one that does not fit there is split as if no row kept,
  * at any line of a row (bAllowSplitOfRow, bEmulateTableKeepSplitAllowed: bEffectiveTableRowKeep false, :3059-3066, 3236-3246).
- * The last row keeps with the text after the table, when that is of the same section and begins no page itself (MakeAll :2938-2985;
- * flowfrm.cxx SwFlowFrame::IsKeep :303-345): its break-after passes up to the table.
+ * The last row keeps with the text after the table: its break-after passes up to the table. Not when that text is of another section
+ * (`isSectionEnd`) or begins a page or column itself, where a forced break wins over avoid (MakeAll :2938-2985; flowfrm.cxx SwFlowFrame::IsKeep
+ * :303-345, bCheckIfLastRowShouldKeep).
  */
-export function markRowKeeps(table: HTMLTableElement): void {
+export function markRowKeeps(table: HTMLTableElement, isSectionEnd = false): void {
   const isHeaderRow = (row: HTMLTableRowElement) => row.hasAttribute('data-header-row'), keepsRow = (row: HTMLTableRowElement) => row.hasAttribute('data-row-keep')
   const allKeep = [...table.rows].every(row => isHeaderRow(row) || keepsRow(row))
   let isAtStart = true
@@ -250,7 +251,7 @@ export function markRowKeeps(table: HTMLTableElement): void {
     // a keeping row that may split and has a cell merged down is not taken along to the next page: that cell can be cut under it (Split
     // :1366-1385) - but the first rows of a table are what it needs to stand on the page at all (nMinNumOfLines, :3176-3196)
     const isLetGo = !isAtStart && maySplit(row) && [...row.cells].some(cell => cell.rowSpan !== 1)
-    if (isHeader || (keeps && !isLetGo)) row.classList.add('paged-row-keep')
+    if (isHeader || (keeps && !isLetGo && !(isSectionEnd && row === table.rows[table.rows.length - 1]))) row.classList.add('paged-row-keep')
     // (not that row: Chromium's break-inside of a row is asked for its merged cells too, down to their last row)
     if (keeps && !isLetGo) row.classList.add('paged-row-whole')
     if (!isHeader && !keeps) isAtStart = false
@@ -366,7 +367,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     if (root) {
       if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && (slice ? slice.keepsNext : keepsWithNext(html)))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
-      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement && !slice) markRowKeeps(root)
+      if (root instanceof (document.defaultView ?? globalThis).HTMLTableElement && !slice) markRowKeeps(root, sections[sectionIndex + 1]?.firstBlockIndex === item.index + 1)
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add(previousEndsAtBreak ? 'paged-page-begun' : 'paged-break-before')
     }
     // a paragraph holding only a break: Word keeps its line before the break on the page (a page break right at a page's top
@@ -411,6 +412,8 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
     // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
     if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) (root as HTMLElement).style.marginTop = '0pt'
+    // At a page's top too (LibreOffice flowfrm.cxx lcl_PartiallyCollapseUpper :1539, called from CalcUpperSpace :1762: the space before less the
+    // previous paragraph's space after; not where the two add up, PARA_SPACE_MAX, and not after a table)
     if (isParagraph && previousParagraph && section.usesLargerParagraphSpacing) {
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) root.style.marginTop = `${Math.max(0, before - previousParagraph.afterPt)}pt`
@@ -478,7 +481,7 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
         columnsWrapper.dir = columns.isRightToLeft ? 'rtl' : 'ltr'
         columnsWrapper.style.columnCount = String(columns.count)
         columnsWrapper.style.columnGap = `${columns.gap}px`
-        if (columns.hasSeparator) columnsWrapper.style.columnRule = '1px solid currentColor'
+        if (columns.hasSeparator) drawColumnLines(columnsWrapper, columns)
         columnsSection = sectionIndex
         container.appendChild(columnsWrapper)
       }
@@ -495,6 +498,17 @@ export function buildFlow(container: HTMLElement, items: FlowItem[], sections: P
     }
   }
   if (end) endPageAt(container, end)
+}
+
+/**
+ * The lines between a section's columns: in every gap, over the section's height, beside a column without text too (LibreOffice paintfrm.cxx
+ * SwLayoutFrame::PaintColLines: each column but the last, the height of the frame's print area). CSS column-rule draws only between two
+ * columns that hold something. A background's percentage counts the box less the line's own 1 px.
+ */
+function drawColumnLines(wrapper: HTMLElement, { count, gap }: { count: number; gap: number }): void {
+  const at = Array.from({ length: count - 1 }, (_, i) => (i + 1) / count)
+  wrapper.style.background = at.map(part => `linear-gradient(currentColor, currentColor) calc(${100 * part}% + ${(1 + gap) * part - gap / 2 - 0.5}px) 0 / 1px 100% no-repeat`).join(', ')
+  wrapper.style.setProperty('print-color-adjust', 'exact')
 }
 
 /**
