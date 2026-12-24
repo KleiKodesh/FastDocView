@@ -1222,14 +1222,19 @@ export class PagedLayout {
         height = cutHeight
         continue
       }
-      let target: number
-      const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
-      const lineStart = () => references[references.length - 1]!.lineStart()
-      const onLine = references.filter(r => Math.abs(r.lineTop - lastLine) < 1)
-      const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
-      // the last reference line would not stay with all its notes
-      if (need > full - minimum || (references.length > 0 && full - need < lineBottom - 0.5)) {
-        const before = references.filter(r => !onLine.includes(r))
+      // the lines whose notes have no room go to the next page from the last one up, each asked as the page's last with the ones under it gone,
+      // and the page is laid out once for all of them: one layout a line would use up the passes on a page with a note on every line
+      let target: number | null = null, shown = references, bodyEnd = height
+      while (target === null) {
+        const need = needOf(shown), isLaidOut = shown === references, last = shown[shown.length - 1], lastLine = last?.lineTop ?? 0
+        const onLine = shown.filter(r => Math.abs(r.lineTop - lastLine) < 1)
+        const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
+        // the last reference line stays with all its notes
+        if (need <= full - minimum && (!last || full - need >= lineBottom - 0.5)) {
+          target = Math.max(minimum, isLaidOut ? full - need : Math.min(bodyEnd, full - need))
+          break
+        }
+        const before = shown.filter(r => !onLine.includes(r))
         const beforeNeed = this.separatorHeight(geometry.bodyWidth) + carriedNeed + before.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
         // the line stays when its first note gets a place: whole, or its first two lines; then the line's notes fill the notes
         // area in order, a note cut where at least its first two lines fit (the body ends at the line), else moved whole with
@@ -1242,22 +1247,23 @@ export class PagedLayout {
           isCut = firstLines(r.block, r.ordinal) <= room + 0.5
           break
         }
-        if (lastLine > 1 && lineBottom <= height + 0.5 && (placed > 0 || isCut)) {
-          cutHeight = isCut ? lineBottom : Math.min(height, lineBottom + Math.max(0, room))
+        if (lastLine > 1 && lineBottom <= bodyEnd + 0.5 && (placed > 0 || isCut)) {
+          cutHeight = isCut ? lineBottom : Math.min(bodyEnd, lineBottom + Math.max(0, room))
           cutLine = lineBottom; cutPitch = lineBottom - lastLine
-          cutLimit = Math.min(height, full - beforeNeed - firstLines(onLine[0]!.block, onLine[0]!.ordinal))
-          cutReference = lastReferenceOf(references)
-          if (Math.abs(cutHeight - height) < 0.5) { cut = last; break }
+          cutLimit = Math.min(bodyEnd, full - beforeNeed - firstLines(onLine[0]!.block, onLine[0]!.ordinal))
+          cutReference = lastReferenceOf(shown)
           target = cutHeight
-        } else if (need > full - minimum) {
-          // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
-          if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
-          target = Math.max(minimum, Math.min(height, lineStart()))
+        } else if (!last || lastLine <= 1 || bodyEnd <= minimum) {
+          // no line to move (the page's first one stays): the notes are cut and go on
+          target = need > full - minimum ? bodyEnd : Math.max(minimum, full - need)
+        } else {
+          // the line goes with its notes, the lines above it stay (LibreOffice moves the one line, SwTextFrame::ConnectFootnote with SwTextFormatter::
+          // NewFootnotePortion; soffice 24.2: note-cut-control-v1.docx). Making room for the notes first left the page's foot empty
+          bodyEnd = Math.max(minimum, Math.min(bodyEnd, last.lineStart()))
+          shown = before
         }
-        // the line goes with its notes: the lines above it stay (LibreOffice moves the one line, SwTextFrame::ConnectFootnote with SwTextFormatter::
-        // NewFootnotePortion; soffice 24.2: note-cut-control-v1.docx). Making room for the notes first left the page's foot empty
-        else target = lastLine > 1 ? Math.max(minimum, Math.min(height, lineStart())) : Math.max(minimum, full - need)
-      } else target = Math.max(minimum, full - need)
+      }
+      if (Math.abs(target - cutHeight) < 0.5 && Math.abs(target - height) < 0.5 && lastReferenceOf(references) === cutReference) { cut = last; break }
       if (Math.abs(target - height) < 0.5) break
       const earlier = tried.get(Math.round(target))
       if (earlier) {

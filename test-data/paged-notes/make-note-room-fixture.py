@@ -59,3 +59,14 @@ with zipfile.ZipFile('note-cut-control-v1.docx', 'w', zipfile.ZIP_DEFLATED) as z
     z.writestr('[Content_Types].xml', CT); z.writestr('_rels/.rels', RELS); z.writestr('word/_rels/document.xml.rels', DOC_RELS)
     z.writestr('word/document.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>{"".join(body for body, _ in cases)}{sect}</w:body></w:document>')
     z.writestr('word/footnotes.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {W}>{SEP}{"".join(foot for _, foot in cases)}</w:footnotes>')
+# note-every-line-v1.docx: a note of two lines (even lines: of one) on each of 60 body lines; -long: of five lines on each. soffice: libreoffice-pages.txt.
+def every_line(name, case, length):
+    lines = range(1, 61)
+    body = ''.join(f'<w:p>{BODY_P}' + text(f'{case} line {i}') + ref(i) + '</w:p>' for i in lines)
+    sect = '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1320" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
+    with zipfile.ZipFile(name, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', CT); z.writestr('_rels/.rels', RELS); z.writestr('word/_rels/document.xml.rels', DOC_RELS)
+        z.writestr('word/document.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>{body}{sect}</w:body></w:document>')
+        z.writestr('word/footnotes.xml', f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes {W}>{SEP}{"".join(note(i, length(i)) for i in lines)}</w:footnotes>')
+every_line('note-every-line-v1.docx', 'Each', lambda i: 1 if i % 2 == 0 else 2)
+every_line('note-every-line-long-v1.docx', 'Long', lambda i: 5)
