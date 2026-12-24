@@ -73,7 +73,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A paragraph's XML with the typed text (offsets in this paragraph).</summary>
     private string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace, string? tableXml = null)
     {
-        string typed = DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
+        string typed = (replace.Length > 0 || replace.Text.Length == 0 ? null : DocxPlaceMarks.BehindNoteMarks(paragraphXml, replace.Offset, replace.NoteMarksBefore,
+                marked => [DocxParagraphEditor.ReplaceText(marked, replace.Offset + 1, 0, replace.Text)])?[0])
+            ?? DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
         if (TypedFormatOf(replace) is not { } format) return typed;
         // with a look chosen at the caret at the paragraph's end, the mark has it too (Word): Enter goes on with it
         int end = replace.Offset + replace.Text.Length;
@@ -104,10 +106,10 @@ public sealed partial class DocxWindowedDocument
         return new DocxEditOutcome(true);
     }
 
-    private DocxEditOutcome ReplaceRangeInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, bool checksOnly)
+    private DocxEditOutcome ReplaceRangeInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, bool checksOnly, int noteMarksBefore)
     {
         string current = CurrentBlockXmlLocked(blockIndex);
-        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? (made, _) => PutNextStyleLocked(made, lines) : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut);
+        string edited = DocxTableEditor.ReplaceRange(current, offset, endOffset, lines, pasted is null ? (made, _) => PutNextStyleLocked(made, lines) : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut, noteMarksBefore);
         if (checksOnly) return default;
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         SpliceBlocksLocked(live, blockIndex, blockIndex, edited);

@@ -539,14 +539,14 @@ public sealed partial class DocxWindowedDocument
     /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
     /// formatting and styles are applied to the new paragraphs before the splice (still one change). <paramref name="checksOnly"/>: only refused as the edit would be.
     /// </summary>
-    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, bool checksOnly = false)
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, bool checksOnly = false, int noteMarksBefore = 0)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
         ThrowUnlessParagraphOrTable(endBlock);
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
         if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
-        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly);
+        if (blockIndex == endBlock && IsTableLocked(blockIndex)) return ReplaceRangeInTableLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, fromStart, toEnd, checksOnly, noteMarksBefore);
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
@@ -555,7 +555,7 @@ public sealed partial class DocxWindowedDocument
         {
             string table = CurrentBlockXmlLocked(blockIndex);
             DocxPastedParagraph[]? pastedHere = pastedParagraphs;
-            startTable = DocxTableEditor.ReplaceRange(table, offset, TextOfBlock(table).Length, lines, pastedHere is null ? null : (made, at) => FormatPastedLocked(made, at, pastedHere), runsOut: true);
+            startTable = DocxTableEditor.ReplaceRange(table, offset, TextOfBlock(table).Length, lines, pastedHere is null ? null : (made, at) => FormatPastedLocked(made, at, pastedHere), runsOut: true, noteMarksBefore: noteMarksBefore);
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
@@ -590,7 +590,7 @@ public sealed partial class DocxWindowedDocument
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, runsIn ? 0 : noteMarksBefore); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (checksOnly) return default;
@@ -885,11 +885,11 @@ public sealed partial class DocxWindowedDocument
             {
                 // the journal gets each style it brings with the id it was given here, so a replay gives it the same
                 DocxPastedParagraph[] pasted = formatted.Paragraphs.ToArray();
-                return ReplaceRangeLocked(live, blockIndex, formatted.Offset, formatted.EndBlock, formatted.EndOffset, formatted.Lines, pasted)
+                return ReplaceRangeLocked(live, blockIndex, formatted.Offset, formatted.EndBlock, formatted.EndOffset, formatted.Lines, pasted, noteMarksBefore: formatted.NoteMarksBefore)
                     with { JournalAs = formatted with { Paragraphs = pasted } };
             }
             case DocxParagraphReplaceRange range:
-                return ReplaceRangeLocked(live, blockIndex, range.Offset, range.EndBlock, range.EndOffset, range.Lines, null);
+                return ReplaceRangeLocked(live, blockIndex, range.Offset, range.EndBlock, range.EndOffset, range.Lines, null, noteMarksBefore: range.NoteMarksBefore);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
                 string typed = WithTypedText(current, replace);

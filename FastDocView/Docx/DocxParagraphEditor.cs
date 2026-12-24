@@ -4,7 +4,14 @@ using System.Text.RegularExpressions;
 namespace FastDocView.Docx;
 
 /// <summary>An edit that changes the paragraphs themselves (docs/EDITING-PLAN.md, step 2b): the block count changes.</summary>
-public abstract record DocxParagraphEdit;
+public abstract record DocxParagraphEdit
+{
+    /// <summary>
+    /// Text put in (typed, pasted, Enter) at a place where notes' marks stand: how many of them are before it. A mark has no length in the text, so the offset alone
+    /// means the place before them all (0).
+    /// </summary>
+    public int NoteMarksBefore { get; init; }
+}
 
 /// <summary>
 /// Enter: the paragraph is split at <paramref name="Offset"/> of run <paramref name="RunIndex"/> (addressed as in
@@ -344,7 +351,7 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>A note mark's run properties without what makes it a mark (its character style, its vertical alignment); null when nothing is left.</summary>
-    private static string? WithoutReferenceLook(string? properties, string prefix)
+    internal static string? WithoutReferenceLook(string? properties, string prefix)
     {
         if (properties is null) return null;
         string p = Regex.Escape(prefix);
@@ -449,8 +456,11 @@ public static class DocxParagraphEditor
     /// </summary>
     /// <param name="runsIn">The deletion comes in from before the first paragraph (a table's cell before): the note references at its edge go too.</param>
     /// <param name="runsOut">The deletion goes on past the last paragraph (into the next cell): as <paramref name="runsIn"/> at the end.</param>
-    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false)
+    /// <param name="noteMarksBefore"><see cref="DocxParagraphEdit.NoteMarksBefore"/>.</param>
+    public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false, int noteMarksBefore = 0)
     {
+        if (noteMarksBefore > 0 && paragraphs.Count > 0 && DocxPlaceMarks.BehindNoteMarks(paragraphs[0], offset, noteMarksBefore, marked =>
+                ReplaceRange([marked, .. paragraphs.Skip(1)], offset + 1, paragraphs.Count == 1 ? endOffset + 1 : endOffset, lines, runsIn, runsOut)) is { } behind) return behind;
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
         // typed over a selection inside a paragraph: one replacement, so the new text has the look of the old (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a

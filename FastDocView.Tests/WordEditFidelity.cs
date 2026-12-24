@@ -86,7 +86,7 @@ public static class WordEditFidelity
         {
             case "type":
                 document.ApplyParagraphEdit(block, endBlock == block
-                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null }
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null, NoteMarksBefore = Text("at").StartsWith("|", StringComparison.Ordinal) ? int.MaxValue : 0 }
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [Text("text")]));
                 break;
             case "delete":

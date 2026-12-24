@@ -42,10 +42,10 @@ public sealed partial class DocxWindowedDocument
             PutNextStyleLocked(made, lines);
         }
         string edited;
-        if (IsTableLocked(blockIndex)) edited = DocxTableEditor.ReplaceRange(current, enter.Offset, enter.Offset, lines, (made, _) => Look(made));
+        if (IsTableLocked(blockIndex)) edited = DocxTableEditor.ReplaceRange(current, enter.Offset, enter.Offset, lines, (made, _) => Look(made), noteMarksBefore: enter.NoteMarksBefore);
         else
         {
-            List<string> halves = DocxParagraphEditor.ReplaceRange([current], enter.Offset, enter.Offset, lines);
+            List<string> halves = DocxParagraphEditor.ReplaceRange([current], enter.Offset, enter.Offset, lines, noteMarksBefore: enter.NoteMarksBefore);
             Look(halves);
             edited = string.Concat(halves);
         }

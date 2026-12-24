@@ -40,6 +40,54 @@ public static class DocxNoteEditTest
     }
 
     /// <summary>
+    /// Typing, Enter and pasting behind a note's mark (<see cref="DocxParagraphEdit.NoteMarksBefore"/>): the mark, or the first of two, stays before the place, as the character
+    /// it is in LibreOffice (ndtxt.cxx SwTextNode::InsertText); in a cell too, and in the journal.
+    /// </summary>
+    private static void RunBehindMarkCheck()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), journals = Path.Combine(folder, "behind-mark-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        const string normal = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>", text = "<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>one two</w:t></w:r></w:p>";
+        string path = DocxFormatEditTest.WritePackage("behind-mark-v1.docx", normal, string.Concat(Enumerable.Repeat(text, 5)) + "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc>" + text.Replace("one two", "one</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r><w:r><w:t xml:space=\"preserve\"> two") + "</w:tc></w:tr></w:tbl>" + text);
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            for (int block = 0; block < 4; block++) document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3, WordDocumentNoteKind.Footnote));
+            document.ApplyParagraphEdit(1, new DocxParagraphInsertNote(3, WordDocumentNoteKind.Footnote));
+            document.SaveEdits();
+        }
+        string Order(string xml) => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(xml, "<w:footnoteReference[^>]*>", "#"), "</w:p>|<[^>]*>", tag => tag.Value == "</w:p>" ? "/" : "");
+        string[] made;
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(3, new DocxParagraphEnter(3, new DocxRunFormat(Bold: true)) { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(3, 2, 3, ["X", "Y"]) { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(4, 0, "Z", ContinuesUndoStep: true));
+            made = Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).ToArray();
+            string[] order = made.Select(Order).Where(line => line.Length > 0).ToArray();      // (the last block is the section)
+            TestReport.Check(order.SequenceEqual(["one#XZ two/", "one#X# two/", "one#X/", "Y two/", "one#/", " two/", "oneX two/", "one#X two/", "one two/"]),
+                "text, Enter and a paste behind a note's mark go behind it: " + string.Join(" ", order));
+            string run = made[0].Substring(made[0].LastIndexOf("<w:r>", made[0].IndexOf("XZ", StringComparison.Ordinal), StringComparison.Ordinal));
+            TestReport.Check(!run.Contains("FootnoteReference") && !run.Contains("superscript") && !made.Any(xml => xml.Contains("fdvPlace") || xml.Contains("\uE001")), "the text is not the mark's: " + run);
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            recovered.AttachJournal(journals);
+            TestReport.Check(Enumerable.Range(0, recovered.BlockCount).Select(recovered.BlockXml).SequenceEqual(made), "the journal makes the same edits behind the marks");
+            recovered.DiscardJournal();
+        }
+    }
+
+    /// <summary>
     /// A note edited in place (<see cref="DocxParagraphEditNote"/>): typing, Enter and a format keep the rest's formatting, the mark
     /// stays first and is never typed into, each edit is one undo step, and the journal replays to the same note.
     /// </summary>
@@ -101,6 +149,7 @@ public static class DocxNoteEditTest
     {
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
         RunTypingBeforeReferenceCheck();
+        RunBehindMarkCheck();
         RunEndnotes();
         RunEditInPlace();
         DocxNoteFieldsTest.Run();
