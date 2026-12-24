@@ -39,7 +39,15 @@ internal static class WordFontFile
             foreach (string family in Directory.EnumerateDirectories(cloud)) yield return family;
     }
 
+    /// <summary>A font file opened to look for a font in it. The file a look-up gave: <see cref="OpenFound"/>.</summary>
     public static FileStream Open(string path)
+    {
+        WordDrawTimes.AddSearchedFile();
+        return OpenFound(path);
+    }
+
+    /// <summary>The file a look-up gave, opened to read the font's measures.</summary>
+    public static FileStream OpenFound(string path)
     {
         Interlocked.Increment(ref _openedFiles);
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -105,7 +113,6 @@ internal static class WordFontFile
     {
         try
         {
-            WordDrawTimes.AddSearchedFile();
             using FileStream stream = Open(path);
             List<long> offsets = FaceOffsets(stream);
             for (int face = 0; face < offsets.Count; face++)

@@ -31,7 +31,7 @@ internal static class WordMathFontReader
             {
                 if (WordFontFile.Find(fontName) is { } file)
                 {
-                    using FileStream stream = WordFontFile.Open(file.Path);
+                    using FileStream stream = WordFontFile.OpenFound(file.Path);
                     var r = new BinaryReader(stream);
                     var tables = Tables(r, FaceOffsets(r)[file.Face]);
                     if (tables.ContainsKey("MATH") && tables.TryGetValue("head", out var head) && tables.TryGetValue("hhea", out var hhea))
@@ -59,7 +59,7 @@ internal static class WordMathFontReader
             try
             {
                 if (WordFontFile.Find(fontName) is { } file)
-                    using (FileStream stream = WordFontFile.Open(file.Path))
+                    using (FileStream stream = WordFontFile.OpenFound(file.Path))
                         read = ReadVariants(stream, file.Face);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or EndOfStreamException or ArgumentException or InvalidDataException or NotSupportedException or IndexOutOfRangeException) { read = null; }

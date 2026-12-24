@@ -6176,7 +6176,8 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
   SkFontMgr_win_dw.cpp `onMatchFamily`). A cloud family's folder holds several weights: a typographic
   family name (ID 16) counts only when no face has the name for its own (ID 1 / 4), else Light, listed first, was taken for Regular. DirectWrite failing to
-  start leaves the process without installed fonts, as in LibreOffice (`ImplEnumDWriteSystemFonts` warns and lists none); not seen in any run. A variable
+  start leaves the process without installed fonts, as LibreOffice's
+  `ImplEnumDWriteSystemFonts` lists none then; any error on one font counts as not installed until the next start. Neither is told, and neither was seen in a run. A variable
   font's named weight ("Bahnschrift SemiBold Condensed") is measured by its file's default instance: its widths are not that weight's. Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
 - Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first
   draw of the same document as long (50 466 ms). Most likely that draw held the document's lock while it read every font file ("Finding a font's
