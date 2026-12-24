@@ -28,7 +28,7 @@ public static class DocxSwapCrashTest
         }
         string path = At("document"), other = At("other");
         byte[] original = File.ReadAllBytes(path);
-        string[] Beside() => Directory.GetFiles(folder).Where(file => !file.EndsWith(".docx", StringComparison.Ordinal)).ToArray();
+        string[] Beside() => Directory.GetFiles(folder).Where(file => (!file.EndsWith(".docx", StringComparison.Ordinal) || DocxSetAside.IsKept(file)) && !file.EndsWith(".fdvlock", StringComparison.Ordinal)).ToArray();
         string Told() => string.Join(", ", Beside().Select(Path.GetFileName));
         try
         {
@@ -75,17 +75,17 @@ public static class DocxSwapCrashTest
             DocxPackageSave.ReplaceForTest = NoReplace;
             TestReport.Check(told && !DocxSetAside.PutBack(deleted) && !File.Exists(deleted) && Beside().Length == 0, "deleted during the save: told, not brought back, nothing beside: " + Told());
 
-            // the document opened by someone else between the moves: put back there, so this save fails whole and the next one works
-            bool failed = false;
-            DocxPackageSave.SwapStepForTest = at => { if (at == "aside") DocxSetAside.PutBack(other); };
+            // somebody puts a file under the name between the moves: this save fails whole, told as in use, and the next one works
+            int failed = 0;
+            DocxPackageSave.SwapStepForTest = at => { if (at == "aside") File.Move(DocxSetAside.OriginalPathFor(other), other); };
             using (DocxWindowedDocument document = Open(other))
             {
                 document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "met "));
                 try { document.SaveEdits(); }
-                catch (IOException) { failed = true; }
+                catch (IOException exception) { failed = exception.HResult & 0xFFFF; }
                 DocxPackageSave.SwapStepForTest = null;
-                TestReport.Check(failed && FirstText(other) == "twice saved first" && Beside().Length == 0, "put back while a save is between its moves: the save fails, the original stands, nothing beside: " + Told());
-                if (failed) document.SaveEdits();
+                TestReport.Check(failed == 32 && FirstText(other) == "twice saved first" && Beside().Length == 0, $"put back while a save is between its moves: to be tried again (error {failed}), the original stands, nothing beside: " + Told());
+                if (failed != 0) document.SaveEdits();
             }
             TestReport.Check(FirstText(other) == "met twice saved first", "and the next try saves");
 
@@ -176,9 +176,13 @@ public static class DocxSwapCrashTest
             SecondName(folder, journals, At, Beside);
             NotOursToReplace(At, Beside);
             Moved(folder, journals, At, Beside);
+            StaleNewVersions(folder, journals, At, Beside);
+            NewVersionNotMadeAgain(folder, journals, At, Beside);
+            AmongPrograms(journals, At, Beside);
+            Gates(At, Beside);
             DocxEditJournalTest.OtherVersionsJournal(At("versions"), folder);      // the application updated after a crash: the old version's edits are not lost
         }
-        finally { DocxPackageSave.ReplaceForTest = null; DocxPackageSave.SwapStepForTest = null; DocxSetAside.BeforeDeleteForTest = null; }
+        finally { DocxPackageSave.ReplaceForTest = null; DocxPackageSave.SwapStepForTest = null; DocxSetAside.BeforeDeleteForTest = null; DocxSetAside.BeforeMoveForTest = null; }
     }
 
     /// <summary>Saves that finished, the original still beside; the user deletes or renames the document before anything opened it: it stays gone.</summary>
@@ -203,7 +207,7 @@ public static class DocxSwapCrashTest
                 Kill(document, journals, step);
                 if (renamed) File.Move(document, elsewhere); else File.Delete(document);
                 TestReport.Check(!DocxSetAside.IsThereOrComesBack(document) && !Comes(document), $"ended after the swap ({step}), then {(renamed ? "renamed" : "deleted")} before any opening: it does not come back");
-                TestReport.Check(DocxSetAside.KeptOf(document) is { } kept && beside().Length == 1 && File.ReadAllBytes(kept).SequenceEqual(before), "its older version is kept under another name: " + Told());
+                TestReport.Check(DocxSetAside.KeptFilesOf(document) is [{ } kept] && beside().Length == 1 && File.ReadAllBytes(kept).SequenceEqual(before), "its older version is kept under another name: " + Told());
                 foreach (string file in beside()) File.Delete(file);
                 File.Delete(elsewhere);
                 File.Delete(document);
@@ -215,11 +219,11 @@ public static class DocxSwapCrashTest
         Kill(swept, journals, "aside");
         TestReport.Check(DocxSetAside.IsThereOrComesBack(swept), "ended between the moves: missing only until its next opening");
         foreach (string file in beside().Where(file => file.EndsWith(".tmp", StringComparison.Ordinal))) File.Delete(file);
-        TestReport.Check(!Comes(swept) && DocxSetAside.KeptOf(swept) is { } rest && File.ReadAllBytes(rest).SequenceEqual(first), "its new version swept by another program: the original is kept: " + Told());
+        TestReport.Check(!Comes(swept) && DocxSetAside.KeptFilesOf(swept) is [{ } rest] && File.ReadAllBytes(rest).SequenceEqual(first), "its new version swept by another program: the original is kept: " + Told());
         foreach (string file in beside()) File.Delete(file);
     }
 
-    /// <summary>The first name for the original is taken by a held file: the save goes on with the second; both taken: an error that is tried again.</summary>
+    /// <summary>The first name for the original is taken by a held file: the save goes on with the next; all taken: an error that is tried again.</summary>
     private static void SecondName(string folder, string journals, Func<string, string> at, Func<string[]> beside)
     {
         string document = at("second"), aside = DocxSetAside.OriginalPathFor(document);
@@ -235,17 +239,25 @@ public static class DocxSwapCrashTest
             bool isMissing = !File.Exists(document);
             TestReport.Check(isMissing && Comes(document) && FirstText(document).StartsWith("saved ", StringComparison.Ordinal), "and one cut short between the moves comes back from the second name");
             foreach (string file in beside()) File.Delete(file);
-            string second = aside.Replace(".fdvold", ".2.fdvold");
-            Directory.CreateDirectory(Path.Combine(second, "x"));
+            string last = aside.Replace(".fdvold", ".3.fdvold");
+            Directory.CreateDirectory(Path.Combine(last, "x"));
             int error = 0;
             string text = FirstText(document);
             try { Edit(document, null, "never "); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { error = exception.HResult & 0xFFFF; }
-            TestReport.Check(error == 32 && FirstText(document) == text && beside().Length == 0, $"both held: told as in use, to be tried again (error {error})");
+            TestReport.Check(error == 32 && FirstText(document) == text && beside().Length == 0, $"the last name held: told as in use, to be tried again (error {error})");
             Directory.Delete(aside, true);
-            Directory.Delete(second, true);
+            Directory.Delete(last, true);
         }
         DocxPackageSave.ReplaceForTest = NoReplace;
+
+        // the one held was restored from a backup since and is the later written: the original of the save cut short is the higher name's
+        string chosen = at("restored"), heldAside = DocxSetAside.OriginalPathFor(chosen), realAside = heldAside.Replace(".fdvold", ".2.fdvold");
+        File.WriteAllText(heldAside, "an original of long ago");
+        File.Move(chosen, realAside);
+        File.WriteAllText(DocxSetAside.TempPathFor(chosen), "the new version");
+        TestReport.Check(DocxSetAside.PutBack(chosen) && FirstText(chosen) == "first", "of two originals the one of the last save is put back, whatever their times");
+        foreach (string file in beside()) File.Delete(file);
 
         // what this system says of a real held file (Windows; on Linux an open file can be replaced)
         string from = Path.Combine(folder, "from.bin"), to = Path.Combine(folder, "to.bin"), backup = Path.Combine(folder, "backup.bin");
@@ -314,6 +326,164 @@ public static class DocxSwapCrashTest
         TestReport.Check(ofStaying.Length == 1 && ofStaying.All(File.Exists), "beside a document that stayed, its files stay");
         Directory.Delete(target, true);
         foreach (string file in beside()) File.Delete(file);
+
+        // put back in the old folder between the look and the move
+        string back = at("move-back");
+        Kill(back, Path.Combine(journals, "move-back"), "aside");
+        Directory.CreateDirectory(target);
+        DocxSetAside.BeforeMoveForTest = _ => DocxSetAside.PutBack(back);
+        left = DocxSetAside.MoveAll(folder, target);
+        DocxSetAside.BeforeMoveForTest = null;
+        TestReport.Check(left.Count == 0 && File.Exists(back) && DocxSetAside.FilesOf(back).Length == 1 && Directory.GetFiles(target).Length == 0,
+                         $"put back before its files moved: they stay with it ({left.Count} could not be moved)");
+        Directory.Delete(target, true);
+        foreach (string file in beside()) File.Delete(file);
+    }
+
+    /// <summary>New versions of saves that ended badly before the last one; and one another program is writing.</summary>
+    private static void StaleNewVersions(string folder, string journals, Func<string, string> at, Func<string[]> beside)
+    {
+        string document = at("stale");
+        Kill(document, Path.Combine(journals, "stale-1"), "before");
+        Kill(document, Path.Combine(journals, "stale-2"), "in");
+        File.Delete(document);
+        TestReport.Check(!Comes(document), "a save broken off while writing, then one broken off after the swap, then deleted: it does not come back");
+        foreach (string file in beside()) File.Delete(file);
+
+        string busy = at("written-elsewhere"), theirs = DocxSetAside.TempPathFor(busy);
+        using (var writer = new FileStream(theirs, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))      // as DocxPackageSave.Save opens it
+        {
+            writer.WriteByte(1);
+            writer.Flush();
+            Edit(busy, null, "ours ");
+            TestReport.Check(FirstText(busy) == "ours first" && File.Exists(theirs), "a new version another program is writing is not swept");
+        }
+        Edit(busy, null, "more ");
+        TestReport.Check(!File.Exists(theirs) && beside().Length == 0, "once nobody holds it, it is");
+
+        // the disk goes away between the moves and comes back: the document that holds the edits saves them, with no opening between
+        string network = at("network");
+        using (DocxWindowedDocument open = Open(network))
+        {
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "held "));
+            DocxPackageSave.SwapStepForTest = step => { if (step == "aside") throw Error(59); };
+            string told = "";
+            try { open.SaveEdits(); }
+            catch (IOException) { told = "failed"; }
+            DocxPackageSave.SwapStepForTest = null;
+            bool isMissing = !File.Exists(network);
+            try { open.SaveEdits(); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { told += ", again: " + exception.GetType().Name; }
+            TestReport.Check(isMissing && told == "failed" && Comes(network) && FirstText(network) == "held first" && beside().Length == 0, "a save after one that lost its disk halfway: saved, nothing beside (" + told + ")");
+        }
+        foreach (string file in beside()) File.Delete(file);
+
+        // ReplaceFileW does not work here, and the user deletes the document at that moment
+        string gone = at("gone-at-once");
+        DocxPackageSave.ReplaceForTest = (_, replaced, _) => { File.Delete(replaced); throw Error(50); };
+        string saved = "";
+        try { Edit(gone, null, "late "); }
+        catch (IOException exception) { saved = exception.GetType().Name; }
+        TestReport.Check(saved == "FileNotFoundException" && !Comes(gone) && beside().Length == 0, "deleted as the swap was refused: it does not come back (" + saved + ")");
+        foreach (string file in beside()) File.Delete(file);
+
+        string held = at("held-1175");
+        DocxPackageSave.ReplaceForTest = (_, _, _) => throw Error(1175);
+        int error = 0;
+        try { Edit(held, null, "never "); }
+        catch (IOException exception) { error = exception.HResult & 0xFFFF; }
+        DocxPackageSave.ReplaceForTest = NoReplace;
+        TestReport.Check(error == 32 && FirstText(held) == "first" && beside().Length == 0, $"error 1175, the document could not be taken away: to be tried again (error {error})");
+    }
+
+    /// <summary>The original put back, its edits not made again: the whole new version is a document of its own beside it, whatever saves come after.</summary>
+    private static void NewVersionNotMadeAgain(string folder, string journals, Func<string, string> at, Func<string[]> beside)
+    {
+        foreach (string way in new[] { "fits", "of another version", "lost in a power cut" })
+        {
+            string document = at("due-" + way.Replace(' ', '-')), own = Path.Combine(journals, "due"), journal = DocxEditJournal.PathFor(own, document);
+            Kill(document, own, "aside");
+            if (way == "of another version") DocxEditJournalTest.MakeOfVersion(journal, 1);
+            else if (way != "fits") File.Delete(journal);
+            using (DocxWindowedDocument open = Open(document))
+            {
+                DocxEditJournalState state = open.AttachJournal(own);
+                TestReport.Check((state == DocxEditJournalState.Recoverable) == (way == "fits"), $"a save cut short, its journal {way}: {state}");
+                open.DiscardJournal();
+            }
+            Edit(document, null, "later ");
+            string[] kept = DocxSetAside.KeptFilesOf(document);
+            string text = "";
+            try { if (kept.Length == 1) text = FirstText(kept[0]); }
+            catch (Exception exception) { text = exception.GetType().Name; }
+            TestReport.Check(way == "fits" ? kept.Length == 0 : text == "edited first" && Path.GetExtension(kept[0]) == ".docx",
+                             $"its new version {(way == "fits" ? "is not needed" : "is kept as a document")}: {string.Join(", ", kept.Select(Path.GetFileName))} {text}");
+            foreach (string file in beside()) File.Delete(file);
+        }
+
+        // several at once, each under a name of its own
+        string two = at("two-kept");
+        for (int i = 0; i < 3; i++)
+        {
+            File.WriteAllText(DocxSetAside.OriginalPathFor(two), "version " + i);
+            DocxSetAside.PutBack(two);
+        }
+        string[] all = DocxSetAside.KeptFilesOf(two);
+        TestReport.Check(all.Select(File.ReadAllText).SequenceEqual(["version 2", "version 1", "version 0"]) && all.All(file => file.EndsWith(".docx", StringComparison.Ordinal)), "three kept in one second: all there, newest first");
+        foreach (string file in beside()) File.Delete(file);
+    }
+
+    /// <summary>Another program opens the document while a save swaps it: it waits, neither puts anything back nor keeps the original.</summary>
+    private static void AmongPrograms(string journals, Func<string, string> at, Func<string[]> beside)
+    {
+        foreach (string during in new[] { "aside", "in" })
+        {
+            string document = at("opened-" + during), ready = document + ".ready";
+            Process? other = null;
+            DocxPackageSave.SwapStepForTest = step =>
+            {
+                if (step != during) return;
+                other = Child(document, journals, "open");
+                for (int i = 0; i < 600 && !File.Exists(ready); i++) Thread.Sleep(50);
+                Thread.Sleep(700);
+            };
+            string failure = "";
+            try { Edit(document, null, "ours "); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { failure = exception.Message; }
+            DocxPackageSave.SwapStepForTest = null;
+            other!.WaitForExit();
+            int code = other.ExitCode;
+            other.Dispose();
+            File.Delete(ready);
+            TestReport.Check(failure.Length == 0 && code == 0 && FirstText(document) == "ours first" && beside().Length == 0,
+                             $"opened by another program while a save has the original \"{during}\": saved, read there after it, nothing kept ({failure}, exit {code}): " + string.Join(", ", beside().Select(Path.GetFileName)));
+            foreach (string file in beside()) File.Delete(file);
+        }
+    }
+
+    /// <summary>One document's gate holds up no other's; a save that finds its document missing takes nothing of what lies beside.</summary>
+    private static void Gates(Func<string, string> at, Func<string[]> beside)
+    {
+        string one = at("gate-one"), two = at("gate-two");
+        bool others = false, same = true;
+        DocxSetAside.InPlace(one, () =>
+        {
+            Task<bool> other = Task.Run(() => DocxSetAside.InPlace(two, () => true)), mine = Task.Run(() => DocxSetAside.InPlace(one, () => true));
+            others = other.Wait(10000);
+            same = mine.Wait(300);
+            return true;
+        });
+        TestReport.Check(others && !same, "a document's gate holds up only that document");
+
+        string missing = at("swap-while-missing"), aside = DocxSetAside.OriginalPathFor(missing), made = DocxSetAside.TempPathFor(missing);
+        File.Move(missing, aside);
+        File.WriteAllText(made, "new");
+        int error = 0;
+        bool isBegun = false;
+        try { DocxSetAside.Swap(made, missing, (0, 0), () => { }, NoReplace, null, ref isBegun); }
+        catch (IOException exception) { error = exception.HResult & 0xFFFF; }
+        TestReport.Check(error == 32 && !isBegun && File.Exists(aside) && File.Exists(made) && beside().Length == 2, $"a swap whose document is missing touches nothing beside it (error {error})");
+        foreach (string file in beside()) File.Delete(file);
     }
 
     private static bool Comes(string path)
@@ -337,6 +507,11 @@ public static class DocxSwapCrashTest
     /// <summary>Edits and saves <paramref name="path"/>, ending the process at <paramref name="step"/> of the swap ("-replace": by File.Replace itself).</summary>
     public static void RunChild(string path, string journals, string step)
     {
+        if (step == "open")
+        {
+            File.WriteAllText(path + ".ready", "");
+            Environment.Exit(FirstText(path) == "ours first" ? 0 : 2);
+        }
         if (!step.EndsWith("-replace", StringComparison.Ordinal)) DocxPackageSave.ReplaceForTest = NoReplace;
         if (step == "before") DocxPackageSave.ReplaceForTest = (_, _, _) => { Process.GetCurrentProcess().Kill(); Thread.Sleep(Timeout.Infinite); };
         step = step.Split('-')[0];
@@ -346,12 +521,17 @@ public static class DocxSwapCrashTest
 
     private static void Kill(string path, string journals, string step)
     {
+        using Process child = Child(path, journals, step);
+        child.WaitForExit();
+    }
+
+    private static Process Child(string path, string journals, string step)
+    {
         string self = Environment.ProcessPath!;
         var start = new ProcessStartInfo(self) { UseShellExecute = false };
         if (Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(typeof(DocxSwapCrashTest).Assembly.Location);
         foreach (string argument in new[] { "--swap-crash-child", path, journals, step }) start.ArgumentList.Add(argument);
-        using Process child = Process.Start(start)!;
-        child.WaitForExit();
+        return Process.Start(start)!;
     }
 
     private static void Edit(string path, string? journals, string typed)

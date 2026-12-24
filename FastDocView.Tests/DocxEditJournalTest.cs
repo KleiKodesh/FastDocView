@@ -158,7 +158,7 @@ public static class DocxEditJournalTest
         open = Open(path, policy);
         open.AttachJournal(journals);
         held = Hold(open);
-        TestReport.Check(WaitsAndEnds(held, open.DiscardJournal) && !File.Exists(journalPath), "a discard waits for the flush under way, then deletes the journal");
+        TestReport.Check(WaitsAndEnds(held, () => open.DiscardJournal()) && !File.Exists(journalPath), "a discard waits for the flush under way, then deletes the journal");
         open.FlushJournalToDisk();
         open.Dispose();
 
@@ -411,8 +411,11 @@ public static class DocxEditJournalTest
         using (DocxWindowedDocument document = Open(path, policy))
         {
             string state;
+            int held = 3;      // a virus scanner has the files for a moment
+            DocxEditJournal.BeforeKeepForTest = () => { if (held-- > 0) throw new IOException("Test: held.", unchecked((int)0x80070020)); };
             try { state = document.AttachJournal(journals).ToString(); }
             catch (IOException exception) { state = exception.GetType().Name; }
+            finally { DocxEditJournal.BeforeKeepForTest = null; }
             TestReport.Check(state == "OtherVersionKept" && document.RunTexts(block)[0] == text && !document.HasEdits, $"a version {version} journal: told as edits that cannot be made again, not replayed ({state})");
             if (state != "OtherVersionKept") return written;
         }
@@ -441,9 +444,12 @@ public static class DocxEditJournalTest
         using (DocxWindowedDocument document = Open(path, policy))
         {
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty && !document.HasEdits, "but only for the document it was made on");
+            int there = Beside().Length;
             document.DiscardJournal();
+            TestReport.Check(there > 0 && Beside().Length == there, "a discard leaves the other versions' where they are: " + Told());
+            document.DiscardJournal(withOtherVersions: true);
         }
-        TestReport.Check(Beside().Length == 0, "a discard (also: the document deleted) takes the kept ones along: " + Told());
+        TestReport.Check(Beside().Length == 0, "the document deleted: they go too: " + Told());
         File.SetLastWriteTimeUtc(path, made);
         // records framed otherwise than this version's
         File.WriteAllBytes(journalPath, [.. bytes.Take(headerEnd + 4), 1, 2, 3]);
@@ -454,6 +460,18 @@ public static class DocxEditJournalTest
         using (DocxWindowedDocument document = Open(path, policy))
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Empty && !File.Exists(journalPath), $"a version {version} journal without edits is nothing to tell");
         return written;
+    }
+
+    /// <summary>The journal as another version of the application wrote it: the header's version, its CRC made again.</summary>
+    internal static void MakeOfVersion(string journalPath, ushort version)
+    {
+        byte[] bytes = File.ReadAllBytes(journalPath);
+        BitConverter.GetBytes(version).CopyTo(bytes, 8);
+        int headerEnd = 34 + BitConverter.ToInt32(bytes, 30);
+        DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+        crc.Append(bytes, 0, headerEnd);
+        BitConverter.GetBytes(crc.Value).CopyTo(bytes, headerEnd);
+        File.WriteAllBytes(journalPath, bytes);
     }
 
     /// <summary>Where the header has the document's last-write time.</summary>
@@ -843,7 +861,7 @@ public static class DocxEditJournalTest
             document.BeforeOriginalStepForTest = null;
             TestReport.Check(error.Length == 0 && Directory.GetFiles(journals, "*.original.docx*").SequenceEqual([older]), "the document set aside: the call neither fails nor deletes " + error);
             DocxSetAside.PutBack(path);
-            File.Delete(made);
+            foreach (string left in DocxSetAside.FilesOf(path)) File.Delete(left);
             document.KeepOriginal();
             string[] kept = Directory.GetFiles(journals, "*.original.docx*");
             TestReport.Check(kept.Length == 1 && kept[0] != older && File.ReadAllBytes(kept[0]).AsSpan().SequenceEqual(File.ReadAllBytes(path)), "put back: the next call keeps it");

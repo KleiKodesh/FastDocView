@@ -31,7 +31,8 @@ public static class DocxPackageSave
                                                               IReadOnlyDictionary<string, Stream>? addedParts = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
-        DocxSetAside.DeleteLeftoverTempFiles(fullPath);
+        PutBackUnfinished(fullPath, expectedLength, expectedLastWriteTicksUtc);
+        DocxSetAside.DeleteLeftoverCopies(Path.GetDirectoryName(fullPath)!);
         string tempPath = DocxSetAside.TempPathFor(fullPath);
         bool isSwapBegun = false;
         try
@@ -43,14 +44,24 @@ public static class DocxPackageSave
                 DocxPackageWriter.Write(source, target, replacedParts, addedParts);
                 target.Flush(flushToDisk: true);
             }
-            // The check again right before the swap: Word may have saved while the package was written.
-            ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
+            // The check again right before the swap (in it): Word may have saved while the package was written.
             Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), ref isSwapBegun);
         }
         catch (FileNotFoundException) { isSwapBegun = false; throw; }      // the document deleted meanwhile: kept, the new version would bring it back
         finally { DocxSetAside.DropOrKeep(tempPath, fullPath, isSwapBegun); }
         var saved = new FileInfo(fullPath);
         return (saved.Length, saved.LastWriteTimeUtc.Ticks);
+    }
+
+    /// <summary>
+    /// Before a save: one before it lost its disk halfway (a network drive gone, back since), the document is missing. Its original is put back; the
+    /// edits the new version held are those the caller still has.
+    /// </summary>
+    internal static void PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc)
+    {
+        if (!DocxSetAside.PutBack(fullPath)) return;
+        ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
+        DocxSetAside.EndDue(fullPath, isMadeAgain: true);
     }
 
     /// <summary>
@@ -94,7 +105,8 @@ public static class DocxPackageSave
     /// fails (UseBackupToRestore_Impl) - within that same save only. Renames here: a program ending while it writes over the original leaves
     /// half a document under its name, and nobody after it knows; between two renames the name is empty, which the next opening sees and mends.
     /// </summary>
-    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, ref bool isBegun) => DocxSetAside.Swap(tempPath, fullPath, original, ReplaceForTest ?? File.Replace, SwapStepForTest, ref isBegun);
+    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, ref bool isBegun) => 
+        DocxSetAside.Swap(tempPath, fullPath, original, () => ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, original.Length, original.Ticks), ReplaceForTest ?? File.Replace, SwapStepForTest, ref isBegun);
 
     internal static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
     {

@@ -20,7 +20,7 @@ public enum DocxEditJournalState : byte
     /// <summary>
     /// Records of unsaved edits by an app version with another <c>FormatVersion</c>: that journal was put beside, under a name of its version, and an
     /// empty one is attached. A version that can read it takes it up again while the document is still the one it was made on. One is kept a
-    /// version: the next of that version replaces one whose document has changed since. They go with <see cref="DocxEditJournal.Discard"/>.
+    /// version: the next of that version replaces one whose document has changed since. They go when the document is deleted (<see cref="DocxEditJournal.Discard"/>).
     /// </summary>
     OtherVersionKept,
 }
@@ -413,14 +413,18 @@ public sealed partial class DocxEditJournal : IDisposable
         DeleteOriginals(_journalPath);
     }
 
-    /// <summary>Drops the journal, its records and those of other versions kept beside (the user chose not to recover them, or the document is deleted).</summary>
-    public void Discard()
+    /// <summary>
+    /// Drops the journal and its records (the user chose not to recover them). Those of other versions stay beside, unless
+    /// <paramref name="withOtherVersions"/>: the document itself is deleted.
+    /// </summary>
+    public void Discard(bool withOtherVersions = false)
     {
         Clear();
+        if (!withOtherVersions) return;
         KeptOtherVersions = false;
         foreach (string file in Directory.Exists(Path.GetDirectoryName(_journalPath)) ? Directory.GetFiles(Path.GetDirectoryName(_journalPath)!, Path.GetFileNameWithoutExtension(_journalPath) + "-v*") : [])
             try { File.Delete(file); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // held: left, for a document that is given up
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // held: left, of a document that is gone
     }
 
     /// <summary>An empty journal for the same file.</summary>
@@ -544,7 +548,7 @@ public sealed partial class DocxEditJournal : IDisposable
         string kept = KeptPathFor(version);
         bool stays = !isOfThisDocument && Fits(kept);
         string dropped = stays ? _journalPath : kept;
-        if (File.Exists(dropped)) { File.Delete(dropped); DeleteOriginals(dropped); }
+        if (File.Exists(dropped)) { WhenNotHeld(() => File.Delete(dropped)); DeleteOriginals(dropped); }
         if (!stays) MoveWithOriginals(_journalPath, kept);
     }
 
@@ -561,17 +565,29 @@ public sealed partial class DocxEditJournal : IDisposable
         foreach ((string original, long ticks) in FindOriginals(from))
         {
             string target = OriginalPathFor(to, ticks);
-            if (File.Exists(target)) File.Delete(target);      // the time is in the name, so it is of the same version of the document
-            File.Move(original, target);
+            // one held all the while stays behind: the journal alone is enough while the document is unchanged
+            try
+            {
+                WhenNotHeld(() =>
+                {
+                    if (File.Exists(target)) File.Delete(target);      // the time is in the name, so it is of the same version of the document
+                    File.Move(original, target);
+                });
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         }
-        File.Move(from, to);
+        WhenNotHeld(() => File.Move(from, to));
     }
 
-    /// <summary>Whether the journal there is one of another version (its edits are not decoded).</summary>
-    internal static bool IsOfOtherVersion(string journalPath)
+    /// <summary>For tests: throws as a file held by another program does.</summary>
+    internal static Action? BeforeKeepForTest;
+
+    /// <summary>A virus scanner or a backup holds a file for a moment: tried again for a second, then its error is the caller's.</summary>
+    private static void WhenNotHeld(Action action)
     {
-        using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 12);
-        return TryReadHeader(file, out ushort version, out _, out _, out _, out _) && version != FormatVersion;
+        for (int attempt = 0; ; attempt++)
+            try { BeforeKeepForTest?.Invoke(); action(); return; }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < 20) { Thread.Sleep(50); }
     }
 
     /// <summary>A journal of this version that another version put beside, while the document is still the one it was made on.</summary>

@@ -122,7 +122,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    after a save). A save's files beside a document are named by a checksum of its name (`DocxSetAside`): the temp file, swept by a
    later save of that document only; the original while the new version moves in (the backup name of `File.Replace`; two renames where
    the volume refuses it), put back by the next opening when nothing stands under the document's name and the swap had not finished (the new version still lies
-   beside); the new version, when nothing stands there and there is no original. A finished swap, or a document standing under its name, ends their claim: kept as `<name>.<checksum>.<time>.fdvkept`, never put back (check: `--swap-crash`). A journal of another
+   beside); the new version, when nothing stands there and there is no original. A finished swap, or a document standing under its name, ends their claim: kept as `<name> (kept <time> <checksum>).docx`, never put back (check: `--swap-crash`). A journal of another
    `FormatVersion` is put beside (`...-v<n>.journal`, one a version: the next replaces one whose document changed) and taken up again by that version while the document
    is the same; it goes with a discard, so with the document when it is deleted.
 7. DONE (backend, small documents) - Formatting: `DocxParagraphFormatRange` (bold / italic / underline / color / highlight /

@@ -89,15 +89,17 @@ public sealed partial class DocxWindowedDocument
                     if (_live is null) CaptureDefaultDirectionLocked();      // else taken when the editing began
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
-                if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
+                bool isMadeAgain = journal.State == DocxEditJournalState.Recoverable && !journal.KeptOtherVersions;
+                if (journal.State == DocxEditJournalState.Recoverable) isMadeAgain &= ReplayLocked(journal);
+                if (_originalOf is null) DocxSetAside.EndDue(FilePath, isMadeAgain);      // a save cut short wrote a whole new version: needed only without these edits
                 return journal.State;
             }
             finally { _releasableFile?.Release(); }
         }
     }
 
-    /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal.</summary>
-    public void DiscardJournal() { lock (_readLock) _journal?.Discard(); }
+    /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal. <paramref name="withOtherVersions"/>: the document is deleted, those of other versions kept beside go too.</summary>
+    public void DiscardJournal(bool withOtherVersions = false) { lock (_readLock) _journal?.Discard(withOtherVersions); }
 
     /// <summary>Whether the journal found unsaved edits of another version, now kept beside it (<see cref="DocxEditJournal.KeptOtherVersions"/>).</summary>
     public bool KeptOtherVersionsEdits { get { lock (_readLock) return _journal?.KeptOtherVersions ?? false; } }
@@ -135,14 +137,20 @@ public sealed partial class DocxWindowedDocument
     /// Replays the journal's records. A record that no longer applies (the document reader changed its rules) ends
     /// the replay: the journal is rewritten with the records that did apply, so it matches the edits held.
     /// </summary>
-    private void ReplayLocked(DocxEditJournal journal)
+    /// <returns>Whether every record applied.</returns>
+    private bool ReplayLocked(DocxEditJournal journal)
     {
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        _replayStopped = false;
         try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
+        return !_replayStopped;
     }
+
+    /// <summary>The last replay ended at a record that did not apply.</summary>
+    private bool _replayStopped;
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
@@ -157,6 +165,7 @@ public sealed partial class DocxWindowedDocument
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
         void KeepOnlyApplied()
         {
+            _replayStopped = true;
             reader.Dispose();       // the journal's read handle closed before the file is cut
             journal.KeepFound(applied);
         }
@@ -3124,10 +3133,14 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
+                DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 // the stamp first: a file saved again after the part check fails the save's own stamp check
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
                 ThrowIfBigBodyChangedOutside();
+                // a power cut inside the swap puts the original back with the journal's edits: they are on the disk before it begins
+                try { _journal?.FlushToDisk(); }
+                catch (IOException) { }       // the save tells of real trouble with the disk
                 if (_carried is not null && _edits.HasEdits) LiveLocked();      // run edits alone: saved with the history that waits
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;

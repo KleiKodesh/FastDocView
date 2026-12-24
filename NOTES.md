@@ -6581,17 +6581,23 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - A document that stands under its name ends the claim of what lies beside it, so one the user deletes later does not come back (Word may have saved in between: the
   time and size of the new file no longer tell).
 - Deleted or renamed before any opening: the disk tells. Until the swap is finished the new version lies beside (`.tmp`, or `.fdvnew` when nothing could move in), also
-  after error 1177. Neither there: the document is gone by the user's hand, the original becomes `.fdvkept`. Both rules hold with a `.tmp` a cleaning program took: kept,
-  not lost. Our own sweep of `.tmp` runs only while the document stands.
-- The original has a second name, for while the first is held (what error Windows gives for a held backup name: `--swap-crash` prints it). Both held: error 32, tried again.
+  after error 1177. Neither there: the document is gone by the user's hand, the original is kept under a name of its own. Both rules hold with a `.tmp` a cleaning program took: kept,
+  not lost. A swap first deletes every `.tmp` nobody holds, so an older one never brings a deleted document back; one being written is open with no sharing at all.
+- The original has three names, taken upwards, for while one is held (what error Windows gives for a held backup name: `--swap-crash` prints it): the highest is the
+  newest, whatever its time. The last held: error 32, tried again. 1175 (both files keep their names) is error 32 too.
+- An original put back has its edits in the journal, and the whole new version beside it as `.fdvdue`: deleted once the journal made every edit again, else kept for the
+  user. The journal is forced to the disk before a swap begins, as the new version is.
+- A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.
 - An original whose length or time is not that of the file the save checked was written by another program in between: kept, not deleted.
 - A rename does not ask for the read-only attribute; the renames ask for it themselves.
 - The gate is one a document: a notebook moved to another drive holds up only its own save.
 - Microsoft's page names errors 1175-1177 only. That 50 and 87 mean "no ReplaceFileW here" is our reading; which volumes answer so was not checked.
-- The user is told of a `.fdvkept` once, by the host. Read: VS Code brings backed-up editors back without a word (`workingCopyBackupTracker.ts restoreBackups`);
+- A kept version is a document: `name (kept 2026-12-24 11.05.09 <checksum>).docx`. Windows opens it; a search and the notebooks' backup see it, which is right, for it is
+  the user's text; only a move of the folder treats it as its document's. The checksum, not the word "kept", makes it ours: a user's own file is not taken for one.
+- The user is told of a kept version once, by the host. Read: VS Code brings backed-up editors back without a word (`workingCopyBackupTracker.ts restoreBackups`);
   LibreOffice lists what it could not recover and offers a folder for it (`docrecovery.cxx BrokenRecoveryDialog`).
-- A document missing at an opening costs three file checks; the folder is listed only when one of them finds something.
-- Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`): this process only. Another process between a save's two renames puts the
-  original back; that save then fails whole and is tried again.
+- A document missing at an opening costs five file checks, one that is there four; the folder is listed only when one of them finds something.
+- Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`). Between processes it is a lock file, held with the gate and gone with its
+  process; an opening asks for it only when something lies beside. Held for over three seconds: a save is told as in use, an opening leaves things as they are.
 LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
 
