@@ -39,7 +39,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Join (`JoinNext`) | `DocxParagraphEditor.Join` | one `w:p` | `join-*` | fixed |
 | Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
 | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
-| Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks marks and Grow Font fixed; open: runs inside a tracked insertion |
+| Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | fixed; Grow Font as LibreOffice |
 | Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: LibreOffice's rule |
 | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
 | Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
@@ -133,12 +133,15 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
   so it does when columns are deleted: the columns beside them share the room, half each, at the table's edge all to the one (`swnewtable.cxx PrepareDeleteCol`; `table-column-delete*`,
   `table-columns-of-span`; Word leaves the others as wide as they were and the table narrower, a row that ended in the deleted part shorter); a row below a merged cell goes under its last
   row (`lcl_LineIndex`; `table-merged-row-below`); a cell split into rows leaves an automatic height automatic (`SwTable::NewSplitRow`; `table-split-rows`).
-- As Word, not LibreOffice: a new table's cells are paragraphs like the one it is put at, style, spacing, alignment, direction and its mark's look, without its list, page break before
-  and frame; its indents are the table's, `w:tblInd` and narrower columns (`table-in-*`). LibreOffice's take the direction and the alignment alone (`ndtbl.cxx SwDoc::InsertTable`).
+- As Word, not LibreOffice: a new table's cells are paragraphs like the one it is put at, style, spacing, right indent, alignment, direction and its mark's look, without its list, page break before
+  and frame; its left indent is the table's, `w:tblInd` and narrower columns (`table-in-*`). LibreOffice's take the direction and the alignment alone (`ndtbl.cxx SwDoc::InsertTable`).
+- As LibreOffice, not Word: a page break before the paragraph moves to a table put before it (`ndtbl.cxx SwDoc::InsertTable`), written on the table's first paragraph
+  (`wrtw8nds.cxx MSWordExportBase::OutputTextNode`); Word repeats it in every cell, so each row is on a page of its own (`table-in-page-break-before`).
 
 ## Plain text pasted
 
 - Its last line end makes no paragraph, wherever it is pasted (`paste-break-*`): Word and LibreOffice alike (`parasc.cxx SwASCIIParser::ReadChars`: "We skip the last one at the end").
+  So by LibreOffice's code a text of one line end alone puts nothing in, and one of two makes one paragraph (`paste-line-ends-*` measure Word's).
   Lines put after plain text are plain, whatever the look of the paragraph's mark (`paste-bold-mark-end`).
 
 ## Letters of the other direction
@@ -158,8 +161,6 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 
 ## Open (the cases marked "open"; full runs 51201347420 and 51202452789)
 
-- `bold-over-tracked`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a content control are not formatted;
-  Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
   the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
@@ -169,9 +170,9 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
 - `clear-*`, `all-clear-*`: LibreOffice's rule, see Clearing; Word takes the character style, the language, the list and the writing direction too, and keeps the highlight.
-- `table-in-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both.
+- `table-in-indent`, `table-in-right-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both.
 - `table-column-*`, `table-columns-*`, `table-split-rows`: LibreOffice's rules, see Tables; `table-in-text-14`: Word joins two tables side by side, ours stay two, as LibreOffice's.
-- `color-over-field`: a paragraph with a field is not typed in; with the work on fields in the body.
+- `color-over-field`: the format is Word's; the second turn's typing in a paragraph with a field is refused (`openTurns`), with the work on fields in the body.
 - `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.

@@ -566,8 +566,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "color-over-field",
@@ -582,7 +581,7 @@
     }
    }
   ],
-  "open": "gap: typing in a paragraph with a field is refused; with the owner of fields in the body"
+  "openTurns": "gap: typing in a paragraph with a field is refused; with the owner of fields in the body"
  },
  {
   "name": "bold-table",
@@ -3018,8 +3017,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  ]
  },
  {
   "name": "all-bold-edges",
@@ -3032,8 +3030,7 @@
     },
     "all": true
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "all-size-edges",
@@ -3046,8 +3043,7 @@
     },
     "all": true
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "all-grow-edges",
@@ -3061,7 +3057,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself; gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "all-clear-edges",
@@ -4129,7 +4125,8 @@
     "op": "note",
     "at": "סדורבית| בעברית",
     "kind": "footnote",
-    "text": "הערה חדשה"
+    "text": "הערה חדשה",
+    "keyboard": "rtl"
    }
   ]
  },
@@ -4141,7 +4138,8 @@
     "op": "note",
     "at": "סדורבית בעברית|",
     "kind": "endnote",
-    "text": "הערה חדשה"
+    "text": "הערה חדשה",
+    "keyboard": "rtl"
    }
   ]
  },
@@ -7330,6 +7328,66 @@
   ]
  },
  {
+  "name": "paste-line-ends-one-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-one-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-two-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "",
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-two-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "",
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
   "name": "replace-one",
   "source": "mixed",
   "ops": [
@@ -7507,7 +7565,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "Word writes the cells' w:tcW as wide as without the indent (4675) beside its own narrower columns (w:gridCol 4475); ours writes the columns' width in both"
  },
  {
   "name": "table-in-list-item",
@@ -7519,7 +7578,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a new table's cells have no list, and a list's own indent is not the table's (ndtbl.cxx SwNodes::InsertTable: aPropagateItems); Word numbers every cell"
  },
  {
   "name": "table-in-page-break-before",
@@ -7531,7 +7591,8 @@
     "rows": 2,
     "columns": 2
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: a page break before the paragraph moves to the table put before it (ndtbl.cxx SwDoc::InsertTable); Word leaves it there and puts it in every cell too, each row on a page of its own"
  },
  {
   "name": "type-latin-in-hebrew",
@@ -7584,7 +7645,8 @@
    {
     "op": "type",
     "at": "latin |words",
-    "text": "שלום "
+    "text": "שלום ",
+    "keyboard": "rtl"
    }
   ]
  },
@@ -7595,7 +7657,8 @@
    {
     "op": "type",
     "at": "latin |words",
-    "text": "פרק 12 "
+    "text": "פרק 12 ",
+    "keyboard": "rtl"
    }
   ]
  },
@@ -7606,7 +7669,8 @@
    {
     "op": "type",
     "at": "latin words here|",
-    "text": " שלום רב"
+    "text": " שלום רב",
+    "keyboard": "rtl"
    }
   ]
  },

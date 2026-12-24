@@ -6328,6 +6328,12 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
     them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
+  In the page (app `useFastDocViewEditor.nested.test.ts`), typing, Backspace, Delete, Enter, paste, cut, character formats, notes and new tables are refused in a paragraph that shows such
+  text; its style and paragraph formats work, and take the block alone. A new style takes the look at the caret's place, found by comparing the drawn text with the file's
+  (`notebookDomText.ts` placeInOther). Where the inserted text repeats the letter beside it and two looks meet there (a bold `a`, an inserted `a`, an italic `a`, the caret after
+  the inserted one) it takes the italic, not the bold; inside the inserted text it takes the look before it, LibreOffice the inserted text's own. Both go when such runs are counted
+  (docs/NESTED-RUNS-DESIGN.md). The keys: checked in jsdom, where the test plays the browser; not checked in a real browser until the live
+  check (app `e2e-hosted/nested-checks.mjs`) has run.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
 - Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
   cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
