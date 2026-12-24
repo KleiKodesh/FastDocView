@@ -158,7 +158,7 @@ internal sealed class WordFontMetrics
             {
                 // no bold face: Word (GDI) synthesizes the bold from the regular / italic face
                 bool synthesizedBold = bold && WordFontFile.Find(family, false, italic) is { } plain && plain == file;
-                using (FileStream stream = WordFontFile.Open(file.Path)) metrics = Read(family, stream, file.Face, synthesizedBold);
+                using (FileStream stream = WordFontFile.OpenFound(file.Path)) metrics = Read(family, stream, file.Face, synthesizedBold);
             }
         }
         catch (Exception exception) when (WordFontFile.IsUnreadable(exception)) { metrics = null; }

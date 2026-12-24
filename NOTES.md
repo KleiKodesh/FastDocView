@@ -197,8 +197,8 @@ it used to grow without end.
 ## Multiplatform / WASM
 
 The core takes `Stream`s (`DocxWindowedDocument.OpenFromStream`, `DocBinaryWindowedDocument.
-OpenFromStream`, `DocxRandomAccessIndex.Write/Read`) and has no P/Invoke, reflection or drawing,
-so it compiles for `browser-wasm` unchanged; file-system conveniences (`Open(path)`, sidecar
+OpenFromStream`, `DocxRandomAccessIndex.Write/Read`) and has no reflection or drawing, and one
+P/Invoke (dwrite.dll, `WindowsFontFamilies.cs`; returns before the call when not on Windows; not built for `browser-wasm` yet), so it should compile for `browser-wasm`; file-system conveniences (`Open(path)`, sidecar
 cache folder) live only in the opener/documents' path overloads. A browser project is **not in
 the repo yet**: the `wasm-tools` workload is not installed on this machine (installing writes to
 Program Files → elevation). Next step once installed: a `net10.0-browser` project exposing
@@ -6164,7 +6164,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   same file has the same line heights whenever it is opened. A name in another language that is not in the table is not found, always.
   The GDI names are asked first (`CreateFontFromLOGFONT`), which is Windows' rule and not LibreOffice's: Word names a weight as a family of its own
   ("Yu Gothic Light"), and GDI finds that and a full name of up to 31 letters. LibreOffice looks among the families it listed, then by the name's parts
-  (PhysicalFontCollection.cxx `FindFontFamily`; it lists one name a family, salfont.cxx `ImplGetDWriteName`). Data as Word: Word cuts a name at 31
+  (PhysicalFontCollection.cxx `FindFontFamily`, which also tries a font of the same measures and the name without its script; it lists one name a family, salfont.cxx `ImplGetDWriteName`). Data as Word: Word cuts a name at 31
   letters, a LOGFONT's length, when it opens the file, and draws what GDI finds by the cut name (`scripts/word-font-name-probe.ps1`, run 51537807645):
   "Segoe UI Variable Display Semibold" and "Bahnschrift SemiBold SemiCondensed" with those fonts, a short full name ("Arial Bold Italic") with that
   face. So GDI is asked here with the cut name too. Found by the scan and no longer: a long full name GDI does not know by its cut form, and a variable
@@ -6174,7 +6174,11 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   file by name; and fonts registered outside the font folders are found. So saved page layouts are laid out again (`PAGED_LAYOUT_VERSION` 41). No
   index and no journal holds a line height: only the renderers ask for it (looked through: .docx, .rtf, .odt, .doc and markup index, edit journal).
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
-  SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
+  SkFontMgr_win_dw.cpp `onMatchFamily`). A cloud family's folder holds several weights: a typographic
+  family name (ID 16) counts only when no face has the name for its own (ID 1 / 4), else Light, listed first, was taken for Regular. DirectWrite failing to
+  start leaves the process without installed fonts, as LibreOffice's
+  `ImplEnumDWriteSystemFonts` lists none then; any error on one font counts as not installed until the next start. Neither is told, and neither was seen in a run. A variable
+  font's named weight ("Bahnschrift SemiBold Condensed") is measured by its file's default instance: its widths are not that weight's. Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
 - Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first
   draw of the same document as long (50 466 ms). Most likely that draw held the document's lock while it read every font file ("Finding a font's
   file"; the log does not name the step) and the copy waited for the lock: its look for an original kept before (`File.Exists`, a folder listing,
