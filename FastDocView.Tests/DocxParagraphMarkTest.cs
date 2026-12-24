@@ -270,6 +270,9 @@ public static class DocxParagraphMarkTest
             const string Two = "<w:rPr><w:sz w:val=\"20\"/><w:szCs w:val=\"30\"/></w:rPr>";
             TestReport.Check(Grown(R("אב", Two)).Contains(Size(34, 34)) && Grown(R("ab", Two)).Contains(Size(24, 24)) && Grown(R("אב") + R("12", Two)).Contains(Size(34, 34)) && Grown(R("12", Two.Replace("</w:rPr>", "<w:rtl/></w:rPr>"))).Contains(Size(34, 34)),
                              "Hebrew grows from the size it shows, w:szCs, digits after it too");
+            string Digits(string flag) => Grown(R("12", Two.Replace("</w:rPr>", $"<w:{flag}/></w:rPr>")));
+            TestReport.Check(new[] { "rtl w:val=\"1\"", "cs w:val=\"true\"", "rtl w:val=\"on\"" }.All(flag => Digits(flag).Contains(Size(34, 34))) && new[] { "rtl w:val=\"0\"", "cs w:val=\"false\"" }.All(flag => Digits(flag).Contains(Size(24, 24))),
+                             "digits alone: w:rtl and w:cs as they are written, on or off: " + Digits("rtl w:val=\"1\"") + Digits("rtl w:val=\"0\""));
             DocxParagraphShapeMemo memo = DocxParagraphShapeMemo.Formatting(grow);
             foreach (string content in new[] { R("ab", Two), R("אב", Two), R("12", Two), R("אב", Two) + R("12", Two) + R("ab", Two), R("גד", Two), R("cd", Two) })
                 TestReport.Check(memo.Apply(P(content)).xml == Grown(content), "a size step on paragraphs of one shape, by their script: " + content);

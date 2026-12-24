@@ -325,11 +325,19 @@ public static class DocxParagraphFormatter
             made[i] = before ?? false;
         }
         if (before is null)
-            for (int i = 0; i < runs.Count; i++) made[i] = runs[i].PropertiesStart >= 0 && ComplexFlag.IsMatch(paragraphXml.Substring(runs[i].InnerStart, runs[i].InnerEnd - runs[i].InnerStart));
+            for (int i = 0; i < runs.Count; i++) made[i] = runs[i].PropertiesStart >= 0 && IsMarkedComplex(paragraphXml.Substring(runs[i].InnerStart, runs[i].InnerEnd - runs[i].InnerStart));
         return made;
     }
 
-    private static readonly Regex ComplexFlag = new(@"<(?:[\w.-]+:)?(?:rtl|cs)\s*/>", RegexOptions.CultureInvariant);
+    /// <summary>Whether a run's properties (inside its w:rPr) say w:rtl or w:cs, neither written off.</summary>
+    private static bool IsMarkedComplex(string properties)
+    {
+        foreach (Match flag in ComplexFlag.Matches(properties))
+            if (!flag.Groups[1].Success || DocxOnOff.IsOn(flag.Groups[1].Value)) return true;
+        return false;
+    }
+
+    private static readonly Regex ComplexFlag = new(@"<(?:[\w.-]+:)?(?:rtl|cs)(?:\s+(?:[\w.-]+:)?val\s*=\s*[""']([^""']*)[""']|\s[^<>]*?)?\s*/?>", RegexOptions.CultureInvariant);
 
     /// <summary>The script of the text's first letter: whether a complex one; null for a text without letters.</summary>
     internal static bool? IsComplex(string text)
