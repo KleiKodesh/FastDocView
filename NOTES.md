@@ -2083,7 +2083,7 @@ conversion of the sample book (212 MB, 123,183 blocks). Before -> after:
   it on. Combining marks (niqqud) add no width. WordFontMetrics reads hmtx through the Windows cmap (format 4 / 12), the kern
   table's format 0 pairs and hhea ascender - descender + line gap (Word's line height for DrawingML text: Times New Roman
   1.1499 em, not its win metrics 1.1074 - times-block-list is 29 pt only with hhea) from the installed font file
-  (WordFontFile: Windows font folders, read only, common families by their known file name, else one name-table scan), once
+  (WordFontFile, read only; which file: "Finding a font's file"), once
   per family per process; without a file, embedded tables for Calibri / Cambria / Times New Roman / Arial (DocxChartFontWidths,
   DocxCalibriKerning). Word evidence: with the theme's a:cs set to David and "Hebr" = Arial, Word sizes the Hebrew as Arial
   (hebrew-david-block-list 29 pt; David's metrics give 32), so the script font wins over a:cs, as in DocxTheme.FontFor.
@@ -2107,8 +2107,7 @@ conversion of the sample book (212 MB, 123,183 blocks). Before -> after:
   Japanese / Chinese break between characters (default kinsoku); a line with East Asian text is 1.3 x the font's hhea
   height (Yu Mincho, Malgun Gothic, SimSun multi-line fixtures fit only with it); Office's cloud fonts
   (%LocalAppData%/Microsoft/FontCache/4/CloudFonts, read only) are searched, where Yu Mincho lives; (5) font lookups hold
-  no lock while reading files: known files are found per family, the name map of all font files is a Lazy built once
-  only when a family needs it, metrics per family / style are Lazy entries of a ConcurrentDictionary. LibreOffice
+  no lock of their own while reading files: one look-up per family and style, and metrics per family / style are Lazy entries of a ConcurrentDictionary. LibreOffice
   (oox/source/drawingml/textcharacterproperties.cxx, textfont.cxx) passes the faces to VCL and measures at render time,
   so Word's drawings are the reference.
   2026-11-24 (seventh round, shaping): (1) GSUB reverse chaining single substitution (type 8, through extension lookups)
@@ -6152,9 +6151,34 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
-- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s and a fetch of two blocks waited
-  as long. The copy was outside the lock already; the look for one kept before (`File.Exists`, a folder listing, deletes, the file's stamp) and the
-  move at the end were inside it and inside the host's `Use`. The log had one time for all three, so which step stood still is not known. Now
+- Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
+  every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
+  51506762990, a GitHub Windows machine: 274 files, 1789 ms cold, 44 ms when another process had just read them). Now DirectWrite is asked, whose
+  font collection the Windows font cache service keeps; no font file is opened (same run: a family not installed 0.2 ms once DirectWrite had started).
+  A new notebook's own font, "Frank Ruehl Libre", is not one Windows ships, so on a machine without it the first draw of the first notebook paid the scan.
+  DirectWrite's own start is made beside the making of the host's document set (`WindowsFontFamilies.Begin`), not in the first draw. Which step a slow
+  draw stood still in: `WordDrawTimes` (index, reading, fonts), which the app's service writes into its timing line.
+  Office's cloud fonts are not in that collection and LibreOffice does not look for them (salfont.cxx `GetDevFontList`: the system's fonts and its own),
+  but Word draws with them: a family is looked for in the folder of its name. A Japanese document (and the Office theme) names Yu Mincho "游明朝":
+  the names are compared as LibreOffice searches them (`FontSearchName.cs`: unotools fontdefs.cxx `GetEnglishSearchFontName` and its table), so the
+  same file has the same line heights whenever it is opened. A name in another language that is not in the table is not found, always.
+  The GDI names are asked first (`CreateFontFromLOGFONT`), which is Windows' rule and not LibreOffice's: Word names a weight as a family of its own
+  ("Yu Gothic Light"), and GDI finds that and a full name of up to 31 letters. LibreOffice looks among the families it listed, then by the name's parts
+  (PhysicalFontCollection.cxx `FindFontFamily`; it lists one name a family, salfont.cxx `ImplGetDWriteName`). Data as Word: Word cuts a name at 31
+  letters, a LOGFONT's length, when it opens the file, and draws what GDI finds by the cut name (`scripts/word-font-name-probe.ps1`, run 51537807645):
+  "Segoe UI Variable Display Semibold" and "Bahnschrift SemiBold SemiCondensed" with those fonts, a short full name ("Arial Bold Italic") with that
+  face. So GDI is asked here with the cut name too. Found by the scan and no longer: a long full name GDI does not know by its cut form, and a variable
+  font's full name; they get the line height of an unknown name (`SingleLineHeightEmOf`). Known difference: Word draws "Times New Roman Grassetto
+  Corsivo" and "... Pogrubiona kursywa" with Times New Roman regular, an unknown name with Cambria; why the first is not checked. Word draws "Segoe UI
+  Variable" and "Segoe UI Variable Regular" with Segoe UI, ours takes the former's own file. Found otherwise than by the scan: a family of many weights gives its weight 400, not the first
+  file by name; and fonts registered outside the font folders are found. So saved page layouts are laid out again (`PAGED_LAYOUT_VERSION` 41). No
+  index and no journal holds a line height: only the renderers ask for it (looked through: .docx, .rtf, .odt, .doc and markup index, edit journal).
+  LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia
+  SkFontMgr_win_dw.cpp `onMatchFamily`). Harness: `--font-lookup`, and `--font-lookup-first` for the first look-up of a process alone.
+- Keeping the original (`DocxWindowedDocument.OriginalCopy.cs`, 2026-12-24). In live run 51449197223 it took 50.5 s, and the first
+  draw of the same document as long (50 466 ms). Most likely that draw held the document's lock while it read every font file ("Finding a font's
+  file"; the log does not name the step) and the copy waited for the lock: its look for an original kept before (`File.Exists`, a folder listing,
+  deletes, the file's stamp) and its move at the end were inside the lock and inside the host's `Use`. Now
   the lock is held for the document's own values only, asked again before the move and after it. VS Code (`workingCopyBackupService.ts`
   `backup`): one queue per backup, the state asked again when its turn comes, a temporary file moved over the backup and deleted on a failure.
   Its delete (`doDiscardBackup`) waits in the queue; ours does not wait, and the copy that ends too late deletes itself. While the copy is at any step:
@@ -6166,7 +6190,8 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   - the file changed outside: nothing, unless the copy was whole already.
   - an undo of all edits and then a delete of the notebook: the copy stops at the next megabyte (`CopyWhileWanted`) and the document's file is let go before
     the disk has the copy, so a delete that wants the file for itself waits for one megabyte's reading at most;
-  - the file away for a moment (a program that saves by deleting and renaming): no error, nothing kept, the next flush asks again;
+  - the file away for a moment (a program that saves by deleting and renaming): no error; the call looks again for a second (nothing more may be typed, so no
+    next flush would ask), then the next flush does. Its folder or drive missing is no error either;
   - a call that comes only after another copy of the file saved it: nothing, and the newer original stays (the file's stamp is compared before anything is deleted).
 - The host answers a flush once the journal is on the disk and lets `KeepOriginal` run by itself: a save, a close and the page's next edits wait for no
   copy (VS Code `workingCopyBackupTracker.ts` `scheduleBackup`: a timer of its own, its error logged).

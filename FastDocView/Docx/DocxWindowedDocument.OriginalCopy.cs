@@ -37,11 +37,24 @@ public sealed partial class DocxWindowedDocument
     /// <returns>The steps' times; all 0 when there is nothing to keep, or the same copy is being made by another call: that one is enough.</returns>
     public OriginalTimes KeepOriginal()
     {
-        while (OriginalWanted() is { } wanted && OriginalsUnderWay.TryAdd(wanted, 0))
+        for (int triesAway = 0; OriginalWanted() is { } wanted && OriginalsUnderWay.TryAdd(wanted, 0);)
         {
             OriginalTimes times;
             bool isDropped;
-            try { times = KeepOriginal(wanted, out isDropped); }
+            try
+            {
+                times = KeepOriginal(wanted, out isDropped, out bool isAway);
+                // no later flush may come, when the typing has stopped: looked for again here, as long as another program's save may take;
+                // one that stayed away so long (a stick pulled out) is looked for once a flush, until it is seen again
+                bool looksAgain = isAway && !_staysAway && ++triesAway <= TriesForAFileAway;
+                if (!looksAgain) _staysAway = isAway;
+                if (looksAgain)
+                {
+                    BeforeOriginalStepForTest?.Invoke("away");
+                    Thread.Sleep(100);
+                    isDropped = true;
+                }
+            }
             finally
             {
                 BeforeOriginalStepForTest?.Invoke("end");
@@ -53,13 +66,18 @@ public sealed partial class DocxWindowedDocument
         return default;
     }
 
+    private const int TriesForAFileAway = 10;
+    private volatile bool _staysAway;
+
     /// <summary>The copies being made or waiting for their turn (<see cref="OriginalGateOf"/>).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<OriginalToKeep, byte> OriginalsUnderWay = new();
 
     /// <param name="isDropped">Not kept: the edits it was asked for were saved or given up by then.</param>
-    private OriginalTimes KeepOriginal(OriginalToKeep wanted, out bool isDropped)
+    /// <param name="isAway">Not kept: the document's file is not there.</param>
+    private OriginalTimes KeepOriginal(OriginalToKeep wanted, out bool isDropped, out bool isAway)
     {
         isDropped = true;
+        isAway = false;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         double looked = 0, copied = 0;
         string journalPath = wanted.Journal.JournalPath, kept = DocxEditJournal.OriginalPathFor(journalPath, wanted.LastWriteTicksUtc), partial = kept + ".part";
@@ -95,8 +113,12 @@ public sealed partial class DocxWindowedDocument
                 }
                 else isDropped = !isWhole || !IsStillWanted(wanted);      // stopped: edits made since are to be kept by another round
             }
-            // away for a moment (a program that saves by deleting and renaming): nothing is kept now, the next flush asks again
-            catch (FileNotFoundException) { isDropped = !IsStillWanted(wanted); }
+            // away for a moment (a program that saves by deleting and renaming), or with its folder or drive: no error of the copy's
+            catch (Exception exception) when (exception is FileNotFoundException || (exception is DirectoryNotFoundException or DriveNotFoundException && !File.Exists(FilePath)))
+            {
+                isAway = true;
+                isDropped = !IsStillWanted(wanted);
+            }
             // a save or a discard meanwhile deleted the copy, or put another file in the document's place: nothing is to be kept any more
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && !IsStillWanted(wanted)) { isDropped = true; }
             finally { if (File.Exists(partial)) File.Delete(partial); }
@@ -141,7 +163,7 @@ public sealed partial class DocxWindowedDocument
     private static object OriginalGateOf(string journalPath) => OriginalGates[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(journalPath) % OriginalGates.Length];
     private static readonly object[] OriginalGates = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
 
-    /// <summary>Test hook: runs before a file step of <see cref="KeepOriginal"/> (look, copy: both files are open, piece: one is copied, read: the document's file is let go, move, moved; end: before another call for the same may begin) and holds it up.</summary>
+    /// <summary>Test hook: runs before a file step of <see cref="KeepOriginal"/> (look, copy: both files are open, piece: one is copied, read: the document's file is let go, move, moved; away: the file is not there, before it is looked for again; end: before another call for the same may begin) and holds it up.</summary>
     internal Action<string>? BeforeOriginalStepForTest;
 
     /// <summary>

@@ -20,13 +20,24 @@ public static class LibreOfficeConversion
 
     private const string SofficePath = @"C:\Program Files\LibreOffice\program\soffice.exe";
 
+    /// <summary>Not installed: a local run goes on without it; on GitHub the check fails by name, never skipped in silence (harness.yml installs it for the modes that need it).</summary>
+    private static bool IsInstalled(string neededFor)
+    {
+        if (File.Exists(SofficePath)) return true;
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            TestReport.Check(false, $"LibreOffice is installed for {neededFor} (harness.yml, step \"Does a mode need LibreOffice?\": add this mode)");
+        else TestReport.Step($"LibreOffice not installed: no {neededFor}");
+        return false;
+    }
+
     public static List<string> ConvertToOdt(IEnumerable<string> docxPaths)
     {
         var converted = new List<string>();
-        if (!File.Exists(SofficePath)) { TestReport.Step("LibreOffice not installed — no real .odt conversion"); return converted; }
+        List<string> sources = docxPaths.ToList();
+        if (sources.Count == 0 || !IsInstalled("the conversion of real documents to .odt")) return converted;
         string outputDirectory = Path.Combine(TestReport.OutputDirectory, "odt-converted");
         Directory.CreateDirectory(outputDirectory);
-        foreach (string docx in docxPaths)
+        foreach (string docx in sources)
         {
             string odt = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(docx) + ".odt");
             if (!File.Exists(odt) || File.GetLastWriteTimeUtc(odt) < File.GetLastWriteTimeUtc(docx))
@@ -59,7 +70,7 @@ public static class LibreOfficeConversion
     /// </summary>
     public static string? Convert(string source, string extension, string filter)
     {
-        if (!File.Exists(SofficePath)) return null;
+        if (!IsInstalled($"the conversion of {Path.GetFileName(source)} to {extension}")) return null;
         string outputDirectory = Path.Combine(TestReport.OutputDirectory, "lo-converted");
         Directory.CreateDirectory(outputDirectory);
         string target = Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(source) + extension);
