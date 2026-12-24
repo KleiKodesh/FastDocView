@@ -101,8 +101,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The table with a range of its text replaced by lines, plain (<paramref name="pasted"/> null) or a rich paste's.</summary>
-    private string ReplacedInTableLocked(string table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut) =>
-        DocxTableEditor.ReplaceRange(table, offset, endOffset, lines, pasted is null ? null : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut, pasted is null ? WithNextStyleLocked : null);
+    private string ReplacedInTableLocked(string table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangeItems items) =>
+        DocxTableEditor.ReplaceRange(table, offset, endOffset, lines, pasted is null ? null : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut, pasted is null ? WithNextStyleLocked : null, items);
 
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
     {
