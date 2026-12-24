@@ -1040,6 +1040,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
     {
+        setup = setup with { IsGutterAtTop = _parts.Compatibility.IsGutterAtTop };
         setup.ThrowIfInvalid();
         setup = setup.Fitted();
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
@@ -1076,7 +1077,7 @@ public sealed partial class DocxWindowedDocument
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[columns.Section];
         string current = CurrentBlockXmlLocked(block);
         DocxPageSetup page = (addsBodySection ? null : DocxSectionEditor.PageSetupOf(current)) ?? DocxPageSetup.Default;
-        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - page.Gutter);
+        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - WordDocumentPageSetup.GutterPlacement(page.Gutter, false, _parts.Compatibility.IsGutterAtTop).WidthGutter);
         string prefix = BodyChildPrefix(current);
         string edited = DocxSectionEditor.WithColumns(addsBodySection ? current + $"<{prefix}sectPr/>" : current, columns)
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
@@ -1103,6 +1104,9 @@ public sealed partial class DocxWindowedDocument
             finally { _releasableFile?.Release(); }
         }
     }
+
+    /// <summary>settings.xml w:gutterAtTop: every section's gutter is at the top of the page and takes nothing from the text width.</summary>
+    public bool IsGutterAtTop => _parts.Compatibility.IsGutterAtTop;
 
     /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>
     public DocxPageSetup PageSetup(int section)
@@ -1728,6 +1732,8 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
+            for (int i = 0; i < scanned.SectionLayouts.Length; i++)
+                if (_index.SectionLayouts[i].At(0) != scanned.SectionLayouts[i].At(0)) { problem = $"section {i}: {_index.SectionLayouts[i]}, a fresh scan {scanned.SectionLayouts[i]}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
@@ -2602,6 +2608,7 @@ public sealed partial class DocxWindowedDocument
         byte[]? newSectPr = SectionPropertiesOf(inserted, out int newSections);
         DocxBlockRecordTree.SectionRecord? carried = null;
         bool sectionMoved = false;
+        (int Block, WordDocumentSectionStart Start)? following = null;
         if (oldSection is { } old)
         {
             if (newSections != 1 || newSectPr is null || scanner.SectionLastBlocks.Count != 1) return null;
@@ -2618,18 +2625,59 @@ public sealed partial class DocxWindowedDocument
                                                       Layout = scanner.SectionLayouts[0] with { FirstBlockIndex = old.Record.Layout.FirstBlockIndex, Headers = old.Record.Layout.Headers } };
             // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
             sectionMoved = first + lastBlock != old.Block || !same;
+            if (!same)
+            {
+                WordDocumentSection layout = carried.Value.Layout with { Start = StartOfSectionLocked(live, scanner, scanner.SectionLayouts[0].ColumnCount, SectionIndexOf(old.Block) - 1) };
+                carried = carried.Value with { Layout = layout };
+                following = FollowingSectionLocked(live, old.Block, inserted.Length - (oldEnd - start), (layout.ColumnCount, scanner.LastSectionAsDeclared.IsLandscape));
+            }
         }
         else if (newSections > 0) return null;
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
-            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried);
+            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried, following);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
         return scanner.BlockStartOffsets.Count;
+    }
+
+    /// <summary>The section (index order) that ends on <paramref name="lastBlock"/>.</summary>
+    private int SectionIndexOf(int lastBlock) => Array.BinarySearch(_index!.SectionLastBlocks, lastBlock);
+
+    /// <summary>
+    /// How the section <paramref name="scanned"/> closed starts after section <paramref name="previous"/> (-1: it is the first), which the scan of its own
+    /// block could not know. Reads that section's last block only where the rule asks for its orientation.
+    /// </summary>
+    private WordDocumentSectionStart StartOfSectionLocked(DocxLiveBody live, DocxBodyBlockScanner scanned, int columns, int previous)
+    {
+        var (declared, isLandscape) = scanned.LastSectionAsDeclared;
+        (int, bool)? before = null;
+        if (previous >= 0)
+        {
+            int block = _index!.SectionLastBlocks[previous];
+            bool isTurned = declared == WordDocumentSectionStart.Continuous
+                            && ScanRunAlone(live.Slice(_blocks.BlockStartOffset(block), _blocks.BlockEndOffset(block)), 0) is { } scan && scan.LastSectionAsDeclared.IsLandscape;
+            before = (_index.SectionLayouts[previous].ColumnCount, isTurned);
+        }
+        return scanned.StartAfter(declared, columns, isLandscape, before);
+    }
+
+    /// <summary>
+    /// The last block (before the edit) of the section after the one ending on <paramref name="lastBlock"/>, and how it starts after that one's
+    /// <paramref name="now"/>; null when none follows. Reads that one block, <paramref name="byteDelta"/> bytes further in the edited body.
+    /// </summary>
+    private (int Block, WordDocumentSectionStart Start)? FollowingSectionLocked(DocxLiveBody live, int lastBlock, long byteDelta, (int Columns, bool IsLandscape) now)
+    {
+        int section = SectionIndexOf(lastBlock) + 1;
+        if (section <= 0 || section >= _index!.SectionLastBlocks.Length) return null;
+        int block = _index.SectionLastBlocks[section];
+        if (ScanRunAlone(live.Slice(_blocks.BlockStartOffset(block) + byteDelta, _blocks.BlockEndOffset(block) + byteDelta), 0) is not { SectionLayouts.Count: > 0 } scan) return null;
+        var (declared, isLandscape) = scan.LastSectionAsDeclared;
+        return (block, scan.StartAfter(declared, _index.SectionLayouts[section].ColumnCount, isLandscape, now));
     }
 
     /// <summary>

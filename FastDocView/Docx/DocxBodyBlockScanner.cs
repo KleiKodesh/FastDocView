@@ -1140,11 +1140,7 @@ internal sealed class DocxBodyBlockScanner
             columns = _sectionColumnChildren;
             if (columns > 1 && _sectionColumnChildSpacing > 0) spacing = _sectionColumnChildSpacing / (columns - 1);
         }
-        WordDocumentSectionStart start = _sectionStart;
-        if (start == WordDocumentSectionStart.NextColumn && (_compatibilityMode > 14 || previous is null || columns < 2 || columns != previous.Value.ColumnCount))
-            start = WordDocumentSectionStart.NextPage;
-        else if (start == WordDocumentSectionStart.Continuous && previous is not null && _sectionIsLandscape != isPreviousLandscape)
-            start = WordDocumentSectionStart.NextPage;
+        WordDocumentSectionStart start = StartAfter(_sectionStart, columns, _sectionIsLandscape, previous is null ? null : (previous.Value.ColumnCount, isPreviousLandscape));
         static int Distance(int? twips) => twips is >= 0 and <= 31680 ? twips.Value : -1;
         return new WordDocumentSection(0, width, columnLeft, topMargin, bottomMargin,
             PageWidthTwips: _sectionPageWidth is > 0 and <= 31680 * 2 ? _sectionPageWidth.Value : WordDocumentPageSetup.LetterPageWidthTwips,
@@ -1157,6 +1153,20 @@ internal sealed class DocxBodyBlockScanner
             PageNumberStart: _sectionPageNumberStart ?? -1, PageNumberFormat: _sectionPageNumberFormat,
             Headers: SectionStories(previous?.Headers ?? default));
     }
+
+    /// <summary>
+    /// How a section starts, given its w:type and the section before it (<see cref="SectionLayout"/>'s rules). Asked again for the section after one
+    /// whose columns or orientation an edit changed (<see cref="DocxWindowedDocument"/>'s local index update).
+    /// </summary>
+    internal WordDocumentSectionStart StartAfter(WordDocumentSectionStart declared, int columns, bool isLandscape, (int Columns, bool IsLandscape)? previous) => declared switch
+    {
+        WordDocumentSectionStart.NextColumn when _compatibilityMode > 14 || previous is null || columns < 2 || columns != previous.Value.Columns => WordDocumentSectionStart.NextPage,
+        WordDocumentSectionStart.Continuous when previous is not null && isLandscape != previous.Value.IsLandscape => WordDocumentSectionStart.NextPage,
+        _ => declared,
+    };
+
+    /// <summary>The last closed section's w:type and orientation as its w:sectPr says them, for <see cref="StartAfter"/>.</summary>
+    internal (WordDocumentSectionStart Declared, bool IsLandscape) LastSectionAsDeclared => (_sectionStart, _sectionIsLandscape);
 
     /// <summary>ST_OnOff: on unless false / 0 / off; an absent attribute is on for an element's w:val (CT_OnOff), off for an optional flag attribute.</summary>
     private static bool IsOnAttribute(string? value, bool absentIsOn) => value is null ? absentIsOn : value is not ("0" or "false" or "off");

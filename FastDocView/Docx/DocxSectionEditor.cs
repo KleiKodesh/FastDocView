@@ -36,6 +36,12 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
     /// </summary>
     public const int MinBody = 57;
 
+    /// <summary>settings.xml w:gutterAtTop (the document's; the edit's caller does not give it): the gutter takes from the height, not the width.</summary>
+    internal bool IsGutterAtTop { get; init; }
+
+    private int WidthGutter => WordDocumentPageSetup.GutterPlacement(Gutter, false, IsGutterAtTop).WidthGutter;
+    private int OverHeight => Math.Abs(Top) + Math.Abs(Bottom) + WordDocumentPageSetup.TopGutter(Gutter, IsGutterAtTop) + MinBody - PageHeight;
+
     /// <summary>
     /// The setup with margins that leave at least <see cref="MinBody"/>: as PageOrientationControl::ExecuteOrientationChange, the
     /// larger margin of a pair (right when equal) shrinks by what is missing; the other one stays.
@@ -43,10 +49,10 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
     public DocxSetPageSetup Fitted()
     {
         DocxSetPageSetup fitted = this;
-        int overWidth = Left + Right + Gutter + MinBody - PageWidth;
+        int overWidth = Left + Right + WidthGutter + MinBody - PageWidth;
         if (overWidth > 0)
             fitted = Left <= Right ? fitted with { Right = Right - overWidth } : fitted with { Left = Left - overWidth };
-        int overHeight = Math.Abs(Top) + Math.Abs(Bottom) + MinBody - PageHeight;
+        int overHeight = OverHeight;
         if (overHeight > 0)
             fitted = Math.Abs(Top) <= Math.Abs(Bottom)
                 ? fitted with { Bottom = Math.Sign(Bottom == 0 ? 1 : Bottom) * (Math.Abs(Bottom) - overHeight) }
@@ -65,8 +71,8 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
         // area counts their size
         // too little room is fitted (Fitted, as LibreOffice shrinks a margin); refused only when shrinking cannot make it
         DocxSetPageSetup fitted = Fitted();
-        if (fitted.Left < 0 || fitted.Right < 0 || fitted.PageWidth - fitted.Left - fitted.Right - fitted.Gutter < MinBody
-            || (Math.Abs(Top) + Math.Abs(Bottom) + MinBody - PageHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom))))
+        if (fitted.Left < 0 || fitted.Right < 0 || fitted.PageWidth - fitted.Left - fitted.Right - WidthGutter < MinBody
+            || (OverHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom))))
             throw new DocxEditRefusedException("The margins leave no room for the text.");
         if (IsLandscape != PageWidth > PageHeight && PageWidth != PageHeight)
             throw new DocxEditRefusedException("A landscape page is wider than it is high (Word writes the turned size).");

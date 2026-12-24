@@ -328,15 +328,15 @@ public sealed class DocxRandomAccessIndex
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
-                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null)
+                                                       DocxBlockRecordTree.SectionRecord? carriedSection = null, (int Block, WordDocumentSectionStart Start)? followingSection = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSection, followingSection); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
-                                                           DocxBlockRecordTree.SectionRecord? carriedSection)
+                                                           DocxBlockRecordTree.SectionRecord? carriedSection, (int Block, WordDocumentSectionStart Start)? followingSection)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -417,6 +417,8 @@ public sealed class DocxRandomAccessIndex
             carriedSection is { } section ? [section] : null,
             openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
+        // the section after the changed one, by its last block before the edit: how it starts now
+        if (followingSection is { } sectionAfter) records.SetSectionStart(sectionAfter.Block + delta, sectionAfter.Start);
         if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
         if (refold)
         {

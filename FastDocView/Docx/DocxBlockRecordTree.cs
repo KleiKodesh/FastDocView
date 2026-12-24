@@ -714,8 +714,27 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int record = node.Piece.Start + remainder, at = buffer.SectionsBefore(record);
-        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? buffer.Sections[at] : null;
+        return at < buffer.Sections.Count && buffer.Sections[at].Record == record ? SectionOf(node.Piece.Buffer, buffer, at) : null;
     }
+
+    /// <summary>The section ending at <paramref name="block"/> starts as <paramref name="start"/> (the one before it changed its columns or orientation).</summary>
+    public void SetSectionStart(int block, WordDocumentSectionStart start)
+    {
+        if (SectionAt(block) is not { } section) throw new InvalidOperationException($"No section ends at block {block}.");
+        if (section.Layout.Start == start) return;
+        var (node, remainder, _) = NodeAtBlock(block);
+        RecordBuffer buffer = _buffers[node.Piece.Buffer];
+        section = section with { Layout = section.Layout with { Start = start } };
+        // the records as opened are shared with other trees: this one's own beside them, as an anchor's facts
+        if (node.Piece.Buffer == 1) _ownOriginalSections[section.Record] = section;
+        else buffer.Sections[buffer.SectionsBefore(node.Piece.Start + remainder)] = section;
+        Version++;
+    }
+
+    private readonly Dictionary<int, SectionRecord> _ownOriginalSections = [];
+
+    private SectionRecord SectionOf(int buffer, RecordBuffer records, int at) =>
+        buffer == 1 && _ownOriginalSections.TryGetValue(records.Sections[at].Record, out SectionRecord own) ? own : records.Sections[at];
 
     /// <summary>Every section end in body order: its last block (the record's block plus its Over), layout and rules.</summary>
     public SectionRecord[] Sections()
@@ -723,9 +742,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         var result = new List<SectionRecord>(Total.Sections);
         Walk(_root, Total.Sections, 0, static m => m.Sections, (piece, blockBase) =>
         {
-            var source = _buffers[piece.Buffer].Sections;
+            RecordBuffer source = _buffers[piece.Buffer];
             for (int i = piece.FirstSection; i < piece.FirstSection + piece.Sums.Sections; i++)
-                result.Add(source[i] with { Record = blockBase + source[i].Record - piece.Start + source[i].Over, Over = 0 });
+            {
+                SectionRecord section = SectionOf(piece.Buffer, source, i);
+                result.Add(section with { Record = blockBase + section.Record - piece.Start + section.Over, Over = 0 });
+            }
         });
         return result.ToArray();
     }

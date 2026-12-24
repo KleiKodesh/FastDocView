@@ -178,6 +178,8 @@ public static class DocxPageSetupEditTest
             TestReport.Check(second == new DocxPageSetup(15840, 12240, true, 1000, 1100, 1200, 1300, 500, 600, 200) && document.PageSetup(0).Left == 720,
                              "package-save/page-setup-v1.docx: section 1 Letter narrow, section 2 landscape with its own margins: " + second);
         }
+        RunFollowingSection(folder, policy);
+        RunGutterAtTop(folder, policy);
         // the schema check (ECMA-376 / Office 2019 schemas, Open XML SDK validator): the saved main document part has no error
         using (var package = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(forWord, false))
         {
@@ -186,6 +188,71 @@ public static class DocxPageSetupEditTest
             TestReport.Check(errors.Count == 0, "page-setup-v1.docx: word/document.xml valid against the schemas"
                 + string.Concat(errors.Take(5).Select(error => $" | {error.Path?.XPath}: {error.Description}")));
         }
+    }
+
+    /// <summary>
+    /// A section turned, or given another number of columns: the section after it starts on a new page instead of going on (PropertyMap.cxx 1663-1696), in
+    /// the live index as in a fresh scan, and back with the undo. Every other section stays as it was; no whole rescan.
+    /// </summary>
+    private static void RunFollowingSection(string folder, WordIndexPolicy policy)
+    {
+        const string Portrait = "<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>";
+        const string TwoColumns = "<w:cols w:num=\"2\" w:space=\"720\"/>";
+        string[] sections = ["", "<w:type w:val=\"continuous\"/>", "<w:type w:val=\"continuous\"/>", "<w:type w:val=\"nextColumn\"/>", "<w:type w:val=\"nextColumn\"/>"];
+        var body = new System.Text.StringBuilder();
+        for (int i = 0; i < 400; i++)
+            body.Append(i % 80 == 79 && i < 399 ? $"<w:p><w:pPr><w:sectPr>{sections[i / 80]}{Portrait}{(i / 80 >= 2 ? TwoColumns : "")}</w:sectPr></w:pPr><w:r><w:t>end</w:t></w:r></w:p>" : $"<w:p><w:r><w:t>line {i}</w:t></w:r></w:p>");
+        string path = Path.Combine(folder, "following-section-v1.docx");
+        DocxNoteEditTest.WritePackage(path, body.ToString(), null, sections[4] + Portrait + TwoColumns);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        string Starts() => string.Join(" ", document.Sections.Select(section => $"{section.FirstBlockIndex}:{section.Start}"));
+        string before = Starts();
+        TestReport.Check(document.Sections.Count(section => section.Start == WordDocumentSectionStart.NextColumn) == 2, "as opened: " + before);
+        int rescans = DocxWindowedDocument.WholeRescansForTest;
+        void After(DocxParagraphEdit edit, int section, string what)
+        {
+            document.ApplyParagraphEdit(0, edit);
+            string after = Starts();
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), $"{what}: as a fresh scan {problem}");
+            TestReport.Check(document.Sections.First(one => one.FirstBlockIndex == section * 80).Start == WordDocumentSectionStart.NextPage, $"{what}: section {section} starts a page: {after}");
+            // an edit before the section, then both undone
+            document.ApplyParagraphEdit(3, new DocxParagraphSplit(0, 1));
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"{what}, then a paragraph more: as a fresh scan {problem}");
+            document.Undo();
+            document.Undo();
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out problem) && Starts() == before, $"{what}, undone: {Starts()} {problem}");
+            document.Redo();
+            TestReport.Check(document.LiveIndexMatchesFreshScan(out problem) && Starts() == after, $"{what}, redone: {Starts()} {problem}");
+            document.Undo();
+        }
+        DocxSetPageSetup Turned(int section) => new(section, 15840, 12240, true, 1440, 1440, 1440, 1440, 720, 720, 0);
+        After(Turned(0), 1, "the first section turned");
+        After(Turned(1), 1, "a continuous section turned");
+        After(Turned(1), 2, "a continuous section turned");
+        After(new DocxSetColumns(2, 3, 720, false), 3, "three columns before a column break");
+        After(new DocxSetColumns(3, 3, 720, false), 3, "three columns after a column break");
+        TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");
+    }
+
+    /// <summary>settings.xml w:gutterAtTop: the gutter takes from the height, so margins and columns that fill the width are not cut or refused for it.</summary>
+    private static void RunGutterAtTop(string folder, WordIndexPolicy policy)
+    {
+        string path = Path.Combine(folder, "gutter-top-v1.docx");
+        DocxNoteEditTest.WritePackage(path, "<w:p><w:r><w:t>one</w:t></w:r></w:p>");
+        using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("word/settings.xml")!.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry("word/settings.xml").Open());
+            writer.Write("<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:gutterAtTop/></w:settings>");
+        }
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 12240, 15840, false, 1440, 5000, 1440, 5000, 720, 720, 3000));
+        DocxPageSetup setup = document.PageSetup(0);
+        TestReport.Check(document.IsGutterAtTop && setup.Left == 5000 && setup.Right == 5000 && document.Sections[0].TextWidthTwips == 2240, $"a gutter at the top leaves the side margins: {setup}");
+        document.ApplyParagraphEdit(0, new DocxSetColumns(0, 2, 720, false, [new DocxColumn(760, 720), new DocxColumn(760, 0)]));
+        TestReport.Check(document.Columns(0).Count == 2, "columns as wide as the text beside it: " + document.Columns(0));
     }
 
     /// <summary>
