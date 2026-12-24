@@ -1,0 +1,6 @@
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug59058.docx
+test-data/apache-poi/bug59058.docx

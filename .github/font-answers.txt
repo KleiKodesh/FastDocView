@@ -1,0 +1,6 @@
+using System.Reflection;
+// the file and face the engine finds for each font name of one document, in the four styles
+Type finder = Assembly.LoadFrom(args[0]).GetType("FastDocView.Html.WordFontFile", true)!;
+MethodInfo find = finder.GetMethod("Find", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(string), typeof(bool), typeof(bool)])!;
+foreach (string name in new[] { "Symbol", "Times New Roman", "Courier New", "Wingdings", "Calibri", "Verdana", "Lucida Sans", "Arial", "Tahoma", "Helvetica", "agencyr", "Times", "MyriadPro-bold", "MinionPro-bold", "inherit", "MinionPro-Regular", "xits-math", "Webdings", "MinionPro-It", "Cambria Math", "Lucida Sans Unicode", "Cambria" })
+    Console.WriteLine("FONT " + name + " = " + string.Join(" ", Enumerable.Range(0, 4).Select(s => find.Invoke(null, [name, (s & 1) != 0, (s & 2) != 0]) is ValueTuple<string, int> f ? Path.GetFileName(f.Item1).ToLowerInvariant() + "#" + f.Item2 : "none")));
