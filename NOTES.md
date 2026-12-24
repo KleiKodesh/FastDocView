@@ -6164,10 +6164,13 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   same file has the same line heights whenever it is opened. A name in another language that is not in the table is not found, always.
   The GDI names are asked first (`CreateFontFromLOGFONT`), which is Windows' rule and not LibreOffice's: Word names a weight as a family of its own
   ("Yu Gothic Light"), and GDI finds that and a full name of up to 31 letters. LibreOffice looks among the families it listed, then by the name's parts
-  (PhysicalFontCollection.cxx `FindFontFamily`). Found by the scan and no longer: a full name of more than 31 letters ("Times New Roman Pogrubiona
-  kursywa", 25 names on a GitHub machine: a LOGFONT's name is shorter, and LibreOffice lists one name a family, salfont.cxx `ImplGetDWriteName`), and a
-  variable font's full name (2 there). They get the line height of an unknown name (`SingleLineHeightEmOf`). What Word draws for them:
-  `scripts/word-font-name-probe.ps1`, not run yet. Found otherwise than by the scan: a family of many weights gives its weight 400, not the first
+  (PhysicalFontCollection.cxx `FindFontFamily`; it lists one name a family, salfont.cxx `ImplGetDWriteName`). Data as Word: Word cuts a name at 31
+  letters, a LOGFONT's length, when it opens the file, and draws what GDI finds by the cut name (`scripts/word-font-name-probe.ps1`, run 51537807645):
+  "Segoe UI Variable Display Semibold" and "Bahnschrift SemiBold SemiCondensed" with those fonts, a short full name ("Arial Bold Italic") with that
+  face. So GDI is asked here with the cut name too. Found by the scan and no longer: a long full name GDI does not know by its cut form, and a variable
+  font's full name; they get the line height of an unknown name (`SingleLineHeightEmOf`). Known difference: Word draws "Times New Roman Grassetto
+  Corsivo" and "... Pogrubiona kursywa" with Times New Roman regular, an unknown name with Cambria; why the first is not checked. Word draws "Segoe UI
+  Variable" and "Segoe UI Variable Regular" with Segoe UI, ours takes the former's own file. Found otherwise than by the scan: a family of many weights gives its weight 400, not the first
   file by name; and fonts registered outside the font folders are found. So saved page layouts are laid out again (`PAGED_LAYOUT_VERSION` 41). No
   index and no journal holds a line height: only the renderers ask for it (looked through: .docx, .rtf, .odt, .doc and markup index, edit journal).
   LibreOffice lists its fonts from the same collection (vcl/win/gdi/salfont.cxx `ImplEnumDWriteSystemFonts`); a browser finds a family in it (Skia

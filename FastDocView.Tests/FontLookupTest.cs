@@ -180,9 +180,13 @@ internal static class FontLookupTest
         Console.WriteLine($"[font] {chosen} asked for a style the family has not: Windows' own choice");
         var families = new HashSet<string>(faces.SelectMany(face => face.Families.Concat(face.TypographicFamilies)), StringComparer.OrdinalIgnoreCase);
         var lost = faces.SelectMany(face => face.FullNames.Select(name => (Name: name, face.IsVariable))).Where(one => !families.Contains(one.Name) && WordFontFile.Find(one.Name) is null).Distinct().ToList();
-        // A LOGFONT's name holds 31 letters; a variable font's file has a full name for its default instance alone
+        // A LOGFONT's name holds 31 letters, and GDI knows some fonts by a name cut there; a variable font's file has a full name for its default instance alone
         List<string> unexplained = lost.Where(one => one.Name.Length <= 31 && !one.IsVariable).Select(one => one.Name).ToList();
         Console.WriteLine($"[font] full names not found: {lost.Count(one => one.Name.Length > 31)} of more than 31 letters, {lost.Count(one => one.Name.Length <= 31 && one.IsVariable)} of variable fonts, {unexplained.Count} others: {string.Join("; ", unexplained)}");
+        // Word 16 draws this one with its own font (scripts/word-font-name-probe.ps1)
+        const string cutName = "Segoe UI Variable Display Semibold";
+        if (families.Contains("Segoe UI Variable")) TestReport.Check(WordFontFile.Find(cutName) is not null, $"a name of more than 31 letters is asked for as Word cuts it ({cutName})");
+        else Console.WriteLine($"[font] SKIP {cutName}: Segoe UI Variable is not installed");
         TestReport.Check(unexplained.Count == 0, "a full name GDI can hold is found, but a variable font's");
         wrong.Sort(StringComparer.Ordinal);      // by cause
         foreach (string one in wrong.Take(200)) Console.WriteLine("[font] " + one);      // "[": the lines Harness modes lets through

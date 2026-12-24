@@ -9,7 +9,8 @@ namespace FastDocView.Html;
 /// typeface). The GDI names come first here, and that is Windows' rule, not LibreOffice's: Word names its fonts by them ("Yu Gothic Light", one weight as a
 /// family of its own), and IDWriteGdiInterop.CreateFontFromLOGFONT finds them, short full names ("Arial Bold Italic") too. LibreOffice looks for a name
 /// among the families it listed, then by its parts (PhysicalFontCollection.cxx FindFontFamily). What GDI does not find is looked for in the collection
-/// LibreOffice asks for (families as the font's author groups them: "Segoe UI Variable"). A full name of more than 31 letters is found by neither.
+/// LibreOffice asks for (families as the font's author groups them: "Segoe UI Variable"). GDI is asked with the
+/// first 31 letters of a longer name, as Word does.
 /// A font installed while the program runs is found by its next start (<see cref="WordFontFile"/> keeps each answer).
 /// Called through the interfaces' tables, which needs no COM support of the runtime (the service is compiled ahead of time);
 /// the places and ids compared with Microsoft's dwrite.h to dwrite_3.h (microsoft/win32metadata, RecompiledIdlHeaders/um, 2026-12-24).
@@ -48,16 +49,18 @@ internal static unsafe class WindowsFontFamilies
         return font == IntPtr.Zero ? null : FileOf(font);
     }
 
-    /// <summary>An IDWriteFont, to be released; zero: no such family.</summary>
+    /// <summary>
+    /// An IDWriteFont, to be released; zero: no such family. Of a longer name its first 31 letters count, as Word cuts it when it opens the file
+    /// (scripts/word-font-name-probe.ps1: "Segoe UI Variable Display Semibold" is "Segoe UI Variable Display Semib", and drawn with that font).
+    /// </summary>
     private static IntPtr ByGdiName(string family, bool bold, bool italic)
     {
-        if (family.Length > LongestName) return IntPtr.Zero;
         LogFont wanted = default;
         wanted.Height = -12;
         wanted.Weight = bold ? 700 : 400;
         wanted.Italic = italic ? (byte)1 : (byte)0;
         wanted.CharSet = 1;      // DEFAULT_CHARSET
-        for (int i = 0; i < family.Length; i++) wanted.FaceName[i] = family[i];
+        for (int i = 0; i < Math.Min(family.Length, LongestName); i++) wanted.FaceName[i] = family[i];
         IntPtr interop = Windows.Value.GdiInterop, font = IntPtr.Zero;
         // IDWriteGdiInterop::CreateFontFromLOGFONT: DWRITE_E_NOFONT when the family is not installed
         return ((delegate* unmanaged[Stdcall]<IntPtr, LogFont*, IntPtr*, int>)Method(interop, 3))(interop, &wanted, &font) < 0 ? IntPtr.Zero : font;
