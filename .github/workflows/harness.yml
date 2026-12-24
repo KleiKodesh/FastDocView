@@ -23,7 +23,19 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      # Minutes for each run, 20 and a failed run once (51506759548): only for the modes whose tests start it (LibreOfficeConversion.cs, whose
+      # checks fail by name on GitHub when it is not there). A new test that converts a file: its mode is added here
+      - name: Does a mode need LibreOffice?
+        id: needs
+        shell: bash
+        env:
+          MODES: ${{ inputs.modes }}
+        run: |
+          libreoffice=false
+          [[ $MODES =~ (^|[[:space:];])--(fidelity|tables|charts|odt-drawing)([[:space:];]|$) || ( $MODES == *--odt* && $MODES == *--real* ) ]] && libreoffice=true
+          echo "libreoffice=$libreoffice" | tee -a "$GITHUB_OUTPUT"
       - name: Install LibreOffice
+        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
         timeout-minutes: 20
         shell: pwsh
         run: choco install libreoffice-fresh -y --no-progress | Out-Null
