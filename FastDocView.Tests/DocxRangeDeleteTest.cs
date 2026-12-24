@@ -1,0 +1,149 @@
+using System.IO.Compression;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// A delete over many paragraphs: what stays of those between its ends (marks, no emptied runs), and that they are not edited one by one.
+/// </summary>
+public static class DocxRangeDeleteTest
+{
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
+
+    public static void Run()
+    {
+        TestReport.Step("Docx delete over many paragraphs");
+        string folder = Path.Combine(TestReport.OutputDirectory, "range-delete");
+        Directory.CreateDirectory(folder);
+        WhatStays(folder);
+        LikeOneByOne();
+        PlaceNamed();
+        LongParagraphs(folder);
+        AfterEmptyParagraph(folder);
+    }
+
+    private static DocxWindowedDocument Open(string folder, string name, string body, string? styles = null)
+    {
+        string path = Path.Combine(folder, name);
+        File.Delete(path);
+        using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Entry(string entry, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
+                writer.Write(text);
+            }
+            const string Office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            Entry("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Entry("word/document.xml", $"<w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+            if (styles is not null)
+            {
+                Entry("word/_rels/document.xml.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/styles\" Target=\"styles.xml\"/></Relationships>");
+                Entry("word/styles.xml", $"<w:styles {W}>{styles}</w:styles>");
+            }
+        }
+        DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        return document;
+    }
+
+    private static string Deleted(DocxWindowedDocument document, int block, int offset, int endBlock, int endOffset)
+    {
+        document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]));
+        return document.BlockXmlForTest(block);
+    }
+
+    private static string P(string content) => $"<w:p><w:pPr><w:jc w:val=\"both\"/></w:pPr>{content}</w:p>";
+    private static string R(string text) => $"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+
+    /// <summary>The marks of the paragraphs between stay in order, their runs and properties go with them (LibreOffice, SwUndoDelete: the nodes between are moved out whole).</summary>
+    private static void WhatStays(string folder)
+    {
+        string between = P("<w:proofErr w:type=\"spellStart\"/>" + R("one ") + "<w:r><w:tab/><w:t>two</w:t><w:br/></w:r><w:proofErr w:type=\"spellEnd\"/>")
+                         + P("<w:bookmarkStart w:id=\"1\" w:name=\"a&gt;b\"/>" + R("three") + "<w:commentRangeStart w:id=\"2\"/>") + "<w:p/>"
+                         + P(R("four") + "<w:commentRangeEnd w:id=\"2\"/><w:permStart w:id=\"3\" w:edGrp=\"everyone\"/>") + P("<w:permEnd w:id=\"3\"/><w:bookmarkEnd w:id=\"1\"/>" + R("five"));
+        long edited = DocxTakenOutParagraphs.EditedForTest;
+        using DocxWindowedDocument document = Open(folder, "stays.docx", P(R("first")) + between + P(R("last")) + P(R("after")));
+        string joined = Deleted(document, 0, 2, 6, 2);
+        const string Marks = "<w:bookmarkStart w:id=\"1\" w:name=\"a&gt;b\"/><w:commentRangeStart w:id=\"2\"/><w:commentRangeEnd w:id=\"2\"/><w:permStart w:id=\"3\" w:edGrp=\"everyone\"/><w:permEnd w:id=\"3\"/><w:bookmarkEnd w:id=\"1\"/>";
+        TestReport.Check(joined == P(R("fi") + Marks + R("st")), $"the marks between stay, no emptied run nor spelling mark does: {joined}");
+        TestReport.Check(DocxTakenOutParagraphs.EditedForTest == edited, $"none of the paragraphs between is edited ({DocxTakenOutParagraphs.EditedForTest - edited})");
+        document.Undo();
+        TestReport.Check(document.BlockCount == 9 && document.BlockXmlForTest(2).Contains("three", StringComparison.Ordinal), "undone");
+
+        // one holding more than runs and marks is read and edited on its own, in its place among the marks
+        edited = DocxTakenOutParagraphs.EditedForTest;
+        using DocxWindowedDocument picture = Open(folder, "stays-picture.docx", P(R("first")) + P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>") + P(R("x") + "<w:r><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r>") + P(R("y") + "<w:bookmarkEnd w:id=\"1\"/>") + P(R("last")));
+        joined = Deleted(picture, 0, 2, 4, 2);
+        TestReport.Check(joined == P(R("fi") + "<w:bookmarkStart w:id=\"1\" w:name=\"a\"/><w:r><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r><w:bookmarkEnd w:id=\"1\"/>" + R("st")) && DocxTakenOutParagraphs.EditedForTest == edited + 1,
+                         $"a paragraph with a symbol is edited alone, in its place ({DocxTakenOutParagraphs.EditedForTest - edited}): {joined}");
+    }
+
+    /// <summary>Every paragraph the pass over the bytes takes leaves what editing it leaves; the others it hands over.</summary>
+    private static void LikeOneByOne()
+    {
+        (string Content, bool Passed)[] cases =
+        [
+            ("", true), ("<w:r/>", true), ("<w:r></w:r>", true), ("<w:r w:rsidR=\"a>b\"><w:t/></w:r>", true), ("<w:r><w:t xml:space='preserve'> a </w:t></w:r>", true),
+            ("<w:bookmarkStart w:name='a>b\"c' w:id=\"1\" /><w:bookmarkEnd w:id=\"1\"/>", true), ("<w:r><w:rPr/><w:lastRenderedPageBreak/><w:t>a</w:t><w:cr/></w:r>", true),
+            ("<w:r><w:rPr><w:b/><w:rPrChange w:id=\"5\" w:author=\"A\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>c</w:t></w:r>", false),
+            ("<w:bookmarkStart w:id=\"1\" w:name=\"x\"></w:bookmarkStart>", false), ("<w:r><w:footnoteReference w:id=\"2\"/></w:r>", true),
+            ("<w:r><w:t>a</w:t><w:footnoteReference w:id=\"2\"/></w:r>", false), ("<w:r><w:noBreakHyphen/></w:r>", false), ("<w:r><!-- </w:r> --><w:t>z</w:t></w:r>", false),
+            ("<w:ins w:id=\"6\" w:author=\"A\"><w:r><w:t>i</w:t></w:r></w:ins>", false), ("<w:hyperlink w:anchor=\"t\"><w:r><w:t>l</w:t></w:r></w:hyperlink>", false),
+        ];
+        foreach (var (content, isPassed) in cases)
+            foreach (string properties in new[] { "", "<w:pPr/>", "<w:pPr><w:pStyle w:val=\"x\"/><w:rPr><w:b/></w:rPr></w:pPr>" })
+            {
+                string xml = $"<w:p w:rsidR=\"1\">{properties}{content}</w:p>";
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(xml);
+                var pass = new DocxTakenOutParagraphs();
+                int length = pass.Pass(bytes);
+                string left = string.Concat(pass.WhatStays()), edited = DocxTakenOutParagraphs.WhatStays(xml);
+                bool isCutKnown = Enumerable.Range(0, bytes.Length).All(count => new DocxTakenOutParagraphs().Pass(bytes.AsSpan(0, count)) is DocxTakenOutParagraphs.IsCut or DocxTakenOutParagraphs.IsOther
+                                                                                 && (!isPassed || new DocxTakenOutParagraphs().Pass(bytes.AsSpan(0, count)) == DocxTakenOutParagraphs.IsCut));
+                TestReport.Check((isPassed ? length == bytes.Length && left == edited : length < 0 && left == "") && isCutKnown, $"passed {length}, '{left}' / edited '{edited}', cut anywhere told: {isCutKnown}: {xml}");
+            }
+        TestReport.Check(new DocxTakenOutParagraphs().Pass(System.Text.Encoding.UTF8.GetBytes("<w:p><w:pPr><w:sectPr/></w:pPr></w:p>")) == DocxTakenOutParagraphs.IsOther, "a section break is not passed over");
+    }
+
+    /// <summary>A place past the last paragraph's text names that paragraph, whatever lies between.</summary>
+    private static void PlaceNamed()
+    {
+        int named = -1;
+        try { DocxParagraphEditor.ReplaceRange([P(R("a")), P(R("b")), P(R("c")), P(R("d"))], 0, 9, [""]); }
+        catch (DocxPlaceOutsideParagraphException outside) { named = outside.Paragraph; }
+        TestReport.Check(named == 3, $"a place past the last of four paragraphs is told as the fourth's ({named})");
+    }
+
+    /// <summary>Paragraphs cut by the window the range is read in, and one larger than it.</summary>
+    private static void LongParagraphs(string folder)
+    {
+        var body = new System.Text.StringBuilder(P(R("first")));
+        var marks = new System.Text.StringBuilder();
+        for (int i = 0; i < 60; i++)
+        {
+            string mark = $"<w:bookmarkStart w:id=\"{i}\" w:name=\"b{i}\"/><w:bookmarkEnd w:id=\"{i}\"/>";
+            marks.Append(mark);
+            body.Append(P(R(new string('x', i == 30 ? 700_000 : 9_000 + i * 131)) + mark + (i % 7 == 0 ? "<w:hyperlink w:anchor=\"t\">" + R("link") + "</w:hyperlink>" : "")));
+        }
+        using DocxWindowedDocument document = Open(folder, "long.docx", body + P(R("last")));
+        string joined = Deleted(document, 0, 2, 61, 2);
+        TestReport.Check(joined == P(R("fi") + marks + R("st")), $"paragraphs cut by the window, and one longer than it, leave their marks ({joined.Length} characters)");
+    }
+
+    /// <summary>An empty paragraph written as one tag, with white space or a comment after it in its block, takes the text joined to it inside.</summary>
+    private static void AfterEmptyParagraph(string folder)
+    {
+        using DocxWindowedDocument document = Open(folder, "empty.docx", "<w:p/>\n  " + P(R("one")) + "<w:p/><!-- c -->" + P("<w:bookmarkEnd w:id=\"1\"/>") + "<w:p/>" + P(R("two")));
+        TestReport.Check(document.BlockCount == 7, $"seven blocks ({document.BlockCount})");
+        string first = "", second = "";
+        try
+        {
+            second = Deleted(document, 2, 0, 4, 0);
+            first = Deleted(document, 0, 0, 1, 1);
+        }
+        catch (DocxEditRefusedException refused) { first = refused.Message; }
+        TestReport.Check(first.TrimEnd() == P(R("ne")) && second == "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p><!-- c -->", $"joined inside the paragraph's own tags: {first.TrimEnd()} | {second}");
+    }
+}

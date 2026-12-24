@@ -626,21 +626,27 @@ public sealed partial class DocxWindowedDocument
                 lastBlock--;
             }
         }
-        var paragraphs = new List<string>();
-        var paragraphBlocks = new List<int>();
+        // the range's first and last paragraph are edited; of the blocks between them only what stays is looked for
+        int firstParagraph = firstBlock, lastParagraph = lastBlock;
+        while (firstParagraph <= lastBlock && _blocks.BlockKindOf(firstParagraph) != WordDocumentBlockKind.Paragraph) firstParagraph++;
+        while (lastParagraph > firstParagraph && _blocks.BlockKindOf(lastParagraph) != WordDocumentBlockKind.Paragraph) lastParagraph--;
+        var paragraphs = new List<string>(2);
+        var paragraphBlocks = new List<int>(2);
         var gaps = new StringBuilder();
-        for (int block = firstBlock; block <= lastBlock; block++)
+        var between = new DocxTakenOutParagraphs();
+        for (int block = firstBlock; block < firstParagraph; block++) TakeOutBlockLocked(live, block, between, gaps);
+        if (firstParagraph <= lastBlock)
         {
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Table) continue;
             // the live body holds every block as it stands: its bytes, not a read through the block reader
-            long blockStart = _blocks.BlockStartOffset(block);
-            string xml = live.ReadString(blockStart, _blocks.BlockEndOffset(block) - blockStart);
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { paragraphs.Add(xml); paragraphBlocks.Add(block); continue; }
-            // as a join: only empty body-level markup is passed over, and kept after the new paragraphs
-            if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Other
-                || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
-                throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
-            if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
+            paragraphs.Add(LiveBlockLocked(live, firstParagraph));
+            paragraphBlocks.Add(firstParagraph);
+            if (lastParagraph > firstParagraph)
+            {
+                TakeOutBlocksLocked(live, firstParagraph + 1, lastParagraph - 1, between, gaps);
+                paragraphs.Add(LiveBlockLocked(live, lastParagraph));
+                paragraphBlocks.Add(lastParagraph);
+            }
+            for (int block = lastParagraph + 1; block <= lastBlock; block++) TakeOutBlockLocked(live, block, between, gaps);
         }
         // no paragraph in the range (tables only): an empty one stays, to write in and to keep tables apart
         if (paragraphs.Count == 0) { paragraphs.Add("<w:p><w:r></w:r></w:p>"); paragraphBlocks.Add(blockIndex); }
@@ -648,7 +654,7 @@ public sealed partial class DocxWindowedDocument
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
@@ -660,6 +666,61 @@ public sealed partial class DocxWindowedDocument
         Stage("range");
         return parts;
     }
+
+    private string LiveBlockLocked(DocxLiveBody live, int block)
+    {
+        long start = _blocks.BlockStartOffset(block);
+        return live.ReadString(start, _blocks.BlockEndOffset(block) - start);
+    }
+
+    /// <summary>What stays of a block that goes whole: a table nothing, a paragraph what <paramref name="between"/> finds, empty body-level markup itself (as a join: after the new paragraphs).</summary>
+    private void TakeOutBlockLocked(DocxLiveBody live, int block, DocxTakenOutParagraphs between, StringBuilder gaps)
+    {
+        WordDocumentBlockKind kind = _blocks.BlockKindOf(block);
+        if (kind == WordDocumentBlockKind.Table) return;
+        string xml = LiveBlockLocked(live, block);
+        if (kind == WordDocumentBlockKind.Paragraph) { between.Add(xml); return; }
+        if (kind != WordDocumentBlockKind.Other || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
+            throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+        if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
+    }
+
+    /// <summary>
+    /// The same of blocks <paramref name="first"/>..<paramref name="last"/>, their bytes gone through once, a window at a time: a paragraph of ordinary runs is
+    /// passed as it stands there (<see cref="DocxTakenOutParagraphs.Pass"/>), the index asked only for a block that is something else.
+    /// </summary>
+    private void TakeOutBlocksLocked(DocxLiveBody live, int first, int last, DocxTakenOutParagraphs between, StringBuilder gaps)
+    {
+        if (last < first) return;
+        long at = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
+        byte[] window = System.Buffers.ArrayPool<byte>.Shared.Rent((int)Math.Min(DeleteWindow, end - at));
+        try
+        {
+            while (at < end)
+            {
+                int count = (int)Math.Min(window.Length, end - at), done = 0;
+                live.Tree.Read(at, window.AsSpan(0, count));
+                while (done < count)
+                {
+                    int open = window.AsSpan(done, count - done).IndexOf((byte)'<');
+                    if (open < 0) { done = count; break; }
+                    int length = between.Pass(window.AsSpan(done + open, count - done - open));
+                    if (length > 0) { done += open + length; continue; }
+                    // cut by the window's end: read again from here, once the window can hold more of it
+                    if (length == DocxTakenOutParagraphs.IsCut && done > 0 && at + count < end) break;
+                    int block = live.Tree.BlocksBefore(at + done + open + 1) - 1;
+                    // (bytes after a block that start none, a comment say, are its own: they go with it)
+                    if (_blocks.BlockStartOffset(block) == at + done + open) TakeOutBlockLocked(live, block, between, gaps);
+                    done = (int)Math.Min(int.MaxValue, _blocks.BlockEndOffset(block) - at);
+                }
+                at += done;
+            }
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(window); }
+    }
+
+    /// <summary>How much of a deleted range is held at once.</summary>
+    private const int DeleteWindow = 1 << 18;
 
     /// <summary>
     /// Throws what deleting [<paramref name="offset"/> of <paramref name="blockIndex"/>, <paramref name="endOffset"/> of <paramref name="endBlock"/>) would throw
