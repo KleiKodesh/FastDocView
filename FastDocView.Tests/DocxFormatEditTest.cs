@@ -651,7 +651,7 @@ public static class DocxFormatEditTest
             document.Redo();
             TestReport.Check(document.BlockXml(first).Contains("<w:b/>"), "redo formats again");
 
-            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "heading 9"))), "an unknown style is refused");
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "no such style"))), "an unknown style is refused");
             TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "Strong"))), "a character style's name is not a paragraph style");
             document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "heading 1"));
             TestReport.Check(document.Headings.Any(h => h.BlockIndex == title && h.Level == 1 && h.Text == "title"), "the styled paragraph is a heading in the index");
@@ -703,7 +703,7 @@ public static class DocxFormatEditTest
             document.ScanAhead(int.MaxValue);
             document.AttachJournal(journals);
             block = Enumerable.Range(0, document.BlockCount).First(b => document.BlockXml(b).Contains("gamma"));
-            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "heading 2"))),
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "no such style"))),
                              "a missing style without a definition is refused");
             TestReport.Check(Throws<ArgumentException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "heading 2", definition.Replace("heading 2", "other")))),
                              "a definition of another name is refused");

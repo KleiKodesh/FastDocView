@@ -62,7 +62,17 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private bool ChangeStylesLocked(DocxLiveBody live, int blockIndex, IEnumerable<DocxLiveBody.StyleChange> changes, Func<bool> editBody)
     {
-        DocxLiveBody.StyleChange[] changed = changes.Where(change => change.Before != change.After).ToArray();
+        // a built-in style made for the edit (BuiltInStyleLocked) and changed by it is one change: new
+        List<DocxLiveBody.StyleChange> all = changes.ToList();
+        foreach (XElement style in _addedStyles)
+        {
+            string id = (string)style.Attribute(DocxStyleCascade.W + "styleId")!;
+            int at = all.FindIndex(change => change.Id == id);
+            if (at >= 0) all[at] = new(id, null, all[at].After);
+            else all.Add(new(id, null, DocxStyleCascade.TextOf(style)));
+        }
+        _addedStyles.Clear();
+        DocxLiveBody.StyleChange[] changed = all.Where(change => change.Before != change.After).ToArray();
         if (changed.Length == 0) return editBody();
         bool pushed = false;
         _stylesChanging = ChangesOthers(changed);
@@ -96,7 +106,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome UpdateStyleLocked(DocxLiveBody live, int blockIndex, DocxParagraphUpdateStyle update)
     {
         update.Format?.Validate();
-        (string? found, XElement? added) = ResolveParagraphStyleLocked(update.StyleName, update.StyleDefinition, makesBuiltIn: false);
+        (string? found, XElement? added) = ResolveParagraphStyleLocked(update.StyleName, update.StyleDefinition);
         string id = found ?? _styles.DefaultParagraphStyleId ?? throw new DocxEditRefusedException("The document has no default paragraph style to update.", DocxEditRefusal.Style);
         string? before = _styles.DefinitionOf(id);
         XElement style = added ?? XElement.Parse(before!);

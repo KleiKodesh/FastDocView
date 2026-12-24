@@ -26,6 +26,9 @@ public sealed class DocxStyleCascade
 
     public WordParagraphFormatting DocumentDefaults { get; } = new();
 
+    /// <summary>w:docDefaults as the part has it, null: it has none.</summary>
+    public XElement? DefaultsElement { get; }
+
     /// <summary>The pagination properties of w:docDefaults' pPr (<see cref="ResolvePagination"/>).</summary>
     private readonly DocxParagraphPagination _defaultPagination;
     private readonly Dictionary<string, DocxParagraphPagination> _resolvedPaginations = new(StringComparer.Ordinal);
@@ -43,6 +46,7 @@ public sealed class DocxStyleCascade
         _slices = slices;
         DocumentDefaults.RunFormatting.UsesWordOpenTypeDefaults = true;
         XElement? documentDefaults = slices.DocumentDefaults is { } defaults ? slices.Parse(defaults) : null;
+        DefaultsElement = documentDefaults;
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);
@@ -74,6 +78,7 @@ public sealed class DocxStyleCascade
         if (root is null) return;
 
         XElement? documentDefaults = root.Element(W + "docDefaults");
+        DefaultsElement = documentDefaults;
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);

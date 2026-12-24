@@ -328,6 +328,43 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// Those of Word's built-in paragraph styles <paramref name="names"/> ("heading 1", "Title") the document has not, in the look they get on their first use
+    /// (<see cref="BuiltInStyleLocked"/>): the gallery offers them too, nothing is added to the document. Id: Word's own.
+    /// </summary>
+    public IReadOnlyList<DocxQuickStyle> MissingBuiltInStyles(IEnumerable<string> names)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                XNamespace w = DocxStyleCascade.W;
+                var styles = new List<DocxQuickStyle>();
+                foreach (string name in names)
+                {
+                    if (_styles.ParagraphStyleIdByName(name) is not null || DocxBuiltInStyles.Named(name, "paragraph") is not { } definition) continue;
+                    var chain = new List<XElement>();       // the nearest first, down to the document's own
+                    XElement? style = definition;
+                    while (style is not null && style.Attribute(w + "default") is null && (style == definition || _styles.ParagraphStyleIdByName(DocxBuiltInStyles.NameOf(style)) is null))
+                    {
+                        chain.Add(style);
+                        style = (string?)style.Element(w + "basedOn")?.Attribute(w + "val") is { } on ? DocxBuiltInStyles.WithId(on) : null;
+                    }
+                    WordRunFormatting run = _styles.DocumentDefaults.Clone().RunFormatting;
+                    string? held = style is null ? null : style.Attribute(w + "default") is not null ? _styles.DefaultParagraphStyleId : _styles.ParagraphStyleIdByName(DocxBuiltInStyles.NameOf(style));
+                    foreach (XElement layer in _styles.ChainOf(held).Select(layer => layer.Style).Concat(Enumerable.Reverse(chain)))
+                        DocxStyleCascade.ApplyRunProperties(run, layer.Element(w + "rPr"), _parts.Theme, WordStyleLayer.ParagraphStyle);
+                    DocxStyleCascade.ResolveToggles(run);
+                    int priority = int.TryParse(Value(definition, "uiPriority"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : int.MaxValue;
+                    styles.Add(new DocxQuickStyle((string)definition.Attribute(w + "styleId")!, name, false, priority, run.FontSizeHalfPoints, run.IsBold, run.IsItalic, run.IsUnderlined, run.IsAllCaps, run.ColorHex, run.FontName));
+                }
+                return styles;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
     /// <param name="offset">In a table: the place whose paragraph is meant (past its text - typing not saved yet - the last one).</param>
     public DocxParagraphLooks ParagraphLooks(int blockIndex, int offset = 0)

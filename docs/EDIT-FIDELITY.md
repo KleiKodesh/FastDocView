@@ -97,10 +97,25 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
   goes. Clear All takes a paragraph's own properties when all of its text is in the range or at a caret, not when a part is, the first and last of several too.
 - The paragraph style and a page break before the paragraph stay, as in LibreOffice; Word's Clear All takes both.
 
+## Built-in styles
+
+- One place makes them: `BuiltInStyleLocked` (`DocxWindowedDocument.BuiltInStyles.cs`), on the undo step of the edit that uses one the first time. A style the document has is used
+  as it is, found by its name (Word translates the ids in a localised Word, not the names); a missing one is added with those it is based on, linked to and followed by.
+- The definitions, `FastDocView/Docx/wordBuiltInStyles.xml`, are what Word 16 saved (`scripts/word-styles-probe.ps1`, kept in `test-data/word-styles/`), made into one list by
+  `scripts/make-word-built-in-styles.py`. `--built-in-styles` puts every paragraph style on text in documents of two sets of defaults and compares each with Word's own file.
+- Word writes a style against the document it goes into (measured with 12 pt / 8 pt after / theme fonts and 14 pt / 6 pt after / an own font): spacing, fonts and sizes the
+  defaults or the base style say already are left out; `toc` and `index` indents are so many text sizes (240 at 12 pt, 280 at 14); `Body Text First Indent` has the document's space
+  after. A style the user puts on text loses `w:semiHidden`; one that comes with a note or comment keeps it. `List Bullet` / `List Number` 1-5 bring a list of their own.
+- Header and footer tab stops are A4's (4513, 9026: Hebrew Word's); English Word writes Letter's (4680, 9360).
+- A theme font in a file without a theme part (`Title`, `heading 1`): Word shows its default theme's (Aptos Display); LibreOffice's import
+  finds no font and sets an empty name (`DomainMapper.cxx lcl_attribute`, `ThemeHandler.cxx getFontNameForTheme`); ours keeps the text's font (`DocxStyleCascade.ApplyRunProperties`).
+- The page shows them as LibreOffice's import reads them (`StyleSheetTable.cxx ApplyStyleSheetsImpl`, `ApplyNumberingStyleNameToParaStyles`): the defaults, the styles from the base
+  down, the style's list under its own indents. No difference found by reading; not compared as pictures.
+
 ## New notes
 
 - The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
-  none (`DocxWindowedDocument.NoteStyles.cs`; `note-new-minimal`), Default Paragraph Font with them.
+  none (`note-new-minimal`), Default Paragraph Font with them.
 - The mark in the text has the direct look of the text it is put in (`note-new-bold`, `note-new-hebrew`), of the paragraph's mark in an empty one (`note-new-empty`).
 
 ## Font sizes (Grow / Shrink Font)
