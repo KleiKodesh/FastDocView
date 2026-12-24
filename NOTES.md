@@ -6739,4 +6739,4 @@ heights differ only. Finding the first wrong page and counting a number walk the
 Also: a page of a section with odd and even headers that only changed sides (same heights) kept the header of its old side; its key holds the side now (`pageKey`).
 
 Checks: test-data/paged-headers (12 cases, the pages of soffice 24.2, wordPagesCheck.mjs); headerHeightsCheck.mjs: a page break put in, taken out and put in
-again, seven kinds of document, at the top and in the middle, against the same document opened that way.
+again, eight kinds of document, at the top and in the middle, against the same document opened that way.

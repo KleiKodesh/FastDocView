@@ -24,15 +24,17 @@ const CASES = {
   'an even footer of eight lines': { lines: 1200, sections: [[0, [1, 1, 1, 8]]] },
   'the same heights': { lines: 1200, sections: [[0, [1, 1, 0, 0]]] },
   'in the second section only': { lines: 1200, sections: [[0, [1, 1, 0, 0]], [300, TALL_EVEN]] },
+  // (the pages of the second section are met again before the third one's change sides: only the walk over the numbers finds those)
+  'in the third section only': { lines: 1200, sections: [[0, [1, 1, 0, 0]], [300, [1, 1, 0, 0]], [600, TALL_EVEN]] },
   'a first page of its own': { lines: 1200, sections: [[0, TALL_EVEN, { hasTitlePage: true }]] },
   'numbered from 1 again in the second section': { lines: 1200, sections: [[0, TALL_EVEN], [300, TALL_EVEN, { pageNumberStart: 1 }]], keptFrom: 300 },
 }
 for (const [name, one] of Object.entries(CASES)) for (const [where, scrolled] of [['shown at the top', 0], ['shown in the middle', 0.5]]) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } }), told = []
   page.on('console', message => { if (message.type() === 'error') told.push(message.text().slice(0, 200)) })
+  page.on('response', response => { if (response.status() >= 400) told.push(`${response.status()} ${response.url()}`) })
   page.on('pageerror', error => told.push(String(error).slice(0, 200)))
-  await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
-  await page.route('**/favicon.ico', route => route.fulfill({ status: 204 }))
+  await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
   await page.goto(`${base}empty.html`)
   const checked = page.evaluate(async ([source, one, scrolled]) => {
     const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts')
