@@ -359,9 +359,10 @@ public static class DocxRangeDeleteTest
                          $"a mark between two paragraphs stays after the joined one, a table between goes: {joined}{mark}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
-        bool isRefused = false;
-        try { Deleted(document, 0, 2, before.Length - 2, 2); } catch (DocxEditRefusedException) { isRefused = true; }
-        TestReport.Check(isRefused && Blocks().SequenceEqual(before), "a content control between is refused, nothing changed");
+        joined = Deleted(document, 0, 2, before.Length - 2, 2);
+        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("ter")) && document.LiveIndexMatchesFreshScan(out _), $"a content control between goes: {joined}");
+        document.Undo();
+        TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
         using DocxWindowedDocument spaced = Open(folder, "spaced.docx", P(R("first")) + P(R("x")) + "<w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr ><w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("two") + "</w:p>"
             + "<w:p><w:r><w:rPr><w:b/></w:rPr ><w:t>three</w:t></w:r><w:bookmarkStart w:id=\"2\" w:name=\"b\"/></w:p>" + P(R("four")) + P(R("last") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"));
         joined = Deleted(spaced, 0, 2, 5, 2);
