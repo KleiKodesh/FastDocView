@@ -56,6 +56,15 @@ public static class DocxRunEditor
     {
         /// <summary>What a run without text holds of a field or a tracked deletion.</summary>
         public RunCode Code { get; init; }
+
+        /// <summary>Not the paragraph's own run (<see cref="ReadAllRuns"/>): its text has no length in the paragraph's.</summary>
+        public bool IsNested { get; init; }
+
+        /// <summary>A note's mark or a picture in the line: a character in LibreOffice (CH_TXTATR), no text here.</summary>
+        public bool IsMark { get; init; }
+
+        /// <summary>The run is a note's mark (<see cref="IsMark"/>).</summary>
+        public bool IsNoteMark { get; init; }
     }
 
     internal enum RunCode : byte { None, Other, FieldBegin, FieldEnd }
@@ -64,40 +73,73 @@ public static class DocxRunEditor
     internal static List<RunRead> ReadRuns(string paragraphXml, List<DocxEditXmlTag> tags, bool keepsCodes)
     {
         var runs = new List<RunRead>();
-        foreach (int index in RunIndexes(paragraphXml, tags))
+        foreach (int index in RunIndexes(paragraphXml, tags)) runs.Add(ReadRun(paragraphXml, tags, index, keepsCodes));
+        return runs;
+    }
+
+    /// <summary>
+    /// <see cref="ReadRuns"/> with the paragraph's other runs in their place (<see cref="RunRead.IsNested"/>): those in a content control, a tracked change, a smart tag, a link left
+    /// whole. What is inside a run (a text box's paragraphs) is its own. A content control's properties (w:sdtPr, which has a w:rPr as a run) are given as a run without text.
+    /// </summary>
+    internal static List<RunRead> ReadAllRuns(string paragraphXml, List<DocxEditXmlTag> tags)
+    {
+        List<int> own = RunIndexes(paragraphXml, tags);
+        string prefix = tags[0].Prefix;
+        var runs = new List<RunRead>(own.Count);
+        int next = 0;
+        for (int i = 1; i < tags.Count; i++)
         {
-            DocxEditXmlTag open = tags[index];
-            int close = DocxEditXmlTags.CloseOf(tags, index);
-            string text = TextOf(Segments(paragraphXml, tags, index, out _, keepsCodes));
-            int start = -1, end = -1, innerStart = -1, innerEnd = -1;
-            if (open.Kind == DocxEditXmlTagKind.Open)
-            {
-                int first = index + 1;
-                if (first < close && tags[first].LocalName == "rPr")
-                {
-                    int last = DocxEditXmlTags.CloseOf(tags, first);
-                    (start, end) = (tags[first].Start, tags[last].End);
-                    (innerStart, innerEnd) = last == first ? (end, end) : (tags[first].End, tags[last].Start);
-                }
-                else
-                {
-                    bool isLater = false;
-                    for (int i = first; i < close && !isLater; i = DocxEditXmlTags.CloseOf(tags, i) + 1) isLater = tags[i].LocalName == "rPr";
-                    if (!isLater) start = end = innerStart = innerEnd = open.End;
-                }
-            }
-            RunCode code = RunCode.None;
-            if (text.Length == 0 && open.Kind == DocxEditXmlTagKind.Open)
-                for (int i = index + 1; i < close; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
-                    code = tags[i].LocalName switch
-                    {
-                        "fldChar" => FieldCharOf(paragraphXml, tags[i]),
-                        "instrText" or "delText" or "delInstrText" when code == RunCode.None => RunCode.Other,
-                        _ => code,
-                    };
-            runs.Add(new RunRead(open.Start, tags[close].End, text, start, end, innerStart, innerEnd) { Code = code });
+            DocxEditXmlTag tag = tags[i];
+            if (tag.Kind == DocxEditXmlTagKind.Close || tag.Prefix != prefix) continue;
+            bool isControl = tag.LocalName == "sdtPr" && tag.Kind == DocxEditXmlTagKind.Open;
+            if (!isControl && tag.LocalName != "r") continue;
+            bool isOwn = next < own.Count && own[next] == i;
+            if (isOwn) next++;
+            runs.Add(isOwn ? ReadRun(paragraphXml, tags, i, keepsCodes: true) : ReadRun(paragraphXml, tags, i, keepsCodes: true) with { IsNested = true });
+            i = DocxEditXmlTags.CloseOf(tags, i);
         }
         return runs;
+    }
+
+    private static RunRead ReadRun(string paragraphXml, List<DocxEditXmlTag> tags, int index, bool keepsCodes)
+    {
+        DocxEditXmlTag open = tags[index];
+        int close = DocxEditXmlTags.CloseOf(tags, index);
+        string text = TextOf(Segments(paragraphXml, tags, index, out _, keepsCodes));
+        int start = -1, end = -1, innerStart = -1, innerEnd = -1;
+        if (open.Kind == DocxEditXmlTagKind.Open)
+        {
+            int first = index + 1;
+            if (first < close && tags[first].LocalName == "rPr")
+            {
+                int last = DocxEditXmlTags.CloseOf(tags, first);
+                (start, end) = (tags[first].Start, tags[last].End);
+                (innerStart, innerEnd) = last == first ? (end, end) : (tags[first].End, tags[last].Start);
+            }
+            else
+            {
+                bool isLater = false;
+                for (int i = first; i < close && !isLater; i = DocxEditXmlTags.CloseOf(tags, i) + 1) isLater = tags[i].LocalName == "rPr";
+                if (!isLater) start = end = innerStart = innerEnd = open.End;
+            }
+        }
+        RunCode code = RunCode.None;
+        if (text.Length == 0 && open.Kind == DocxEditXmlTagKind.Open)
+            for (int i = index + 1; i < close; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
+                code = tags[i].LocalName switch
+                {
+                    "fldChar" => FieldCharOf(paragraphXml, tags[i]),
+                    "instrText" or "delText" or "delInstrText" when code == RunCode.None => RunCode.Other,
+                    _ => code,
+                };
+        bool isNoteMark = false, isPicture = false;
+        if (text.Length == 0 && open.Kind == DocxEditXmlTagKind.Open)
+            for (int i = index + 1; i < close; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
+            {
+                isNoteMark |= tags[i].LocalName is "footnoteReference" or "endnoteReference";
+                isPicture |= tags[i].LocalName == "drawing" && tags[i].Kind == DocxEditXmlTagKind.Open && tags[i + 1].LocalName == "inline";
+            }
+        return new RunRead(open.Start, tags[close].End, text, start, end, innerStart, innerEnd) { Code = code, IsMark = isNoteMark || isPicture, IsNoteMark = isNoteMark };
     }
 
     private static RunCode FieldCharOf(string xml, DocxEditXmlTag tag)
@@ -416,7 +458,7 @@ public static class DocxRunEditor
     /// The text as it can be written: "\r\n" and "\r" become a break ('\n'; a raw CR in w:t would read back as LF, XML 1.0 §2.11);
     /// a character XML 1.0 forbids (§2.2: controls other than tab / LF, U+FFFE / U+FFFF, a lone surrogate) is refused.
     /// </summary>
-    private static string ValidText(string text)
+    internal static string ValidText(string text)
     {
         text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         for (int i = 0; i < text.Length; i++)

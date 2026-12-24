@@ -910,12 +910,15 @@ public sealed partial class DocxWindowedDocument
                     unformatted += nested;
                     return formatted;
                 }
-                string FormatPart(string xml, int from, int to, int nestedTo, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
+                bool isCaret = blockIndex == format.EndBlock && format.Offset == format.EndOffset && !format.ToDocumentEnd && format.EndsPastNested is null;
+                string FormatPart(string xml, int from, int to, bool isFirst, bool isLast, bool mayTakeMark, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
                 {
-                    int nested = 0;
-                    string ranged = from == to ? xml : DocxParagraphFormatter.FormatRange(xml, from, to, looks, out nested);
-                    unformatted += from == to || nestedTo != to ? DocxParagraphFormatter.NestedRunCount(xml, from, nestedTo) : nested;
-                    return format.ResetParagraphs && !isUntaken && DocxParagraphFormatter.IsResetBy(xml, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    bool? startsPast = isFirst ? format.StartsPastNested : false, endsPast = isLast ? format.EndsPastNested : null;
+                    if (isCaret) (from, to) = DocxWordAt.Of(xml, from);      // the word or link it is in, as LibreOffice
+                    else if (mayTakeMark && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format, startsPast, endsPast)) to = int.MaxValue;
+                    string ranged = DocxParagraphFormatter.FormatRange(xml, from, to, looks, out int left, startsPast, to == int.MaxValue ? null : endsPast);
+                    unformatted += left;
+                    return format.ResetParagraphs && !isUntaken && (isCaret || DocxParagraphFormatter.IsResetBy(xml, from, to)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
                 int lastTo = format.ToDocumentEnd ? int.MaxValue : format.EndOffset;      // on to the document's end: its last mark too (Ctrl+A)
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, format.EndBlock, (block, xml) =>
@@ -925,8 +928,7 @@ public sealed partial class DocxWindowedDocument
                     if (block != blockIndex && block != format.EndBlock && !format.Format.DependsOnText) return FormatWhole(xml, whole);
                     int from = block == blockIndex ? format.Offset : 0;
                     int to = block == format.EndBlock ? lastTo : int.MaxValue;
-                    // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
-                    return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex);
+                    return FormatPart(xml, from, to, block == blockIndex, block == format.EndBlock, blockIndex == format.EndBlock, looks, isUntaken: to == 0 && block != blockIndex);
                 }, countTable: () => tables++, editTable: (block, xml) =>
                 {
                     // a size step starts from the table style's size too: another table's paragraph of the same shape may grow otherwise
@@ -937,10 +939,10 @@ public sealed partial class DocxWindowedDocument
                     {
                         // one paragraph's text alone takes its mark; the last of several leaves it (the first of several has to == int.MaxValue)
                         bool isAlone = isFirst || blockIndex != format.EndBlock;
-                        bool isUntaken = to == 0 && (!isFirst || blockIndex != block);       // the range only comes to its start
+                        bool startsHere = isFirst && block == blockIndex, isUntaken = to == 0 && !startsHere;       // the range only comes to its start
                         isFirst = false;
                         return from == 0 && to == int.MaxValue && !format.Format.DependsOnText ? FormatWhole(paragraph, tableWhole)
-                            : FormatPart(paragraph, from, isAlone && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format) ? int.MaxValue : to, to, tableLooks, isUntaken);
+                            : FormatPart(paragraph, from, to, startsHere, block == format.EndBlock && to != int.MaxValue, isAlone, tableLooks, isUntaken);
                     });
                 });
                 return new DocxEditOutcome(changed, unformatted, tables);

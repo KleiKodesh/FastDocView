@@ -225,7 +225,7 @@ public static class DocxNoteEditor
         return found;
     }
 
-    private static bool HoldsReference(string xml, int start, int end) =>
+    internal static bool HoldsReference(string xml, int start, int end) =>
         xml.IndexOf("footnoteReference", start, end - start, StringComparison.Ordinal) >= 0
         || xml.IndexOf("endnoteReference", start, end - start, StringComparison.Ordinal) >= 0;
 

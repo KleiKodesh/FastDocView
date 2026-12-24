@@ -13,14 +13,14 @@ internal static class DocxParagraphMark
     internal static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
 
     /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word, whose Grow Font leaves it.</summary>
-    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format) =>
-        format.GrowSteps is null && from == 0 && to > 0 && to != int.MaxValue && IsAllUpTo(paragraphXml, to);
+    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format, bool? startsPast = null, bool? endsPast = null) =>
+        format.GrowSteps is null && from == 0 && to != int.MaxValue && (to > 0 || startsPast == false && endsPast == true) && IsAllUpTo(paragraphXml, to, startsPast == false, endsPast == true);
 
     /// <summary>
     /// Whether the text up to <paramref name="to"/> is all there is in the paragraph. Content the offsets do not count (a link that holds a field, a tracked change, a note's
-    /// mark, a picture) before the first or after the last character may be outside the range, its offset cannot say: then not.
+    /// mark, a picture) before the first or after the last character may be outside the range, its offset cannot say: then not, unless it is told that the range takes it.
     /// </summary>
-    private static bool IsAllUpTo(string paragraphXml, int to)
+    private static bool IsAllUpTo(string paragraphXml, int to, bool takesBefore, bool takesAfter)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return to == 0;
@@ -35,8 +35,16 @@ internal static class DocxParagraphMark
         }
         if (to != length) return false;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            if ((tags[child].Start > last || tags[DocxEditXmlTags.CloseOf(tags, child)].End <= first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
+            if ((!takesAfter && tags[child].Start > last || !takesBefore && tags[DocxEditXmlTags.CloseOf(tags, child)].End <= first) && tags[child].LocalName != "pPr" && !DocxParagraphEditor.HoldsNothing(tags, child)) return false;
         return true;
+    }
+
+    /// <summary>The paragraph's whole w:pPr; "" for none.</summary>
+    public static string PropertiesOf(string paragraphXml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        int pPr = PropertiesOf(tags);
+        return pPr < 0 ? "" : paragraphXml.Substring(tags[pPr].Start, tags[DocxEditXmlTags.CloseOf(tags, pPr)].End - tags[pPr].Start);
     }
 
     /// <summary>The run properties text typed into the empty paragraph gets (a whole w:rPr); "" for none.</summary>
