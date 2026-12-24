@@ -120,7 +120,8 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
    after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
-   swap by moves.
+   swap by moves, the original set aside as `<name>.<stamp of the new file>.fdvold`: never swept, put back by the next opening when the
+   program ended between the moves (`DocxPackageSave.PutBackSetAside`; check: `--swap-crash`).
 7. DONE (backend, small documents) - Formatting: `DocxParagraphFormatRange` (bold / italic / underline / color / highlight /
    size over a range across paragraphs; runs split at the range's ends, never merged; rPr children in CT_RPr order; b+bCs,
    i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and

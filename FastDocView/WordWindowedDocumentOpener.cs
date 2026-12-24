@@ -57,6 +57,7 @@ public static class WordWindowedDocumentOpener
                                              IProgress<WordDocumentIndexProgress>? progress = null,
                                              CancellationToken cancellation = default)
     {
+        Docx.DocxPackageSave.PutBackSetAside(filePath);
         try { return OpenByFormat(filePath, policy, progress, cancellation); }
         catch (IOException exception) when (exception is not WordDocumentSourceChangedException && IsNotFullyLocal(filePath))
         {
