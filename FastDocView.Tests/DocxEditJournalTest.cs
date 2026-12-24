@@ -762,6 +762,65 @@ public static class DocxEditJournalTest
         Directory.CreateDirectory(folder);
         foreach (bool big in new[] { false, true })
             KeptWhileTheDiskWaits(source, folder, new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, CacheDirectory = Path.Combine(folder, "index") }, big ? "big" : "small");
+        KeptTooLate(source, folder);
+        KeptAgainAfterAnUndo(source, folder);
+    }
+
+    /// <summary>The edits taken back while the original is copied, so it is dropped; new ones, whose call finds that one still ending: kept after all.</summary>
+    private static void KeptAgainAfterAnUndo(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-again.docx"), journals = Path.Combine(folder, "journals-keep-again");
+        File.Copy(source, path, overwrite: true);
+        using (DocxWindowedDocument document = Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.AttachJournal(journals);
+            int block = FirstEditableParagraph(document), ends = 0;
+            void Type() => document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x"));
+            Type();
+            document.BeforeOriginalStepForTest = step =>
+            {
+                if (step == "look" && ends == 0) document.Undo();
+                if (step != "end" || ends++ > 0) return;
+                Type();
+                Task.Run(() => { document.KeepOriginal(); }).Wait();
+            };
+            document.KeepOriginal();
+            string[] kept = Directory.GetFiles(journals, "*.original.docx*");
+            TestReport.Check(ends == 2 && kept.Length == 1 && File.ReadAllBytes(kept[0]).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
+                $"edits made while a dropped original's copy ends have theirs kept ({ends} copies, {kept.Length} kept)");
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
+    }
+
+    /// <summary>A call for a closed copy that comes only after another copy of the file saved it and was edited again: the newer original stays.</summary>
+    private static void KeptTooLate(string source, string folder)
+    {
+        string path = Path.Combine(folder, "keep-late.docx"), journals = Path.Combine(folder, "journals-keep-late");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        File.Copy(source, path, overwrite: true);
+        void Type(DocxWindowedDocument into) => into.ApplyParagraphEdit(FirstEditableParagraph(into), new DocxParagraphReplaceText(0, 0, "x"));
+        DocxWindowedDocument closed = Open(path, policy);
+        closed.AttachJournal(journals);
+        Type(closed);
+        closed.Dispose();
+        using (DocxWindowedDocument saving = Open(path, policy))
+        {
+            saving.AttachJournal(journals);
+            saving.SaveEdits();
+        }
+        using (DocxWindowedDocument next = Open(path, policy))
+        {
+            next.AttachJournal(journals);
+            Type(next);
+            next.KeepOriginal();
+            string[] kept = Directory.GetFiles(journals, "*.original.docx*");
+            closed.KeepOriginal();
+            TestReport.Check(kept.Length == 1 && Directory.GetFiles(journals, "*.original.docx*").SequenceEqual(kept) && File.ReadAllBytes(kept[0]).AsSpan().SequenceEqual(File.ReadAllBytes(path)),
+                $"an original asked for too late leaves the newer one ({kept.Length} before, {Directory.GetFiles(journals, "*.original.docx*").Length} after)");
+        }
+        Directory.Delete(journals, recursive: true);
+        File.Delete(path);
     }
 
     private static void KeptWhileTheDiskWaits(string source, string folder, WordIndexPolicy policy, string kind)
@@ -769,7 +828,7 @@ public static class DocxEditJournalTest
         string path = Path.Combine(folder, $"keep-waits-{kind}.docx"), journals = Path.Combine(folder, "journals-keep-waits-" + kind);
         string[] Files() => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.original.docx*") : [];
         foreach (string step in new[] { "look", "copy", "move", "moved" })
-            foreach (string meanwhile in new[] { "edit", "save", "discard", "discard, edit, keep", "undo", "close", "close, open, keep", "close, open, save", "second keep", "changed outside" })
+            foreach (string meanwhile in new[] { "edit", "save", "discard", "discard, edit, keep", "undo", "close", "close, open, keep", "close, open, save", "second keep", "undo, edit, keep", "changed outside" })
             {
                 string what = $"{kind}: {meanwhile} while keeping the original waits at \"{step}\"";
                 File.Copy(source, path, overwrite: true);
@@ -817,7 +876,8 @@ public static class DocxEditJournalTest
                                 reopened.SaveEdits();
                                 expected = 0;
                                 break;
-                            case "second keep": edited = document.BlockXml(block); later = Task.Run(() => { document.KeepOriginal(); }); break;
+                            case "second keep": edited = document.BlockXml(block); document.KeepOriginal(); break;      // the copy under way is enough: answered at once
+                            case "undo, edit, keep": document.Undo(); Type(document); edited = document.BlockXml(block); document.KeepOriginal(); break;
                             case "changed outside":
                                 File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
                                 expected = step is "move" or "moved" ? 1 : 0;      // the copy was whole and checked before

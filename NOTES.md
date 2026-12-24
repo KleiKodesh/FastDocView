@@ -6158,14 +6158,18 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
   the lock is held for the document's own values only, asked again before the move and after it. VS Code (`workingCopyBackupService.ts`
   `backup`): one queue per backup, the state asked again when its turn comes, a temporary file moved over the backup and deleted on a failure.
   Its delete (`doDiscardBackup`) waits in the queue; ours does not wait, and the copy that ends too late deletes itself. While the copy is at any step:
-  - an edit, a block fetch, a second flush: the original is kept; the second flush waits for the first, then finds it there;
+  - an edit, a block fetch, a second flush: the original is kept; the second flush leaves it to the first (`OriginalsUnderWay`) and is answered at once;
+  - an undo of all edits, then new ones, flushed: the original, kept by the first call, which goes round again if it had dropped its copy;
   - a save, a discard, an undo of all edits: nothing is kept; a save deletes what it finds, what comes later deletes itself (`Generation`);
   - a discard and a new edit, flushed: the original, kept by the second flush, which waits for the first (`OriginalGateOf`);
   - a close with unsaved edits: the original, as the journal stays too; when the next opening saves or gives them up meanwhile, the journal is gone and nothing is kept;
   - the file changed outside: nothing, unless the copy was whole already.
+  - a call that comes only after another copy of the file saved it: nothing, and the newer original stays (the file's stamp is compared before anything is deleted).
+- The host answers a flush once the journal is on the disk and lets `KeepOriginal` run by itself: a save, a close and the page's next edits wait for no
+  copy (VS Code `workingCopyBackupTracker.ts` `scheduleBackup`: a timer of its own, its error logged).
 - What still waits for the disk under the lock: the file work of a save, a discard and a close themselves; a first read of a part of the package
   (styles, headers) and the stamp of a big document's file. A disk that does not answer for the document's own file holds those up as before.
-- Checks (`--editing`, `DocxEditJournalTest.KeptWhileTheDiskWaits`): each step held up, against each case above, held and over the file.
+- Checks (`--editing`, `--keep-original`, `DocxEditJournalTest.KeptWhileTheDiskWaits`, `KeptAgainAfterAnUndo`, `KeptTooLate`): each step held up, against each case above, held and over the file.
 - Checks (`--editing`, `DocxEditJournalTest.RunHeldFlushChecks`): a flush held open against edits, undo, close and reopen, save, discard, a cut-back
   append, a second flush; a flush that fails; the journal's bytes read record by record.
 
