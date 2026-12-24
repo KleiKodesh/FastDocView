@@ -2,17 +2,19 @@
 # a variable font's names, full names that fit. Run: word-automation-probe.yml, input script = scripts/word-font-name-probe.ps1.
 # Printed per name: Font.Name as Word gives it, the distance of two lines (24 pt text), the fonts in the PDF Word makes. The PDF decides: a font of the
 # same family has the same line height. 'no-such-font' shows what Word takes when it finds nothing.
+# -Japanese yes: the Japanese fonts of Windows installed first (minutes), for Yu Mincho's bold: the family has a Demibold face under a name of its own.
+param([string]$Japanese = '')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 
-function New-FontDocx([string]$path, [string]$font) {
+function New-FontDocx([string]$path, [string]$font, [bool]$bold) {
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
   $head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   $o = 'http://schemas.openxmlformats.org'; $m = 'application/vnd.openxmlformats-officedocument.wordprocessingml'
-  $fonts = "<w:rPr><w:rFonts w:ascii=`"$font`" w:hAnsi=`"$font`" w:eastAsia=`"$font`" w:cs=`"$font`"/><w:sz w:val=`"48`"/></w:rPr>"
+  $fonts = "<w:rPr><w:rFonts w:ascii=`"$font`" w:hAnsi=`"$font`" w:eastAsia=`"$font`" w:cs=`"$font`"/>$(if ($bold) { '<w:b/>' })<w:sz w:val=`"48`"/></w:rPr>"
   $line = "<w:p><w:pPr><w:spacing w:before=`"0`" w:after=`"0`" w:line=`"240`" w:lineRule=`"auto`"/>$fonts</w:pPr><w:r>$fonts<w:t>Hamburg 123</w:t></w:r></w:p>"
   $parts = [ordered]@{
     '[Content_Types].xml' = "$head<Types xmlns=`"$o/package/2006/content-types`"><Default Extension=`"rels`" ContentType=`"application/vnd.openxmlformats-package.relationships+xml`"/><Override PartName=`"/word/document.xml`" ContentType=`"$m.document.main+xml`"/></Types>"
@@ -59,9 +61,14 @@ $cases = [ordered]@{
   'bahnschrift-named'       = 'Bahnschrift SemiBold Condensed'
   'bahnschrift-long'        = 'Bahnschrift SemiBold SemiCondensed'
 }
+if ($Japanese) {
+  $null = Add-WindowsCapability -Online -Name 'Language.Fonts.Jpan~~~und-JPAN~0.0.1.0'
+  if (-not (Test-Path "$env:windir\Fonts\yumindb.ttf")) { throw 'yumindb.ttf is not installed' }
+  $cases = [ordered]@{ 'yu-mincho' = 'Yu Mincho'; 'yu-mincho-bold' = 'Yu Mincho'; 'yu-mincho-demibold' = 'Yu Mincho Demibold'; 'yu-mincho-demibold-bold' = 'Yu Mincho Demibold'; 'yu-gothic-bold' = 'Yu Gothic' }
+}
 foreach ($case in $cases.Keys) {
   $font = $cases[$case]; $path = Join-Path $folder "font-$case.docx"; $pdf = Join-Path $folder "font-$case.pdf"
-  New-FontDocx $path $font
+  New-FontDocx $path $font ($case -like '*-bold')
   Invoke-WordCase $case { param($doc)
     $opened = $script:word.Documents.Open($path, $false, $true)
     if ($null -eq $opened -or $opened.Paragraphs.Count -lt 3) { throw 'the file did not open' }
