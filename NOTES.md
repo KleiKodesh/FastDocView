@@ -6399,9 +6399,30 @@ the file); every block outside what was told is drawn before and after and must 
   `CountOpenParagraph`), so whole scans, span rescans, splices and the search agree. doc: DocBinaryBlockScanner `OnParagraphEnd`; rtf: RtfRandomAccessIndexBuilder
   `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
 - rtf: LibreOffice counts such a paragraph when it is the document's first; ours goes by Word's .docx. What Word shows on opening its own .rtf: not checked.
-- Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxTextOnlyChanges.ChangesSectionEndItem`;
-  Replace All: `EmptiesSectionEnd`), as the fast one for texts alone leaves the list states at the index's anchors as they were. No scan of the body.
-Known gap: the host is not told that a typed letter renumbers (only undo and redo say `RenumbersFrom`).
+- LibreOffice, read (sw/source/writerfilter/dmapper/DomainMapper.cxx `lcl_utext`: bRemove, bNoNumbering; DomainMapper_Impl.cxx `finishParagraph`, `appendTextPortion`,
+  `HasTopAnchoredObjects`; ooxml/OOXMLFastContextHandler.cxx `text`). Its other conditions beside Word's numbers and ours:
+
+| `lcl_utext` keeps the number when | Word | Ours |
+|---|---|---|
+| a picture, inline or anchored, or a field is in it | counted (run 51504212731) | counted |
+| a column break is in it | counted (same run) | counted |
+| the paragraph before is in a frame (w:framePr) | not known: probe cases `after-framed`, `after-framed-no-list` | not counted |
+| all before it in its section are empty paragraphs with a deleted mark (bSingleParagraphAfterRedline) | not known: probe case `after-deleted-empty` | not counted |
+| it is in the last section group | - | never so for a paragraph with a w:sectPr of its own: `markLastSectionGroup` comes at the body's end |
+
+  The only paragraph of its section (bSingleParagraph) stays there, without its number: the same numbers as Word and ours.
+- White space in a w:t without xml:space="preserve": LibreOffice drops it (OOXMLFastContextHandler::text). Ours counts it as something, and draws it. Word: probe cases
+  `space-not-preserved`, `text-spaces-not-preserved`, not run yet. If Word drops it: DocxBodyBlockScanner `OnText`, DocxTextOnlyChanges and the renderer.
+- Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxWindowedDocument.ChangesSectionEndItem`:
+  the block scanned alone before and after), as the fast one for texts alone leaves the list states at the index's anchors as they were. Only an edit that begins or ends with
+  no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`); an ordinary letter is not. A section end outside every list stays on the fast path.
+- The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a replace in one paragraph, a replace of found text and Replace All, as undo and redo say it.
+  A replace, a join or a deletion over the section's break is refused, as before.
+- Cost: typing, deleting and a replace over one such paragraph scan no body. A Replace All that turns several of them into non-items (or back) scans the body once, as
+  any splice over more than one w:sectPr (`BlocksStayLocalLocked`).
+- A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries its list states over a save
+  and would be wrong. A save from the edited body keeps no index; it is built on the next open, as after every paragraph edit.
 - Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.
-Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits and undo; Word's own files in
+Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
+paste, run edits, and the first letter's cost at 1,000 and 50,000 paragraphs; Word's own files in
 test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).

@@ -585,6 +585,8 @@ public sealed partial class DocxWindowedDocument
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        // a range over several paragraphs holds none that ends a section (DocxParagraphEditor.JoinedContent / JoinContents refuse it)
+        bool renumbers = blockIndex == endBlock && replacedParagraphs.Count == 1 && ChangesSectionEndItem(paragraphs[0], replacedParagraphs[0]);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();
@@ -603,7 +605,7 @@ public sealed partial class DocxWindowedDocument
         if (gaps.Length > 0) AddPart(gaps.ToString(), paragraph: false);
         if (endTable is not null) AddPart(endTable, paragraph: true);
         SpliceRunLocked(live, blockIndex, endBlock, pasted);
-        return new DocxEditOutcome(true);
+        return new DocxEditOutcome(true) { RenumbersFrom = renumbers ? blockIndex + 1 : null };
     }
 
     /// <summary>
@@ -775,14 +777,17 @@ public sealed partial class DocxWindowedDocument
     {
         ThrowUnlessParagraph(blockIndex);
         // a big document keeps run edits as block overlays (its save then rebases the sidecar index) until a paragraph edit
-        // makes its edited body (LiveLocked takes the overlays over)
-        if ((_live is not null || _blockReader.Body is not null) && LiveLocked() is { } live)
+        // makes its edited body (LiveLocked takes the overlays over). An overlay leaves the numbers of the other blocks as they
+        // are - the drawing before the save and SaveRebasedIndexLocked both rest on it - so an edit that changes them is made in the body
+        string current = CurrentBlockXmlLocked(blockIndex);
+        bool isInBody = _live is not null || _blockReader.Body is not null;
+        string? edited = isInBody || current.Contains("<w:sectPr", StringComparison.Ordinal) ? DocxRunEditor.Apply(current, edit) : null;
+        if (edited is not null && (isInBody || ChangesSectionEndItem(current, edited)) && LiveLocked() is { } live)
         {
-            string current = CurrentBlockXmlLocked(blockIndex);
-            ReplaceLiveBlockLocked(live, blockIndex, current, DocxRunEditor.Apply(current, edit), continuesUndoStep: false);
+            ReplaceLiveBlockLocked(live, blockIndex, current, edited, continuesUndoStep: false);
             return;
         }
-        _edits.Apply(blockIndex, CurrentBlockXmlLocked(blockIndex), edit);
+        _edits.Apply(blockIndex, current, edit);
         _blockReader.Edits = _edits;
     }
 
@@ -858,8 +863,8 @@ public sealed partial class DocxWindowedDocument
                 string current = CurrentBlockXmlLocked(blockIndex);
                 string typed = WithTypedText(current, replace);
                 // a plain-typing step without a format; formatted typing (VS Code's typing merge) joins too when told
-                ReplaceLiveBlockLocked(live, blockIndex, current, typed, replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat));
-                return new DocxEditOutcome(true);
+                bool renumbers = ReplaceLiveBlockLocked(live, blockIndex, current, typed, replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat));
+                return new DocxEditOutcome(true) { RenumbersFrom = renumbers ? blockIndex + 1 : null };
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
@@ -923,6 +928,7 @@ public sealed partial class DocxWindowedDocument
                 int endBlock = found.Occurrence >= 0 ? blockIndex : found.EndBlock;
                 var places = new List<DocxReplacedPlaces>();
                 int replaced = 0;
+                int? renumbersFrom = null;
                 // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update
                 bool changed = ReplaceParagraphsLocked(live, blockIndex, endBlock, (block, xml) =>
                 {
@@ -932,10 +938,12 @@ public sealed partial class DocxWindowedDocument
                     if (startsAndLengths.Length == 0) return xml;
                     places.Add(new DocxReplacedPlaces(block, startsAndLengths));
                     replaced += startsAndLengths.Length / 2;
-                    return DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, found.Replacement);
+                    string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, found.Replacement);
+                    if (renumbersFrom is null && ChangesSectionEndItem(xml, made)) renumbersFrom = block + 1;
+                    return made;
                 });
                 // the journal keeps the places: its replay never asks the query language (its word lists may be others by then)
-                return new DocxEditOutcome(changed, Replaced: replaced) { JournalAs = new DocxParagraphReplaceSpans(endBlock, places.ToArray(), found.Replacement) };
+                return new DocxEditOutcome(changed, Replaced: replaced) { JournalAs = new DocxParagraphReplaceSpans(endBlock, places.ToArray(), found.Replacement), RenumbersFrom = renumbersFrom };
             }
             case DocxParagraphReplaceSpans spansEdit:
             {
@@ -1964,26 +1972,43 @@ public sealed partial class DocxWindowedDocument
     /// Anything else (a break, a field, a note reference came or went; a block inside a field spanning paragraphs) scans
     /// the body again.
     /// </summary>
-    private void ReplaceLiveBlockLocked(DocxLiveBody live, int blockIndex, string current, string edited, bool continuesUndoStep)
+    /// <returns>Whether the edit made the block a list item or none, so that the numbers after it changed (<see cref="ChangesSectionEndItem(string, string)"/>).</returns>
+    private bool ReplaceLiveBlockLocked(DocxLiveBody live, int blockIndex, string current, string edited, bool continuesUndoStep)
     {
         edited = DocxLiveBody.TrimLeadingBodyWhitespace(edited);     // once, before the body and the index see the bytes
         DocxRandomAccessIndex old = _index!;
         long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
         CheckTreeBounds(live, blockIndex, blockIndex, start, end, "typing");
         int oldTextLength = _blocks.BlockTextLengthOf(blockIndex);
-        // a field code's text, a section break or the first letter of (last out of) a paragraph that ends a section: the splice
+        // a field code's text, a section break or the first letter of (last out of) a list paragraph that ends a section: the splice
         // path decides (counters, layouts); the fast path keeps the block's bookmarks and index entries from its own scan
         bool endsSection = current.Contains("sectPr", StringComparison.Ordinal);
-        if ((endsSection && DocxTextOnlyChanges.ChangesSectionEndItem(Encoding.UTF8.GetBytes(current), Encoding.UTF8.GetBytes(edited))) || !SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
+        bool renumbers = endsSection && ChangesSectionEndItem(current, edited);
+        if (renumbers || !SameShapeExceptRunTexts(current, edited) || old.OpenFieldsAt(blockIndex) is not null
             || (endsSection && !SameSectionProperties(current, edited)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(current)) || HoldsFieldMarkup(Encoding.UTF8.GetBytes(edited)))
         {
             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
-            return;
+            return renumbers;
         }
         live.Replace(start, end, edited, blockIndex, continuesUndoStep);
         live.MarkLastBlocks(1, 1);
         ShiftLiveIndexLocked(live, blockIndex, start, end, Encoding.UTF8.GetBytes(edited), oldTextLength);
+        return false;
     }
+
+    /// <summary>
+    /// Whether a changed paragraph that ends a section became an item of its list, or stopped being one: its first letter typed, its
+    /// last one deleted. The items after it are then numbered again. Any other paragraph is told by its bytes, without a scan.
+    /// </summary>
+    private bool ChangesSectionEndItem(string before, string after) =>
+        (before.Contains("<w:sectPr", StringComparison.Ordinal) || after.Contains("<w:sectPr", StringComparison.Ordinal))
+        && ChangesSectionEndItem(Encoding.UTF8.GetBytes(before), Encoding.UTF8.GetBytes(after));
+
+    private bool ChangesSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
+        DocxTextOnlyChanges.MayChangeSectionEndItem(before, after) && !CountsAloneLocked(before).CountsAs(CountsAloneLocked(after));
+
+    /// <summary>What a block counts in its lists, read alone.</summary>
+    private DocxListLabelTable CountsAloneLocked(ReadOnlySpan<byte> block) => ScanBlocksAlone(block.ToArray(), 0, block.Length)!.ListLabels;
 
     /// <summary>
     /// The index after one block's run texts changed (bytes [<paramref name="start"/>, <paramref name="end"/>) are now

@@ -84,14 +84,17 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
     }
 
     /// <summary>
-    /// Whether a paragraph that ends a section holds text before or after a change of texts but not both: it is a list item only with
-    /// something in it (<see cref="DocxBodyBlockScanner"/> LookForContent), so the items after it are numbered again.
+    /// Whether a changed paragraph ends a section (before or after) and did not hold text both before and after: a list paragraph
+    /// that ends a section is an item only with something in it (<see cref="DocxBodyBlockScanner"/> LookForContent), so the change
+    /// may have made it one, or none. A scan of the two decides (DocxWindowedDocument.ChangesSectionEndItem).
     /// </summary>
-    public static bool ChangesSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
-        HoldsText(before) != HoldsText(after) && after.IndexOf("<w:sectPr"u8) >= 0;
+    public static bool MayChangeSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
+        !(HoldsText(before) && HoldsText(after)) && (EndsSection(before) || EndsSection(after));
 
-    /// <summary>The same for a change that leaves <paramref name="after"/> of a block that held text.</summary>
-    public static bool EmptiesSectionEnd(ReadOnlySpan<byte> after) => !HoldsText(after) && after.IndexOf("<w:sectPr"u8) >= 0;
+    /// <summary>Whether a paragraph that held text ends a section and holds none now.</summary>
+    public static bool EmptiesSectionEnd(ReadOnlySpan<byte> after) => !HoldsText(after) && EndsSection(after);
+
+    private static bool EndsSection(ReadOnlySpan<byte> paragraph) => paragraph.IndexOf("<w:sectPr"u8) >= 0;
 
     /// <summary>Whether any w:t of the block holds a character (a space too).</summary>
     private static bool HoldsText(ReadOnlySpan<byte> block)

@@ -180,6 +180,12 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// edit's whole range then. Bounded, never the whole document's data.
     /// </summary>
     public int[]? ChangedBlocks { get; init; }
+    /// <summary>
+    /// The edit kept the block count and made a list paragraph that ends a section an item of its list, or none (its first letter,
+    /// its last one gone): the numbers from this block on follow, so a view reads them again, as after an undo
+    /// (<see cref="DocxBlocksChange.RenumbersFrom"/>). Null: no such paragraph (a count changed renumbers all after it anyway).
+    /// </summary>
+    public int? RenumbersFrom { get; init; }
     /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>
     public const int MaxChangedBlockRanges = 4096;
 }
