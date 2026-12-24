@@ -6358,14 +6358,21 @@ side, the first still going on). The page count was told as exact and the layout
 `isCovered` (every block is on a page, though pages may still be laid out again) is what a jump, the loading bar and the last row ask: after an
 edit there is a page to go to at once, and nothing is loading.
 
-**The reader's text stays** through an edit above it, a paste or an undo there:
+**The reader's text stays** through an edit made in another view of the document (`PagedViewport.holdsText`). In the view edited nothing
+of it is held or measured: the edit is at the caret, and an undo or a Replace All brings the caret into view, as in VS Code (cursor.ts
+`onModelContentChanged`: `revealAll`). There the rows alone stay in their place (`PagedRows.keptBefore`).
 
 | | VS Code | Here |
 |---|---|---|
-| What is held | `viewModelImpl.ts _captureStableViewport`: the first visible line and the distance into it | `PagedView.readerText`: the first block that starts in view and its distance from the top |
-| Put back | `StableViewport.recoverViewportStart`: at once, every line's height being known | `keepReaderText`: in the next frame, before it is drawn; after each later pass above the reader too (pages after the edit are laid out by passes) |
-| Where rows come in | at the edited line | `PagedRows.keptBefore`: where the kept rows' text moves the least, so most often no scroll is needed |
-| The reader scrolls | `onDidScroll` invalidates the held start | input ends `held` (a jump's place, kept while the layout goes on) |
+| When | `viewModelImpl.ts onDidChangeContentOrInjectedText`: `!_hasFocus && getAttachedEditorCount() >= 2` | the same: the focus is not in these pages, and another view holds the document |
+| What is held | the first visible line and the distance into it (`_viewportStart`, a tracked range) | `PagedView.readerText`: the first block that starts in view and its distance from the top |
+| Put back | the same function: at once, every line's height being known | `showReaderText`: once the reader's page is drawn by the new layout, in that turn; after each later pass that starts above the reader too (pages after the edit are laid out by passes) |
+| The view is scrolled | `onDidScroll` invalidates the held start, whoever scrolled | `isWhereLeft`: the view is not where it was left (the rows come and gone counted): the text is not put back, and a jump's hold ends |
+
+LibreOffice holds the view's place in the document, not the text: `viewport.cxx SwView::DocSzChgd` changes `m_aVisArea` only where it is past the
+document's end, so text pasted above moves what is read. VS Code's rule is taken.
+Pages in a row scrolled sideways, and a paragraph longer than the window: the page holding the text the first page in view started with is held.
+A jump asked for while an edit waits goes once the edit is in the layout (`whenEdited`): until then the pages carry the old numbers.
 
 A background pass whose blocks an edit took out of the cache meanwhile (`isSupersededFetchError`) is asked again. It was kept as `lastError` and
 stalled the layout.

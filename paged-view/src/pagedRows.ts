@@ -73,7 +73,7 @@ export class PagedRows {
    * (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again. Nor are rows whose page starts
    * elsewhere now (the text moved over the page's end): as many as there were take their place, only the rest came or went - where
    * the rows on both sides of them hold the most nearly the text they held (keptBefore), so the reader's row keeps the reader's text.
-   * VS Code: viewModelImpl.ts StableViewport.recoverViewportStart keeps the first visible line's text through an edit above it.
+   * VS Code: viewModelImpl.ts onDidChangeContentOrInjectedText keeps the first visible line's text through an edit above it made in another editor.
    */
   publish(sizes: Float64Array): PagedRowsChange {
     const sizesChanged = sizes.length !== this.sizes.length || sizes.some((size, row) => size !== this.sizes[row])
