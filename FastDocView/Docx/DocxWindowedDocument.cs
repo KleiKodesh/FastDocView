@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithCompatibilityMode, IWordDocumentWithNoteSeparator,
+public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentWithCompatibilityMode, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentListsTextLengths, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -314,6 +314,26 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             if (_builder is { } builder) return blockIndex < builder.KnownBlockCount ? builder.BlockTextLengthOf(blockIndex) : builder.AverageTextLength;
             // exact for the blocks whose span was scanned (around the windows read so far), the 64-block group average elsewhere
             return (_blocks as DocxCompactBlockTable)?.KnownTextLength(blockIndex) ?? _index!.EstimatedTextLength(blockIndex);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="EstimatedTextLength"/> of every block at once. The host asks for all of them after an edit, so an edit made meanwhile
+    /// waits for this: a sum a 64-block group and the spans held, not a search of the index a block.
+    /// </summary>
+    int[] IWordDocumentListsTextLengths.EstimatedTextLengths()
+    {
+        lock (_readLock)
+        {
+            var lengths = new int[BlockCount];
+            if (_builder is not null || _index is not { } index)
+            {
+                for (int block = 0; block < lengths.Length; block++) lengths[block] = EstimatedTextLength(block);
+                return lengths;
+            }
+            index.EstimatedTextLengths(lengths);
+            (_blocks as DocxCompactBlockTable)?.KnownTextLengths(lengths);
+            return lengths;
         }
     }
 

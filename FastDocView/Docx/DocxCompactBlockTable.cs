@@ -446,6 +446,16 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return finished ? span.Scanner.BlockTextLengths[local] : null;
     }
 
+    /// <summary>Puts the exact lengths over the estimates in <paramref name="lengths"/>, for the blocks <see cref="KnownTextLength"/> knows: only the spans held are walked.</summary>
+    public void KnownTextLengths(int[] lengths)
+    {
+        foreach (int anchorIndex in _spans.Keys)
+        {
+            int first = AnchorAt(anchorIndex).FirstBlock, end = Math.Min(lengths.Length, first + SpanBlockCount(anchorIndex));
+            for (int block = first; block < end; block++) if (KnownTextLength(block) is { } length) lengths[block] = length;
+        }
+    }
+
     public string? StyleIdOf(int blockIndex)
     {
         if (IsAnchorPredecessor(blockIndex, out DocxIndexAnchor anchor)) return anchor.PreviousStyleId;
