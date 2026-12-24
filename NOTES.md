@@ -6540,8 +6540,9 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
 - A note's text: no body block changed; the range is the block that refers to it.
 - `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
   each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
-  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
-  the body is not scanned for it: taken as renumbering.
+  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step over 64 KB
+  that takes blocks out or puts them back is told from the index's records and its two end blocks, not scanned (`ReachOfMany`). Where
+  that cannot tell, one of more than 1 MB and half the body is taken as renumbering.
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
