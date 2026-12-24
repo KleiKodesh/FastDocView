@@ -28,6 +28,7 @@ public static class DocxTableEditTest
         RunMergedRowsAndColumns();
         RunMergeAndSplit();
         RunBigDocument();
+        RunBigTable();
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -51,6 +52,47 @@ public static class DocxTableEditTest
         }
         return text.ToString();
     }
+
+    /// <summary>Typing in the cells of a table of about 500 KB writes what is typed, not the table; a run of typing is one undo step, as in a small one.</summary>
+    private static void RunBigTable()
+    {
+        const int rows = 2000, typed = 300;
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                       + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P("אב " + row)}</w:tc><w:tc>{P("aaaa")}</w:tc></w:tr>")) + "</w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("table-big-v1.docx", RtlDefaults, P("before") + table + P("after"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document), text = document.ParagraphText(1);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));      // the live body made
+        document.Undo();
+        long before = document.BytesWrittenForTest;
+        var random = new Random(20261224);
+        int runs = 0;
+        for (int done = 0; done < typed; runs++)
+        {
+            int at = text.IndexOf('a', random.Next(text.Length / 2)) + random.Next(4);
+            bool goesOn = false;
+            for (int letters = random.Next(1, 6); letters > 0 && done < typed; letters--, done++, at++)
+            {
+                string letter = random.Next(3) switch { 0 => "a", 1 => "ג", _ => "&" };      // the letter beside it, two bytes, an entity
+                document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, letter, ContinuesUndoStep: goesOn));
+                goesOn = true;
+                text = text.Insert(at, letter);
+            }
+        }
+        long written = document.BytesWrittenForTest - before;
+        string edited = Body(document);
+        TestReport.Check(document.ParagraphText(1) == text, $"{typed} letters typed in {runs} places of a table of {table.Length / 1024} KB are where they were typed");
+        TestReport.Check(written < 8L * table.Length, $"they write {written / 1024} KB, {(double)written / typed / 1024:0.0} KB a letter: the table itself once in {MaxPieces} places at most");
+        CheckIndex(document, "a big table typed in");
+        int undone = 0;
+        while (document.CanUndo) { document.Undo(); undone++; }
+        TestReport.Check(undone == runs && Body(document) == original, $"one undo step a place ({undone} of {runs}), and the bytes as they were");
+        while (document.CanRedo) document.Redo();
+        TestReport.Check(Body(document) == edited, "redone: the typed bytes again");
+        CheckIndex(document, "a big table typed in, undone and redone");
+    }
+    private const int MaxPieces = 32;      // a new place adds two pieces of 64
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
 

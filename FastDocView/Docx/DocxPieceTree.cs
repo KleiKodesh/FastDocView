@@ -33,6 +33,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
 
     private readonly List<DocxPieceBuffer> _buffers = new();
     private DocxAddedBuffer ChangeBuffer => (DocxAddedBuffer)_buffers[0];
+    /// <summary>For tests: every byte an insert wrote into the change buffer, for good.</summary>
+    internal long ChangeBufferLengthForTest => ChangeBuffer.Length;
     /// <summary>VS Code <c>_lastChangeBufferPos</c>: where the change buffer ended after the last insert into it.</summary>
     private long _lastChangeBufferPos;
     private (Node Node, long NodeStartOffset)? _searchCache;   // PieceTreeSearchCache(1)

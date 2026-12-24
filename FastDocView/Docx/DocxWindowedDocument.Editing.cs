@@ -1538,6 +1538,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: whether the document holds a live (edited) body.</summary>
     internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
 
+    /// <summary>For tests: the bytes edits wrote into the append-only buffer.</summary>
+    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.ChangeBufferLengthForTest ?? 0; } }
+
     /// <summary>For tests: the block table as it is now.</summary>
     internal DocxCompactBlockTable LiveTableForTest { get { lock (_readLock) return (DocxCompactBlockTable)_blocks; } }
 
@@ -2735,10 +2738,8 @@ public sealed partial class DocxWindowedDocument
         _noteReferences = null;
         _firstNoteIndexById = null;
         _noteReferenceCounts = null;
-        _noteHtmlCache.Clear();
-        _noteHtmlCacheCharacters = 0;
-        _headerFooterHtmlCache.Clear();
-        _headerFooterHtmlCacheCharacters = 0;
+        // what was drawn of the notes, headers and footers stays, but for what a field read in the body (ReadAtVersion)
+        _bodyVersion++;
         _searchFields = null;
     }
 

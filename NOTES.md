@@ -6300,6 +6300,19 @@ while `HasListNumberingToFold` says there is work, which includes ranges a read'
 LibreOffice never shows the old number, since it holds every node in memory and counts up to the one asked for. Ours reads the body in windows, so
 it draws first and corrects the number a moment later, as VS Code does with colours. Check: `--list-fold`; the app's live check `only_list_numbers`.
 
+## What an edit no longer does (2026-12-24)
+
+- A block's place, kind, style and text length are read without counting the list numbers before it (`DocxCompactBlockTable.GetSpan`, `needsNumbers`).
+  LibreOffice does: counts an item's number when that is asked for (SwNumberTree.cxx `Validate`). Check: `--list-fold`.
+- The HTML kept of notes, headers and footers outlives an edit, but for a text whose fields read the body (REF, STYLEREF, a list number ...): it holds
+  for the version it was read in (`ReadAtVersion`). A note is also drawn again when its number or its own XML changed, a header when its text column
+  did. LibreOffice does: such a frame stays valid until its own text or a field in it changes (txtfrm.cxx `SwTextFrame::SwClientNotify`). Check: `--headers-docx`.
+- A letter in a long block (a table is one block) writes the letter into the append-only buffer, not the block (`DocxLiveBody.KeptEnds`; VS Code
+  pieceTreeBase.ts `insert`). The undo step still names the whole block, so typing joins, is undone and is replayed as before. A block of more than 64
+  pieces is written whole again, since each undo step refers to every piece. The block is still read, compared and scanned at each letter. Check: `--table-edit`.
+- Left as it is: an edit makes a new block table, so the blocks near the edit are scanned again when drawn. The spans hold offsets into the body, which
+  an edit moves.
+
 ## Undo across a save, for big documents (2026-12-23)
 
 Before: a document read from its file (the sidecar mode, over 8 MB of document.xml) dropped its undo history at each save, because its
