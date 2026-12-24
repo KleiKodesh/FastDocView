@@ -303,6 +303,22 @@ public static class DocxListEditStressTest
                          $"typing in a block of a pending range (pending before {pendingBefore}) drops that block only (local {typedLocally}, dropped {typedDropped}, neighbours kept {neighboursKept})");
         while (document.FoldListNumbering(1, changed)) { }
 
+        // what does not hang on the numbers waits for no fold: place, kind, style and length of a far block, and typing in it
+        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "the last one more"));
+        int farRead = document.BlockCount - 400, foldsBeforeFacts = DocxCompactBlockTable.ListSpansFoldedForTest;
+        var table = document.LiveTableForTest;
+        var facts = (table.BlockStartOffset(farRead), table.BlockKindOf(farRead), table.StyleIdOf(farRead), table.BlockTextLengthOf(farRead));
+        int foldedForFacts = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeFacts;
+        document.ApplyParagraphEdit(farRead, new DocxParagraphReplaceText(0, 0, "y"));
+        int foldedForKey = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeFacts - foldedForFacts;
+        string? label = document.ListLabelForTest(farRead + 1);
+        table = document.LiveTableForTest;
+        var factsAfter = (table.BlockStartOffset(farRead), table.BlockKindOf(farRead), table.StyleIdOf(farRead), table.BlockTextLengthOf(farRead) - 1);
+        TestReport.Check(foldedForFacts == 0 && facts == factsAfter && label == $"{farRead + 1}.",
+                         $"a far block's facts after an edit in the list above fold no state ({foldedForFacts}) and are the folded ones ({facts} / {factsAfter}); its neighbour's number asked for is right ({label})");
+        Console.WriteLine($"   typing there folded {foldedForKey} spans");
+        while (document.FoldListNumbering(1, changed)) { }
+
         // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
         changed.Clear();
         document.SpliceBlocksForTest(5, 5, ListItem(1, 0, "same list, other words"));

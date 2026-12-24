@@ -1525,6 +1525,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: whether the document holds a live (edited) body.</summary>
     internal bool HasLiveBodyForTest { get { lock (_readLock) return _live is not null; } }
 
+    /// <summary>For tests: the block table as it is now.</summary>
+    internal DocxCompactBlockTable LiveTableForTest { get { lock (_readLock) return (DocxCompactBlockTable)_blocks; } }
+
     /// <summary>For tests: how many times the live body was scanned whole again (an edit not kept local).</summary>
     internal static int WholeRescansForTest;
     internal static long WholeRescanTicksForTest;
