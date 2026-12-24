@@ -416,7 +416,7 @@ public static class DocxRunEditor
     /// The text as it can be written: "\r\n" and "\r" become a break ('\n'; a raw CR in w:t would read back as LF, XML 1.0 §2.11);
     /// a character XML 1.0 forbids (§2.2: controls other than tab / LF, U+FFFE / U+FFFF, a lone surrogate) is refused.
     /// </summary>
-    private static string ValidText(string text)
+    internal static string ValidText(string text)
     {
         text = text.Replace("\r\n", "\n").Replace('\r', '\n');
         for (int i = 0; i < text.Length; i++)
@@ -473,7 +473,7 @@ public static class DocxRunEditor
            : $"<{prefix}t>{DocxEditXmlText.Escape(text)}</{prefix}t>";
 
     /// <summary>New run content for <paramref name="text"/>: text elements, w:tab for '\t', w:br for '\n'.</summary>
-    private static string Pieces(string prefix, string text)
+    internal static string Pieces(string prefix, string text)
     {
         var builder = new StringBuilder();
         int start = 0;

@@ -190,12 +190,42 @@ internal sealed class DocxNoteFields
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
 
     /// <summary><see cref="DocxNoteEditor.ReplaceRange"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
-    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines) => WithRange(paragraphs, offset, endOffset, lines, null);
+
+    /// <summary><paramref name="finish"/> gets each edited paragraph while its fields still are characters.</summary>
+    private static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, Func<string, string>? finish)
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
         IReadOnlyList<string> edited = fields.ReplacedBesideEnds(fields.WithoutDeleted(stands, offset, endOffset), offset, endOffset, lines);
-        return edited.SequenceEqual(stands) ? paragraphs : fields.Restored(edited);
+        if (edited.SequenceEqual(stands)) return paragraphs;
+        return fields.Restored(finish is null ? edited : edited.Select(finish).ToList());
+    }
+
+    /// <summary>
+    /// The paragraphs with a field put in place of the text from <paramref name="offset"/> of the first to <paramref name="endOffset"/> of the last: a character
+    /// is typed there, so that the look, the place beside a link or a field and what a deletion takes are typing's, and the field's runs take its place.
+    /// </summary>
+    public static IReadOnlyList<string> WithField(IReadOnlyList<string> paragraphs, int offset, int endOffset, string code, string result)
+    {
+        char stand = '\uE000';
+        while (paragraphs.Any(paragraph => paragraph.IndexOf(stand) >= 0)) stand++;
+        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], paragraph =>
+        {
+            foreach ((int start, int end, string text) in paragraph.IndexOf(stand) < 0 ? [] : DocxRunEditor.Runs(paragraph))
+            {
+                int at = text.IndexOf(stand);
+                if (at < 0) continue;
+                string before = "", run = paragraph.Substring(start, end - start), after = "";
+                if (at > 0) (before, run) = DocxRunEditor.SplitRun(run, at);
+                if (at + 1 < text.Length) (run, after) = DocxRunEditor.SplitRun(run, 1);
+                List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+                int properties = tags.FindIndex(tag => tag.LocalName == "rPr" && tag.Kind == DocxEditXmlTagKind.Open);
+                string look = properties < 0 ? "" : run.Substring(tags[properties].Start, tags[DocxEditXmlTags.CloseOf(tags, properties)].End - tags[properties].Start);
+                return paragraph.Substring(0, start) + before + DocxFieldWriter.Complex(tags[0].Prefix, code, result, look) + after + paragraph.Substring(end);
+            }
+            return paragraph;
+        });
     }
 
     // ---- Fields that run over several paragraphs ----

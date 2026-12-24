@@ -515,6 +515,11 @@ jobs:
           choco install libreoffice-fresh -y --no-progress | Out-Null
           "choco exit: $LASTEXITCODE"
 
+      - name: Word and LibreOffice show the headers and footers made and edited, on every page (first, odd and even, three sections, page breaks)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-headers-check.ps1
+
       - name: LibreOffice opens the saved package
         shell: pwsh
         env:

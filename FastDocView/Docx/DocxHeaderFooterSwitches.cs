@@ -10,6 +10,15 @@ public enum DocxHeaderFooterSwitch : byte { Header, Footer, DifferentFirstPage, 
 /// </summary>
 public sealed record DocxSwitchHeaderFooter(DocxHeaderFooterSwitch What, bool IsOn, bool IsWholeDocument = false) : DocxParagraphEdit;
 
+/// <summary>The pages a header or footer part is for.</summary>
+public enum DocxHeaderFooterKind : byte { Default, First, Even }
+
+/// <summary>
+/// Word's "Link to Previous" of one header or footer of the section of the block it is applied at. Off: a part of its own, a copy of what it shows; on: its own
+/// reference goes and it shows the section before's. One undo step; the sections after keep what they show. The first section has none before it.
+/// </summary>
+public sealed record DocxLinkHeaderFooter(DocxHeaderFooterKind Kind, bool IsFooter, bool IsLinked) : DocxParagraphEdit;
+
 /// <summary>
 /// What a switch does to the sections' references, by LibreOffice's rules; computed only. A section here is LibreOffice's page style: with the
 /// sections after it that share it (<see cref="DocxSectionReferences.GoesAlong"/>). Every section is judged as it was before the command.
@@ -63,10 +72,29 @@ internal sealed class DocxHeaderFooterSwitching
             }
         }
         if (command.What == DocxHeaderFooterSwitch.DifferentOddAndEven) plan._hasEvenAndOdd = command.IsOn;
-        if (!isEverywhere)
-            foreach ((int later, int slot, string? id) in DocxSectionReferences.KeepShown(before, section + 1, plan.After, section + 1))
-                plan._after[later].References[slot] = id ?? plan.New(slot, null);
+        if (!isEverywhere) plan.KeepAfter(section);
         return plan;
+    }
+
+    /// <summary>
+    /// Word's data alone (LibreOffice has no link; its import copies the header, PropertyMap.cxx CopyLastHeaderFooter): the section named itself, though it
+    /// share the page style of the one before.
+    /// </summary>
+    public static DocxHeaderFooterSwitching Of(DocxSectionReferenceState before, DocxLinkHeaderFooter command, int section)
+    {
+        var plan = new DocxHeaderFooterSwitching(before);
+        int slot = (command.IsFooter ? DocxSectionReferences.FooterDefault : DocxSectionReferences.HeaderDefault) + (int)command.Kind;
+        if (section == 0 || before.Sections[section].References[slot] is null == command.IsLinked) return plan;
+        plan._after[section].References[slot] = command.IsLinked ? null : plan.New(slot, DocxSectionReferences.Taken(before, section, slot));
+        plan.KeepAfter(section);
+        return plan;
+    }
+
+    /// <summary>The sections after <paramref name="section"/> that would show something else get a reference to what they showed.</summary>
+    private void KeepAfter(int section)
+    {
+        foreach ((int later, int slot, string? id) in DocxSectionReferences.KeepShown(_before, section + 1, After, section + 1))
+            _after[later].References[slot] = id ?? New(slot, null);
     }
 
     private bool GoesAlong(int section) => DocxSectionReferences.GoesAlong(_before.Sections[section], _before.Sections[section - 1]);

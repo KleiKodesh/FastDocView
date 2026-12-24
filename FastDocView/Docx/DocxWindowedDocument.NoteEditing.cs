@@ -35,6 +35,15 @@ public sealed partial class DocxWindowedDocument
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs => DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines));
+            case DocxInsertField field:
+            {
+                if (field.Result is null) throw new DocxEditRefusedException("A field that is counted where it stands is not put into a note or a header yet: its result is given with it.");
+                bool replaces = field.EndBlock >= 0;
+                int last = replaces ? field.EndBlock : step.Paragraph;
+                DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, last);
+                try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs => DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result)); }
+                catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
+            }
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();

@@ -6453,17 +6453,22 @@ from run 51456381298.
 | Different odd and even | the same, for each page style | w:evenAndOddHeaders of the document; each section copies its own default; one that inherits its default goes on following | Word makes empty ones (even-on, even-on-off) |
 | What a copy takes | `CopyMasterHeader`: `GetNodes().Copy_`, `CopyFlyInFlyImpl`, `CopyBookmarks`; names by docbm.cxx `getUniqueMarkName` ("X Copy 1") | the part's text with its relationships (links, pictures); bookmarks X_Copy_1 | Word refuses a space in a bookmark name and takes 40 characters (bookmark-names). Paragraph and control ids left out. Tracked changes stay marked, being Word's data: LibreOffice's node copy does not look at them (nodes.cxx `CopyNodes`) |
 | The sections after | ChangeHeaderOrFooter changes one page style; PropertyMap.cxx `InheritOrFinalizePageStyles`: a continuous section without references shares the one before | sections that share the page go along; the first after them gets a reference to what it showed | Word lets the ones after follow (second-linked-third-kept) |
+| Linked to the one before, `DocxLinkHeaderFooter` | no such command: PropertyMap.cxx `CopyLastHeaderFooter` copies at import what a section does not name | off: an own reference to a copy of the part it inherits; on: the reference goes, and a part nothing names any more | data, so Word's (unlinked, unlinked-and-linked, linked-second-edited). The sections after keep what they showed (the row above), Word lets them follow |
+| Ids of a copy's drawings | every drawing written with its own: docxattributeoutput.cxx `CreateDocPrAttrList` (`GetUniqueId`), vmlexport.cxx `GenerateShapeId` | wp:docPr by a number of its own, a VML shape the next free one of its block of 1024, and what names it | what Word writes for a copied header with a drawing: scripts/word-headers-check.ps1 prints it, not run yet |
+| A field in a header, `DocxInsertField` in a `DocxNoteStep` | a field is a character of the text: textfld.cxx `FN_INSERT_FLD_PGNUMBER`, `InsertField` | w:fldChar runs with the look of the text it is typed in (`DocxNoteFields.WithField`); beside, in and over other fields as a typed character | Word writes PAGE the same way, NUMPAGES, DATE and TIME as w:fldSimple (run 51456381298): both are Word's own data |
+| A page break in a header | allowed, starts no page: flowfrm.cxx `SwFlowFrame::IsPageBreak` needs `IsInDocBody`; its export drops it (docxattributeoutput.cxx) | w:br and w:pageBreakBefore kept by edits and copies; no command puts one in yet | Word keeps one, one page (page-break-in-header); its own command refuses |
 
 - Every section is judged as it was before the command: with A and B as defaults, the even pages show A and B, not A twice.
 - w:titlePg and the references are put where the schema has them; what else w:sectPr holds keeps its bytes.
-- Work: one read of each section's w:sectPr, those changed written, a copied part's text and relationships (all header parts read once when it holds bookmarks),
+- Work: one read of each section's w:sectPr, those changed written, a copied part's text and relationships (all header parts read once a command when it holds bookmarks or drawings, never for a key),
   O(log n) an index change; the stories follow from the changed section to the first that shows what it showed. No block of the body is read, no scan again
   (tested), but for a body without any w:sectPr. Undo and redo: the same changes.
 - The journal keeps the command (paragraph kind 61).
-- Not yet: linked to the one before switched on or off; the page itself; the empty part's Header / Footer style when the document lacks it (`BuiltInStyleLocked`,
-  branch wip/docx-fidelity-2); a check that Word and LibreOffice open what is written.
+- Not yet: the page itself; the empty part's Header / Footer style when the document lacks it (`BuiltInStyleLocked`,
+  branch wip/docx-fidelity-2).
+- `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice.
 Check: `--header-edit`: 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
-picture, a bookmark and a content control.
+picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
 
 ## One undo step over several places and the parts beside the body (2026-12-23)
 

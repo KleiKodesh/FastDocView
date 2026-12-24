@@ -27,7 +27,7 @@ public sealed partial class DocxWindowedDocument
         return _parts.HeaderFooterPartOf(relationshipId);
     }
 
-    private DocxEditOutcome SwitchHeaderFooterLocked(DocxLiveBody live, int blockIndex, DocxSwitchHeaderFooter command)
+    private DocxEditOutcome SwitchHeaderFooterLocked(DocxLiveBody live, int blockIndex, Func<DocxSectionReferenceState, int, DocxHeaderFooterSwitching> decide)
     {
         if (blockIndex < 0 || blockIndex >= _blocks.BlockCount) throw new ArgumentOutOfRangeException(nameof(blockIndex));
         int[] ends = _index!.SectionLastBlocks;
@@ -46,7 +46,7 @@ public sealed partial class DocxWindowedDocument
         }
         var before = new DocxSectionReferenceState(sections, HasEvenAndOddLocked());
         int section = Array.FindIndex(ends, end => end >= blockIndex);
-        DocxHeaderFooterSwitching plan = DocxHeaderFooterSwitching.Of(before, command, section < 0 ? ends.Length - 1 : section, IsHeaderFooterEmptyLocked);
+        DocxHeaderFooterSwitching plan = decide(before, section < 0 ? ends.Length - 1 : section);
 
         var step = new DocxStepParts();
         var made = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -93,7 +93,9 @@ public sealed partial class DocxWindowedDocument
 
     private static readonly Regex BookmarkStart = new(@"<(?<p>[\w.-]+:)?bookmarkStart\b[^>]*>", RegexOptions.CultureInvariant);
     private static readonly Regex NameAttribute = new(@"(?<before>\s(?:[\w.-]+:)?name\s*=\s*[""'])(?<name>[^""']*)", RegexOptions.CultureInvariant);
-    private static readonly Regex ParagraphIds = new(@"\s[\w.-]+:(?:paraId|textId)\s*=\s*(?:""[^""]*""|'[^']*')", RegexOptions.CultureInvariant);
+    private static readonly Regex ParagraphIds = new(@"\s[\w.-]+:(?:paraId|textId|anchorId|editId)\s*=\s*(?:""[^""]*""|'[^']*')", RegexOptions.CultureInvariant);
+    private static readonly Regex DrawingId = new(@"(?<before><(?:[\w.-]+:)?docPr\b[^>]*?\sid\s*=\s*[""'])(?<id>\d+)", RegexOptions.CultureInvariant);
+    private static readonly Regex ShapeId = new(@"(?<before>_x0000_[si])(?<id>\d+)(?=[""'])", RegexOptions.CultureInvariant);
     private static readonly Regex Tags = new(@"<[^!?][^>]*>", RegexOptions.CultureInvariant);
     private static readonly Regex ControlId = new(@"<(?<p>[\w.-]+:)?id\b[^>]*/>", RegexOptions.CultureInvariant);
     private static readonly Regex ControlProperties = new(@"<(?<p>[\w.-]+:)?sdtPr\b[^>]*(?<!/)>.*?</\k<p>sdtPr>", RegexOptions.CultureInvariant | RegexOptions.Singleline);
@@ -108,14 +110,17 @@ public sealed partial class DocxWindowedDocument
         if (HeaderFooterPartOfLocked(relationshipId) is not { } partName || PartTextLocked(partName) is not { } text) return (EmptyHeaderFooter(name), null);
         text = Tags.Replace(text, tag => ParagraphIds.Replace(tag.Value, ""));
         text = ControlProperties.Replace(text, properties => ControlId.Replace(properties.Value, ""));
+        string[]? stories = null;
+        // the other headers and footers, as they stand and as this step makes them: read once a command, never for a key
+        string[] Stories() => stories ??= _index!.HeaderFooterParts.Select(PartTextLocked).Concat(step.Requests.Select(request => request.Text)).OfType<string>().ToArray();
+        text = WithOwnDrawingIds(text, Stories);
         HashSet<string>? taken = null;
         text = BookmarkStart.Replace(text, start => NameAttribute.Replace(start.Value, attribute =>
         {
             if (taken is null)
             {
                 taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                IEnumerable<string?> parts = _index!.HeaderFooterParts.Select(PartTextLocked).Concat(step.Requests.Select(request => request.Text));
-                foreach (string part in parts.OfType<string>())
+                foreach (string part in Stories())
                     foreach (Match other in BookmarkStart.Matches(part)) taken.Add(System.Net.WebUtility.HtmlDecode(NameAttribute.Match(other.Value).Groups["name"].Value));
             }
             string was = System.Net.WebUtility.HtmlDecode(attribute.Groups["name"].Value), free;
@@ -130,6 +135,41 @@ public sealed partial class DocxWindowedDocument
             return attribute.Groups["before"].Value + DocxEditXmlText.EscapeAttribute(free);
         }));
         return (text, PartTextLocked(DocxPackagePartNames.RelationshipsPartName(partName)));
+    }
+
+    /// <summary>
+    /// The copy's drawings with ids of their own, as LibreOffice's export gives every drawing one (docxattributeoutput.cxx CreateDocPrAttrList: GetUniqueId;
+    /// vmlexport.cxx GenerateShapeId): wp:docPr by a number made from the text (as Word's own are large and scattered; the body is not read for them), a VML
+    /// shape the next free one of its block of 1024 (o:idmap), what names it with it.
+    /// </summary>
+    private static string WithOwnDrawingIds(string text, Func<string[]> stories)
+    {
+        if (DrawingId.IsMatch(text))
+        {
+            var taken = new HashSet<long>(stories().SelectMany(part => DrawingId.Matches(part).Cast<Match>()).Select(match => long.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture)));
+            uint hash = 2166136261;
+            foreach (char c in text) hash = (hash ^ c) * 16777619;
+            long next = 0x10000000 + hash % 0x60000000;
+            text = DrawingId.Replace(text, match =>
+            {
+                while (!taken.Add(next)) next++;
+                return match.Groups["before"].Value + next.ToString(CultureInfo.InvariantCulture);
+            });
+        }
+        if (!ShapeId.IsMatch(text)) return text;
+        var shapes = new HashSet<long>(stories().SelectMany(part => ShapeId.Matches(part).Cast<Match>()).Select(match => long.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture)));
+        var own = new Dictionary<long, long>();
+        return ShapeId.Replace(text, match =>
+        {
+            long id = long.Parse(match.Groups["id"].Value, CultureInfo.InvariantCulture);
+            if (!own.TryGetValue(id, out long now))
+            {
+                now = id / 1024 * 1024 + 1;
+                while (!shapes.Add(now)) now++;
+                own[id] = now;
+            }
+            return match.Groups["before"].Value + now.ToString(CultureInfo.InvariantCulture);
+        });
     }
 
     // ---- The index ----
