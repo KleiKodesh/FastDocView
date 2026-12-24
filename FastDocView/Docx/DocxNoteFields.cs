@@ -68,6 +68,7 @@ internal sealed class DocxNoteFields
     /// </summary>
     public string Without(string paragraphXml)
     {
+        if (AreOut(paragraphXml)) return paragraphXml;
         while (paragraphXml.IndexOf("fldChar", StringComparison.Ordinal) >= 0 || paragraphXml.IndexOf("fldSimple", StringComparison.Ordinal) >= 0)
         {
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
@@ -302,7 +303,13 @@ internal sealed class DocxNoteFields
     [ThreadStatic] internal static bool CountsNothing;
 
     /// <summary>Whether the paragraph may hold a field to take out (one search: most hold none); not one whose fields are out already, stands in their places, which may still hold a link made of w:fldSimple.</summary>
-    public static bool MayHold(string paragraphXml) => !CountsNothing && paragraphXml.IndexOf("fld", StringComparison.Ordinal) >= 0 && paragraphXml.IndexOf(Mark + "=\"", StringComparison.Ordinal) < 0;
+    public static bool MayHold(string paragraphXml) => !CountsNothing && paragraphXml.IndexOf("fld", StringComparison.Ordinal) >= 0 && !AreOut(paragraphXml);
+
+    /// <summary>
+    /// The paragraph's fields are out of it already, stands in their places (which may hold a link made of w:fldSimple still). Asked where a field is taken out (<see cref="Without"/>), so no caller takes them twice: the
+    /// stands have the numbers of the <see cref="DocxNoteFields"/> that took them.
+    /// </summary>
+    private static bool AreOut(string paragraphXml) => paragraphXml.IndexOf(Mark + "=\"", StringComparison.Ordinal) >= 0;
 
     /// <summary>
     /// The fields of a paragraph of the body, <paramref name="paragraphXml"/> then being what is left with their stands in it; null: it holds none that stands for
