@@ -66,7 +66,15 @@ try {
       return { box, rows, dispose: () => box.remove(),
         firstVisible: () => { if (count() === 0 || tops.length < 2) return null; const row = indexAt(box.scrollTop); return { row, offset: box.scrollTop - tops[row] } },
         size: () => ({ width: box.clientWidth, height: box.clientHeight }),
-        async showRow(row, offset) { patch(); box.scrollTop = tops[row] + offset; showAround(); patch(); return true },
+        // as the scroller's landing: the row's number is kept while its rows are asked for, whatever comes and goes meanwhile
+        landsIn: 0, landing: 0,
+        async showRow(row, offset) {
+          const own = ++this.landing
+          if (this.landsIn > 0) await new Promise(resolve => setTimeout(resolve, this.landsIn))
+          if (own !== this.landing) return false
+          row = Math.min(row, count() - 1)
+          patch(); box.scrollTop = tops[row] + offset; showAround(); patch(); return true
+        },
         scrollAcross() {},
         rowsChanged({ at, removed, inserted }) {
           const delta = inserted - removed
@@ -272,6 +280,8 @@ try {
   await check('an Enter, a deletion, a paste 1-90 pages above in another view: the reader\'s text in its place in every frame', (`
     const told = [], some = random(11)
     doc.blocks.forEach((block, i) => { block.id = i + 1 })
+    let ids = doc.blocks.length
+    const named = added => added.map((block, i) => ({ ...block, id: i === 0 && block.id || ++ids }))        // pasted ones too: any may be the reader's
     await doc.view.blocksChanged(0, doc.blocks.length - 1, doc.blocks.length - 1)
     doc.viewport.isOther = true
     let edits = 0, frames = 0
@@ -296,9 +306,9 @@ try {
       }
       requestAnimationFrame(() => queueMicrotask(look))
       const block = doc.blocks[at], half = block.words >> 1
-      if (kind === 'Enter') await doc.edit(at, at, [{ ...block, words: half }, { words: block.words - half + 1 }])
-      else if (kind === 'deletion') await doc.edit(at, at + Math.floor(some() * 14), [{ words: 7 }])
-      else await doc.edit(at, at, Array.from({ length: 2 + Math.floor(some() * 60) }, () => ({ words: 20 })))
+      if (kind === 'Enter') await doc.edit(at, at, named([{ ...block, words: half }, { words: block.words - half + 1 }]))
+      else if (kind === 'deletion') await doc.edit(at, at + Math.floor(some() * 14), named([{ words: 7 }]))
+      else await doc.edit(at, at, named(Array.from({ length: 2 + Math.floor(some() * 60) }, () => ({ words: 20 }))))
       await settled(doc.view)
       await new Promise(resolve => setTimeout(resolve, 60))
       isWatching = false
@@ -325,6 +335,26 @@ try {
     }
     const end = await compare(doc)
     return told.length === 0 && end === null ? null : { told: told.slice(0, 3), end }`))
+  // the same while the host takes its time to bring the rows in, the edit before the jump or after it
+  await check('a jump, its rows coming in slowly, beside an edit above it: on its block', (`
+    const told = []
+    for (const landsIn of [5, 30, 120]) for (const isJumpFirst of [false, true]) for (const added of [61, 1]) {
+      await doc.viewport.showRow(5, 0)
+      doc.viewport.landsIn = landsIn
+      const at = 600, last = added === 1 ? at + 60 : at, edit = () => doc.edit(at, last, Array.from({ length: added }, () => ({ words: 20 })))
+      const block = isJumpFirst ? 3300 : 3300 + added - 1 - (last - at)
+      let edited, jumped
+      if (isJumpFirst) { jumped = doc.view.jumpToBlock(block); await new Promise(resolve => setTimeout(resolve, 3)); edited = edit() } else { edited = edit(); jumped = doc.view.jumpToBlock(block) }
+      await edited
+      await jumped
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 60 + landsIn))
+      doc.viewport.landsIn = 0
+      const wanted = doc.view.rowPositionOf({ block: 3300 + added - 1 - (last - at), offset: 0, delta: 0 }), { row, offset } = doc.viewport.firstVisible()
+      if (row !== wanted.row || Math.abs(offset - wanted.offset) > 1) told.push({ landsIn, isJumpFirst, added, row, offset, wanted })
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { count: told.length, told: told.slice(0, 4), end }`))
   // the view scrolled in the very frame of such a change - by a wheel, a scroll bar held down (one press, then moves only), the host -
   // stays where it was scrolled to: the change's own frame, and a later pass's
   await check('a scroll in the frame of an edit above, or of a pass after it: it stands', (`

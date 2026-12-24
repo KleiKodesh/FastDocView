@@ -6358,6 +6358,11 @@ side, the first still going on). The page count was told as exact and the layout
 `isCovered` (every block is on a page, though pages may still be laid out again) is what a jump, the loading bar and the last row ask: after an
 edit there is a page to go to at once, and nothing is loading.
 
+**A jump goes to a place in the text**, not to a row (`PagedView.showAnchor`): its block moves with the numbering while its rows are brought in,
+and when the place is another row by then, that one is shown. A jump beside an edit ended pages away from its block, and stayed there. VS Code:
+`viewLines.ts onRevealRangeRequest` works the position out at once, its lines being at hand; what waits for a render keeps the model range
+(`_horizontalRevealRequest`), dropped by a scroll. LibreOffice: the view goes to the cursor (`crsrsh.cxx SwCursorShell::MakeSelVisible`).
+
 **The reader's text stays** through an edit made in another view of the document (`PagedViewport.holdsText`). In the view edited nothing
 of it is held or measured: the edit is at the caret, and an undo or a Replace All brings the caret into view, as in VS Code (cursor.ts
 `onModelContentChanged`: `revealAll`). There the rows alone stay in their place (`PagedRows.keptBefore`).

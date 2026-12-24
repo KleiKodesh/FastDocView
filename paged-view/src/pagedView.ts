@@ -199,6 +199,10 @@ interface ViewPlace { row: number | null; offset: number; inputs: number; isScro
 /** What the reader sees first: a block (at `offset`) and where it starts, px from the view's top (null: only its page is held); the view's place then. */
 interface ReaderText { block: number; offset: number; top: number | null; place: ViewPlace }
 
+/** A reading position by the numbering after an edit of blocks [first, oldLast] into [first, newLast]; one the edit took: the last block that replaced it. */
+const renumberedAnchor = (anchor: ReadingAnchor, first: number, oldLast: number, newLast: number): ReadingAnchor =>
+  anchor.block < first ? anchor : anchor.block > oldLast ? { ...anchor, block: anchor.block + newLast - oldLast } : { block: Math.min(anchor.block, newLast), offset: 0, delta: 0 }
+
 /**
  * A paged view of a windowed document. The document is laid out whole in the background (page starts only); only the
  * pages of the rows the host's scroller shows (PagedViewport) are in the DOM; blocks come through a bounded cache a window
@@ -599,6 +603,7 @@ export class PagedView {
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
+      if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
     if (kind === 'edit') this.cache.splice(first, oldLast, newLast)
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
@@ -1688,6 +1693,7 @@ export class PagedView {
   private async showY(y: number): Promise<void> {
     if (!this.viewport || this.isDisposed) return
     const { row, offset } = this.rowPositionAt(y)
+    this.jump = null
     this.letGo()
     await this.viewport.showRow(row, offset)
   }
@@ -1697,15 +1703,34 @@ export class PagedView {
     while (this.editsPending > 0 && !this.isDisposed) await this.edits
   }
 
-  /** Shows a reading position at the top of the view, once the pages up to it are laid out. */
+  /** The jump under way: a place in the text (its block moves with the numbering), not a row. The newest one counts. */
+  private jump: { anchor: ReadingAnchor } | null = null
+
+  /**
+   * Shows a reading position at the top of the view, once the pages up to it are laid out. The rows can change while the host brings the
+   * row in: then the place is another row now, and that one is shown, until the place is at the top or the reader gives input. VS Code:
+   * viewLines.ts onRevealRangeRequest works the scroll position out at once, its lines being at hand; what must wait for a render keeps the
+   * model range, not a pixel (_horizontalRevealRequest), and a scroll drops it (onScrollChanged). LibreOffice: the view goes to the
+   * cursor, a place in the text (crsrsh.cxx SwCursorShell::MakeSelVisible).
+   */
   private async showAnchor(anchor: ReadingAnchor): Promise<void> {
-    await this.whenEdited()
-    await this.whenLaidOut(anchor.block)
-    if (this.isDisposed || !this.viewport) return
-    const { row, offset } = this.rowPositionOf(anchor)
-    this.letGo()
-    await this.viewport.showRow(row, offset)
-    this.holdShown(anchor)
+    const jump = this.jump = { anchor }
+    for (;;) {
+      await this.whenEdited()
+      await this.whenLaidOut(jump.anchor.block)
+      if (this.isDisposed || !this.viewport || this.jump !== jump) return
+      const { row, offset } = this.rowPositionOf(jump.anchor), inputs = this.inputs
+      this.letGo()
+      await this.viewport.showRow(row, offset)
+      await this.hostRows
+      if (this.isDisposed || this.jump !== jump) return
+      if (this.editsPending > 0) continue
+      const now = this.rowPositionOf(jump.anchor)
+      // where it was asked for (shown there, or a later landing of the host's took its place), or the reader moved on
+      if ((now.row === row && now.offset === offset) || this.inputs !== inputs) break
+    }
+    this.jump = null
+    this.holdShown(jump.anchor)
   }
 
   /** Places in the view held across changes of the rows: their row numbers move with them (publishRows). */
@@ -1818,9 +1843,8 @@ export class PagedView {
   /** The held position's block by the numbering after an edit (one the edit took: the last that replaced it). */
   private renumberHeld(first: number, oldLast: number, newLast: number): void {
     const held = this.held
-    if (!held || held.anchor.block < first) return
-    const { block } = held.anchor
-    held.anchor = block > oldLast ? { ...held.anchor, block: block + newLast - oldLast } : { block: Math.min(block, newLast), offset: 0, delta: 0 }
+    if (!held) return
+    held.anchor = renumberedAnchor(held.anchor, first, oldLast, newLast)
   }
 
   /** After a pass was applied and drawn: the held position back at the top if it moved. */
