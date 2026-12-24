@@ -24,6 +24,9 @@ public sealed class DocxCompatibilitySettings
 
     /// <summary>w:doNotExpandShiftReturn: a justified line ending in a manual line break is NOT stretched (Word's default stretches it).</summary>
     public bool DoesNotExpandShiftReturn { get; }
+    /// <summary>w:splitPgBreakAndParaMark: the mark of a paragraph that ends with a page break stands on the next page as a line (LibreOffice SettingsTable.cxx
+    /// GetSplitPgBreakAndParaMark, DomainMapper.cxx lcl_utext); without it the break is the next paragraph's.</summary>
+    public bool SplitsPageBreakAndParagraphMark { get; }
 
     /// <summary>w:doNotUseHTMLParagraphAutoSpacing: auto spacing before / after is 100 twips instead of 280 (DomainMapper.cxx).</summary>
     public bool DoesNotUseHtmlParagraphAutoSpacing { get; }
@@ -98,6 +101,7 @@ public sealed class DocxCompatibilitySettings
             switch (option.Name.LocalName)
             {
                 case "doNotExpandShiftReturn": DoesNotExpandShiftReturn = isOn; break;
+                case "splitPgBreakAndParaMark": SplitsPageBreakAndParagraphMark = isOn; break;
                 case "doNotUseHTMLParagraphAutoSpacing": DoesNotUseHtmlParagraphAutoSpacing = isOn; break;
                 case "ulTrailSpace": UnderlinesTrailingSpaces = isOn; break;
                 case "noColumnBalance": IsColumnBalanceOff = isOn; break;

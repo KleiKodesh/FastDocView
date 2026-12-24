@@ -291,6 +291,14 @@ public sealed class DocxBlockHtmlRenderer
         // DomainMapper.cxx: deferred break on the first run → top margin 0 when GetWordCompatibilityMode() > 14).
         if (_styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode && StartsWithPageOrColumnBreak(paragraph))
             formatting.SpaceBeforeTwips = 0;
+        DocxParagraphPagination pagination = _textBoxDepth > 0 ? DocxParagraphPagination.None
+            : _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
+        // the same mode: nor has one with a page break before of its own, at the top of a page's body (calcmove.cxx SwFrame::IsCollapseUpper) - but on
+        // the document's first page and where a section begins (its page style, RES_PAGEDESC there)
+        if ((pagination & DocxParagraphPagination.PageBreakBefore) != 0 && _cellDepth == 0 && !neighbours.IsFirstInContainer
+            && _styles.Compatibility.CompatibilityMode > 14 && _styles.Compatibility.HasCompatibilityMode
+            && neighbours.Previous?.Element(W + "pPr")?.Element(W + "sectPr") is null)
+            formatting.SpaceBeforeTwips = 0;
         // Compatibility mode 11-14 (stated in settings.xml): trailing spaces, tabs and no-break spaces of a table-cell
         // paragraph are removed (LibreOffice DomainMapper_Impl, tdf#77417: 0 < mode <= 14 inside a table).
         bool outerTrimming = _isTrimmingTrailingSpaces;
@@ -328,8 +336,8 @@ public sealed class DocxBlockHtmlRenderer
         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
         // §3); a text box paragraph is not in the page flow
         string? attributes = formatting.ParagraphAttributes;
-        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
-            attributes = attributes is null ? pagination : attributes + " " + pagination;
+        if (DocxStyleCascade.PaginationAttributes(pagination) is { } paginationAttributes)
+            attributes = attributes is null ? paginationAttributes : attributes + " " + paginationAttributes;
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
@@ -928,7 +936,8 @@ public sealed class DocxBlockHtmlRenderer
                     // ST_BrType (17.18.4): page, column, textWrapping (the default); a column break is a marker the paged view breaks at
                     html.Append((string?)child.Attribute(W + "type") switch
                     {
-                        "page" => "<span class=\"page-break\" data-break-waits></span>",
+                        "page" => _styles.Compatibility.SplitsPageBreakAndParagraphMark ? "<span class=\"page-break\" data-break-waits data-break-splits></span>"
+                                                                                       : "<span class=\"page-break\" data-break-waits></span>",
                         "column" => "<span class=\"column-break\" data-break-waits></span>",
                         _ => "<br>",
                     });

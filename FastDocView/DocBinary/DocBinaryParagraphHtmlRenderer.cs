@@ -257,6 +257,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
             flags = DocBinaryParagraphPaginationSprms.Apply(flags, grpprl, start, length);
         }
         if (PrmGrpprlOfParagraph(cpStart, cpEnd) is { } prm) flags = DocBinaryParagraphPaginationSprms.Apply(flags, prm, 0, prm.Length);
+        // in a table only a page break before: the table takes its first paragraph's (LibreOffice ndtbl.cxx lcl_RemoveBreaks; pagedFlow.ts breaksBefore)
+        if (_isInRow) flags = flags & DocBinaryParagraphPagination.PageBreakBefore | DocBinaryParagraphPagination.WidowControl;
         return DocBinaryParagraphPaginationSprms.Attributes(flags);
     }
 
@@ -404,7 +406,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
 
         bool outerRightToLeft = _isParagraphRightToLeft;
         string? attributes = formatting.ParagraphAttributes;
-        if (IsBodyAt(cpStart) && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
+        if (_textBoxDepth == 0 && cpStart < _mainTextEnd && PaginationAttributes(cpStart, cpEnd, styleIndex, formatting) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         int tagStart = html.Length;
         WordParagraphLineBoxes? outerLineBoxes = _lineBoxes;           // a paragraph inside this one (a text box) keeps its own

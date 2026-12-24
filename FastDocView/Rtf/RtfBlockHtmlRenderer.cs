@@ -462,7 +462,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (isTopLevel) { IncomingDropCap = null; PendingDropCap = null; }
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
-        AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
+        AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state)
+            // in a table only a page break before: the table takes its first paragraph's (LibreOffice ndtbl.cxx lcl_RemoveBreaks; pagedFlow.ts breaksBefore)
+            : _flow == _bodyFlow && state.Has(RtfStateFlags.PageBreakBefore) ? "data-page-break-before" : null);
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
         double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
@@ -681,7 +683,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         FlushRun();
         StringBuilder target = _listTextTarget ?? _flow.Inline;
-        if (word == RtfWord.Page) target.Append("<span class=\"page-break\"></span>");
+        if (word == RtfWord.Page) target.Append("<span class=\"page-break\" data-break-splits></span>");
         // \column: a column break (RTF 1.5 spec "Special Characters"); the paged view breaks the column there, or the page in a section
         // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
         else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");

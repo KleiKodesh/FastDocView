@@ -70,7 +70,9 @@ export const PAGED_FLOW_CSS = `
 /* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
 .paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
-.paged-block [data-page-break-before]::before { display: none; }
+/* the flow view's dashed rule takes no room on a page: the attribute twice outweighs the document's sheet, [data-page-break-before]:not(table)::before
+   (a heading with a page break before stood 6.75 pt too low) */
+.paged-block [data-page-break-before][data-page-break-before]::before { display: none; }
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
 .paged-block td .page-break, .paged-block th .page-break, .paged-block td .column-break, .paged-block th .column-break { display: none; }
@@ -81,6 +83,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block > .paged-break-after.paged-break-after { display: none; }
 /* before a break that begins a paragraph at a page's top (markBreaksWithoutText) */
 .paged-leading-break { display: block; height: 1px; margin-bottom: -1px; font-size: 1px; line-height: 1px; }
+/* the mark after a break that is the next paragraph's: a place for the caret at the page's top, over that paragraph's first line */
+.paged-mark-taken { display: block; height: 1px; margin-bottom: -1px; pointer-events: none; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
@@ -177,7 +181,7 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     if (root) {
       if (root.hasAttribute('data-keep-next')) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
-      if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
+      if (breaksBefore(root) && item.index !== start.block) block.classList.add('paged-break-before')
     }
     // the breaks stand in the paragraph itself, beside its runs, before anything is put beside them
     const marks = [...block.querySelectorAll('.page-break, .column-break')]
@@ -201,16 +205,21 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // a first line that does not fit moves the whole paragraph). Here it has no line box, only min-height (1lh), which Chromium
     // splits anywhere (tested: 11 px at a column's bottom, 9 px at the next one's top): kept whole, as a line is
     else if (root instanceof HTMLElement && isEmptyParagraph(root)) root.classList.add('paged-empty-line')
-    // A paragraph whose text ends with a page / column break: Word draws its paragraph mark as a line on the next page
-    // (word-pdf.yml paragraphInfo of test-data/paged-spacing/break-at-paragraph-end-v1.docx: the mark's line at the top of
-    // page 5, the next paragraph a line below it) - an empty line after the break
+    // A paragraph whose text ends with a page / column break: its mark stands after the break, an empty line on the next page (.doc, .rtf). A .docx page
+    // break is the next paragraph's (joinWaitingBreaks): nothing of this one stands there, neither a line nor its space after (LibreOffice
+    // DomainMapper.cxx lcl_startParagraphGroup, no mark's line unless w:splitPgBreakAndParaMark asks for it: DomainMapper_Impl.cxx). Its line
+    // is there all the same, for the caret, and takes no room (.paged-mark-taken)
     const rootEndsWithBreak = endsWithBreak(root)                         // before the mark line is added (it is text)
     if (!block.classList.contains('paged-break-only') && root && root.tagName !== 'TABLE') {
       // by content only, so that the measurer and the page agree
-      const beginsPage = item.index === 0 || previousIsBreakOnly || root.hasAttribute('data-page-break-before')
+      const beginsPage = item.index === 0 || previousIsBreakOnly || breaksBefore(root)
         || (sectionIndex > 0 && section.firstBlockIndex === item.index && startsNewPage(section))
       markBreaksWithoutText(root, beginsPage)
-      if (rootEndsWithBreak) root.appendChild(markLine(root))
+      if (rootEndsWithBreak) {
+        const line = markLine(root)
+        if (previousBreakWaits) line.classList.add('paged-mark-taken')
+        root.appendChild(line)
+      }
     }
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
@@ -234,13 +243,13 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
       const before = pointsOf(root.style.marginTop)
       if (before != null && before > 0 && previousParagraph.afterPt > 0) setSpace(root, 'marginTop', `${Math.max(0, before - previousParagraph.afterPt)}pt`)
     }
-    // a paragraph of a break alone ends its page there: its space after is on that page, never at the next one's top (LibreOffice
+    // a paragraph of a break alone, or a .docx one that ends with a break, ends its page there: its space after is on that page, never at the next one's top (LibreOffice
     // flowfrm.cxx SwFlowFrame::CalcUpperSpace counts the space of a frame before it on the same page only). After the break it moved
     // the next page's text down where a pass ran on through it, and not where a pass began at that page
     // (what the next paragraph's space before loses by it, above, it loses all the same: lcl_PartiallyCollapseUpper there, and Word:
     // hon-yosef.doc's heading after the break stands 6.75 pt down, 16.8 less the 10 after the break's paragraph)
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
-    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
+    if (isParagraph && (previousBreakWaits || block.classList.contains('paged-break-only')) && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
     previousEndsWithBreak = rootEndsWithBreak
     previousIsBreakOnly = block.classList.contains('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block
@@ -430,13 +439,14 @@ function isEmptyParagraph(root: HTMLElement): boolean {
     && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
 }
 
-/** A block with no text and no picture whose only content is one page / column break (not inside a table cell, where it is
+/** A block with no text and no picture (.rtf and w:splitPgBreakAndParaMark, data-break-splits: never - there the paragraph's mark goes on to the next page as a line, with its space
+ * after: rtfdispatchsymbol.cxx RTFKeyword::PAGE, m_bNeedCr) whose only content is one page / column break (not inside a table cell, where it is
  * ignored). Two or more leave an empty page between them, as in a paragraph with text: markBreaksWithoutText gives each its line. */
 export function isBreakOnly(block: HTMLElement): boolean {
   if ((block.textContent ?? '').trim().length > 0) return false
   if (block.querySelector('img, svg, canvas, object, table, hr:not(.section-break)')) return false
   const breaks = [...block.querySelectorAll(BREAKING)].filter(b => !b.closest('td, th'))
-  if (breaks.length !== 1) return false
+  if (breaks.length !== 1 || breaks[0]!.hasAttribute('data-break-splits')) return false
   // blanks or a line break after the break are lines of the next page: the break is not the paragraph's end
   const after = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   after.currentNode = breaks[0]!
@@ -444,6 +454,18 @@ export function isBreakOnly(block: HTMLElement): boolean {
   return true
 }
 
+
+/**
+ * A page break before of a block's own. A table has the one of its first cell's first paragraph (a table there: of that one's), and no other in it breaks
+ * a page: LibreOffice moves it to the table (ndtbl.cxx SwNodes::TextToTable -> lcl_RemoveBreaks: each paragraph's break is taken off, the first one's put
+ * on the table's format) and asks the table alone (flowfrm.cxx SwFlowFrame::IsPageBreak). Its PDFs of a break in the first cell, the second, the
+ * second row, all cells and a cell's second paragraph (24.2, .docx, .doc, .rtf): only the first cell's and all cells' begin a page.
+ */
+function breaksBefore(root: Element): boolean {
+  let first: Element | null | undefined = root
+  while (first?.tagName === 'TABLE') first = (first as HTMLTableElement).rows[0]?.cells[0]?.firstElementChild
+  return first?.hasAttribute('data-page-break-before') ?? false
+}
 
 /** The paragraph an inline block goes into: the open one in `parent`, else a new one with `classes`. */
 function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes: string | null, isRightToLeft: boolean): HTMLElement {
@@ -572,7 +594,8 @@ export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 
  * - breaks with nothing between them are one, a page break before a column break (DomainMapper.cxx lcl_text, lcl_utext);
  * - a paragraph that begins with a break is moved whole (IsFirstRun): nothing more where the paragraph before ended with a page break, or where it
  *   has a page break before; a section's first paragraph is split there instead (GetIsFirstParagraphInSection), and leaves its page empty;
- * - a page break at a paragraph's end is the next paragraph's; a column break there comes before the paragraph's mark (lcl_utext, at the paragraph's end).
+ * - a page break at a paragraph's end is the next paragraph's; a column break there comes before the paragraph's mark (lcl_utext, at the paragraph's end),
+ *   a page break too where the file has w:splitPgBreakAndParaMark (data-break-splits).
  * Word prints an empty page for each break more (NOTES.md). Returns whether the paragraph ends with a page break that waits.
  */
 function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection: boolean): boolean {
@@ -587,8 +610,8 @@ function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection:
     if (row.length === 0) return
     const kept = row.find(mark => mark.matches('.page-break')) ?? row[0]!
     for (const mark of row) if (mark !== kept) mark.classList.add('paged-break-joined')
-    if (!hasContent && !isFirstOfSection && (!isAtEnd || kept.matches('.column-break'))) {
-      if (isAtEnd) {                                                         // the mark's line stands after the column break
+    if (!hasContent && !isFirstOfSection && (!isAtEnd || kept.matches('.column-break, [data-break-splits]'))) {
+      if (isAtEnd) {                                                         // the mark's line stands after the break
         const line = markLine(root)
         line.classList.add('paged-mark-before')
         kept.after(line)
@@ -605,7 +628,7 @@ function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection:
     }
   }
   join(true)
-  return row.some(mark => mark.matches('.page-break'))
+  return row.some(mark => mark.matches('.page-break:not([data-break-splits])'))
 }
 
 /** A block whose paragraph ends with a page / column break (its last content, empty inline elements after it skipped; not in a table cell): the next block starts a column. */
