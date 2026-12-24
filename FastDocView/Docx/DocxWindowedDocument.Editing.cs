@@ -633,11 +633,10 @@ public sealed partial class DocxWindowedDocument
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
-        else PutNextStyleLocked(replacedParagraphs, lines);
         var parts = new List<(string Xml, bool IsBlock)>(replacedParagraphs.Count + 3);
         if (startTable is not null) parts.Add((startTable, true));       // one block, as a paragraph is
         foreach (string paragraph in replacedParagraphs) parts.Add((paragraph, true));
@@ -892,9 +891,7 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
-                List<string> halves = [first, second];
-                PutNextStyleLocked(halves, ["", ""]);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, halves[0] + halves[1]);
+                SpliceBlocksLocked(live, blockIndex, blockIndex, first + (DocxParagraphEditor.HoldsNothing(second) ? WithNextStyleLocked(second) : second));
                 return new DocxEditOutcome(true);
             case DocxParagraphJoinNext:
                 // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:

@@ -55,8 +55,10 @@ internal static partial class DocxTableEditor
     /// (Word: deleting a selection of cells empties them), and the new text goes into the first.
     /// <paramref name="runsIn"/> / <paramref name="runsOut"/>: the range comes from a block before the table / goes on after it.
     /// <paramref name="formatNew"/>: the paragraphs the new text went into and the place of it in the first (a rich paste's formatting).
+    /// <paramref name="afterEnd"/>: as there.
     /// </summary>
-    public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false)
+    public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false,
+        Func<string, string>? afterEnd = null)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
@@ -79,7 +81,7 @@ internal static partial class DocxTableEditor
                 group.Add(table.XmlOf(table.Paragraphs[i]));
                 if (i < to) gaps.Append(tableXml, table.Paragraphs[i].End, table.Paragraphs[i + 1].Start - table.Paragraphs[i].End);
             }
-            List<string> made = DocxParagraphEditor.ReplaceRange(group, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast);
+            List<string> made = DocxParagraphEditor.ReplaceRange(group, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd);
             if (takesText) formatNew?.Invoke(made, startOffset);
             replacements.Add((start.Start, end.End, string.Concat(made) + (string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString())));
             from = to + 1;
