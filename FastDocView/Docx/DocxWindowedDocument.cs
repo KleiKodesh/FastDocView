@@ -126,7 +126,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                                               IProgress<WordDocumentIndexProgress>? progress, CancellationToken cancellation)
     {
         policy ??= WordIndexPolicy.Default;
-        DocxPackageSave.PutBackSetAside(filePath);
+        DocxSetAside.PutBack(filePath);
         var info = new FileInfo(filePath);
         string indexPath = policy.IndexPathFor(filePath);
         DocxRandomAccessIndex? cached = DocxRandomAccessIndex.TryLoad(indexPath, filePath);

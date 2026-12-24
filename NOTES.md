@@ -6343,6 +6343,19 @@ the file); every block outside what was told is drawn before and after and must 
 Paragraphs with notes deleted, saved (the notes leave their part), the deletion undone, the program ended: the journal replayed the references without
 their notes, and after the next save the notes were empty: the text was lost. Now `UndoRedoRecord` writes the notes held for the change's references before the change
 itself, one record each (`DocxEditJournalBodyChange.HeldNote`: the body-and-note record, empty, caret block -1); a replay holds them (`DocxLiveBody.Keep`), no undo
-step. Work: the bytes the undo puts back, scanned once, only when notes are held.
+step. Work: the references are asked from the index (`NoteReferencesInBlocks` of the blocks changed, O(log n)), only when notes are held.
 LibreOffice does: a deleted footnote goes into the undo step's own history (undobj.cxx `SwUndoSaveContent::DelContentIndex`, `AddTextAttr`), so both return together.
 An application version from before this reads such a record as an undo step of its own. Check: `--note-edit`.
+
+## A save cut short: what stands beside the document (2026-12-24)
+
+`DocxSetAside` names and mends it; the naming rules are in its comment. Read: Microsoft's ReplaceFileW page. Without a backup name, error 1176 means the original "no
+longer exists" and the new file keeps its own name; the save then deleted that one too, and both were lost. So `File.Replace` always gets a name for the original.
+- Names from a checksum: the document's own name cut to 255 characters was still too long in bytes on ext4 (115 Hebrew letters: every save failed there).
+- A document that stands under its name ends the claim of what lies beside it, so one the user deletes later does not come back (Word may have saved in between: the
+  time and size of the new file no longer tell).
+- A document missing at an opening costs two file checks, no folder listing.
+- Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`): this process only. Another process between a save's two renames puts the
+  original back; that save then fails whole and is tried again.
+LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
+

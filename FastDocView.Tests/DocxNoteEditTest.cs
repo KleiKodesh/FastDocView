@@ -107,6 +107,8 @@ public static class DocxNoteEditTest
         foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
             foreach (WordDocumentNoteKind kind in new[] { WordDocumentNoteKind.Footnote, WordDocumentNoteKind.Endnote })
                 RunUndoAcrossSaveThenCrash(mode, kind);
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+            RunUndoAcrossSaveThenCrash(mode, WordDocumentNoteKind.Footnote, inTable: true);
         RunMarks();
     }
 
@@ -116,15 +118,24 @@ public static class DocxNoteEditTest
     /// writes the notes again. LibreOffice puts a deleted footnote in the undo step's own history (sw/source/core/undo/undobj.cxx
     /// SwUndoSaveContent::DelContentIndex, AddTextAttr).
     /// </summary>
-    private static void RunUndoAcrossSaveThenCrash(WordIndexMode mode, WordDocumentNoteKind kind)
+    private static void RunUndoAcrossSaveThenCrash(WordIndexMode mode, WordDocumentNoteKind kind, bool inTable = false)
     {
-        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), what = $" ({mode}, {kind})";
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), what = $" ({mode}, {kind}{(inTable ? ", in a table" : "")})";
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"note-crash-{mode}-{kind}-v1.docx".ToLowerInvariant()), journals = Path.Combine(folder, "journals-crash");
+        string path = Path.Combine(folder, $"note-crash-{mode}-{kind}{(inTable ? "-table" : "")}-v1.docx".ToLowerInvariant()), journals = Path.Combine(folder, "journals-crash");
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
         var body = new System.Text.StringBuilder();
-        for (int i = 0; i < 40; i++) body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r></w:p>");
-        WritePackage(path, body.ToString());
+        static string Reference(int id) => $"<w:r><w:footnoteReference w:id=\"{id}\"/></w:r>";
+        static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p>{content}</w:p></w:tc>";
+        static string Paragraph(string text) => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>";
+        for (int i = 0; i < 40; i++)
+        {
+            if (inTable && i == 20)
+                body.Append($"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>{Cell("<w:r><w:t>one</w:t></w:r>" + Reference(3))}{Cell(Reference(4))}</w:tr></w:tbl>");
+            body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r>{(inTable && i == 10 ? Reference(2) : "")}</w:p>");
+        }
+        WritePackage(path, body.ToString(), !inTable ? null : string.Concat(new[] { (2, 10), (3, 20), (4, 21) }.Select(n =>
+            $"<w:footnote w:id=\"{n.Item1}\">{Paragraph($"note of line {n.Item2}")}{Paragraph("second")}</w:footnote>")));
         var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
         DocxWindowedDocument Opened()
         {
@@ -133,7 +144,8 @@ public static class DocxNoteEditTest
             return document;
         }
         static string Notes(DocxWindowedDocument document) => string.Join(" ", document.CurrentIndex.NoteReferences
-            .Select(r => $"{r.BlockIndex}:{r.Number}:{string.Join("/", document.NoteText(r.BlockIndex, 0))}"));
+            .GroupBy(r => r.BlockIndex).SelectMany(block => block.Select((r, i) => $"{r.BlockIndex}:{r.Number}:{string.Join("/", document.NoteText(r.BlockIndex, i))}")));
+        if (!inTable)
         using (DocxWindowedDocument document = Opened())
         {
             document.AttachJournal(journals);
@@ -149,9 +161,10 @@ public static class DocxNoteEditTest
         using (DocxWindowedDocument document = Opened())
         {
             before = Notes(document);
-            TestReport.Check(before == "10:1:note of line 10/second 20:2:note of line 20/second 21:3:note of line 21/second", "three notes in the file" + what + ": " + before);
+            TestReport.Check(before == $"10:1:note of line 10/second 20:2:note of line 20/second {(inTable ? 20 : 21)}:3:note of line 21/second", "three notes in the file" + what + ": " + before);
             document.AttachJournal(journals);
-            document.ApplyParagraphEdit(19, new DocxParagraphReplaceRange(0, 22, 0, [""]));      // the lines 19 to 21, two notes with them
+            if (inTable) document.ApplyParagraphEdit(20, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable));      // the table, two notes in it
+            else document.ApplyParagraphEdit(19, new DocxParagraphReplaceRange(0, 22, 0, [""]));      // the lines 19 to 21, two notes with them
             TestReport.Check(Notes(document) == "10:1:note of line 10/second", "two lines with their notes deleted" + what + ": " + Notes(document));
             document.SaveEdits();
             history = document.TakeEditHistory()!;

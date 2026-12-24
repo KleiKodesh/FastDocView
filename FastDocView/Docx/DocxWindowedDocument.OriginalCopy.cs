@@ -101,7 +101,8 @@ public sealed partial class DocxWindowedDocument
     {
         string fullPath = Path.GetFullPath(documentPath);
         string journalPath = DocxEditJournal.PathFor(journalFolder, fullPath);
-        if (!File.Exists(journalPath)) return false;
+        if (!File.Exists(journalPath) || DocxEditJournal.IsOfOtherVersion(journalPath)) return false;       // AttachJournal puts another version's beside, and says so
+        DocxSetAside.PutBack(fullPath);      // a document missing after a save cut short is no document changed outside
         List<(string Path, long LastWriteTicksUtc)> originals = DocxEditJournal.FindOriginals(journalPath);
         var now = new FileInfo(fullPath);
         if (now.Exists && originals.Exists(one => now.LastWriteTimeUtc.Ticks == one.LastWriteTicksUtc && now.Length == new FileInfo(one.Path).Length)) return false;

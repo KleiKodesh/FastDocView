@@ -119,9 +119,11 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    between a save's swap and the journal reset gives a separate file that equals the saved one. A save Word's lock
    refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
-   after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
-   swap by moves, the original set aside as `<name>.<stamp of the new file>.fdvold`: never swept, put back by the next opening when the
-   program ended between the moves (`DocxPackageSave.PutBackSetAside`; check: `--swap-crash`).
+   after a save). A save's files beside a document are named by a checksum of its name (`DocxSetAside`): the temp file, swept by a
+   later save of that document only; the original while the new version moves in (the backup name of `File.Replace`; two renames on FAT, exFAT), put back by the
+   next opening when nothing stands under the document's name; the new version, when nothing stands there and there is no original. A document standing
+   under its name ends their claim: kept as `<name>.<checksum>.<time>.fdvkept`, never put back (check: `--swap-crash`). A journal of another
+   `FormatVersion` is put beside (`...-v<n>.journal`), never deleted, and taken up again by that version while the document is the same.
 7. DONE (backend, small documents) - Formatting: `DocxParagraphFormatRange` (bold / italic / underline / color / highlight /
    size over a range across paragraphs; runs split at the range's ends, never merged; rPr children in CT_RPr order; b+bCs,
    i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and
