@@ -254,6 +254,10 @@ internal static class DocxLinkEditTest
         string noted = DocxNoteEditor.InsertReference(link, 6, WordDocumentNoteKind.Footnote, 5), before = DocxNoteEditor.InsertReference(first, 0, WordDocumentNoteKind.Footnote, 5), inside = DocxNoteEditor.InsertReference(link, 4, WordDocumentNoteKind.Footnote, 5);
         TestReport.Check(noted.Contains("</w:hyperlink><w:r><w:rPr><w:vertAlign") && before.IndexOf("footnoteReference", StringComparison.Ordinal) < before.IndexOf("<w:hyperlink", StringComparison.Ordinal)
                          && inside.IndexOf("footnoteReference", StringComparison.Ordinal) < inside.IndexOf("</w:hyperlink>", StringComparison.Ordinal), "a note's mark at a link's edge goes beside it, between its characters inside");
+        string styled = P(Link(T("LINK", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr>")) + T("z"));
+        System.Xml.Linq.XElement Look(string style) => System.Xml.Linq.XElement.Parse("<w:rPr xmlns:w=\"" + DocxNoteEditor.WordNamespace + "\"><w:u w:val=\"single\"/></w:rPr>");
+        bool HasLook(int offset) => DocxNoteEditor.InsertReference(styled, offset, WordDocumentNoteKind.Footnote, 5, "FootnoteReference", Look).Contains("<w:u ");
+        TestReport.Check(!HasLook(0) && HasLook(2) && HasLook(4), "a note's mark before a link has none of the link's look; in it and after it, it has (Word, run 51739203831)");
     }
 
     private static void RunSplitsAndJoins()

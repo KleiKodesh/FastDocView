@@ -656,12 +656,12 @@
     "2 lines, 031299BD93923C04, pages 1 / 1"
   ],
   "note-new-link-head": [
-    "2 lines, 29C4FF16B511E3B3, pages 1 / 1",
+    "2 lines, 64225725E28C65BA, pages 1 / 1",
     "word/document.xml Word:   <p><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>"
+    "word/document.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>"
   ],
   "note-new-link-head-word": [
-    "2 lines, 29C4FF16B511E3B3, pages 1 / 1"
+    "2 lines, 64225725E28C65BA, pages 1 / 1"
   ],
   "note-new-link-heavy": [
     "2 lines, 8F792F82046ED3B7, pages 1 / 1",

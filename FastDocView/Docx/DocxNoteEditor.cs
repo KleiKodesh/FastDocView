@@ -159,7 +159,12 @@ public static class DocxNoteEditor
         List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
         string LookOfRun(int run) => LookOf(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start), ofMark: false, style, lookOfStyle);
         if (links.Count > 0 && DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex is var besideRun && DocxLinks.OutsideAt(links, besideRun, offset, typedOver: false) is >= 0 and var beside)
-            return paragraphXml.Insert(beside, Reference(LookOfRun(besideRun)));
+        {
+            // before a link the mark has nothing of the link's own look (its character style), after it has: Word, run 51739203831, `note-new-link-head`, `-tail`
+            string held = paragraphXml.Substring(runs[besideRun].start, runs[besideRun].end - runs[besideRun].start);
+            bool isBefore = beside <= runs[besideRun].start;
+            return paragraphXml.Insert(beside, Reference(LookOf(held, ofMark: false, style, isBefore ? null : lookOfStyle)));
+        }
         if (offset == 0) return paragraphXml.Insert(runs[0].start, Reference(LookOfRun(0)));
         int at = 0;
         foreach ((int start, int end, string text) in runs)

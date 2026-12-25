@@ -406,10 +406,9 @@ public static class WordEditFidelity
 
     /// <summary>
     /// What a drawing or a settings part may differ by though the documents are the same: all there is, each with its reason. Neighbouring runs of one look are drawn as one (Word joins and splits
-    /// them as it likes); doNotIncludeSubdocsInStats is put into the settings by Word itself, on its own edit too (type-hebrew.word.docx), not on every save; attachedSchema, the name space of
-    /// a smart tag, by the first save of a Word just started alone (delete-object-picture.word.docx, run 51739997556: that case, none of those after it).
+    /// them as it likes); doNotIncludeSubdocsInStats is put into the settings by Word itself, on its own edit too (type-hebrew.word.docx), not on every save.
     /// </summary>
-    private static readonly HashSet<string> WordsOwnSettings = ["doNotIncludeSubdocsInStats", "attachedSchema"];
+    private static readonly HashSet<string> WordsOwnSettings = ["doNotIncludeSubdocsInStats"];
 
     private static string Joined(string html)
     {
@@ -553,6 +552,13 @@ public static class WordEditFidelity
                 if (holder.HasElements || holder.Name != W + "rPr" && holder.Name != W + "pPr") return;
             }
         }
+        // a table style's looks for a part of the table (its first row): whether they reach the text is not worked out here, so direct formatting they may rule stays
+        bool IsRuledByPart(string? id, XName property)
+        {
+            for (int depth = 0; id is not null && depth < 20 && byId.TryGetValue(id, out XElement? style); depth++, id = Val(style.Element(W + "basedOn")))
+                if (style.Elements(W + "tblStylePr").Any(part => part.Element(W + "rPr")?.Element(property) is not null)) return true;
+            return false;
+        }
         static bool IsOn(XElement? toggle) => toggle is not null && Val(toggle) is not ("0" or "false" or "off");
         HashSet<string> toggles = ["b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "vanish"];
         XElement? defaults = sheet?.Element(W + "docDefaults")?.Element(W + "rPrDefault")?.Element(W + "rPr");
@@ -562,6 +568,7 @@ public static class WordEditFidelity
             string? table = Val(look.Ancestors(W + "tbl").FirstOrDefault()?.Element(W + "tblPr")?.Element(W + "tblStyle"));
             foreach (XElement property in look.Elements().Where(e => e.Name.Namespace == W && e.Name.LocalName is not ("rStyle" or "lang" or "rtl" or "cs" or "rFonts" or "rPrChange" or "ins" or "del" or "moveFrom" or "moveTo")).ToList())
             {
+                if (IsRuledByPart(table, property.Name)) continue;
                 XElement? ofCharacter = Given(character, property.Name), ofParagraph = Given(paragraph, property.Name), ofTable = Given(table, property.Name), ofDefaults = defaults?.Element(property.Name);
                 bool isGiven = toggles.Contains(property.Name.LocalName)
                     ? IsOn(property) == (IsOn(ofDefaults) || IsOn(ofCharacter) ^ IsOn(ofParagraph) ^ IsOn(ofTable))

@@ -4087,7 +4087,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link; the look is the same"
  },
  {
   "name": "note-new-link-head",
@@ -4100,7 +4100,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link"
  },
  {
   "name": "note-new-link-middle",
@@ -4125,7 +4125,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link; the look is the same"
  },
  {
   "name": "note-new-hebrew",
@@ -7766,6 +7766,9 @@
     "at": "pica o|ne",
     "to": "pica t|wo"
    }
+  ],
+  "accept": [
+   "Word:  <attachedSchema val=\"urn:sample\" />$"
   ]
  },
  {
