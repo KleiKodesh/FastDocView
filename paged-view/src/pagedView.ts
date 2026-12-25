@@ -1,4 +1,4 @@
-import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import { joinedSpans, mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, takeDirty, type BlockSpan, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedEditReach, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
@@ -633,11 +633,13 @@ export class PagedView {
         const touches = (from: number, end: number, notes: number[]) => overtaken !== null || delta !== 0
           ? end > first || notes.some(block => block >= first)                  // renumbered from here on: every page after
           : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
-        // where the last page shown ends, by the new numbering: every page shown has its replacement before it is cut
+        // where the last page shown ends, by the new numbering: every page shown has its replacement before it is cut. Of the pages that follow
+        // each other at the edit, or next after it: one kept in the DOM farther on (the caret's) is not laid out up to, its page stays
         let shownEnd: PageStart | null = null
+        const shown = this.shownRuns().find(span => span.end > first)
         for (const element of this.mounted.values()) {
-          const next = this.pageBlocks.get(element)?.next
-          if (next && (!shownEnd || compareStarts(next, shownEnd) > 0)) shownEnd = next
+          const blocks = this.pageBlocks.get(element)
+          if (blocks && shown && blocks.from < shown.end && (!shownEnd || compareStarts(blocks.next, shownEnd) > 0)) shownEnd = blocks.next
         }
         if (shownEnd && shownEnd.block >= first) {
           shownEnd = { ...shownEnd, block: shownEnd.block >= oldLast ? shownEnd.block + delta : Math.min(shownEnd.block, newLast) }
@@ -710,8 +712,7 @@ export class PagedView {
       if (isOvertaken) do await this.edits; while (this.overtaken !== null && !this.isDisposed)
       if (isElsewhere && !this.isDisposed) {
         this.scheduleIdleLayout()
-        const shown = this.shownSpan()
-        if (shown) await this.cleanDirty(shown.from, shown.end - 1)
+        await this.cleanShown()
       }
       return changed
     })
@@ -735,12 +736,7 @@ export class PagedView {
       const toPage = Math.max(fromPage, this.strip.ordinal[this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))]!)
       this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
     }
-    let from = Number.MAX_SAFE_INTEGER, end = -1
-    for (const element of this.mounted.values()) {
-      const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
-    }
-    return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
+    return this.edits.then(() => this.cleanShown())
   }
 
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
@@ -776,23 +772,33 @@ export class PagedView {
       this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage: Math.max(fromPage, at(pairs[pairs.length - 1]!)) }))
     }
     this.scheduleIdleLayout()
-    // the shown pages' blocks are numbered as laid out: an edit still being laid out (a count change) renumbers them when it is
-    // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
-    return this.edits.then(() => {
-      if (this.isDisposed) return null
-      const shown = this.shownSpan()
-      return shown ? this.cleanDirty(shown.from, shown.end - 1) : null
-    })
+    return this.edits.then(() => this.cleanShown())
   }
 
-  /** The blocks of the pages in the DOM: [from, end), or null when none is. */
-  private shownSpan(): { from: number; end: number } | null {
-    let from = Number.MAX_SAFE_INTEGER, end = -1
+  /**
+   * Lays out the dirty blocks of the pages in the DOM: the pages from the reader's place on first, then those before them, each run of pages
+   * that follow each other on its own. Never all the blocks between the first and the last: a host keeps the caret's page in the DOM wherever
+   * the reader is. LibreOffice does: only the pages in the visible area are formatted, one whose top is at or below its bottom ends it
+   * (layact.cxx SwLayAction::InternalAction, IsShortCut), the rest when idle (SwLayIdle). Pages that come into the DOM by it take their own (shownBlocks).
+   * Called when the edits in line are laid out: the shown pages' blocks are numbered as laid out, and an edit that changes the count renumbers
+   * them only when it is applied (the dirty ranges follow the new numbering already).
+   */
+  private async cleanShown(): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || this.dirty.length === 0) return null
+    const top = this.topBlock(), shown = this.shownRuns()
+    const inOrder = [...shown.filter(span => span.end > top), ...shown.filter(span => span.end <= top)]
+    const changes = (await Promise.all(inOrder.map(span => this.cleanDirty(span.from, span.end - 1)))).filter(change => change !== null)
+    return changes.length === 0 ? null : { fromPage: Math.min(...changes.map(one => one.fromPage)), toPage: Math.max(...changes.map(one => one.toPage)) }
+  }
+
+  /** The blocks of the pages in the DOM, those of pages that follow each other as one span, in order. */
+  private shownRuns(): BlockSpan[] {
+    const spans: BlockSpan[] = []
     for (const element of this.mounted.values()) {
       const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
+      if (blocks) spans.push(blocks)
     }
-    return end > from ? { from, end } : null
+    return joinedSpans(spans)
   }
 
   /** An idle step is asked for (requestIdleCallback of the view's own window), or running. */
@@ -874,7 +880,7 @@ export class PagedView {
     this.stopInputWatch = null
   }
 
-  /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
+  /** One idle step: the next dirty range (from the reader's place on, then before it) laid out, then the next step asked. */
   private async idleLayoutStep(): Promise<void> {
     if (this.isDisposed) return
     const quietFor = performance.now() - Math.max(this.lastRealEditAt, this.lastInputAt)
@@ -891,7 +897,7 @@ export class PagedView {
       this.scheduleIdleLayout()
       return
     }
-    const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
+    const range = nextIdleRange(this.dirty, this.topBlock())
     const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
     const began = performance.now()
     try {
@@ -937,17 +943,16 @@ export class PagedView {
   /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
   private shownBlocks(from: number, end: number): void {
     if (!this.dirty.some(range => range.last >= from && range.first < end)) return
-    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
-    const span = this.shownDirtySpan
-    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
-    if (span) return
+    // the pages drawn in one pass are laid out together where they follow each other: one blocksChanged a run of them, not one a page
+    this.shownDirty.push({ from, end })
+    if (this.shownDirty.length > 1) return
     queueMicrotask(() => {
-      const taken = this.shownDirtySpan
-      this.shownDirtySpan = null
-      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+      const taken = joinedSpans(this.shownDirty)
+      this.shownDirty = []
+      if (!this.isDisposed) for (const span of taken) void this.cleanDirty(span.from, span.end - 1)
     })
   }
-  private shownDirtySpan: { from: number; end: number } | null = null
+  private shownDirty: BlockSpan[] = []
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {

@@ -134,6 +134,11 @@ jobs:
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
         run: cd paged-view && node playwright/keptPagesCheck.mjs
+      # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
+      - name: Pages shown far apart
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        run: cd paged-view && node playwright/farPagesCheck.mjs
       # spaces past Word's limits: which text each page shows (test-data/paged-spacing/make-space-limits-fixture.py)
       - name: Spaces past Word's limits
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}

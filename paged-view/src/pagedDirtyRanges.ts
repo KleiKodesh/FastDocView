@@ -33,6 +33,20 @@ export function mergeDirtyRanges(dirty: readonly DirtyRange[], pairs: readonly n
   return merged
 }
 
+/** Blocks [from, end) of a page, or of pages that follow each other. */
+export interface BlockSpan { from: number; end: number }
+
+/** `spans` in order, those that meet or overlap joined (a page's blocks are named with a few after it, so pages that follow each other overlap). */
+export function joinedSpans(spans: readonly BlockSpan[]): BlockSpan[] {
+  const joined: BlockSpan[] = []
+  for (const { from, end } of [...spans].sort((a, b) => a.from - b.from)) {
+    const before = joined[joined.length - 1]
+    if (before && from <= before.end) before.end = Math.max(before.end, end)
+    else joined.push({ from, end })
+  }
+  return joined
+}
+
 /** Ascending block numbers as [first, last, ...] pairs, adjacent ones joined. */
 export function pairsOf(blocks: readonly number[]): number[] {
   const pairs: number[] = []
@@ -54,8 +68,8 @@ export function isOrderedPairs(pairs: readonly number[]): boolean {
 }
 
 /**
- * The dirty range an idle step lays out next: the first one from the shown pages on (`shownFrom`: their first block), then
- * those before them - as SwLayAction::InternalAction starts at the first visible page and goes on to the next invalid page.
+ * The dirty range an idle step lays out next: the first one from the reader's place on (`shownFrom`: the block at the top of the view), then
+ * those before it - as SwLayAction::InternalAction starts at the first visible page and goes on to the next invalid page.
  * Null when nothing is dirty.
  */
 export function nextIdleRange(dirty: readonly DirtyRange[], shownFrom: number): DirtyRange | null {
