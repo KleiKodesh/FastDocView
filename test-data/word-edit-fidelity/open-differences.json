@@ -26,7 +26,7 @@
     "word/styles.xml Word:  <style type=\"character\" styleId=\"Hyperlink\"><name val=\"Hyperlink\" /><basedOn val=\"DefaultParagraphFont\" /><uiPriority val=\"99\" /><unhideWhenUsed /><rPr><color val=\"467886\" themeColor=\"hyperlink\" /><u val=\"single\" /></rPr></style>"
   ],
   "all-clear-edges-word": [
-    "13 lines, 51A89E31B4AFD8E4, pages 1 / 1"
+    "23 lines, 6396C7E3B2CB2BA5, pages 1 / 1"
   ],
   "all-clear-marks": [
     "9 lines, 8C0F40DE4648D53B, pages 1 / 1",
@@ -41,7 +41,7 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
   ],
   "all-clear-marks-word": [
-    "2 lines, 94D00E39D11E8437, pages 1 / 1"
+    "9 lines, 8C0F40DE4648D53B, pages 1 / 1"
   ],
   "all-grow-cells": [
     "22 lines, 6509A8247A0A4291, pages 1 / 1",
@@ -109,7 +109,7 @@
     "word/document.xml ours:   <p><pPr><jc val=\"right\" /><rPr><sz val=\"26\" /><szCs val=\"26\" /></rPr></pPr></p>"
   ],
   "all-grow-edges-word": [
-    "34 lines, B0B148ADCCFA5BF5, pages 1 / 1"
+    "34 lines, 78ADC4C447CA4EEF, pages 1 / 1"
   ],
   "all-grow-marks": [
     "28 lines, 219CEC606A431440, pages 1 / 1",
@@ -154,17 +154,17 @@
     "2 lines, DF92D18484AA27DE, pages 2 / 2"
   ],
   "all-style-marks": [
-    "7 lines, 6EC2EC2221C2B87A, pages 1 / 1",
+    "7 lines, 95BB835406FFCAE5, pages 1 / 1",
     "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>unlike its mark</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>unlike its mark</t></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><sz val=\"28\" /><rtl /></rPr><t>גדול מאוד</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>list alone</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
   ],
   "all-style-marks-word": [
-    "7 lines, 6EC2EC2221C2B87A, pages 1 / 1"
+    "7 lines, 95BB835406FFCAE5, pages 1 / 1"
   ],
   "cell-bold-across": [
     "2 lines, FA7661A516A233C8, pages 1 / 1",
@@ -221,6 +221,9 @@
     "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first words</t></r></p>",
     "word/document.xml ours:   <p><pPr><ind left=\"720\" /></pPr><r><t>indented second words</t></r></p>"
   ],
+  "clear-across-parts-word": [
+    "4 lines, 2B558EAC30307BD7, pages 1 / 1"
+  ],
   "clear-all": [
     "2 lines, E93B67BD0D54DA22, pages 2 / 2",
     "word/document.xml Word:   <p><r><t>keeps look styled strong glow tail</t></r></p>",
@@ -268,6 +271,9 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>"
   ],
+  "clear-based-word": [
+    "36 lines, A4D29E984CCAC407, pages 1 / 1"
+  ],
   "clear-defaults": [
     "36 lines, A4D29E984CCAC407, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>deepplain words</t></r></p>",
@@ -307,11 +313,17 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>"
   ],
+  "clear-defaults-word": [
+    "36 lines, A4D29E984CCAC407, pages 1 / 1"
+  ],
   "clear-list-text": [
     "3 lines, 6BAA700D0F2EBA70, pages 1 / 1",
     "lists ours: list alone: <lvl ilvl=\"1\"><start val=\"1\" /><numFmt val=\"lowerLetter\" /><lvlText val=\"%2.\" /><lvlJc val=\"left\" /><pPr><ind left=\"1440\" hanging=\"360\" /></pPr></lvl>",
     "word/document.xml Word:   <p><r><t>list alone</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"1\" /><numId val=\"1\" /></numPr></pPr><r><t>list alone</t></r></p>"
+  ],
+  "clear-list-text-word": [
+    "3 lines, 6BAA700D0F2EBA70, pages 1 / 1"
   ],
   "clear-look": [
     "2 lines, D04462C7D3EA1363, pages 2 / 2",
@@ -342,7 +354,7 @@
     "word/document.xml ours:   <p><r><rPr><lang val=\"fr-FR\" /></rPr><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>"
   ],
   "clear-looks-all-word": [
-    "16 lines, 8008FAD58F3F6BAF, pages 5 / 4"
+    "6 lines, CDD8BCC5C05FD2F5, pages 5 / 5"
   ],
   "clear-looks-caret-all": [
     "4 lines, E2359202C5F330E5, pages 4 / 5",
@@ -352,7 +364,10 @@
     "word/document.xml ours:   <p><pPr><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>"
   ],
   "clear-looks-caret-all-word": [
-    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+    "4 lines, E2359202C5F330E5, pages 4 / 5"
+  ],
+  "clear-looks-word": [
+    "8 lines, 326E3FEBA33C966A, pages 5 / 5"
   ],
   "clear-one-text": [
     "4 lines, E2359202C5F330E5, pages 4 / 5",
@@ -362,7 +377,7 @@
     "word/document.xml ours:   <p><pPr><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>"
   ],
   "clear-one-text-word": [
-    "2 lines, 22A813C00D053BDD, pages 4 / 4"
+    "4 lines, E2359202C5F330E5, pages 4 / 5"
   ],
   "delete-from-start-to-end": [
     "2 lines, 17D2C7D8BD4C289A, pages 1 / 1",
@@ -371,6 +386,30 @@
   ],
   "delete-from-start-to-end-word": [
     "2 lines, 17D2C7D8BD4C289A, pages 1 / 1"
+  ],
+  "delete-object-anchored-whole-paragraph": [
+    "2 lines, D3C9CCAD0D16F756, pages 2 / 2",
+    "word/document.xml Word:   <p><r><drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"114300\" distR=\"114300\" simplePos=\"0\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\" /><wp:positionH relativeFrom=\"column\"><wp:posOffset>4000000</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"360000\" cy=\"180000\" /><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\" /><wp:wrapNone /><wp:docPr id=\"13\" name=\"Picture 13\" /><wp:cNvGraphicFramePr /><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"13\" name=\"Picture 13\" /><pic:cNvPicPr /></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId4\" /><a:stretch><a:fillRect /></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\" /><a:ext cx=\"360000\" cy=\"180000\" /></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst /></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></drawing><t>ere</t></r></p>",
+    "word/document.xml ours:   <p><r><t>ere</t></r></p>"
+  ],
+  "delete-object-anchored-whole-paragraph-word": [
+    "2 lines, D3C9CCAD0D16F756, pages 2 / 2"
+  ],
+  "delete-object-bookmark-exactly": [
+    "2 lines, 1E84574991400DCD, pages 2 / 2",
+    "word/document.xml Word:   <p><r><t>mrka one  mrka two</t></r></p>",
+    "word/document.xml ours:   <p><r><t>mrka one </t></r><bookmarkStart name=\"Exact\" /><bookmarkEnd /><r><t> mrka two</t></r></p>"
+  ],
+  "delete-object-bookmark-exactly-word": [
+    "2 lines, 1E84574991400DCD, pages 2 / 2"
+  ],
+  "delete-object-point-at-start": [
+    "2 lines, C74CDF1CEBBFD988, pages 2 / 2",
+    "word/document.xml Word:   <p><r><t>mrkb o</t></r><bookmarkStart name=\"Point\" /><bookmarkEnd /><r><t>wo</t></r></p>",
+    "word/document.xml ours:   <p><r><t>mrkb owo</t></r></p>"
+  ],
+  "delete-object-point-at-start-word": [
+    "2 lines, C74CDF1CEBBFD988, pages 2 / 2"
   ],
   "edge-enter-changed-heading": [
     "2 lines, 1088B785C3EA7E52, pages 1 / 1",
@@ -522,14 +561,6 @@
     "word/document.xml Word:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"24\" /><szCs val=\"24\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>",
     "word/document.xml ours:   <p><pPr><bidi /><ind left=\"500\" /><jc val=\"center\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"26\" /><szCs val=\"26\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>"
   ],
-  "grow-looks-heading": [
-    "2 lines, 5DD0A2965D03A94D, pages 5 / 5",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"36\" /><szCs val=\"36\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /><rPr><rtl /></rPr></pPr><r><rPr><sz val=\"36\" /><szCs val=\"36\" /><rtl /></rPr><t>סדורבית</t></r><r><rPr><rtl /></rPr><t> בעברית</t></r></p>"
-  ],
-  "grow-looks-heading-word": [
-    "2 lines, 5DD0A2965D03A94D, pages 5 / 5"
-  ],
   "grow-looks-word": [
     "10 lines, AB6B1A564F478553, pages 5 / 5"
   ],
@@ -625,28 +656,36 @@
     "2 lines, 031299BD93923C04, pages 1 / 1"
   ],
   "note-new-link-head": [
-    "2 lines, 64225725E28C65BA, pages 1 / 1",
+    "2 lines, 29C4FF16B511E3B3, pages 1 / 1",
     "word/document.xml Word:   <p><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>",
-    "word/document.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>"
+    "word/document.xml ours:   <p><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the leading target</t></r></hyperlink><r><t> headlink after</t></r></p>"
   ],
   "note-new-link-head-word": [
-    "2 lines, 64225725E28C65BA, pages 1 / 1"
+    "2 lines, 29C4FF16B511E3B3, pages 1 / 1"
   ],
   "note-new-link-heavy": [
-    "2 lines, BCF797F895F323D1, pages 1 / 1",
+    "2 lines, 8F792F82046ED3B7, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></hyperlink><r><rPr><b /><bCs /></rPr><t> strong rest</t></r></p>",
-    "word/document.xml ours:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /></rPr><footnoteReference id=\"1\" /></r><r><rPr><b /><bCs /></rPr><t> strong rest</t></r></p>"
+    "word/document.xml ours:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>heavylink </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /><b /><bCs /></rPr><t>strong target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><b /><bCs /></rPr><t> strong rest</t></r></p>"
   ],
   "note-new-link-heavy-word": [
-    "2 lines, BCF797F895F323D1, pages 1 / 1"
+    "2 lines, 8F792F82046ED3B7, pages 1 / 1"
   ],
   "note-new-link-tail": [
-    "2 lines, 5FC7106A70C45A0D, pages 1 / 1",
+    "2 lines, 5A861380251E9980, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></hyperlink></p>",
-    "word/document.xml ours:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>"
+    "word/document.xml ours:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r></hyperlink><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></p>"
   ],
   "note-new-link-tail-word": [
-    "2 lines, 5FC7106A70C45A0D, pages 1 / 1"
+    "2 lines, 5A861380251E9980, pages 1 / 1"
+  ],
+  "paste-at-end-props": [
+    "2 lines, E147AB787D3BD69F, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><spacing before=\"200\" /></pPr><r><t>centered first wordsone</t></r></p>",
+    "word/document.xml ours:   <p><pPr><spacing before=\"200\" /><jc val=\"center\" /></pPr><r><t>centered first wordsone</t></r></p>"
+  ],
+  "paste-at-end-props-word": [
+    "2 lines, E147AB787D3BD69F, pages 1 / 1"
   ],
   "paste-at-title-end": [
     "2 lines, 5AAA5612BB086168, pages 1 / 1",
@@ -702,14 +741,12 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"Madehere\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>strong centred words</t></r></p>"
   ],
   "select-end-create-style-cell": [
-    "4 lines, DDE77BA6248149DE, pages 1 / 1",
+    "2 lines, 700EABC025561C9F, pages 1 / 1",
     "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>cellstrong words</t></r></p>",
-    "word/document.xml ours:      <p><pPr><pStyle val=\"Madehere\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>cellstrong words</t></r></p>",
-    "word/styles.xml Word:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /><pPr><spacing after=\"0\" line=\"240\" lineRule=\"auto\" /></pPr></style>",
-    "word/styles.xml ours:  <style type=\"paragraph\" customStyle=\"1\" styleId=\"Madehere\"><name val=\"Made here\" /><basedOn val=\"Normal\" /><qFormat /></style>"
+    "word/document.xml ours:      <p><pPr><pStyle val=\"Madehere\" /><jc val=\"center\" /></pPr><r><rPr><b /><bCs /><sz val=\"40\" /><szCs val=\"40\" /></rPr><t>cellstrong words</t></r></p>"
   ],
   "select-end-create-style-cell-word": [
-    "4 lines, DDE77BA6248149DE, pages 1 / 1"
+    "2 lines, 700EABC025561C9F, pages 1 / 1"
   ],
   "select-end-create-style-text": [
     "2 lines, AA23C9F2EB557811, pages 1 / 1",
@@ -736,10 +773,10 @@
     "word/document.xml ours:   <p><pPr><ind left=\"1640\" /></pPr><r><t>list alone</t></r></p>"
   ],
   "select-end-list-off-word": [
-    "5 lines, 55B801D8F5538BDE, pages 1 / 1"
+    "5 lines, 7058CA7BF43D8DE1, pages 1 / 1"
   ],
   "select-end-list-word": [
-    "4 lines, 9C293430F519F883, pages 1 / 1"
+    "2 lines, E86CF6D473C250EF, pages 1 / 1"
   ],
   "select-end-spacing": [
     "2 lines, E07337D1CEA4F8E6, pages 1 / 1",
@@ -792,6 +829,25 @@
     "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
+  "style-based-deep-word": [
+    "16 lines, 5EFBF9D7D6C52276, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepoff all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepoff </t></r><r><rPr><b val=\"0\" /><bCs val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
   "style-based-heading": [
     "30 lines, 6B2F20D7753F0996, pages 2 / 2",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepbold all of it but a word</t></r></p>",
@@ -810,6 +866,31 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantcaps all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonebold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonebold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
+  "style-based-heading-word": [
+    "22 lines, 5112D12DE09E81A1, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantbold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantbold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
@@ -852,6 +933,25 @@
     "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
+  "style-based-heavy-word": [
+    "16 lines, 8853B7650292B551, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepoff all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepoff </t></r><r><rPr><b val=\"0\" /><bCs val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
   "style-based-normal": [
     "30 lines, 3D49E9A9CB72CCC9, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>deepbold all of it but a word</t></r></p>",
@@ -870,6 +970,31 @@
     "word/document.xml ours:   <p><r><t>slantitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantcaps all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><r><t>slantcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonebold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonebold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
+  "style-based-normal-word": [
+    "22 lines, F821791D77DABDB8, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>slantbold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>slantbold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantsmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
@@ -918,6 +1043,27 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
+  "style-based-slant-word": [
+    "18 lines, 273000DE43012992, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantbold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantbold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantupright all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantupright </t></r><r><rPr><i val=\"0\" /><iCs val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantnocaps all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantnocaps </t></r><r><rPr><caps val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonebold all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonebold </t></r><r><rPr><b /><bCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
   "style-bold-again": [
     "2 lines, 028BC1DC5F850CAA, pages 1 / 1",
     "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>heavyoffpart words here few</t></r></p>",
@@ -937,13 +1083,13 @@
     "word/document.xml ours:   <p><r><t>heavypart </t></r><r><rPr><b /><bCs /></rPr><t>some bold words</t></r></p>"
   ],
   "style-count-kinds": [
-    "12 lines, E9F092E310C97825, pages 5 / 6",
+    "12 lines, 98D07CFFFD01191E, pages 5 / 6",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>capsall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd azmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><w val=\"150\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>outlined abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><bdr val=\"single\" sz=\"4\" space=\"0\" color=\"auto\" /></rPr><t>embossed abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>latinfont abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdzmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית מעט</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית מעט</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><caps /></rPr><t>capsall abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><smallCaps /><w val=\"150\" /><kern val=\"28\" /><position val=\"6\" /></rPr><t>smallcaps abcd abcd abcd abcd abcd abcd abcd abcd abcd abcdz</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><dstrike /><outline /><shadow /></rPr><t>outlined abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
@@ -952,7 +1098,7 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><bCs /><rtl /></rPr><t>שיןקטנה בעברית בעברית בעברית בעברית בעברית בעברית</t></r><r><rPr><rtl /></rPr><t> מעט</t></r></p>"
   ],
   "style-count-kinds-word": [
-    "12 lines, E9F092E310C97825, pages 5 / 6"
+    "12 lines, 98D07CFFFD01191E, pages 5 / 6"
   ],
   "style-count-runs": [
     "18 lines, 1A29A24EF7510A3D, pages 6 / 6",
@@ -1031,6 +1177,23 @@
     "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
+  "style-defaults-deep-word": [
+    "14 lines, BA7FD037FFEBB0A1, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"DeepA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
   "style-defaults-heading": [
     "24 lines, 642E668178299AA4, pages 2 / 2",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
@@ -1045,6 +1208,27 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantcaps all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
+  "style-defaults-heading-word": [
+    "18 lines, 19E4776E083375FC, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
@@ -1079,6 +1263,23 @@
     "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
+  "style-defaults-heavy-word": [
+    "14 lines, E7E0A1BA0441500F, pages 2 / 2",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"HeavyA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
   "style-defaults-normal": [
     "24 lines, D9365A199096ABE4, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>deepitalic all of it but a word</t></r></p>",
@@ -1093,6 +1294,27 @@
     "word/document.xml ours:   <p><r><t>slantitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantcaps all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><r><t>slantcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>noneitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>noneitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonecaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonecaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
+  ],
+  "style-defaults-normal-word": [
+    "18 lines, AF18FA2220ABD78E, pages 1 / 1",
+    "word/document.xml Word:   <p><r><t>deepitalic all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepitalic </t></r><r><rPr><i /><iCs /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>deepcaps all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepcaps </t></r><r><rPr><caps /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantsized all of it but a word</t></r></p>",
     "word/document.xml Word:   <p><r><t>slantsmall all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
@@ -1133,16 +1355,25 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
-  "style-hebrew-props": [
-    "2 lines, 3A34FA6CAED859FA, pages 1 / 1",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>גדול מאוד</t></r></p>"
-  ],
-  "style-hebrew-props-word": [
-    "2 lines, 3A34FA6CAED859FA, pages 1 / 1"
+  "style-defaults-slant-word": [
+    "14 lines, 271B68E4FD07F3FF, pages 1 / 1",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>deepsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>deepsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantupright all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantupright </t></r><r><rPr><i val=\"0\" /><iCs val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantnocaps all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantnocaps </t></r><r><rPr><caps val=\"0\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>slantsmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized all of it but a word</t></r></p>",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesized </t></r><r><rPr><sz val=\"30\" /><szCs val=\"30\" /></rPr><t>all of it but a word</t></r></p>",
+    "word/document.xml ours:   <p><pPr><pStyle val=\"SlantA\" /></pPr><r><t>nonesmall </t></r><r><rPr><sz val=\"20\" /><szCs val=\"20\" /></rPr><t>all of it but a word</t></r></p>"
   ],
   "style-looks": [
-    "38 lines, 34505773AC31B56C, pages 6 / 6",
+    "32 lines, 49643E1027A03DF1, pages 6 / 6",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abznnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>share51 abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r><r><t>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>fewruns abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd aznn</t></r><r><rPr><i /></rPr><t>nn</t></r><r><t>nn</t></r><r><rPr><u val=\"single\" /></rPr><t>nn</t></r><r><t>nn</t></r></p>",
@@ -1165,22 +1396,16 @@
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>effects abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><lang val=\"fr-FR\" /></rPr><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>french abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd abz</t></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>עבריתא מודגש כאן</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>notedbold abcd abcd abcd abcd abcd abcdz</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><t>markonly words</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><b /><bCs /><color val=\"1F4E79\" /><sz val=\"40\" /><szCs val=\"40\" /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>layout words</t></r></p>",
     "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>framed words</t></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>markonly words</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>markpart</t></r><r><t> words and more</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><pageBreakBefore /></pPr><r><t>layout words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><framePr w=\"2000\" hSpace=\"180\" wrap=\"around\" vAnchor=\"text\" hAnchor=\"margin\" y=\"1\" /></pPr><r><t>framed words</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /><rPr><rtl /></rPr></pPr><r><rPr><rtl /></rPr><t>סדורבית בעברית</t></r></p>",
-    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><rtl /></rPr><t>שמאליתא בעברית</t></r></p>"
+    "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><framePr w=\"2000\" hSpace=\"180\" wrap=\"around\" vAnchor=\"text\" hAnchor=\"margin\" y=\"1\" /></pPr><r><t>framed words</t></r></p>"
   ],
   "style-looks-again": [
     "2 lines, 911EDCBDCE5EF5E8, pages 5 / 5",
@@ -1207,7 +1432,7 @@
     "10 lines, 9A4C3B534CA40483, pages 4 / 5"
   ],
   "style-looks-word": [
-    "38 lines, 34505773AC31B56C, pages 6 / 6"
+    "32 lines, 49643E1027A03DF1, pages 6 / 6"
   ],
   "style-mostly-bold": [
     "2 lines, 0E11E68EA7F690E1, pages 1 / 1",
@@ -1262,14 +1487,14 @@
     "4 lines, 6A8BC4A002054E2A, pages 4 / 5"
   ],
   "style-select-one-whole": [
-    "4 lines, 1DB6B9CF1FAC207A, pages 5 / 5",
-    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
+    "4 lines, 0F4C14FBAEC7A13F, pages 5 / 5",
+    "word/document.xml Word:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd zmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml Word:   <p><pPr><jc val=\"center\" /></pPr><r><rPr><b /><bCs /></rPr><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /><bidi /></pPr><r><rPr><b /><bCs /></rPr><t>onewhole abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd z</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>",
     "word/document.xml ours:   <p><pPr><pStyle val=\"Heading1\" /></pPr><r><rPr><b /><bCs /></rPr><t>onepart abcd abcd abcd abcd abcd abcd abcd abcd abcd abcd az</t></r><r><t>mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm</t></r></p>"
   ],
   "style-select-one-whole-word": [
-    "4 lines, 1DB6B9CF1FAC207A, pages 5 / 5"
+    "4 lines, 0F4C14FBAEC7A13F, pages 5 / 5"
   ],
   "style-select-two": [
     "4 lines, 2F7E6F193387B50F, pages 5 / 5",
@@ -1308,6 +1533,9 @@
     "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>"
   ],
+  "table-column-after-word": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
   "table-column-before": [
     "16 lines, 386D1E8208F3CCA2, pages 2 / 2",
     "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"13500\" type=\"dxa\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
@@ -1327,6 +1555,9 @@
     "word/document.xml Word:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"3000\" type=\"dxa\" /></tcPr>"
   ],
+  "table-column-before-word": [
+    "16 lines, 386D1E8208F3CCA2, pages 2 / 2"
+  ],
   "table-column-delete": [
     "6 lines, 54F42EC6EDC49986, pages 2 / 2",
     "word/document.xml Word:    <tblGrid><gridCol w=\"4500\" /></tblGrid>",
@@ -1344,6 +1575,9 @@
     "word/document.xml ours:      <tcPr><tcW w=\"7000\" type=\"dxa\" /></tcPr>",
     "word/document.xml Word:      <tcPr><tcW w=\"5000\" type=\"dxa\" /><gridSpan val=\"2\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"9000\" type=\"dxa\" /><gridSpan val=\"2\" /></tcPr>"
+  ],
+  "table-column-delete-last-word": [
+    "6 lines, 5FD5512935CDC69A, pages 1 / 1"
   ],
   "table-column-delete-share": [
     "8 lines, C598548986747E80, pages 1 / 1",
@@ -1367,6 +1601,28 @@
     "word/document.xml Word:      <tcPr><tcW w=\"2499\" type=\"pct\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"3117\" type=\"dxa\" /></tcPr>"
   ],
+  "table-column-delete-share-first-word": [
+    "8 lines, 307BC9A4158B1446, pages 1 / 1",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"3333\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"3118\" /><gridCol w=\"3115\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"5000\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"6235\" /><gridCol w=\"3115\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"2501\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"6235\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"2499\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"3115\" type=\"dxa\" /></tcPr>"
+  ],
+  "table-column-delete-share-word": [
+    "8 lines, 3351D825789E1B44, pages 1 / 1",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"3333\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"3118\" /><gridCol w=\"3115\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"5000\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"4676\" /><gridCol w=\"4674\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"2501\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4676\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"2499\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4674\" type=\"dxa\" /></tcPr>"
+  ],
   "table-column-delete-under-span": [
     "12 lines, CE3947EFABAE0EE2, pages 1 / 1",
     "word/document.xml Word:    <tblGrid><gridCol w=\"2000\" /><gridCol w=\"2000\" /><gridCol w=\"2000\" /></tblGrid>",
@@ -1381,6 +1637,12 @@
     "word/document.xml ours:      <p><r><t>spanned cell</t></r></p>",
     "word/document.xml ours:     <tc>",
     "word/document.xml ours:      <tcPr><tcW w=\"5500\" type=\"dxa\" /></tcPr>"
+  ],
+  "table-column-delete-under-span-word": [
+    "12 lines, CE3947EFABAE0EE2, pages 1 / 1"
+  ],
+  "table-column-delete-word": [
+    "6 lines, 54F42EC6EDC49986, pages 2 / 2"
   ],
   "table-column-in-span": [
     "20 lines, D76F7488B9570316, pages 1 / 1",
@@ -1405,6 +1667,9 @@
     "word/document.xml Word:      <tcPr><tcW w=\"4000\" type=\"dxa\" /><gridSpan val=\"2\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"3273\" type=\"dxa\" /></tcPr>"
   ],
+  "table-column-in-span-word": [
+    "20 lines, D76F7488B9570316, pages 1 / 1"
+  ],
   "table-column-of-share": [
     "12 lines, CD2C9D8911FF49A8, pages 1 / 1",
     "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"6666\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
@@ -1420,6 +1685,21 @@
     "word/document.xml Word:      <tcPr><tcW w=\"1249\" type=\"pct\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"2338\" type=\"dxa\" /></tcPr>"
   ],
+  "table-column-of-share-word": [
+    "12 lines, 6C9AAB730C19FDE1, pages 1 / 1",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"6666\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"3120\" /><gridCol w=\"3117\" /><gridCol w=\"3114\" /><gridCol w=\"3114\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"5000\" type=\"pct\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"2338\" /><gridCol w=\"2338\" /><gridCol w=\"2337\" /><gridCol w=\"2337\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"1251\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"2338\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"1250\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"2338\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"1249\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"2337\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"1249\" type=\"pct\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"2337\" type=\"dxa\" /></tcPr>"
+  ],
   "table-columns-delete-to-one": [
     "8 lines, ECA43D7334765EF7, pages 1 / 1",
     "word/document.xml Word:    <tblGrid><gridCol w=\"2000\" /></tblGrid>",
@@ -1430,6 +1710,9 @@
     "word/document.xml ours:     <tc>",
     "word/document.xml ours:      <tcPr><tcW w=\"9000\" type=\"dxa\" /></tcPr>",
     "word/document.xml ours:      <p><r><t>spanned cell</t></r></p>"
+  ],
+  "table-columns-delete-to-one-word": [
+    "8 lines, ECA43D7334765EF7, pages 1 / 1"
   ],
   "table-columns-of-span": [
     "12 lines, B405C35700447E2C, pages 1 / 1",
@@ -1445,6 +1728,9 @@
     "word/document.xml ours:      <p><r><t>spanned cell</t></r></p>",
     "word/document.xml ours:     <tc>",
     "word/document.xml ours:      <tcPr><tcW w=\"4000\" type=\"dxa\" /></tcPr>"
+  ],
+  "table-columns-of-span-word": [
+    "12 lines, B405C35700447E2C, pages 1 / 1"
   ],
   "table-columns-two-before": [
     "23 lines, 1D54D0A523697112, pages 1 / 1",
@@ -1498,6 +1784,12 @@
     "word/document.xml Word:      <tcPr><tcW w=\"4000\" type=\"dxa\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"2572\" type=\"dxa\" /></tcPr>"
   ],
+  "table-columns-two-before-14-word": [
+    "23 lines, 1D54D0A523697112, pages 1 / 1"
+  ],
+  "table-columns-two-before-word": [
+    "23 lines, 1D54D0A523697112, pages 1 / 1"
+  ],
   "table-in-indent": [
     "8 lines, A27A94A978479B42, pages 1 / 1",
     "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
@@ -1508,6 +1800,9 @@
     "word/document.xml ours:      <tcPr><tcW w=\"4315\" type=\"dxa\" /></tcPr>",
     "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"4315\" type=\"dxa\" /></tcPr>"
+  ],
+  "table-in-indent-word": [
+    "8 lines, A27A94A978479B42, pages 1 / 1"
   ],
   "table-in-list-item": [
     "16 lines, 0A5F1DA72721768C, pages 2 / 2",
@@ -1527,6 +1822,37 @@
     "word/document.xml ours:      <p><pPr><pStyle val=\"ListParagraph\" /></pPr></p>",
     "word/document.xml Word:      <p><pPr><pStyle val=\"ListParagraph\" /><numPr><ilvl val=\"0\" /><numId val=\"1\" /></numPr><ind left=\"0\" firstLine=\"0\" /></pPr></p>",
     "word/document.xml ours:      <p><pPr><pStyle val=\"ListParagraph\" /></pPr></p>"
+  ],
+  "table-in-list-item-word": [
+    "16 lines, 0A5F1DA72721768C, pages 2 / 2"
+  ],
+  "table-in-page-break-before": [
+    "8 lines, BA72B71EE782C546, pages 4 / 2",
+    "word/document.xml Word:      <p><pPr><pageBreakBefore /></pPr></p>",
+    "word/document.xml ours:      <p />",
+    "word/document.xml Word:      <p><pPr><pageBreakBefore /></pPr></p>",
+    "word/document.xml ours:      <p />",
+    "word/document.xml Word:      <p><pPr><pageBreakBefore /></pPr></p>",
+    "word/document.xml Word:   <p><pPr><pageBreakBefore /></pPr><r><t>paged words here</t></r></p>",
+    "word/document.xml ours:      <p />",
+    "word/document.xml ours:   <p><r><t>paged words here</t></r></p>"
+  ],
+  "table-in-page-break-before-word": [
+    "8 lines, BA72B71EE782C546, pages 4 / 2"
+  ],
+  "table-in-right-indent": [
+    "8 lines, AE5C0FAF057B11CF, pages 2 / 2",
+    "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4475\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4475\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4475\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4675\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4475\" type=\"dxa\" /></tcPr>"
+  ],
+  "table-in-right-indent-word": [
+    "8 lines, AE5C0FAF057B11CF, pages 2 / 2"
   ],
   "table-in-text-14": [
     "28 lines, FCE5A08F78D8486D, pages 1 / 1",
@@ -1559,6 +1885,9 @@
     "word/document.xml Word:      <tcPr><tcW w=\"3192\" type=\"dxa\" /><gridSpan val=\"2\" /></tcPr>",
     "word/document.xml ours:      <tcPr><tcW w=\"3192\" type=\"dxa\" /></tcPr>"
   ],
+  "table-in-text-14-word": [
+    "28 lines, FCE5A08F78D8486D, pages 1 / 1"
+  ],
   "table-merged-row-below": [
     "10 lines, 9FFB2744BF48D7F5, pages 3 / 3",
     "word/document.xml Word:      <p />",
@@ -1572,10 +1901,16 @@
     "word/document.xml Word:      <p><r><t>cell seven</t></r></p>",
     "word/document.xml ours:      <p />"
   ],
+  "table-merged-row-below-word": [
+    "10 lines, 9FFB2744BF48D7F5, pages 3 / 3"
+  ],
   "table-split-rows": [
     "2 lines, 173077B452AC69A9, pages 1 / 1",
     "word/document.xml Word:     <trPr><trHeight val=\"128\" /></trPr>",
     "word/document.xml Word:     <trPr><trHeight val=\"127\" /></trPr>"
+  ],
+  "table-split-rows-word": [
+    "2 lines, 173077B452AC69A9, pages 1 / 1"
   ],
   "type-from-start-to-end": [
     "2 lines, C17DBD7B7464C771, pages 1 / 1",

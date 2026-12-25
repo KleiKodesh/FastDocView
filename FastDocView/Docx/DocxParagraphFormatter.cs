@@ -583,30 +583,8 @@ public static class DocxParagraphFormatter
     public static string SetStyle(string paragraphXml, string? styleId)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
-            throw new DocxEditRefusedException("Only paragraphs take a paragraph style.");
-        string prefix = tags[0].Prefix;
-        string element = styleId is null ? "" : $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>";
-        string xml = paragraphXml;
-        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
-        {
-            if (styleId is null) return xml;
-            int slash = xml.LastIndexOf('/', tags[0].End - 1);
-            return xml.Substring(0, slash) + $"><{prefix}pPr>{element}</{prefix}pPr></{tags[0].Name}>" + xml.Substring(tags[0].End);
-        }
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-        {
-            DocxEditXmlTag pPr = tags[child];
-            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
-            if (pPr.Kind == DocxEditXmlTagKind.Empty)
-                return styleId is null ? xml : xml.Substring(0, pPr.Start) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(pPr.End);
-            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
-                if (tags[property].LocalName == "pStyle")
-                    return xml.Substring(0, tags[property].Start) + element + xml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
-            return xml.Substring(0, pPr.End) + element + xml.Substring(pPr.End);    // pStyle is pPr's first child (§17.3.1.26)
-        }
-        if (styleId is null) return xml;
-        return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
+        return tags.Count == 0 || tags[0].LocalName != "p" ? throw new DocxEditRefusedException("Only paragraphs take a paragraph style.")
+            : DocxParagraphPropertyXml.SetChild(paragraphXml, "pStyle", styleId is null ? null : $"<{tags[0].Prefix}pStyle {tags[0].Prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>");
     }
 
     /// <summary>The <c>w:pPr</c> children that come before <c>w:numPr</c> (ECMA-376 Part 1 §17.3.1.26, CT_PPrBase order).</summary>
@@ -654,17 +632,7 @@ public static class DocxParagraphFormatter
     public static string RemoveNumbering(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind != DocxEditXmlTagKind.Open) return paragraphXml;
-        string prefix = tags[0].Prefix;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-        {
-            if (tags[child].LocalName != "pPr" || tags[child].Prefix != prefix || tags[child].Kind == DocxEditXmlTagKind.Empty) continue;
-            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
-                if (tags[property].LocalName == "numPr" && tags[property].Prefix == prefix)
-                    return paragraphXml.Substring(0, tags[property].Start) + paragraphXml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
-            return paragraphXml;
-        }
-        return paragraphXml;
+        return tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind != DocxEditXmlTagKind.Open ? paragraphXml : DocxParagraphPropertyXml.SetChild(paragraphXml, "numPr", null);
     }
 
     /// <summary>The inner XML of the run's <c>w:rPr</c>, "" when it has none.</summary>

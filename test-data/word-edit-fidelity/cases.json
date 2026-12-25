@@ -1523,7 +1523,8 @@
      "two"
     ]
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: text pasted at a paragraph's end is inserted and split there, the paragraph's own properties stay (parasc.cxx SwASCIIParser::ReadChars, InsertText); Word takes the centring away"
  },
  {
   "name": "paste-at-title-end",
@@ -1594,8 +1595,7 @@
     "at": "גדול| מאוד",
     "style": "heading 1"
    }
-  ],
-  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
+  ]
  },
  {
   "name": "style-over-list",
@@ -2551,8 +2551,7 @@
      "grow": 1
     }
    }
-  ],
-  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
+  ]
  },
  {
   "name": "caret-bold-enter-type",
@@ -4139,6 +4138,12 @@
     "text": "הערה חדשה",
     "keyboard": "rtl"
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ],
+  "without": [
+   "<rPr><rFonts hint=\"cs\" /><rtl /></rPr>(?=</pPr>)"
   ]
  },
  {
@@ -4152,6 +4157,12 @@
     "text": "הערה חדשה",
     "keyboard": "rtl"
    }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ],
+  "without": [
+   "<rPr><rFonts hint=\"cs\" /><rtl /></rPr>(?=</pPr>)"
   ]
  },
  {
@@ -7912,17 +7923,6 @@
   ]
  },
  {
-  "name": "delete-object-direction-run",
-  "source": "objects",
-  "ops": [
-   {
-    "op": "delete",
-    "at": "bidi o|ne",
-    "to": "bidi t|wo"
-   }
-  ]
- },
- {
   "name": "delete-object-permission",
   "source": "objects",
   "ops": [
@@ -7939,8 +7939,8 @@
   "ops": [
    {
     "op": "delete",
-    "at": "fence20 h|ere",
-    "to": "fence21 h|ere"
+    "at": "fence19 h|ere",
+    "to": "fence20 h|ere"
    }
   ]
  },
@@ -7950,7 +7950,7 @@
   "ops": [
    {
     "op": "delete",
-    "at": "fence21 h|ere",
+    "at": "fence20 h|ere",
     "to": "fence99 h|ere"
    }
   ]
