@@ -6590,7 +6590,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 | In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
 | In a note, a header, a footer | nothing (`DomainMapper.cxx` lcl_text: `IsInFootOrEndnote`; lcl_utext: `GetFootnoteContext`, `IsInHeaderFooter`) | nothing (`PAGED_FLOW_CSS`: .paged-note, .paged-story); it drew the flow view's dashed rule before | none |
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
-| Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
+| Page break, several columns | the next page, its first column | the same (below, version 44) | none; a page break beside a column break in an .rtf: one in LibreOffice, two here and in Word |
 
 - What a page adds to a block's drawing is the page's, never the document's: a host keeps the drawing of a block typed into and lays every page out
   from it. So whatever `buildFlow` adds inside a block is taken off by `removePageDrawing` (`pagedFlow.ts`), and a space it changes is noted on the
@@ -6618,6 +6618,16 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
+- A page's start where no text begins (a row cut below its text, a cell without any) is named by the place between two characters it stands at
+  (`pagedFlow.ts` placeOffset, isTextOffset: a part of a whole offset; codec version 2), so all starts of a block are in one order. Named above every text
+  offset (1e9 and on), a later page of the same table sorted before such a start, `joinFollowing` took the page between for one behind it, and the rows on it
+  stood on no page (found on Windows, whose font heights cut rows there; `keptPagesCheck.mjs`, tables with rows higher than their text). The rest of such
+  a row goes through `withTableCut` as every cut row does: its page's end no more moves by a line with the place in the pass.
+- A page that begins in a cut row is placed by the cell that goes on the highest and named by the smallest text offset any of its cells goes on from. Named by the
+  highest cell, two pages of a row with other line heights in its cells stood out of order (offsets 1457, 1516, 395). A page that begins with the table's first
+  text under header rows without text has a place's name too: `repeatHeaderRows` finds its row by the text before it. Without that the header rows and all the rows
+  above came again, page after page without end (`keptPagesCheck.mjs`, "table page starts"). Still so: all cells of a cut row are drawn from one place, so with other line
+  heights a line at the cut can be on both pages or on none.
 - Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
   each paragraph, a small page) take 20 and 16 pages here, LibreOffice 24.2 lays out 7 and 7. Before that work 17 and 12, with most of their letters on no page.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
@@ -6959,7 +6969,7 @@ Differences, by choice:
 - Several edits overtaken by a later one are laid out as one range from the first to the last of them (`composedEdit`), as before: the pages between them are dropped, and those after stay.
 
 What an Enter costs: measured, the pages from the one before it to the last one shown (more only until the starts meet, a bounded number of passes). Moving the starts after it, building the
-strip and comparing the rows go over the number of pages, in typed arrays, as before; no block is read for it. That part grows with the document.
+strip and comparing the rows go by pieces of pages: "Pages view: a held Enter" (2026-12-25).
 The block cache keeps the blocks after such an edit too: "What an edit tells of the blocks it did not change" (2026-12-25).
 The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read them any more.
 Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
@@ -6975,7 +6985,7 @@ Read: VS Code main src/vs/editor/browser/view/viewLayer.ts, src/vs/editor/common
 
 | Step | VS Code / LibreOffice | Before | Now |
 |---|---|---|---|
-| The blocks after the new one | `RenderedLinesCollection.onLinesInserted`: the line objects stay, the array around them is put together again | `PagedBlockCache.splice` made every block held after the edit again, for its number: 6-9 ms with 50,000 held, and as much again for the garbage | the blocks held in order of their numbers (`held`), found by a binary search: those after the edit get their number moved, no block is made again; one walk more only when the edit names blocks elsewhere, or one held reads others. Every walk goes over the blocks held (at most 16 million characters of them), not the document's numbers |
+| The blocks after the new one | `RenderedLinesCollection.onLinesInserted`: the line objects stay, the array around them is put together again | `PagedBlockCache.splice` made every block held after the edit again, for its number: 6-9 ms with 50,000 held, and as much again for the garbage | the blocks held in order of their numbers, in pieces of about 256 (`NumberedPieces`), found by a binary search: the piece the edit is in gets its numbers written, each piece after it one shift (349 writes with 50,000 held), no block is made again; one walk more only when the edit names blocks elsewhere, or one held reads others. Every walk goes over the blocks held (at most 16 million characters of them), not the document's numbers |
 | What is laid out before the page is drawn | `SwLayAction::IsShortCut`: a page below the visible area ends the action | seven pages in a pass, whatever is shown | the pages shown and one past them (`PagedLayout.pagesToShown`), bounded by the pages from before the edit |
 | The caret | `CursorsController._executeEdit`: the edit, the cursor and its reveal in one call | looked for at once, when the pages still had the old numbers, then in the next frame: a key pressed meanwhile waited | put in as the pages' layout ends (`renumbered` in the app's useFastDocViewPagedEditing.ts), in the key's own turn when the blocks are held |
 | An Enter that waited all the same | `CursorsController.type`: every key by the same way | through the file | drawn by the page as the others (`enterReplayedInPage`), when the drawn caret is the model's |
@@ -6987,12 +6997,219 @@ The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/comm
 | The sums up to a line | line heights: the default height times the line count, and an ordered list of the lines with a height of their own, each with its sum (`LineHeightsManager`); wrapped lines per model line: `ConstantTimePrefixSumComputer`, one array and the index up to which it holds | one array of sums over every block | pieces of about 256 blocks, each with its sum and the sums up to it, and the index up to which those hold |
 | A line put in | the values after it move in the array, the sums from it on are added up again when asked (`_ensureValid`) | the app copied the weights, the layout added all of them up | only the edit's piece is written, the pieces after it are added up again (200 at 50,000 blocks). About 9,000 weights are read in an Enter's layout, at 1,000 blocks as at 50,000 |
 
-The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
+A block an edit changed is weighed from its own HTML as the pass that lays it out reads it (`PagedLayout.blocksEdited`, `weighRead`): a paste, a paragraph typed long, a Replace All. Until then a new
+block weighs as the one edited. Nothing is asked for it, and the index's weights are not read again. The endnotes have no weight in the list (`PagedDocumentSource.weighedBlockCount`); they come and go
+after it, by their estimate (`weightPast`).
 
-Still growing with the document: an edit that changes the block count goes over the number of pages - `PagedPageList.pagesAfter`, the strip (`rebuildStrip`), the rows and their sizes
-(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. Measured 2026-12-25 on a development machine, not a speed number: 1.1 ms an
-Enter for the strip with the rows and 0.28 ms for `pagesAfter` at 50,000 paragraphs, 0.28 and 0.05 ms at 1,000. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+The page list, the strip and the rows (2026-12-25), read VS Code main src/vs/editor/common/viewLayout/linesLayout.ts, lineHeights.ts, viewLayout.ts; LibreOffice master sw/source/core/layout/pagechg.cxx,
+trvlfrm.cxx, layact.cxx:
+
+| | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What is after what was put in | `LinesLayout.onLinesInserted`: the line count, and the line number of each view zone after it; `LineHeightsManager.onLinesInserted`: the lines with a height of their own | `SwPageFrame::Paste` / `Cut`: each page after gets its physical number moved | the block of every page after it, in new columns (`pagesAfter`) | pieces of up to 16 pages (`PagedPageList`), each with one number to add to its blocks; the piece the edit is in is written again |
+| Where each is | sums from the first changed zone on (`getWhitespacesAccumulatedHeight`, `_prefixSumValidIndex`), the default height for the rest | `SwRootFrame::CheckViewLayout`: over all pages, row by row | over all pages (`rebuildStrip`, `placeEntries`) | a piece knows its own entries, their places and numbers (`StripPart`, kept with the piece); the strip adds up the pieces (`PagedStripBuilder.build`, `PagedStrip.arrange`), and an entry is found by a binary search |
+| Page numbers | - | worked out when asked, from the last page before that has a number of its own (`SwFrame::GetVirtPageNum`) | each page's written | counted from the number before the piece, up to a section that numbers its pages anew |
+| An odd or even section start | - | `SwFrame::CheckPageDescs` puts an empty page in or takes it out as the pages move | looked at for every page | the piece it is in is made again when the number before the piece changes between odd and even |
+| Several pages a row | - | `CheckViewLayout`: the row's height is its tallest page's; in book mode the first page is alone | the same, over all pages | the same, worked out by piece: how many of its pages end the row before it, then whole rows |
+| Which rows changed | the lines told (`onLinesInserted`) | - | every row compared with the one published | the pieces that are the same at both ends are passed over, the rows between them compared (`PagedRows.publish`) |
+| The scroll bar | one number, the content's height (`ViewLayout._updateHeight`) | the document's size | the sizes of all rows, added up by the scroller | the sizes that changed (`PagedRowsChange.sizes`), put in the scroller's sums, in pieces of 32 rows (vue-windowed-scroller, `WindowedScrollerRowSizes.replaced`) |
+
+Differences, by choice:
+- A page can have any size, so there is no default height to multiply: pieces hold the sums. What still follows the document is one step for each piece (a sixteenth of the pages, a thirty-second of the
+  rows), an addition or a comparison, no page read; VS Code's is one for each view zone or line with its own height after the edit, LibreOffice's one for each page.
+- A row's size is its own extent at the zoom, rounded, wherever it is. Before, its start and end were rounded, so at most zooms rows far after an edit changed by a pixel. A place is a row and the px into it, so
+  the sizes need not add up to the strip's length.
+- Two pages side by side and an odd number of pages more: every page after them changes sides, and every row there starts at another page. The rows that came are put in near the edit, and the rows after it keep
+  their elements, drawn again when shown. Sizes change only where papers of different heights meet, or in a piece that has several.
+
+An Enter near the start, at 1,000 paragraphs and at 50,000, the same: 10-17 pages written, 16-32 read for the strip, 68-124 rows read, no size told unless a page came in or its size changed.
+Checks: `node playwright/stripCheck.mjs` (no browser: random edits, seams, sections, blank pages, papers of three sizes, in six arrangements, against a plain walk over all pages; a page more in 120 and in
+6,000 pages; a zoom that is no whole pixel, two side by side, odd and even starts), and the counts in `node playwright/keptPagesCheck.mjs`.
+
+A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
+
+### The answers to this view's own Enters (2026-12-25)
+
+Live run 51716542628, 60 Enters at 33 ms, median 328 ms from key to paint. A layout itself took about 17-20 ms. What stood still 130-200 ms at a time: each Enter's answer from the file told the pages to
+lay out its blocks again; that pass read a block after the first drawn edit, which waits until the file has all the Enters drawn since (`drawsInFile`), and the next Enter's layout stood in line behind it.
+Read: VS Code cursor.ts `CursorsController._executeEdit`, viewLayer.ts; LibreOffice layact.cxx `SwLayAction::FormatContent`, `CheckIdleEnd`, `SwLayIdle::SwLayIdle`.
+
+| Step | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What the key's own edit shows | the lines from the model, which has the edit already | the document has the edit already | the page draws the two halves and lays the shown pages out from them | the same |
+| What comes back later | nothing | nothing: the text is in the process | each answer laid its blocks and every shown page after them out again | the answers are kept as ranges, moved with later edits, and read once together when the input has rested 200 ms (`dueAtRest`, `useWhenInputRests` in the app) |
+| What the caret's paragraph waits for | - | `FormatContent` goes through the page's frames in their order and formats those that are not valid; the caret's has no turn of its own | the pass in line before it | the pass of its own Enter, from blocks held here: no read |
+| Input during the rest of the work | - | `FormatContent` calls `CheckIdleEnd` after each frame formatted and stops at input; `SwLayIdle` starts again later | the pass went on | the answers' pass does not begin while keys come |
+
+Work for each Enter: the shown pages and one more (about 240 blocks laid out at 50,000 paragraphs), no read; for the answers together: one pass over the shown pages.
+Differences, by choice:
+- LibreOffice stops a pass between two frames. A pass here is one Chromium layout and cannot stop inside; it is short instead.
+- An Enter in a paragraph with a note, or one that makes a list item with no label yet, is read at once as before: the page cannot draw those itself.
+- A letter typed after an Enter pushes the 200 ms read on as well: the rest is counted from the last edit or key.
+- What the second half has otherwise than the first is drawn at once, by what the paragraph's HTML says of it (`DocxBlockHtmlRenderer.AfterEnterAttributes`, the app's `splitDrawnParagraph`): the page break before,
+  keep with next and keep lines the paragraph says itself stay with the first half (LibreOffice ndtxt.cxx `SwTextNode::MakeNewTextNode`; ours `DocxParagraphEditor.Split`), what its style says does not;
+  contextual spacing takes the space between the two; an empty half has the line of the run it was cut in. The second half was a plain copy before: a new page at every Enter after a direct page break before,
+  lines of no height in text larger than its paragraph, both until the rest.
+- Where only the file can tell (a box over both halves, automatic spacing, an initial, a break in the paragraph, an empty line after a heading: the style's next one) the Enter is read as soon as it is in the file.
+Check: `node playwright/keptPagesCheck.mjs` ("a held Enter": 45 at 33 ms, every read 150 ms away; no read asked, no pass thrown away, every one drawn).
+
+### Two pages that depended on where a pass began (2026-12-25; PAGED_LAYOUT_VERSION 43)
+
+Found by random documents laid out after edits and afresh (`node playwright/keptPagesCheck.mjs`, "kept heights"); both were there before.
+- A paragraph of a page break alone with a space before (6.4 pt): when a pass ran on through it, Chromium carried the space over the break and the next page's text stood 8.5 px lower than when a pass began
+  at that page. The space is the paragraph's own page's (LibreOffice flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: the space of a frame belongs to that frame), so it is taken out, as its space after was.
+- A page that starts in the paragraph right after an edit was kept as it was. That paragraph's space before goes by the one before it (the larger of the two, contextual spacing), which the edit changed: the
+  page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
+
+What Word shows there (run 51748275700, paragraphInfo of break-space-before-14/15-v1.docx, compatibility modes 14 and 15; the margin is at 72 pt):
+
+| The break's paragraph(s): before / after | The next paragraph's space before | Its top in Word, 14 / 15 | LibreOffice's PDF, ours |
+|---|---|---|---|
+| 22 / 0 | 0 | 72 / 72 | 72 |
+| 22 / 10 | 0 | 72 / 72 | 72 |
+| 22 / 10 | 5 | 72 / 72 | 72 |
+| 22 / 10 | 36 | 72 / 72 | 72 |
+| 22 / 10 twice | 0 | 72 / 72 | 72 |
+
+One place there is not at the margin: the second of the two break paragraphs of the last row (paragraph 15, alone on page 6, nothing on it to see) is told at 60 in mode 14 and at 72 in mode 15. 60 is 72 + 10 - 22, above the
+page's text. It is what Word tells of that place, and proves no rule: for the other paragraphs of a break alone it tells a top without their own space before too (paragraphs 5, 8, 11 and 14: 105.75, right under the
+line above at 89.25, with 22 before). LibreOffice has no such place in its PDF (an empty page), and the text after it stands at 72 everywhere: the layout is left as it is.
+
+The rows of "The space over a page's first paragraph after a break" stand:
+none of them counts that space. LibreOffice does: the page's first paragraph takes its own space before less the space after of the paragraph before it, whose space before is not read
+(flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: `GetPrevFrameForUpperSpaceCalc_` finds none on the page, so `lcl_PartiallyCollapseUpper`: `rUpper - nPrevLowerSpace`); in a .docx nothing
+at all (DomainMapper.cxx `lcl_startParagraphGroup`). LibreOffice 24.2's PDF of the two files: every paragraph after the breaks at the top margin; ours the same (`breakEndCheck.mjs`).
+
+### A page break in a section of columns (2026-12-25; PAGED_LAYOUT_VERSION 44)
+
+In a section of several columns a page's end depended on where the pass began (2 random documents of 36). The cause: a page break moved on to the next column, not to the next page. A page of
+"break, break, text" then had its text in the second column when a pass ran on into it, and in the first when a pass began there, since a page is named by its first text.
+
+| | LibreOffice | Before | Now |
+|---|---|---|---|
+| A page break in columns | flowfrm.cxx `SwFlowFrame::CheckMoveFwd`: `IsPageBreak` -> `while ( MoveFwd( rbMakePage, true ) )`, until the paragraph stands on another page: its first column | the next column | the paragraph after it opens a new box of columns on a new page (`buildFlow`, `isPageDue`) |
+| ... at a paragraph's start, page break before | the same | the next column | the same: this paragraph opens the box |
+| ... inside a paragraph | the text after it at the top of the next page's first column (24.2's PDF) | the next column | the paragraph stays one element here; the columns passed over are put before the break once it is known in which column it stands (`endPagesInColumns`: one layout more for each such break) |
+| A column break | `CheckMoveFwd`: `do MoveFwd while ( IsColBreak )`: the next column, and on while the paragraph before it still stands in the same column; nothing where that one is in another column already | the same | the same; a paragraph of a column break alone at a page's top starts that page now |
+| Several breaks with nothing between | by the import, as in one column (24.2's PDFs of one and of two columns have the same pages) | counted in another way in columns | one rule (`joinWaitingBreaks`) |
+| The columns above the break | filled one after the other, not balanced (24.2's PDF) | the same | the same (`paged-columns-unbalanced`) |
+
+Differences: after a page break inside a paragraph the rest of the section's columns are not balanced at its end (one box holds both); LibreOffice balances them.
+Checks: `node playwright/keptPagesCheck.mjs` ("kept heights": random documents, half of them with columns, tables, and page and column breaks alone, before, after and inside text; every page's start against a fresh layout),
+`node playwright/breakEndCheck.mjs columns` (LibreOffice's pages).
+
+### Kept heights (2026-12-25)
+
+An Enter laid out all the blocks of the shown pages again (about 240 at 50,000 paragraphs, 9-15 ms on a GitHub runner), though one paragraph changed. Read: LibreOffice master sw/source/core/layout/calcmove.cxx,
+flowfrm.cxx, frmtool.cxx, layact.cxx, sw/source/core/text/txtfrm.cxx, widorp.cxx; VS Code main src/vs/editor/common/viewLayout/linesLayout.ts, lineHeights.ts.
+
+| Step | LibreOffice | VS Code | Before | Now |
+|---|---|---|---|---|
+| A paragraph's height | kept in the frame; `SwContentFrame::MakeAll` formats only under `if (!isFrameAreaSizeValid())` | kept for each line with a height of its own (`LineHeightsManager`), a default for the rest | measured again in every pass | kept with the block in the block cache (`BlockHeight`), in the browser's own layout units, so sums are exact at any zoom |
+| Where a paragraph stands | `SwFrame::MakePos`: the frame before's top and height | `getVerticalOffsetForLineNumber`: sums | the browser stacks all of them | the browser stacks the blocks laid out and one box for each run of blocks between (`shortenFlow`, `.paged-kept`) |
+| Which paragraphs decide a page's end | `MakeAll` at the page's foot: `Prepare(WidowsOrphans)`, `WouldFit_` (with the paragraphs it must stay with), else `MoveFwd` | - | all were laid out | those from two before the foretold end to three after it, and a whole chain that stays together |
+| When the end is not where it was foretold | each frame is tried in turn | - | - | the blocks beside a page's start show it (`MeasuredPass.undecidedAt`): the pages before it stand, the next pass goes on from there. For the pass's first page the end is laid out where it now shows, 3 tries, then every block |
+| A paragraph that moved | `SwTextFrame::Prepare(FramePositionChanged)`: formatted again only with an object it runs around, a line grid, or a footnote | the same line | laid out again | the same height; one with a footnote is always laid out |
+
+How far an edit reaches, case by case (what is exact stays so only with the same block on each side; `neighbourChanged` in pagedBlockCache.ts):
+- the space between two paragraphs, contextual spacing among it: `CalcUpperSpace` reads the frame before (`GetPrevFrameForUpperSpaceCalc_`). Over an empty paragraph too: an empty one counts as the one before. LibreOffice passes
+  over hidden paragraphs; here `buildFlow` takes the block before, whatever it holds;
+- a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
+- a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
+- an initial (drop cap): inside its own block, its lines are the block's;
+- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one placed on the page takes no room.
+
+Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
+columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.
+
+A pass whose blocks were read before a later edit has the old numbers: it is laid out whole and keeps nothing (`PagedLayout.layOut`, `isHeldAs`); by its numbers it would give its heights to other blocks.
+
+Work for each action: an Enter lays out the changed blocks and 6-9 around the end of each shown page, 30-43 blocks at 1,000 paragraphs as at 50,000 (132-198 before); with a table on the page 31-43, with a footnote
+32-51, with a section of two columns (28 blocks) 100-109. Of what is behind it, the pages up to the one that starts where it did: in a book of equal lines none does, and the background layout goes over the whole book when idle, as
+`SwLayIdle` does. 50,000 one-line paragraphs on 1,516 pages: 254 passes, 0.54 s of layout instead of 1.43 s, 11,880 blocks laid out instead of 58,319, spread over 4.2 s (a pass a frame) both ways.
+
+Difference, by choice: heights are kept only for blocks in the block cache; a block read again after it was evicted is measured again. LibreOffice keeps a frame for every paragraph of the document.
+
+Checks: `node playwright/keptPagesCheck.mjs`, "kept heights" (random edits; every shortened flow beside the whole one: page starts, y0, note lines; zoom 1, 0.937, 1.25; `--scale 1.25` for a screen at 125 %) and
+"an Enter costs the pages shown" (counts); `node playwright/layoutGolden.mjs <corpus> --kept` (real documents, every page shifted). In 20 random documents: 1,800 flows compared, none different; the first
+page's end not foretold in 7 of 3,030 passes, every block laid out in none. "kept heights, late" (a face, pictures without a size and zooms coming between edits) found one: a face is used from the moment it is
+loaded and `loadingdone` is told a task later; heights now go by the faces loaded too (`PagedMeasurer.facesLoaded`). A picture without a size takes no room in the pass that first asks for it, whole or shortened.
+
+### What else a press of a held Enter costs (2026-12-25)
+
+From the profile of the live run 51730960776 (60 presses, before the kept heights), per press. Read: VS Code main src/vs/editor/common/viewModel/viewModelImpl.ts (`_captureStableViewport`), viewLayer.ts;
+LibreOffice layact.cxx `CheckIdleEnd`, `SwLayIdle`.
+
+| What | Cost | Who asks, why | VS Code | Now |
+|---|---|---|---|---|
+| Passes over the rest of the document between the first two Enters | 41 ms, 730 blocks, once | `PagedView.pump`: it looks for input only while it runs, and the key that made the first edit came before that | not looked up; LibreOffice: `SwLayIdle` stops at any input (`CheckIdleEnd`) | an edit counts as input: the pump waits 1.5 s after it, as the idle steps do (`quietMs`) |
+| `scroll viewport` (windowedScrollerAxis.ts) | 3.8 ms | the scroller's `onBeforeUpdate(rememberAnchor)`: the first to read a place after the pages were drawn, so the browser lays the new pages out then. Without it the caret or the frame would pay | the scroll position is a number of its own, never read from the page | the same: it goes with the pages drawn anew (the next step) |
+| `caretPositionFromPoint` | 2.8 ms | `rememberAnchor` -> `findTextAnchor`: the words at the top, to hold them when the row wraps anew | a line's number and the distance to it (`_captureStableViewport`) | not asked for a row whose size the list told and that keeps it (vue-windowed-scroller) |
+| `readDirection` | 0.3 ms | the scroller's `onUpdated`: the first to read a style after the rows changed | not looked up | the same: the next read would pay for it |
+| `splice` of the app's block cache | 0.8 ms | the numbers of the blocks held after the edit; 800 at most, whatever the document | the lines after move in an array | the same |
+| `splice` of the pages' block cache | 0.35 ms | the numbers of the blocks held; bounded by their text (16 million characters), so 50,000 short paragraphs are all held | the same, over the lines in view | in pieces: one addition for each piece after the edit's |
+
+Pages mounted ahead of a scroll (vue-windowed-scroller f1e4942; simulated, a page 1,150 px, each read 120 ms, 150 moves; blank = moves that end with part of the view not mounted; 92ab885 is the state before 798b4de):
+
+| Scroll | Most pages mounted: 92ab885 / 798b4de / now | Blank: 92ab885 / 798b4de / now |
+|---|---|---|
+| up, 400 px each 16 ms | 17 / 145 / 16 | 20 / 18 / 26 |
+| up, 1,200 px each 60 ms | 16 / 14 / 15 | 13 / 24 / 14 |
+| down, 400 px each 16 ms | 17 / 15 / 16 | 20 / 20 / 20 |
+| down, 1,200 px each 60 ms | 44 / 14 / 47 | 7 / 16 / 8 |
+
+Worse than before in one row: up at 400 px each 16 ms, 26 blank against 20 (why: not looked into). The scroll check of the live run decides on real pages.
+
+### The drawn pages after an edit (2026-12-25)
+
+Read: VS Code main src/vs/editor/browser/view/viewLayer.ts. The body of a page is a column of paragraphs, as the lines of VS Code are; what stands around them (notes, headers, borders) has no counterpart there.
+
+| Step | VS Code | Before | Now |
+|---|---|---|---|
+| The lines after an added one | `RenderedLinesCollection.onLinesInserted`: the line objects and their elements stay, each gets its new number | every page of a row that changed was built again, all its blocks | `PagedView.renumberDrawn`: the blocks drawn on the pages get their new number |
+| A page (viewport) whose first and last line moved | `ViewLayerRenderer.render`: `_removeLinesBefore` / `_removeLinesAfter`, `_insertLinesBefore` / `_insertLinesAfter` at the ends, `_renderUntouchedLines` for the rest | a new page element | the standing page with most blocks in common gets the new page's content (`pagesDrawnAgain`): blocks go and come where they do, the others are not touched, not moved in the document (`buildFlow` with `drawn`) |
+| Which lines are drawn anew | `_finishRenderingInvalidLines`: those whose text or decorations changed, all in one `innerHTML` | all | a block with another HTML, or drawn between others (the space and border it shares with its neighbours, what the section says, where the page starts in it, and what its decoration goes by - the text's width, the zoom, the fonts, as tab stops are widths in pixels: `DrawnBlock.under`, `nextTakes`), and one the browser typed into (`typedInto`), whose element no longer is what its HTML says |
+| Around the lines | - | built with the page | header, footer, page border and notes stay when what they are made of is the same (`PagePart`); a page number is written in the field that is there |
+
+What is not kept: blocks in columns, in a justified section, with an object placed on the page or a note's number counted on it (the page writes in those itself). They are drawn as before.
+A page that still loads its fonts or pictures is not drawn over: a new one takes its place when it is ready.
+
+LibreOffice: a paragraph that moves to another page is the same frame, cut from one body and pasted in the next (flowfrm.cxx `SwFlowFrame::MoveFwd` -> `MoveSubTree`: `CutTree`, `PasteTree`). Ours is drawn
+anew on its new page, by choice: it is one paragraph a page, and its space above may differ there.
+
+An Enter puts 2 blocks on the pages (4 when a page more is reached, 30 in two columns), at 1,000 paragraphs and at 50,000. Checks: `node playwright/keptPagesCheck.mjs`: "drawn pages" (random edits in documents with
+sections, columns, notes, breaks, headers of three kinds: the HTML of every page against a fresh drawing of it), and the blocks put on the pages in "an Enter costs the pages shown".
+
+### The caret's line on a page that is not drawn, or stands high in its line (2026-12-25)
+
+Tab from the last row of a page to the first of the next selected the copy the first page holds hidden (live runs 51756602843 and before: 20 frames waited, then the hidden copy).
+The page was drawn; its first line was taken for hidden, because letters taller than their line begin above the page's text area. A line is on the page that shows its middle now
+(app: useFastDocViewPagedDrag.ts `isShownOnPage`).
+
+| Step | LibreOffice | Before | Now |
+|---|---|---|---|
+| Tab in a table | edtwin.cxx SwKeyState::NextCell -> trvltbl.cxx `SwCursorShell::GoNextCell`, then `UpdateCursor`: the next cell, on whatever page it is | the same cell; its page looked for by scrolling half a window a frame, 20 frames | the same cell; its page brought in by where the pages start (`revealBlock`) |
+| The caret's line in view | crsrsh.cxx `SwCursorShell::UpdateCursor` -> `MakeSelVisible` | a caret in a hidden copy: that copy's box scrolled to | its page brought in, the caret moved there, its own line scrolled to |
+
+`revealBlock` counts letters, as page starts do; the editor's offsets count the marks between cells and breaks too, so for a table it asked for a page further on. The app turns
+one into the other (useFastDocViewPagedEditing.ts `pageOffset`, over the paginator's own `textNodes`). Check: app `e2e-hosted/page-edge/cells-over-pages.mjs`.
+
+One line more above the notes (pagedLayout.ts `withLastLineGap`) goes by letters: since a place without text is named by its height, an empty paragraph that went whole passed for a line, and
+page 2 of tdf158349_SDTstreamStateStack.docx began 18.75 px too far down, the paragraph on neither page (page-starts.txt line 655: y0 429.4375 again, as before the new names).
+
+Which page of a cut row shows a cell: the page starts name the smallest offset any cell goes on from, so they do not say it for the others. `revealBlock` goes on by halves over the pages
+that hold the block, each asked by the app whether the place is on it, before it or after it (`sideOf`): 7 pages looked at for a row over 100. LibreOffice needs no search:
+crsrsh.cxx `SwCursorShell::UpdateCursor` asks the layout frame of the cursor's own paragraph for the rectangle (`getLayoutFrame`, `GetCharRect`), and scrolls to that.
+A cell that goes on with a picture and has text after it named two or more pages alike (one was not drawn): its next text is a place before that offset until the page it is on.
+A page with only a picture of the row, no cell's text on it, is named the same way, before that next text, not after the text of the whole row (a row over three pages or more went
+backward: 0:259.5 then 0:230; keptPagesCheck "a cell with pictures alone on their pages").
+The search asks the pages the scroller has before it draws any, and stops when an edit numbered the pages anew.
+A caret beside the text area is on the page up to the text area's width away: a table may be wider than the text.
+
+Known: a line clipped behind the header rows repeated over a cut row (`.paged-cut-rest`) counts as shown (`isShownOnPage` asks the page's text area alone).
+
+Known, older: a find's landing (app: `drawBlockOf`, `revealInCenterIfOutsideViewport`) jumps by the block, without the offset, and can land on the copy a page holds hidden.
 
 ## The caret an undo and a redo leave (2026-12-25)
 

@@ -328,9 +328,10 @@ public sealed class DocxStyleCascade
     /// ParaWidows / ParaOrphans 2 or 0 (DomainMapper.cxx:1817-1825, 2075-2081). Widow control is on unless a layer turns it
     /// off: LibreOffice's Word import gives the document defaults widows / orphans 2 (StyleSheetTable.cxx:2138-2141).
     /// The style part is cached per (table style, conditions, paragraph style).
+    /// <paramref name="isAfterEnter"/>: as the paragraph an Enter here makes has them, without what this one says itself (DocxParagraphEditor.Split).
     /// </summary>
     public DocxParagraphPagination ResolvePagination(string? styleId, XElement? directParagraphProperties, string? tableStyleId = null,
-                                                     DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null)
+                                                     DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null, bool isAfterEnter = false)
     {
         string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
         string key = tableStyleId is null ? paragraphStyle
@@ -343,16 +344,19 @@ public sealed class DocxStyleCascade
             foreach (XElement style in StyleChain(paragraphStyle.Length > 0 ? paragraphStyle : null)) flags = ApplyPagination(flags, style.Element(W + "pPr"));
             _resolvedPaginations[key] = flags;
         }
-        return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties);
+        return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties, isAfterEnter);
     }
 
-    private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
+    private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr, bool isAfterEnter = false)
     {
         if (pPr is null) return flags;
         static DocxParagraphPagination Set(DocxParagraphPagination flags, DocxParagraphPagination flag, bool isOn) => isOn ? flags | flag : flags & ~flag;
-        if (pPr.Element(W + "keepNext") is { } keepNext) flags = Set(flags, DocxParagraphPagination.KeepNext, IsOn(keepNext.Attribute(W + "val")));
-        if (pPr.Element(W + "keepLines") is { } keepLines) flags = Set(flags, DocxParagraphPagination.KeepLines, IsOn(keepLines.Attribute(W + "val")));
-        if (pPr.Element(W + "pageBreakBefore") is { } pageBreak) flags = Set(flags, DocxParagraphPagination.PageBreakBefore, IsOn(pageBreak.Attribute(W + "val")));
+        if (!isAfterEnter)
+        {
+            if (pPr.Element(W + "keepNext") is { } keepNext) flags = Set(flags, DocxParagraphPagination.KeepNext, IsOn(keepNext.Attribute(W + "val")));
+            if (pPr.Element(W + "keepLines") is { } keepLines) flags = Set(flags, DocxParagraphPagination.KeepLines, IsOn(keepLines.Attribute(W + "val")));
+            if (pPr.Element(W + "pageBreakBefore") is { } pageBreak) flags = Set(flags, DocxParagraphPagination.PageBreakBefore, IsOn(pageBreak.Attribute(W + "val")));
+        }
         if (pPr.Element(W + "widowControl") is { } widowControl) flags = Set(flags, DocxParagraphPagination.WidowControlOff, !IsOn(widowControl.Attribute(W + "val")));
         return flags;
     }
@@ -367,6 +371,18 @@ public sealed class DocxStyleCascade
         if ((flags & DocxParagraphPagination.WidowControlOff) != 0) attributes.Add("data-widow-control=\"0\"");
         if ((flags & DocxParagraphPagination.PageBreakBefore) != 0) attributes.Add("data-page-break-before");
         return string.Join(" ", attributes);
+    }
+
+    /// <summary>
+    /// The paragraph style that goes on after an empty rest of a paragraph of <paramref name="styleId"/> (null: the default style; w:next, ECMA-376 Part 1 §17.7.4.10), or null when it is
+    /// the same one. The styles it is based on do not hand theirs down.
+    /// </summary>
+    public string? NextStyleOf(string? styleId)
+    {
+        styleId ??= _defaultParagraphStyleId;
+        if (styleId is null || !TryGetStyle(styleId, out XElement style) || StyleTypeOf(styleId) != "paragraph") return null;
+        string? next = (string?)style.Element(W + "next")?.Attribute(W + "val");
+        return next is null || next == styleId || StyleTypeOf(next) != "paragraph" ? null : next;
     }
 
     /// <summary>The row properties (w:trPr) a table style gives a row: its whole-table part, then the applying conditional parts.</summary>

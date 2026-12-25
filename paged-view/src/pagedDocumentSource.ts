@@ -129,11 +129,13 @@ export interface PagedDocumentSource {
   sections: PagedSection[]
   /**
    * Estimated text length per block (index data: the scrollbar's weights). Blocks past its length weigh `weightPast`, or the average. Read whole when it is
-   * another array only (the index read again); the edits the view is told of after that move its own weights with the blocks (PagedWeights).
+   * another array only (the index read again); the edits the view is told of after that move its own weights with the blocks, and the changed ones are weighed as they are read (PagedLayout.blocksEdited).
    */
   weights: Int32Array
   /** What each block past the weights' length weighs (the endnotes after the text). */
   weightPast?: number
+  /** How many blocks `weights` is about once the index is complete (the text's, not the endnotes after it); absent: all of them. */
+  weighedBlockCount?(): number
   /**
    * The least share of the page body the text keeps when footnotes grow (LibreOffice ftnfrm.cxx:2721-2724): 0.05 for .docx
    * (TAB_OVER_SPACING, set by the .docx import only), 0.2 for the other formats. Default 0.2.

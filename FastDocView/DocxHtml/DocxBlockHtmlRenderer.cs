@@ -330,6 +330,8 @@ public sealed class DocxBlockHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
+        if (_textBoxDepth == 0 && AfterEnterAttributes(formatting, styleId, pPr, levelProperties, dropCapParagraph is not null) is { } afterEnter)
+            attributes = attributes is null ? afterEnter : attributes + " " + afterEnter;
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
@@ -396,6 +398,26 @@ public sealed class DocxBlockHtmlRenderer
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
+    }
+
+    /// <summary>
+    /// What the second half of the paragraph has otherwise after an Enter (DocxParagraphEditor.Split), for a host that draws the Enter itself before the file has it: data-enter-pagination -
+    /// its pagination attributes without the "data-" (what the paragraph says itself stays with the first half); data-enter-space - its space before (contextual spacing);
+    /// data-enter-read - only the file tells how the halves look: "always" (a box joined over both, automatic spacing, an initial), "end" (an empty second half gets the style's next one).
+    /// Null: a copy of the paragraph is right.
+    /// </summary>
+    private string? AfterEnterAttributes(WordParagraphFormatting formatting, string? styleId, XElement? pPr, XElement? levelProperties, bool hasInitial)
+    {
+        if (formatting.BorderGroupKey is not null || formatting.IsSpaceBeforeAuto || formatting.IsSpaceAfterAuto || formatting.DropCapLines > 0 || hasInitial) return "data-enter-read=\"always\"";
+        string? attributes = _styles.NextStyleOf(styleId) is null ? null : "data-enter-read=\"end\"";
+        void Add(string attribute) => attributes = attributes is null ? attribute : attributes + " " + attribute;
+        if (pPr is not null && (pPr.Element(W + "pageBreakBefore") ?? pPr.Element(W + "keepNext") ?? pPr.Element(W + "keepLines")) is not null)
+        {
+            DocxParagraphPagination Of(bool isAfterEnter) => _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties, isAfterEnter) & ~DocxParagraphPagination.WidowControlOff;
+            if (Of(true) is var after && after != Of(false)) Add("data-enter-pagination=\"" + (DocxStyleCascade.PaginationAttributes(after)?.Replace("data-", "") ?? "") + "\"");
+        }
+        if (formatting.SpaceAfterItselfCss(_previousStyleKey) is { } space) Add("data-enter-space=\"" + space + "\"");
+        return attributes;
     }
 
     private readonly Dictionary<string, XElement?> _levelParagraphProperties = new(StringComparer.Ordinal);   // one per numbering level

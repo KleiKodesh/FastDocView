@@ -23,6 +23,7 @@ public static class DocxPagedViewDataTest
         CompatibilitySections();
         PageAnchors();
         Attributes();
+        AfterEnter();
         MirrorMargins();
         ParagraphSpacing();
         VerticalAlignment();
@@ -255,6 +256,9 @@ public static class DocxPagedViewDataTest
         TestReport.Check(!OpenTag(3).Contains("data-widow-control"), $"docx a style turning widow control back on: no attribute ({OpenTag(3)})");
         TestReport.Check(OpenTag(4).Contains("data-keep-next") && OpenTag(4).Contains("data-page-break-before") && !OpenTag(4).Contains("data-widow-control") && !OpenTag(4).Contains("data-keep-lines"),
                          $"docx direct w:keepNext / w:pageBreakBefore / w:widowControl ({OpenTag(4)})");
+        // what an Enter's second half has otherwise (DocxParagraphEditor.Split): what the paragraph says itself stays with the first half, what its style says does not
+        TestReport.Check(OpenTag(4).Contains("data-enter-pagination=\"\"") && OpenTag(2).Contains("data-enter-pagination=\"keep-next keep-lines page-break-before\"")
+                         && !OpenTag(1).Contains("data-enter-") && !OpenTag(0).Contains("data-enter-"), $"docx data-enter-pagination only where a paragraph says it itself ({OpenTag(2)} {OpenTag(4)})");
         string[] styled = rows(5), headed = rows(6);
         TestReport.Check(styled.Length == 2 && styled[0].Contains("data-header-row") && !styled[1].Contains("data-header-row") && styled[1].Contains("data-cant-split") && !styled[0].Contains("data-cant-split"),
                          $"docx table style first-row w:tblHeader (first-row look) → data-header-row; w:cantSplit → data-cant-split ({string.Join(" | ", styled)})");
@@ -266,6 +270,24 @@ public static class DocxPagedViewDataTest
                          $"docx w:br column → span.column-break, page → span.page-break, plain → <br> ({breaks})");
         TestReport.Check(Html.WordDocumentHtmlStylesheet.Build(new Html.WordRunFormatting(), false).Contains(".column-break { display: block; }"),
                          "flow view stylesheet: .column-break ends the line and draws nothing");
+    }
+
+    // What an Enter's second half has otherwise, and that it is so: the halves drawn by the file after the Enter
+    private static void AfterEnter()
+    {
+        const string styles =
+            "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:next w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Close\"><w:name w:val=\"Close\"/><w:pPr><w:spacing w:before=\"200\" w:after=\"160\"/><w:contextualSpacing/></w:pPr></w:style>";
+        List<string> html = Render("after-enter",
+            P("plain") + P("heading", "<w:pStyle w:val=\"Heading1\"/>") + P("first", "<w:pStyle w:val=\"Close\"/>") + P("second", "<w:pStyle w:val=\"Close\"/>")
+          + P("boxed", "<w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>") + P("auto", "<w:spacing w:beforeAutospacing=\"1\"/>"), styles, "");
+        string OpenTag(int block) => html.Count > block ? html[block].Substring(0, Math.Max(0, html[block].IndexOf('>'))) : "";
+        TestReport.Check(!OpenTag(0).Contains("data-enter-") && OpenTag(1).Contains("data-enter-read=\"end\"") && OpenTag(4).Contains("data-enter-read=\"always\"") && OpenTag(5).Contains("data-enter-read=\"always\""),
+                         $"docx data-enter-read: a style with a next one at its end, a box and automatic spacing always ({OpenTag(1)} {OpenTag(4)} {OpenTag(5)})");
+        // the second of two is drawn as the first says its second half would be
+        TestReport.Check(OpenTag(2).Contains("data-enter-space=\"-8pt\"") && OpenTag(3).Contains("margin-top:-8pt") && !OpenTag(3).Contains("data-enter-"),
+                         $"docx data-enter-space: contextual spacing between the halves ({OpenTag(2)} {OpenTag(3)})");
     }
 
     private static void RealDocument(string path)

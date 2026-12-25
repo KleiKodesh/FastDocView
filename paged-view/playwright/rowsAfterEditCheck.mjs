@@ -42,7 +42,7 @@ try {
      * A document of `blocks` in a view; every change of its layout is looked at: `problems`, `fewestRows`. `sectionAt`: another paper from that
      * block on; `spread`: pages side by side; `known`: only so many blocks are in the index yet, more with each scan.
      */
-    window.open = async (blocks, { sectionAt = 0, spread = 'none', known = Infinity } = {}) => {
+    window.open = async (blocks, { sectionAt = 0, spread = 'none', known = Infinity, pagesPerPass } = {}) => {
       const doc = { blocks: blocks.slice(), problems: [], fewestRows: Infinity, replaced: 0, view: null, sectionAt, known: () => Math.min(known, doc.blocks.length) }
       const source = { knownBlockCount: doc.known, isIndexComplete: () => known >= doc.blocks.length, stylesheet: '', isRightToLeft: false,
         scan: async () => { await pause(3); known += 60; weigh(); return doc.known() },
@@ -60,7 +60,7 @@ try {
       weigh()
       setSections()
       const viewport = doc.viewport = createDemoViewport(host, () => doc.view)
-      const view = doc.view = new PagedView(host, source, { viewport, spread })
+      const view = doc.view = new PagedView(host, source, { viewport, spread, quietMs: 0, pagesPerPass })
       await view.ready
       doc.settled = async () => {
         for (let quiet = 0, k = 0; quiet < 3; k++) {
@@ -228,13 +228,13 @@ try {
     const problems = []
     let second = 0
     for (let at = 3; at < 120 && second < 2; at += 17) {
-      const doc = await open(Array.from({ length: 1500 }, (_, i) => ({ lines: 1, text: `${i} text` })), { spread: 'pair-first' }), { view } = doc
+      const doc = await open(Array.from({ length: 1500 }, (_, i) => ({ lines: 1, text: `${i} text` })), { spread: 'pair-first', pagesPerPass: 3 }), { view } = doc
       await doc.edit(at, at, [{ lines: 1, text: 'one' }, { lines: 1, text: 'two' }])
       // (all in one task: the layout does not go on meanwhile)
       const seam = view.strip.seams[0]?.entry ?? -1
-      if (seam > 0 && view.strip.y[seam] === view.strip.y[seam - 1]) {
+      if (seam > 0 && view.strip.yAt(seam) === view.strip.yAt(seam - 1)) {
         second++
-        const row = view.rowList.rowAt(view.strip.y[seam])
+        const row = view.strip.rowAt(view.strip.yAt(seam))
         // the row above it at the top: its own row is the last in view
         void doc.viewport.showRow(row - 1, 0)
         if (view.shownSeam() !== seam) problems.push(`an Enter at ${at}: page ${seam + 1}, the second of its row, is not seen as the place not laid out yet (${view.shownSeam()})`)

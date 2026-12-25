@@ -1,10 +1,12 @@
 import { PagedWeights } from './pagedWeights'
-import type { PagedDocumentSource } from './pagedDocumentSource'
+import { mergeDirtyRanges, renumberedRanges, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, isSamePage, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
+import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
 export type { PagedPageNote } from './pagedPageList'
@@ -74,6 +76,8 @@ const MAX_BLOCKS_PER_PASS = 400
 const BLOCK_WEIGHT_OVERHEAD = 40
 /** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
+/** Tries of a pass whose first page's end was not where the kept heights foretold it; the next one lays out every block. */
+const MAX_KEPT_TRIES = 3
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
 
@@ -178,7 +182,7 @@ export class PagedLayout {
 
   /**
    * Re-reads the known block count (an on-demand index grows): new blocks join the last gap, or a new gap. Per frame this
-   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (renumberWeights).
+   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (blocksEdited).
    */
   refreshBlockCount(): void {
     const count = this.blockCount
@@ -218,12 +222,32 @@ export class PagedLayout {
     if (this.source.weights === this.weightsFrom) return
     this.weightsFrom = this.source.weights
     this.weights = new PagedWeights(this.weightsFrom)
+    this.unweighed = []
   }
 
+  /** Blocks an edit changed since the index was read, not read themselves yet: the pass that reads them weighs them (weighRead). */
+  private unweighed: DirtyRange[] = []
+
   /** An edit replaced blocks [first, oldLast] by [first, newLast]: the weights follow the new numbering at once, as the source's count does. */
-  renumberWeights(first: number, oldLast: number, newLast: number): void {
+  blocksEdited(first: number, oldLast: number, newLast: number): void {
     this.readWeights()                                          // (index data not seen yet is from before this edit)
-    this.weights.splice(first, oldLast, newLast)
+    if (newLast !== oldLast) {
+      this.weights.splice(first, oldLast, newLast, this.source.weighedBlockCount?.())
+      this.unweighed = renumberedRanges(this.unweighed, { first, oldLast, newLast })
+    }
+    this.blocksChangedInPlace([first, newLast])
+  }
+
+  /** The blocks of `pairs` ([first, last, ...], ascending) were changed in place. */
+  blocksChangedInPlace(pairs: readonly number[]): void { this.unweighed = mergeDirtyRanges(this.unweighed, pairs) }
+
+  /** `blocks` (in a row) were read: those an edit changed weigh what their text is long, as the index counts it (a drawn label counts here too). */
+  private weighRead(blocks: readonly PagedBlock[]): void {
+    if (this.unweighed.length === 0 || blocks.length === 0) return
+    const from = blocks[0]!.index, { span, kept } = takeDirty(this.unweighed, from, from + blocks.length - 1)
+    if (!span) return
+    this.unweighed = kept
+    this.weights.weigh(span.first, blocks.slice(span.first - from, span.last - from + 1).map(({ html }) => html.replace(/<[^>]*>/g, '').replace(/&[^;]*;/g, ' ').length))
   }
 
   /** The estimated weight of the blocks before `end`; one past the index data weighs as the source says (the endnotes), or the average. */
@@ -336,9 +360,9 @@ export class PagedLayout {
     return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
   }
 
-  /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
+  /** A page after the block after the edited ones (PagedPageList.pagesAfter) starts at `start` (by the new numbering) already: the new pages join the old ones there. */
   private isKeptStart(start: PageStart, first: number, oldLast: number, newLast: number): boolean {
-    if (start.block <= newLast) return false
+    if (start.block <= newLast + 1) return false
     const before = (block: number) => block > newLast ? block - (newLast - oldLast) : block
     const old: PageStart = { ...start, block: before(start.block) }
     if (start.carry) old.carry = start.carry.map(carry => ({ ...carry, block: before(carry.block) }))
@@ -430,7 +454,7 @@ export class PagedLayout {
         const run = region.run
         if (cut !== null && cut.run === run) {
           const oldNext = run.next
-          const after = run.pages.pagesAfter(first, oldLast, move)
+          const after = run.pages.pagesAfter(first, oldLast, delta)
           run.pages.truncate(cut.pageIndex)
           run.next = cut.start
           cutIndex = regions.length
@@ -441,7 +465,7 @@ export class PagedLayout {
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
         // its pages after the edited blocks stay, renumbered; the run before it goes on over the others
-        const after = run.pages.pagesAfter(first, oldLast, move)
+        const after = run.pages.pagesAfter(first, oldLast, delta)
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
       this.regions = regions
@@ -535,6 +559,67 @@ export class PagedLayout {
     return pages
   }
 
+  /** Blocks laid out themselves and passes, those tried again because their first page was not decided, and those that then laid out every block (tests). */
+  readonly keptCounts = { blocks: 0, passes: 0, again: 0, whole: 0 }
+  /** Lays out every block after each shortened flow and counts the page starts and note lines that differ: [compared, different]. Tests only, never in the app. */
+  verifyKept = false
+  readonly keptChecks = [0, 0]
+  /** The last flow laid out had kept boxes: its time says nothing of a whole one's. */
+  private wasShortened = false
+
+  /**
+   * One flow from `start`, every page end laid out and the blocks between of known height as boxes (pagedKeptHeights.ts): what it costs follows the
+   * pages and the changed blocks, not the blocks on the pages. Its pages up to the first undecided one are the whole flow's; the pass that comes
+   * after goes on from there, its place then known exactly. When not even the first page is decided, its end is laid out where it now shows.
+   */
+  private layOut(geometry: PageGeometry, start: PageStart, items: FlowItem[], isEnd: boolean, height: number, previousHtml: string | undefined, kind: MeasuredKind): MeasuredPass {
+    // blocks read before an edit that came meanwhile stand under the old numbers (the pass is thrown away, planBlocksChanged isNumbered, planExtend): their
+    // heights are another block's in the cache
+    const isCurrent = items.every(item => this.cache.isHeldAs(item.index, item.html)) && (previousHtml === undefined || this.cache.isHeldAs(start.block - 1, previousHtml))
+    const learn = isCurrent ? (index: number, block: BlockHeight) => this.cache.keepHeight(index, block) : undefined
+    const real: [number, number][] = []
+    for (let tries = 1; ; tries++) {
+      const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
+      const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn)
+      this.counted(pass, kind)
+      this.wasShortened = flow !== items
+      this.keptCounts.passes++
+      for (const item of flow) if (!item.kept) this.keptCounts.blocks++
+      if (tries > MAX_KEPT_TRIES) this.keptCounts.whole++
+      if (pass.undecidedAt === undefined || pass.starts.length > 1) {
+        if (this.verifyKept && this.wasShortened) this.compareWhole(pass, this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml))
+        return pass
+      }
+      this.keptCounts.again++
+      real.push([pass.undecidedAt - 4, pass.undecidedAt + 5])
+    }
+  }
+
+  private shortened(geometry: PageGeometry, start: PageStart, items: FlowItem[], bodyHeight: number, real: [number, number][]): readonly FlowItem[] {
+    if (!items.some(item => this.cache.heightOf(item.index)?.isExact)) return items
+    const sections = this.sections, keys = new Map<number, string>()
+    const heightOf = (index: number) => {
+      const height = this.cache.heightOf(index)
+      if (!height) return undefined
+      const section = sectionIndexAt(sections, index)
+      let key = keys.get(section)
+      if (key === undefined) keys.set(section, key = this.measurer.heightKey(geometry, sections[section]!))
+      return height.key === key ? height : undefined
+    }
+    return shortenFlow({ items, start, bodyHeight, unitsPerPixel: this.measurer.unitsPerPixel(), heightOf, real,
+      estimate: index => this.weight(index, index + 1) / this.weightPerPage * geometry.bodyHeight,
+      isFirstOfSection: index => sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index })
+  }
+
+  private compareWhole(pass: MeasuredPass, whole: MeasuredPass): void {
+    const told = (one: MeasuredPass) => JSON.stringify([one.starts.slice(0, pass.starts.length), pass.isComplete ? [one.starts.length, one.trailingBlanks] : null,
+      [...one.footnotes].filter(([page]) => pass.isComplete || page < pass.starts.length - 1)])
+    this.keptChecks[0]!++
+    if (told(pass) === told(whole)) return
+    this.keptChecks[1]!++
+    console.error('[paged] kept heights laid out other pages', told(pass), told(whole))
+  }
+
   /** Set while cutAtSection lays its page out again (its passes are counted apart). */
   private measuringSectionCut = false
 
@@ -599,8 +684,7 @@ export class PagedLayout {
     while (pages.length > 0 && (pages.compareStartAt(0, start) < 0 || (pages.compareStartAt(0, start) === 0 && !isSamePage(pages.startAt(0), start)))) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it
-      const { blanksBefore: _, ...joined } = pages.startAt(0)
-      pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      pages.setBlanksBefore(0, start.blanksBefore ?? 0)
       run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, 1)
@@ -691,6 +775,7 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      this.weighRead(blocks)
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -728,13 +813,14 @@ export class PagedLayout {
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
+      const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
-      this.passTook(performance.now() - laying, pass.starts.length)
+      const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
+      // (a flow with kept boxes tells nothing of what a whole one takes)
+      if (!this.wasShortened) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
-      if (!bounded) this.counted(pass, MeasuredKind.Pass)
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim}), ${this.keptCounts.blocks - laidOutBefore} blocks laid out`, { start: laying, end: performance.now() })
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
@@ -797,8 +883,7 @@ export class PagedLayout {
       bound += 3
     }
     if (bound >= end || !this.isFlowEnd(items, bound)) return null
-    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
-    this.counted(pass, MeasuredKind.Pass)
+    const pass = this.layOut(geometry, start, items.filter(item => item.index < bound), false, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
     let cut = pageCount
     for (let k = 1; k < pageCount; k++) {
@@ -870,11 +955,7 @@ export class PagedLayout {
     // a page whose notes already fill the notes area (a cut note) has no room for another reference's notes either
     if (needOf(chosen.references) > full - chosen.height + 0.5) return chosen
     const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
-    const measure = (height: number) => {
-      const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
-      this.counted(pass, MeasuredKind.LastLineGap)
-      return pass
-    }
+    const measure = (height: number) => this.layOut(geometry, start, items, isEnd, height, previousHtml, MeasuredKind.LastLineGap)
     // the chosen layout in the measuring box again (another pass may have come after it; when none did, the box holds it)
     const again = this.measurer.isShowing(chosen.pass) ? chosen.pass : measure(chosen.height)
     const gap = this.measurer.nextPageFirstLineGap(geometry, again.starts[1] ?? next)
@@ -883,8 +964,9 @@ export class PagedLayout {
     const moved = pass.starts[1]
     // one more line: of the same block, or its last line (the next page then starts at the following block); never a
     // further block (an empty paragraph, a space before dropped at the top)
-    const oneLine = moved && (moved.block === next.block || (moved.block === next.block + 1 && moved.offset === 0))
-    if (!moved || !oneLine || compareStarts(moved, next) <= 0) return chosen
+    // (letters came up: a place without text further down the same block, named by its height, is an empty paragraph that went whole)
+    const oneLine = moved && (moved.block === next.block ? textBeforeStart(moved.offset) > textBeforeStart(next.offset) : moved.block === next.block + 1 && moved.offset === 0)
+    if (!moved || !oneLine) return chosen
     // the line came up only when its text ends above the notes' top (Word's PDF of hon-yosef.doc: page 5's last line's
     // text ends 0.46 pt above the notes, page 2's next line's would end 1.4 pt below them and goes on)
     const textBottom = this.measurer.firstColumnLastTextBottom(geometry)
@@ -904,7 +986,6 @@ export class PagedLayout {
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
                            isEnd: boolean, firstLayout?: MeasuredPass): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
-    const sections = this.sections
     const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
     const minimum = full * this.footnoteBodyMinimum
@@ -950,8 +1031,8 @@ export class PagedLayout {
     for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
       // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
       const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
-      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
-      if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
+      const pass = given ?? this.layOut(geometry, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html,
+        this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
       const references = pass.footnotes.get(0) ?? []
       const need = needOf(references)
       last = { height, pass, references }

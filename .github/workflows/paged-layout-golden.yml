@@ -16,6 +16,9 @@ on:
       corpus:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
+      sides:
+        description: Sides as a JSON list (e.g. ["head","verify"] where the golden file says what the base gives); empty = all four
+        default: ''
       shards:
         description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = 24
         default: ''
@@ -47,7 +50,7 @@ jobs:
         # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
         # tiny: this commit with one page per pass, the least the fitted aim (pagedLayout.ts passTook) can fall to; checked
         # against the golden file like head: the page starts must not depend on the pass size
-        side: [base, head, verify, tiny]
+        side: ${{ fromJSON(inputs.sides || '["base","head","verify","tiny"]') }}
         shard: ${{ fromJSON(inputs.shards || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]') }}
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +98,8 @@ jobs:
           elif [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--compare ../test-data/paged-golden/page-starts.txt)
           fi
           # the check side: every y0 found without the probe checked, and passes of another size (page starts must not move)
-          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --pages-per-pass 3); fi
+          # (and laid out again, every page shifted, from the heights kept: each flow as the whole one)
+          if [ "${{ matrix.side }}" = verify ]; then args+=(--verify-y0 --kept --pages-per-pass 3); fi
           if [ "${{ matrix.side }}" = tiny ]; then args+=(--pages-per-pass 1); fi
           # letters on no page / on two (test-data/paged-golden/letters.txt: what is known; more than that fails)
           if [ "${{ matrix.side }}" = base ]; then args+=(--letters "$RUNNER_TEMP/letters.txt")
@@ -133,7 +137,7 @@ jobs:
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
-        run: cd paged-view && node playwright/keptPagesCheck.mjs
+        run: cd paged-view && node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}

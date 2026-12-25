@@ -186,6 +186,13 @@ public sealed class WordParagraphFormatting
         return clone;
     }
 
+    /// <summary>The space before a paragraph like this one right after it (contextual spacing, as <see cref="ToCss"/> writes it), or null when it is the paragraph's own.</summary>
+    public string? SpaceAfterItselfCss(string? previousStyleKey)
+        => !IsContextualSpacing || StyleKey is null || StyleKey == previousStyleKey || (SpaceBeforeTwips == 0 && SpaceAfterTwips == 0) ? null
+            : SpaceAfterTwips == 0 ? "0pt" : SuppressedSpaceCss;
+
+    private string SuppressedSpaceCss => IsCapped(SpaceAfterTwips) ? $"calc(-1 * {SpaceCss(SpaceAfterTwips)})" : "-" + SpaceCss(SpaceAfterTwips);
+
     /// <param name="previousStyleKey">The style of the paragraph before; with contextual spacing on
     /// and the same style, the space between the two collapses as Word does.</param>
     public string ToCss(string? previousStyleKey = null)
@@ -209,7 +216,7 @@ public sealed class WordParagraphFormatting
         // equal negative top margin (sums to zero whether or not the margins collapse).
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.
-        if (isSpacingSuppressed) { if (SpaceAfterTwips != 0) css.Append("margin-top:").Append(IsCapped(SpaceAfterTwips) ? $"calc(-1 * {SpaceCss(SpaceAfterTwips)})" : "-" + SpaceCss(SpaceAfterTwips)).Append(';'); }
+        if (isSpacingSuppressed) { if (SpaceAfterTwips != 0) css.Append("margin-top:").Append(SuppressedSpaceCss).Append(';'); }
         else if (SpaceBeforeTwips != 0 && (!IsBorderJoinedAbove || IsCapped(SpaceBeforeTwips))) css.Append("margin-top:").Append(SpaceCss(SpaceBeforeTwips)).Append(';');
         if (SpaceAfterTwips != 0 && (!IsBorderJoinedBelow || IsCapped(SpaceAfterTwips))) css.Append("margin-bottom:").Append(SpaceCss(SpaceAfterTwips)).Append(';');
         if (ShadingHex is not null) css.Append("background-color:").Append(WordHtmlColor.Css(ShadingHex)).Append(';');

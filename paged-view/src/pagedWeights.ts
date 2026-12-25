@@ -74,10 +74,14 @@ export class PagedWeights {
     return sum
   }
 
-  /** An edit replaced blocks [first, oldLast] by [first, newLast]: each of the new ones weighs as the first of the old did, until the index is read again. */
-  splice(first: number, oldLast: number, newLast: number): void {
+  /**
+   * An edit replaced blocks [first, oldLast] by [first, newLast]: each of the new ones weighs as the first of the old did, until it is weighed (weigh). `end`: how
+   * many blocks have a weight here after the edit at most - those past them (the endnotes) come and go without one.
+   */
+  splice(first: number, oldLast: number, newLast: number, end = Infinity): void {
     const length = this.length
     if (first >= length) return
+    newLast = Math.min(newLast, end - 1)
     const from = this.pieceAt(first), to = this.pieceAt(Math.min(oldLast, length - 1))
     const head = this.pieces[from]!, headEnd = first - (this.ends[from - 1] ?? 0)
     const tail = this.pieces[to]!, tailStart = Math.min(tail.length, Math.max(0, oldLast + 1 - (this.ends[to - 1] ?? 0)))
@@ -90,5 +94,17 @@ export class PagedWeights {
     if (pieces.length <= 1000) this.pieces.splice(from, to - from + 1, ...pieces)
     else this.pieces = this.pieces.slice(0, from).concat(pieces, this.pieces.slice(to + 1))      // (a big paste: more than a call takes as arguments)
     this.valid = Math.min(this.valid, from)
+  }
+
+  /** The blocks from `first` on weigh `weights` (those past the last one held are passed over). */
+  weigh(first: number, weights: readonly number[]): void {
+    const end = Math.min(first + weights.length, this.length)
+    for (let block = first; block < end;) {
+      const at = this.pieceAt(block), from = this.ends[at - 1] ?? 0, piece = this.pieces[at]!.slice(), pieceEnd = Math.min(end, from + piece.length)
+      for (; block < pieceEnd; block++) piece[block - from] = weights[block - first]!
+      this.touched += piece.length
+      this.pieces[at] = piece
+      this.valid = at
+    }
   }
 }

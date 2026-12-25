@@ -13,6 +13,22 @@
 
 export interface DirtyRange { first: number; last: number }
 
+/** Blocks [first, oldLast] became [first, newLast]. */
+export interface BlocksEdit { first: number; oldLast: number; newLast: number }
+
+/** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
+export function renumberedRanges(ranges: readonly DirtyRange[], edit: BlocksEdit): DirtyRange[] {
+  const { first, oldLast, newLast } = edit, delta = newLast - oldLast
+  return ranges.flatMap(range => {
+    if (range.last < first) return [range]
+    if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
+    const out: DirtyRange[] = []
+    if (range.first < first) out.push({ first: range.first, last: first - 1 })
+    if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
+    return out
+  })
+}
+
 /**
  * `dirty` (sorted, disjoint) with the ranges of `pairs` ([first, last, first, last, ...], ascending) added: one linear merge,
  * touching (adjacent) ranges joined. A Replace All over a large document hands thousands of ranges at once: never one sort a range.

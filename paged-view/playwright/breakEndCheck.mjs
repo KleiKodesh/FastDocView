@@ -37,13 +37,11 @@ const DOCX = {
 }
 // an .odt column break where the page has one column: nothing (LibreOffice SwFlowFrame::IsColBreak, and its own PDF)
 const EXCEPTIONS = {
-  // open: a page break in a section of several columns goes to the next column only, where LibreOffice begins a page (columns-page shows it; in
-  // columns-mixed the column break beside the page break gives LibreOffice's .docx and .rtf pages by chance: no proof. Word: 'L01|L02 L03||L04 L05')
-  'break-end-columns-page-v1.docx': 'L01 L02 L03|L04',
+  // a page break beside a column break: one in LibreOffice's .docx and .rtf; each counts in Word, and here in .doc and .rtf (LibreOffice's .doc: 'L01 L02 L03||L04 L05')
   // LibreOffice loses this one: after a table's last row its .rtf reader still takes the next paragraph for a table's (rtfdispatchsymbol.cxx
   // RTFKeyword::PAGE; the buffer is let go at that paragraph's end only), so L07 stays on page 1 there. Ours keeps the break, as Word and its .doc and .docx
   'break-end-cell-v1.rtf': 'L01 L02 L03 L04 L05 L06|L07',
-  ...Object.fromEntries(['doc', 'docx', 'rtf'].map(kind => [`break-end-columns-mixed-v1.${kind}`, 'L01|L02 L03|L04 L05'])),
+  'break-end-columns-mixed-v1.docx': 'L01|L02 L03|L04 L05', 'break-end-columns-mixed-v1.doc': 'L01|L02 L03||L04 L05', 'break-end-columns-mixed-v1.rtf': 'L01|L02 L03||L04 L05',
   'break-end-column-v1.odt': 'L01 L02 L03 L04', 'break-end-space-v1.odt': 'L01|L02|L03 L04 L05 L06' }
 
 const folder = path.join(repository, 'test-data/paged-breaks')
@@ -52,6 +50,7 @@ const files = fs.readdirSync(folder).filter(file => /^break-end-.*-v1\.(docx?|rt
 // paragraph (LibreOffice frmtool.cxx lcl_PartiallyCollapseUpper; Word draws it 6.75 down)
 const spaces = [
   ...['14', '15'].map(mode => ({ file: `break-space-${mode}-v1.docx`, first: '^S0[1-9]$', want: { S01: 0, S02: 0, S03: 0, S04: 0 } })),
+  ...['14', '15'].map(mode => ({ file: `break-space-before-${mode}-v1.docx`, first: '^S0[1-9]$', want: { S01: 0, S02: 0, S03: 0, S04: 0, S05: 0 } })),
   { file: '../paged-real/hon-yosef.doc', first: '^אגב:$', want: { 'אגב:': 6.8 } },
 ].filter(one => one.file.includes(filter))
 const isUp = () => new Promise(resolve => {
