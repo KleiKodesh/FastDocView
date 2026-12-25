@@ -648,6 +648,22 @@ try {
     tell('table page starts: rows without text, cells of other line heights, a merged cell: the lines on one page each, the starts in order', told.length === 0 ? null : { count: told.length, first: told.slice(0, 6) })
   }
 
+  if (only.test('bookmarks beside a picture')) {
+    const numbers = await page.evaluate(async () => {
+      const mark = name => `<span class="bookmark" id="bookmark-${name}"></span>`, picture = '<img style="width:300px;height:700px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">'
+      const doc = await openText([{ words: 200 }, { words: 0, html: `<p style="margin:0;font:16px/20px Arial;orphans:1;widows:1">${mark('start')}text<br>${mark('before')}${picture}${mark('after')}more</p>` }], [plainSection])
+      const starts = await settled(doc.view)
+      await doc.view.showBlock?.(1)
+      for (let i = 0; i < 50 && !doc.view.cache.peek(1)?.html; i++) await new Promise(resolve => setTimeout(resolve, 20))
+      const found = ['start', 'before', 'after'].map(name => doc.view.numberAtBookmark(1, name).number)
+      // a position saved when a page start without text was a number over 500 million
+      const place = await doc.view.openingPosition({ block: 1, offset: 1_000_000_000, delta: 40 }), top = await doc.view.openingPosition({ block: 1, offset: 0, delta: 0 })
+      doc.dispose()
+      return { starts, found, isTop: place.row === top.row && place.offset === top.offset }
+    })
+    tell(`bookmarks beside a picture that begins the next page: ${numbers.starts}`, numbers.found.join() === '1,1,2' && numbers.isTop ? null : numbers)
+  }
+
   let steps = 0
   const wrong = [], grown = []
   // (every other round the rows are higher than their text: a page's end then falls below the text of a row too, a place without text)

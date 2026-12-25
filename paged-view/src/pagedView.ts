@@ -20,6 +20,19 @@ interface PagePart { of: string; html: readonly (string | undefined)[]; elements
 const samePart = (before: PagePart | null, of: string, html: PagePart['html']): PagePart | null =>
   before?.of === of && before.html.length === html.length && html.every((one, i) => one === before.html[i]) ? before : null
 
+/** Whether a picture is what comes next to `marker` in its block, `way` 1 after it, -1 before it (false: a letter does, or nothing). */
+function isPictureNext(marker: Element, way: 1 | -1): boolean {
+  const root = marker.closest('p, h1, h2, h3, h4, h5, h6, td, th') ?? marker.parentElement!, walker = marker.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  walker.currentNode = marker
+  for (let node = way === 1 ? walker.nextNode() : walker.previousNode(); node; node = way === 1 ? walker.nextNode() : walker.previousNode()) {
+    if (node.nodeType === Node.TEXT_NODE ? (node as Text).data !== '' && !marker.contains(node) : (node as Element).matches('img, svg, canvas, object')) return node.nodeType !== Node.TEXT_NODE
+  }
+  return false
+}
+
+/** A position saved before a place without text was a fraction (placeOffset; it was 500 million and up): its block is all it still says. */
+const knownAnchor = (anchor: ReadingAnchor): ReadingAnchor => anchor.offset < 500_000_000 ? anchor : { block: anchor.block, offset: 0, delta: 0 }
+
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
 
@@ -425,7 +438,7 @@ export class PagedView {
    * A snapshot's own position, when it has one (hasSnapshotPosition), comes first.
    */
   async openingPosition(anchor: ReadingAnchor | null): Promise<{ row: number; offset: number }> {
-    const target = this.startAnchor ?? anchor
+    const target = this.startAnchor ?? (anchor && knownAnchor(anchor))
     if (target) await this.whenLaidOut(target.block)
     else await this.ready
     if (this.isDisposed || !target) return { row: 0, offset: 0 }
@@ -992,7 +1005,7 @@ export class PagedView {
 
   /** Returns to a saved reading position exactly (waits until it is on a page). */
   async jumpToPosition(anchor: ReadingAnchor): Promise<void> {
-    await this.showAnchor(anchor)
+    await this.showAnchor(knownAnchor(anchor))
   }
 
   /** The block at the top of the view (the host saves it as the reading position, and switches views there). */
@@ -1392,7 +1405,10 @@ export class PagedView {
     const marker = [...holder.querySelectorAll<HTMLElement>('span.bookmark[id^="bookmark-"]')].find(span => decoded(span.id) === name)
     // the marker's offset: the text before it, counted as the measurer counts a page's start offset
     const before = marker ? textNodes(holder).filter(run => run.node.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING) : []
-    const offset = before.length === 0 ? 0 : before[before.length - 1]!.end
+    const text = before.length === 0 ? 0 : before[before.length - 1]!.end
+    // a page can begin with a picture beside the text before it (placeOffset): a bookmark right after that text and before the picture stands on the page before
+    const isBeforePicture = marker !== undefined && text > 0 && isPictureNext(marker, 1) && !isPictureNext(marker, -1)
+    const offset = isBeforePicture ? text - 0.5 : text
     if (this.bookmarkOffsets.size >= 2000) this.bookmarkOffsets.clear()
     this.bookmarkOffsets.set(key, { html, offset })
     return offset

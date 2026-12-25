@@ -7062,6 +7062,9 @@ LibreOffice layact.cxx `CheckIdleEnd`, `SwLayIdle`.
 | Passes over the rest of the document between the first two Enters | 41 ms, 730 blocks, once | `PagedView.pump`: it looks for input only while it runs, and the key that made the first edit came before that | not looked up; LibreOffice: `SwLayIdle` stops at any input (`CheckIdleEnd`) | an edit counts as input: the pump waits 1.5 s after it, as the idle steps do (`quietMs`) |
 | `scroll viewport` (windowedScrollerAxis.ts) | 3.8 ms | the scroller's `onBeforeUpdate(rememberAnchor)`: the first to read a place after the pages were drawn, so the browser lays the new pages out then. Without it the caret or the frame would pay | the scroll position is a number of its own, never read from the page | the same: it goes with the pages drawn anew (the next step) |
 | `caretPositionFromPoint` | 2.8 ms | `rememberAnchor` -> `findTextAnchor`: the words at the top, to hold them when the row wraps anew | a line's number and the distance to it (`_captureStableViewport`) | not asked for a row whose size the list told and that keeps it (vue-windowed-scroller) |
+| `readDirection` | 0.3 ms | the scroller's `onUpdated`: the first to read a style after the rows changed | not looked up | the same: the next read would pay for it |
+| `splice` of the app's block cache | 0.8 ms | the numbers of the blocks held after the edit; 800 at most, whatever the document | the lines after move in an array | the same |
+| `splice` of the pages' block cache | 0.35 ms | the numbers of the blocks held; bounded by their text (16 million characters), so 50,000 short paragraphs are all held | the same, over the lines in view | in pieces: one addition for each piece after the edit's |
 
 Pages mounted ahead of a scroll (vue-windowed-scroller f1e4942; simulated, a page 1,150 px, each read 120 ms, 150 moves; blank = moves that end with part of the view not mounted; 92ab885 is the state before 798b4de):
 
@@ -7073,9 +7076,6 @@ Pages mounted ahead of a scroll (vue-windowed-scroller f1e4942; simulated, a pag
 | down, 1,200 px each 60 ms | 44 / 14 / 47 | 7 / 16 / 8 |
 
 Worse than before in one row: up at 400 px each 16 ms, 26 blank against 20 (why: not looked into). The scroll check of the live run decides on real pages.
-| `readDirection` | 0.3 ms | the scroller's `onUpdated`: the first to read a style after the rows changed | not looked up | the same: the next read would pay for it |
-| `splice` of the app's block cache | 0.8 ms | the numbers of the blocks held after the edit; 800 at most, whatever the document | the lines after move in an array | the same |
-| `splice` of the pages' block cache | 0.35 ms | the numbers of the blocks held; bounded by their text (16 million characters), so 50,000 short paragraphs are all held | the same, over the lines in view | in pieces: one addition for each piece after the edit's |
 
 ### The drawn pages after an edit (2026-12-25)
 
