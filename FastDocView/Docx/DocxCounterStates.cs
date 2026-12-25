@@ -105,13 +105,13 @@ internal sealed class DocxCounterStates(IDocxCounts counts)
     /// </summary>
     /// <param name="unused">A SEQ name in no field from here on.</param>
     /// <param name="withoutLevel">A SEQ name no field of which has \s.</param>
-    /// <param name="isMoved">Whether the counters differ at all (a counter read elsewhere may, though none after it does).</param>
+    /// <param name="isMoved">Whether the counters differ at all (one shown at a bookmark, SEQ name bookmark, counts nothing and may stand anywhere, though no field from here on has the name).</param>
     public (int First, int End)? Moved(int block, WordFieldSequenceCounters shown, Predicate<string>? unused, Predicate<string>? withoutLevel, out bool isMoved)
     {
         int at = counts.CountsBeforeBlock(block), looked = 0;
         WordFieldSequenceCounters now = Before(at);
-        isMoved = !shown.IsSameAs(now, unused, withoutLevel);
-        if (!isMoved) return null;
+        isMoved = !shown.IsSameAs(now, null, withoutLevel);
+        if (!isMoved || shown.IsSameAs(now, unused, withoutLevel)) return null;
         (shown, now) = (shown.Clone(), now.Clone());
         (int First, int End)? moved = null;
         foreach (var (own, count) in counts.CountsFrom(at))

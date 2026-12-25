@@ -137,6 +137,7 @@ public static class DocxFieldCountersTest
     /// <summary>References to a caption show its counted number, not the saved one, and are told when it moves - above the edit too, and no other references.</summary>
     private static void RunReferences()
     {
+        RunAtBookmark();
         string body = Counted("REF Fig \\h", "see ") + P("a") + Counted("REF Other") + Counted("SEQ Figure", "Figure ") + Marked("Other", Run("Figure ") + Field("SEQ Figure")) + P("b")
                       + Marked("Fig", Run("Figure ") + "<w:fldSimple w:instr=\"SEQ Figure\"><w:r><w:t>0</w:t></w:r></w:fldSimple>") + Counted("REF Fig") + Counted("Fig")
                       + Marked("Round", Run("a ") + Field("REF Round", "saved")) + Counted("REF Round") + Marked("Outer", Field("REF Fig")) + Counted("REF Outer") + Counted("REF Fig \\p") + P("end");
@@ -159,6 +160,31 @@ public static class DocxFieldCountersTest
         told = host.Follow(document.ReplaceBlockXmlForTest(1, P("a")));
         TestReport.Check(Shown(document, 5) == "1" && told.Contains(5) && host.Untold is null, "and is told when the first one goes: " + Shown(document, 5));
         CheckIndex(document, "references");
+    }
+
+    /// <summary>A counter shown at a bookmark, above the only field that counts it: told when that one goes, comes back and goes again, by a key, over blocks and in a paragraph's place.</summary>
+    private static void RunAtBookmark()
+    {
+        string body = Counted("SEQ A M1", "see ") + P("a") + P("b") + Counted("SEQ A", "cap ") + Marked("M1", Run("here")) + P("end");
+        foreach ((string what, int block, DocxParagraphEdit edit) in new (string, int, DocxParagraphEdit)[]
+                 {
+                     ("its number deleted by a key", 3, new DocxParagraphReplaceText(4, 1, "")),
+                     ("typed over blocks with it", 2, new DocxParagraphReplaceRange(0, 3, 5, ["x"])),
+                 })
+        {
+            using DocxWindowedDocument document = Open("at-bookmark", body);
+            var host = new Host(document);
+            string before = Shown(document, 0);
+            host.Follow(document.ApplyParagraphEdit(block, edit).Told);
+            string gone = Shown(document, 0);
+            List<int> undone = host.Follow(host.Undo()), redone = host.Follow(host.Redo());
+            TestReport.Check(before == "see 1" && gone == "see 0" && host.Untold is null && undone.Contains(0) && redone.Contains(0), $"SEQ A M1, the only SEQ A {what}: {before}, {gone}; {host.Untold}");
+            CheckIndex(document, "a counter at a bookmark");
+        }
+        using DocxWindowedDocument letters = Open("at-bookmark-letters", body);
+        var kept = new Host(letters);
+        List<int> told = kept.Follow(letters.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x")).Told);
+        TestReport.Check(told.Count == 0 && kept.Untold is null, "a letter in the caption moves no number: nothing else is read again: " + string.Join(" ", told));
     }
 
     /// <summary>What Word 16 showed in word-automation-probe run 51491980241 (each case by its name there), in the window, in Find and in the quick search.</summary>
