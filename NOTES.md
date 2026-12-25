@@ -6567,6 +6567,11 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
+- A page's start where no text begins (a row cut below its text, a cell without any) is named by the place between two characters it stands at
+  (`pagedFlow.ts` placeOffset, isTextOffset: a part of a whole offset; codec version 2), so all starts of a block are in one order. Named above every text
+  offset (1e9 and on), a later page of the same table sorted before such a start, `joinFollowing` took the page between for one behind it, and the rows on it
+  stood on no page (found on Windows, whose font heights cut rows there; `keptPagesCheck.mjs`, tables with rows higher than their text). The rest of such
+  a row goes through `withTableCut` as every cut row does: its page's end no more moves by a line with the place in the pass.
 - Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
   each paragraph, a small page) take 20 and 16 pages here, LibreOffice 24.2 lays out 7 and 7. Before that work 17 and 12, with most of their letters on no page.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
