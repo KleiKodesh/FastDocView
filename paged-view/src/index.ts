@@ -1,5 +1,6 @@
 export type { PagedDocumentSource, PagedSection, PagedBlock, PagedNote, PagedEditReach, PagedSectionStart, PagedHeaderFooterIds } from './pagedDocumentSource'
 export { PagedView, type PagedViewOptions, type PagedFit, type PagedScrollMode, type PagedSpreadMode, type PagedViewSnapshot, type ReadingAnchor, type PagedViewport, type PagedRowsChange, PAGED_LAYOUT_VERSION } from './pagedView'
+export { isReached } from './pagedBlockCache'
 export type { PageStart } from './pagedFlow'
 export { removePageDrawing } from './pagedFlow'
 export { withEndnotes, type PagedEndnotes } from './pagedEndnotes'

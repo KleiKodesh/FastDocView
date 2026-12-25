@@ -102,6 +102,9 @@ export interface PagedEditReach {
   renumbersFrom?: number | null
   /** What a field elsewhere may read of the changed blocks is another now (a number, a heading, a bookmark's block). */
   isReadElsewhere?: boolean
+  /** Blocks beside the range that draw otherwise too, [first, last, ...]: a host that tells an edit by the exact blocks it made has the rest of the file's
+   * wider range (DocxBlocksChange.First to NewLast) here. */
+  beside?: readonly number[]
 }
 
 /**

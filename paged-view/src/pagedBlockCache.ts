@@ -2,10 +2,11 @@ import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDoc
 
 /**
  * Whether a block drawn before an edit reads otherwise after it, at `index` now (outside the blocks the edit changed): DocxBlocksChange.Reaches is the
- * rule, this its copy. `added`: how many blocks more there are.
+ * rule, this its copy (`beside`: blocks inside its range, named apart by the host). `added`: how many blocks more there are.
  */
 export function isReached(block: PagedBlock, index: number, added: number, reach: PagedEditReach): boolean {
-  const { renumbered, notesFrom, renumbersFrom } = reach
+  const { renumbered, notesFrom, renumbersFrom, beside } = reach
+  if (beside) for (let k = 0; k < beside.length; k += 2) if (index >= beside[k]! && index <= beside[k + 1]!) return true
   if (renumbersFrom != null && index >= renumbersFrom) return true
   if (block.readsOtherBlocks && (added !== 0 || reach.isReadElsewhere || renumbered != null || notesFrom != null || renumbersFrom != null)) return true
   if (notesFrom != null && index >= notesFrom && (block.notes?.length ?? 0) > 0) return true

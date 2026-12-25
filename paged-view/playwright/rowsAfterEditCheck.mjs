@@ -284,6 +284,8 @@ try {
     await look('its undo', [4], isItem(5, END), () => doc.edit(4, 5, [{ lines: 1, text: 'text 4', list: 1 }], renumbered(5, END)))
     await look('an item made plain', [7], isItem(8, END), () => { doc.blocks[7] = { lines: 1, text: 'text 7' }; return view.blocksChanged(7, 7, 7, renumbered(8, END)) })
     await look('two items made plain in place', [10, 13], isItem(11, END), () => { for (const at of [10, 13]) doc.blocks[at] = { lines: 1, text: `text ${at}` }; return view.blocksChangedInPlace([10, 10, 13, 13], renumbered(11, END)) })
+    await look('an item made plain, what it reaches told after it', [16], isItem(17, END), async () => { doc.blocks[16] = { lines: 1, text: 'text 16' }; await view.blocksChanged(16, 16, 16, {}); await view.blocksChangedInPlace([], renumbered(17, END)) })
+    await look('an edit that has the blocks beside it draw otherwise', [20, 21, 22, 23], ({ pointsAt }) => pointsAt !== undefined, () => { for (const at of [20, 22]) doc.blocks[at] = { ...doc.blocks[at], text: `other ${at}` }; return doc.edit(21, 21, [{ lines: 1, text: 'ot' }, { lines: 1, text: 'her' }], { beside: [20, 20, 23, 23] }) })
     await view.jumpToBlock(200)
     await look('an Enter before the pages shown', [20, 21], ({ pointsAt }) => pointsAt !== undefined, () => doc.edit(20, 20, [{ lines: 1, text: 'te', list: 2 }, { lines: 1, text: 'xt' }]))
     problems.push(...doc.problems)

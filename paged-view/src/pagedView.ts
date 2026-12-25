@@ -722,17 +722,20 @@ export class PagedView {
    * out the visible area first (SwLayAction::InternalAction / IsShortCut), then the rest when idle (SwLayIdle): the changed
    * blocks are marked dirty - every other block keeps its pages -, the pages shown are laid out again now, the others in
    * idle steps a key press interrupts (idleLayoutStep), and a page shown before its turn is laid out when shown (shownBlocks).
-   * The page count is right once no block is dirty. `reach`: what else the edit changed; the blocks it reaches are dirty too.
+   * The page count is right once no block is dirty. `reach`: what else the edit changed; the blocks it reaches are dirty too. No pairs: only what an
+   * edit told before reaches, read later by a host that kept it back (the page typed into).
    */
   blocksChangedInPlace(pairs: readonly number[], reach: PagedEditReach): Promise<{ fromPage: number; toPage: number } | null> {
-    if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
+    if (this.isDisposed) return Promise.resolve(null)
     if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
     this.realEditAnnounced()
     this.bookmarksMoved(0, reach)
     for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
-    this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(this.cache.dropReached(reach)))
+    const reached = this.cache.dropReached(reach)
+    if (pairs.length === 0 && reached.length === 0) return Promise.resolve(null)
+    this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(reached))
     this.rebuildStrip()
-    if (this.strip.length > 0) {
+    if (this.strip.length > 0 && pairs.length > 0) {
       const at = (block: number) => this.strip.ordinal[this.entryAt(this.anchorY({ block, offset: 0, delta: 0 }))]!
       const fromPage = Math.max(1, at(pairs[0]!))
       this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage: Math.max(fromPage, at(pairs[pairs.length - 1]!)) }))
