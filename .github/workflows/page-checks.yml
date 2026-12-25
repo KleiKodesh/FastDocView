@@ -27,3 +27,13 @@ jobs:
       # blocks changed while the layout reads them: the pass is made again
       - name: A layout pass overtaken by a change
         run: node playwright/overtakenPassCheck.mjs
+      # answers for the design of tables drawn by rows (docs/paged-view/TABLE-ROWS-DESIGN.md), not a check
+      - name: What Chromium does with a table cut into parts
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: node playwright/tablePartsProbe.mjs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        with:
+          name: table-parts-probe
+          path: paged-view/probe-out
+          if-no-files-found: ignore
