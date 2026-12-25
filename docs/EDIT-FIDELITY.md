@@ -29,6 +29,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - Step 5's "the same after Word saved it" reads both files as Word saves them (`WordEditFidelity.AsSaved`, each seen in run 51739203831): style ids by the style's name and note ids by their place, as Word gives new ones at every
   save; direct formatting equal to what the styles give left out (Word drops it; LibreOffice keeps it on the text, so ours writes it); a tracked change that changes nothing left out; a formula's runs of one look joined;
   a notes part of separators alone, which Word adds.
+- `delete-object-picture`: `attachedSchema`, the name space of the document's smart tag, stands in the settings of Word's own file of that case alone (run 51739997556), in none after it: accepted.
 - `note-*-hebrew`: typed with the Hebrew keyboard in the empty note, Word puts the keyboard's direction on the note's mark; typed at the end of a line with text it does not (`type-hebrew-at-latin-end`). Ours has no keyboard to ask: left out by "without".
 - No case for text in a `w:bdo`: Word itself writes it otherwise at each save, one U+202C more every time and the text after it taken in (run 51739997556); a deletion over one is as Word's there. `--range-delete` holds it.
 
@@ -164,7 +165,7 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 
 ## Where ours differs, and why
 
-- `paste-at-end-props`: Word takes the centring off a centred paragraph plain text is pasted at the end of; ours leaves it, as LibreOffice (`parasc.cxx SwASCIIParser::ReadChars`: `InsertText`, `SplitNode`, no attribute set).
+- `paste-at-end-props`: Word takes the centring off a centred paragraph plain text is pasted at the end of; ours leaves it, as LibreOffice (`parasc.cxx`: `SwASCIIParser::ReadChars` puts the text in with `InsertString` and splits with `SplitNode`; `CallParser` then sets at most the font and the language on it, `InsertItemSet`; no paragraph attribute is touched).
 - A style put on a paragraph with `w:bidi`: Word took it away in the runs up to 2026-12-24 and leaves it in 51739203831; ours leaves it, as LibreOffice.
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
@@ -187,7 +188,7 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - `table-in-indent`, `table-in-right-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both, as LibreOffice (`docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties`).
 - `table-column-*`, `table-columns-*`, `table-split-rows`: LibreOffice's rules, see Tables; `table-in-text-14`: Word joins two tables side by side, ours stay two, as LibreOffice's.
 - `color-over-field`: the format is Word's; the second turn's typing in a paragraph with a field is refused (`openTurns`), with the work on fields in the body.
-- `note-new-link-tail`, `-head`, `-heavy`: at a link's edge a note's mark goes beside the link as typed text, as in LibreOffice (`thints.cxx SwTextNode::InsertHint` puts it in with `InsertText`); Word puts it into the link.
+- `note-new-link-tail`, `-head`, `-heavy`: at a link's edge a note's mark goes beside the link as typed text, as in LibreOffice (`thints.cxx SwTextNode::InsertHint` puts it in with `InsertText`); Word puts it into the link. Its look is Word's: before the link none of the link's, after it the link's.
 - `edge-lone-mark-clear`, `-baseline`: a note's mark stays raised whatever is taken off its text, as in LibreOffice (`txtftn.cxx SwFootnoteSave` lays the notes' style over the text's look); Word takes the raising away.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
 - Not covered: change tracking switched on, Strict documents, and the gaps in the table above.
