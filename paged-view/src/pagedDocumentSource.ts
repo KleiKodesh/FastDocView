@@ -69,13 +69,6 @@ export interface PagedHeaderFooterIds {
   footerEven: number
 }
 
-/** A page break the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): a hint, never a rule. */
-export interface PagedAnchor {
-  blockIndex: number
-  isAtBlockStart: boolean
-  pageIndex: number
-}
-
 /** A footnote or endnote body a block references (WordDocumentNoteHtml): rendered with the block, in reference order. */
 export interface PagedNote {
   kind: 'footnote' | 'endnote'
@@ -111,7 +104,6 @@ export interface PagedDocumentSource {
   stylesheet: string
   isRightToLeft: boolean
   sections: PagedSection[]
-  anchors: PagedAnchor[]
   /** Estimated text length per block (index data: the scrollbar's weights). Blocks past its length weigh the average. */
   weights: Int32Array
   /**

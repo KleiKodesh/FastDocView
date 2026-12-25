@@ -4,7 +4,7 @@
 import { reactive } from 'vue'
 import { FAST_DOC_VIEW_SOURCE_CHANGED, decodeFastDocViewWeights } from '@app-webview-host/fastDocViewApi'
 import type {
-  FastDocViewApi, FastDocViewBlock, FastDocViewHeading, FastDocViewPageAnchor, FastDocViewPageSection, FastDocViewScanState, FastDocViewSection, FastDocViewSummary,
+  FastDocViewApi, FastDocViewBlock, FastDocViewHeading, FastDocViewPageSection, FastDocViewScanState, FastDocViewSection, FastDocViewSummary,
 } from '@app-webview-host/fastDocViewApi'
 
 export * from '@app-webview-host/fastDocViewApi'
@@ -108,9 +108,6 @@ export const fastDocViewApi: FastDocViewApi = {
   // the paged view's calls (FastDocViewPagedView)
   async pageSections(documentId) {
     return readJson<FastDocViewPageSection[]>(await fetch(`/api/documents/${documentId}/page-sections`))
-  },
-  async pageAnchors(documentId) {
-    return readJson<FastDocViewPageAnchor[]>(await fetch(`/api/documents/${documentId}/page-anchors`))
   },
   async headerFooter(documentId, story) {
     // story -1 is the footnote separator (the app's service: FastDocViewOpenDocuments.FootnoteSeparatorStory); the dev server serves it apart

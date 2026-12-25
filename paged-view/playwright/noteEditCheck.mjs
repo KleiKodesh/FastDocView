@@ -30,7 +30,7 @@ for (const [noteLines, paragraphLines] of [[60, 300], [90, 400]]) {
     let view = null
     view = new PagedView(host, {
       knownBlockCount: () => blocks.length, isIndexComplete: () => true, scan: async () => blocks.length, stylesheet: 'p { margin: 0; font: 16px/20px Arial; }', isRightToLeft: false,
-      sections: [DEFAULT_SECTION], anchors: [], get weights() { return weights },
+      sections: [DEFAULT_SECTION], get weights() { return weights },
       renderBlocks: async (first, count) => blocks.slice(first, first + count).map((block, i) => ({ index: first + i, ...block })),
     }, { viewport: createDemoViewport(host, () => view) })
     const settled = async () => { while (!view.state().isComplete) await new Promise(resolve => setTimeout(resolve, 10)) }

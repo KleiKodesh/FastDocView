@@ -9,7 +9,6 @@
 //        Headings / weights / note-references return what is known so far.
 //   GET  /api/documents/{id}/page-sections    every section's page setup (the paged view)
 //   GET  /api/documents/{id}/header-footer?story=n   one header / footer story's HTML
-//   GET  /api/documents/{id}/page-anchors     saved page breaks [{ blockIndex, isAtBlockStart, pageIndex }] (.docx / .odt)
 //   GET  /api/documents/{id}/notes?first&count     notes [first, first+count) in body order [{ kind, number, label, html }]
 //   DELETE /api/documents/{id}                closes
 //   GET  /api/progress                        the last index progress (polled while opening)
@@ -164,12 +163,6 @@ app.MapGet("/api/documents/{id}/header-footer", (string id, int story) => UseDoc
     document is IWordDocumentWithHeadersFooters headers && headers.RenderHeaderFooter(story) is { } html
         ? Results.Ok(new HeaderFooterBody(html.Id, html.Html)) : Results.NotFound()));
 
-// The page breaks the producer saved (.docx lastRenderedPageBreak, .odt soft-page-break): the paged view's far-jump hints. Empty for other formats.
-app.MapGet("/api/documents/{id}/page-anchors", (string id) => UseDocument(id, document =>
-    Results.Ok(document is IWordDocumentWithPageAnchors anchored
-        ? anchored.PageAnchors.Select(a => new PageAnchorBody(a.BlockIndex, a.IsAtBlockStart, a.PageIndex)).ToList()
-        : new List<PageAnchorBody>())));
-
 // In-document search, one batch: hit block indexes (+ per-block match counts) from fromBlock on (the app page loops, wraps and highlights).
 app.MapGet("/api/documents/{id}/search", (string id, string query, bool matchCase, int fromBlock, int maxBlocks) => UseDocument(id, document =>
 {
@@ -277,7 +270,6 @@ record PageBordersBody(PageBorderSideBody? Top, PageBorderSideBody? Left, PageBo
 record PageFootnoteNumberingBody(string Format, int Start);
 record HeaderFooterIdsBody(int HeaderDefault, int HeaderFirst, int HeaderEven, int FooterDefault, int FooterFirst, int FooterEven);
 record HeaderFooterBody(int Id, string Html);
-record PageAnchorBody(int BlockIndex, bool IsAtBlockStart, int PageIndex);
 record SearchBody(int[] HitBlocks, int[] HitCounts, int NextBlock, bool ReachedEnd, int[]? ProvisionalBlocks = null);
 record DocumentSummary(string Id, string FileName, string Path, int BlockCount, bool IsRightToLeft, string Stylesheet,
                        double OpenMilliseconds, string Mode, bool HasCachedIndex, string Reason, string ReaderType,
@@ -300,6 +292,5 @@ record MemoryBody(long ManagedHeapMegabytes, long WorkingSetMegabytes, int OpenD
 [JsonSerializable(typeof(ProgressBody))]
 [JsonSerializable(typeof(MemoryBody))]
 [JsonSerializable(typeof(List<PageSectionBody>))]
-[JsonSerializable(typeof(List<PageAnchorBody>))]
 [JsonSerializable(typeof(HeaderFooterBody))]
 partial class DevServerJsonContext : JsonSerializerContext { }

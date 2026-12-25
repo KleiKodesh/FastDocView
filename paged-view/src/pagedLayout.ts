@@ -1,6 +1,6 @@
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isSamePage, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -20,9 +20,9 @@ interface PagedMeasuredPage {
 
 /**
  * Consecutive measured pages. `next` is where the page after the last one starts (measuring continues there); null = the
- * document's end (the index was complete and every block was measured). A run that starts at block 0 is numbered exactly;
- * any other run started at a restart point (a forced page start, a saved page break, or a plain block boundary near where
- * the reader jumped) and is joined to the run after it where their page starts meet (docs/paged-view/PAGED-VIEW-DESIGN.md §2.5).
+ * document's end (the index was complete and every block was measured). The first run starts at block 0 and is numbered exactly;
+ * a run after it holds the pages an edit left after its own, renumbered, and its page numbers are estimates until the run before
+ * reaches it: the two are joined where their page starts meet (joinFollowing).
  */
 export interface PagedRun {
   pages: PagedPageList
@@ -219,8 +219,11 @@ export class PagedLayout {
 
   /** Estimated pages of a gap (at least one when it holds blocks). */
   estimatedPages(gap: PagedGap): number {
-    return gap.end <= gap.first ? 0 : Math.max(1, Math.round(this.weight(gap.first, gap.end) / this.weightPerPage))
+    return gap.end <= gap.first ? 0 : Math.max(1, this.pagesBetween(gap.first, gap.end))
   }
+
+  /** Estimated pages of blocks [first, end): 0 when they are less than half a page. */
+  pagesBetween(first: number, end: number): number { return Math.round(this.weight(first, end) / this.weightPerPage) }
 
   /** The block at a fraction of a gap's weight. */
   blockAtFraction(gap: PagedGap, fraction: number): number {
@@ -303,7 +306,7 @@ export class PagedLayout {
     // inside the edited blocks (every block read again): only what is shown is measured then
     const endsInside = shownEnd !== null && shownEnd.block >= first && shownEnd.block < newLast
     if (!endsInside && compareStarts(next, blockStart(newLast)) <= 0) return false
-    if (pages.some(page => this.isKeptStart(page.start, oldLast, newLast)) || this.isKeptStart(next, oldLast, newLast)) return true
+    if (pages.some(page => this.isKeptStart(page.start, first, oldLast, newLast)) || this.isKeptStart(next, first, oldLast, newLast)) return true
     // a changed range laid out on its own (dirty, often off screen): only the joint ends it, as LibreOffice formats the changed
     // frame and the frames it pushes until one lands where it was (layact.cxx SwLayAction::FormatContent: a valid frame is
     // not formatted again, only moved) - never a pass past the shown pages that leaves every page after it to the pump
@@ -312,16 +315,18 @@ export class PagedLayout {
   }
 
   /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
-  private isKeptStart(start: PageStart, oldLast: number, newLast: number): boolean {
+  private isKeptStart(start: PageStart, first: number, oldLast: number, newLast: number): boolean {
     if (start.block <= newLast) return false
-    const old = { ...start, block: start.block - (newLast - oldLast) }
+    const before = (block: number) => block > newLast ? block - (newLast - oldLast) : block
+    const old: PageStart = { ...start, block: before(start.block) }
+    if (start.carry) old.carry = start.carry.map(carry => ({ ...carry, block: before(carry.block) }))
     for (const region of this.regions) {
       if (region.kind !== 'run') continue
       const pages = region.run.pages
       let low = 0, high = pages.length - 1
       while (low <= high) {
         const middle = (low + high) >> 1, order = pages.compareStartAt(middle, old)
-        if (order === 0) return true
+        if (order === 0) return !pages.carriesFrom(middle, first, oldLast) && isSamePage(pages.startAt(middle), old)
         if (order < 0) low = middle + 1
         else high = middle - 1
       }
@@ -350,7 +355,7 @@ export class PagedLayout {
     // the next note page's start is named by block too
     this.notePageAhead = null
     this.noteFirstLines.clear()
-    const restart = this.editRestart(first)
+    const restart = this.editRestart(first, oldLast)
     // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
     const inPlace = newLast === oldLast
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
@@ -390,7 +395,7 @@ export class PagedLayout {
       const move = (block: number) => block > oldLast ? block + delta : block
       const endOf = (next: PageStart) => next.block + (next.offset > 0 ? 1 : 0)
       // the cut found again on the regions as they are now (the view measures nothing else meanwhile: the same one)
-      const cut = this.editRestart(first)
+      const cut = this.editRestart(first, oldLast)
       // the runs only: no gap is ever made before pages laid out, and the one after the last page is found again (refreshBlockCount)
       const regions: PagedRegion[] = []
       let cutIndex = -1
@@ -399,7 +404,7 @@ export class PagedLayout {
         const run = region.run
         if (cut !== null && cut.run === run) {
           const oldNext = run.next
-          const after = run.pages.pagesAfter(oldLast, move)
+          const after = run.pages.pagesAfter(first, oldLast, move)
           run.pages.truncate(cut.pageIndex)
           run.next = cut.start
           cutIndex = regions.length
@@ -409,12 +414,8 @@ export class PagedLayout {
         }
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
-        if (run.pages.length === 0 || run.pages.blockAt(0) > oldLast) {               // wholly after it: renumbered
-          regions.push({ kind: 'run', run: { pages: run.pages.pagesAfter(-1, move), next: run.next && { ...run.next, block: move(run.next.block) } } })
-          continue
-        }
-        // a run starting inside the edited blocks: its pages after them stay, the run before it goes on over the others
-        const after = run.pages.pagesAfter(oldLast, move)
+        // its pages after the edited blocks stay, renumbered; the run before it goes on over the others
+        const after = run.pages.pagesAfter(first, oldLast, move)
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
       this.regions = regions
@@ -432,14 +433,17 @@ export class PagedLayout {
 
   /**
    * Where an edit of block `first` is measured again from: the run covering the block, and the start of the page before the
-   * one where the block starts (keep-with-next and widows can pull its lines back). Null when no run covers it (on no page yet:
-   * nothing measured there to redo).
+   * one where the block starts (keep-with-next and widows can pull its lines back). Where the edit's first block starts on no page
+   * yet, but pages after that place start in the edited blocks (typing in a paragraph that began before the first page kept, a
+   * Backspace that takes it into the one before), the start of that block: the pages the reader edits stay in view, and the work
+   * is theirs, however many blocks before them are not laid out yet. Null when no page holds the edited blocks: nothing to redo.
    */
-  private editRestart(first: number): { run: PagedRun; pageIndex: number; start: PageStart } | null {
+  private editRestart(first: number, oldLast: number): { run: PagedRun; pageIndex: number; start: PageStart } | null {
     for (const region of this.regions) {
       if (region.kind !== 'run' || region.run.pages.length === 0) continue
       const run = region.run, pages = run.pages
-      if (pages.blockAt(0) > first) continue
+      if (pages.blockAt(0) > oldLast) continue
+      if (pages.compareStartAt(0, blockStart(first)) > 0) return { run, pageIndex: 0, start: blockStart(first) }
       const covers = run.next === null || run.next.block > first || (run.next.block === first && run.next.offset > 0)
       if (!covers) continue
       // the last page starting at or before the block's start (binary search: the starts are in order)
@@ -450,8 +454,6 @@ export class PagedLayout {
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
       const pageIndex = Math.max(0, page - 1)
-      // a run starting inside the edited block (an offset in its old text): not a start to measure from
-      if (pages.blockAt(pageIndex) === first && pages.offsetAt(pageIndex) > 0) return null
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
@@ -549,13 +551,13 @@ export class PagedLayout {
     return false
   }
 
-  /** If `start` reaches the run after run `index`, drops its earlier pages; joins on an equal start. */
+  /** If `start` reaches the run after run `index`, drops its earlier pages (and one at `start` with other footnotes going on there); joins on an equal start. */
   private joinFollowing(index: number, start: PageStart): boolean {
     const run = (this.regions[index] as { kind: 'run'; run: PagedRun }).run
     const following = this.regions[index + 1]
     if (following?.kind !== 'run') return false
     const pages = following.run.pages
-    while (pages.length > 0 && pages.compareStartAt(0, start) < 0) pages.dropFirst()
+    while (pages.length > 0 && (pages.compareStartAt(0, start) < 0 || (pages.compareStartAt(0, start) === 0 && !isSamePage(pages.startAt(0), start)))) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it
       const { blanksBefore: _, ...joined } = pages.startAt(0)

@@ -1,6 +1,6 @@
 # Paged view: recommendation and design (research, 2026-11-30)
 
-Status: designed 2026-11-30. **First implementation on branch `paged-view`**: the library data (PAGINATION-CONTRACT.md, all four formats) and the windowed paginator in `paged-view/` (NOTES.md "Paged view: the windowed paginator"). The whole-document background pass of §2.5 was **not** built: pagination stays windowed, and pages beyond what was measured are estimated. This is the design for a paged
+Status: designed 2026-11-30. **First implementation on branch `paged-view`**: the library data (PAGINATION-CONTRACT.md, all four formats) and the windowed paginator in `paged-view/` (NOTES.md "Paged view: the windowed paginator"). Since then the document is laid out whole in the background, positions only (§2.5, "What was built instead"). This is the design for a paged
 view of .docx / .doc / .odt / .rtf next to today's windowed flow view.
 
 Sources, in this folder:
@@ -208,6 +208,12 @@ forced breaks (CSS Fragmentation 3). Whether Word suppresses space-before at the
 depends on compat settings [MEM]; this is Q5.
 
 ### 2.5 Windowing: segments, anchors and the background pass
+
+**What was built instead (2026-12-25).** The document is laid out whole in the background, page after page from block 0, and only
+page starts are kept (`PagedLayout`). Nothing starts anywhere else: no segments, no saved page breaks as restart points, no
+pages marked provisional ahead of the layout; a jump past the laid-out pages waits for them. Point 3 below, convergence, is what an
+edit uses: the pages after it stay, renumbered, and the layout goes on from the edit until a page starts where one of them does
+(`joinFollowing`; NOTES.md "the pages after an edit stay, moved"). The rest of this section is the plan as it was designed.
 
 Pagination is a chain: each page depends on where the previous one ended. Three facts make it
 windowed anyway:

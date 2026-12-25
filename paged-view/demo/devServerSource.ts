@@ -1,4 +1,4 @@
-import type { PagedAnchor, PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } from '../src'
+import type { PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } from '../src'
 
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
@@ -12,9 +12,8 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
   let isIndexComplete = summary.isIndexComplete
   let settledBlockCount = summary.settledBlockCount
   const readWeights = async () => new Int32Array(await (await fetch(`${base}/weights`)).arrayBuffer())
-  const [sections, anchors, weights] = await Promise.all([
+  const [sections, weights] = await Promise.all([
     fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
-    fetch(`${base}/page-anchors`).then(r => r.json() as Promise<PagedAnchor[]>),
     readWeights(),
   ])
   const source = {
@@ -24,21 +23,19 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     // LibreOffice keeps 5 % of the body for the text under footnotes in .docx (TAB_OVER_SPACING), 20 % elsewhere
     footnoteBodyMinimum: /\.(docx|docm|dotx|dotm)$/i.test(path) ? 0.05 : 0.2,
     sections,
-    anchors,
     weights,
     knownBlockCount: () => knownBlockCount,
     isIndexComplete: () => isIndexComplete,
     settledBlockCount: () => settledBlockCount,
     async scan(blocks: number) {
       const body = await (await fetch(`${base}/scan?blocks=${blocks}`, { method: 'POST' })).json() as { knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
-      // the sections and anchors grow with the index, as in the app's source: a block past the sections read at open is laid out
+      // the sections grow with the index, as in the app's source: a block past the sections read at open is laid out
       // with its own section, not with whatever the index had reached when the page was measured
-      const [weights, sections, anchors] = await Promise.all([
+      const [weights, sections] = await Promise.all([
         readWeights(),
         fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
-        fetch(`${base}/page-anchors`).then(r => r.json() as Promise<PagedAnchor[]>),
       ])
-      Object.assign(source, { weights, sections, anchors })
+      Object.assign(source, { weights, sections })
       knownBlockCount = body.knownBlockCount
       isIndexComplete = body.isIndexComplete
       settledBlockCount = body.settledBlockCount

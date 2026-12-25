@@ -24,7 +24,7 @@ for (const isStale of [true, false]) {
     let view = null, isRefusing = true, refused = 0
     view = new PagedView(host, {
       knownBlockCount: () => COUNT, isIndexComplete: () => true, scan: async () => COUNT, stylesheet: 'p { margin: 0; font: 16px/20px Arial; }', isRightToLeft: false,
-      sections: [DEFAULT_SECTION], anchors: [], weights,
+      sections: [DEFAULT_SECTION], weights,
       renderBlocks: async (first, count) => {
         await new Promise(resolve => setTimeout(resolve, 2))
         // every fetch past block 1000, until three were refused

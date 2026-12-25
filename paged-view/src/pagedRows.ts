@@ -2,6 +2,8 @@
 export interface PagedRowsChange { at: number; removed: number; inserted: number }
 
 const INITIAL_CAPACITY = 64
+/** The block of a published row whose block was deleted: no row starts there. */
+const NO_BLOCK = -1
 
 /**
  * The rows a paged view hands its scroller: one leaf of the arrangement each - a page, a blank page, a pair of pages side by
@@ -53,12 +55,19 @@ export class PagedRows {
   }
 
   /**
-   * An edit moved the blocks after `last` by `delta`: the rows published that start in them are the same rows, by their new numbers -
-   * as VS Code's linesLayout.ts onLinesInserted moves what stands after the inserted lines and drops nothing.
+   * An edit replaced blocks [first, oldLast] by [first, newLast]: the rows published that start after them are the same rows, by their
+   * new numbers, and those that started in a block that is gone are no row any more (a block after it may have its number now) -
+   * as VS Code's lineHeights.ts moves the lines after inserted ones (_doLinesInserted) and tells the deleted ones from those after them
+   * (_doLinesDeleted).
    */
-  renumber(last: number, delta: number): void {
+  renumber(oldLast: number, newLast: number): void {
+    const delta = newLast - oldLast
     if (delta === 0) return
-    for (let row = 0; row < this.publishedCount; row++) if (this.publishedBlock[row]! > last) this.publishedBlock[row]! += delta
+    for (let row = 0; row < this.publishedCount; row++) {
+      const block = this.publishedBlock[row]!
+      if (block > oldLast) this.publishedBlock[row] = block + delta
+      else if (block > newLast) this.publishedBlock[row] = NO_BLOCK
+    }
   }
 
   /**
