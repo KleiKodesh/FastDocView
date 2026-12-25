@@ -816,7 +816,7 @@ public static class DocxParagraphFormatter
     /// <paramref name="properties"/> (rPr's inner XML) with its <paramref name="localName"/> element replaced by
     /// <paramref name="element"/> (null removes it); a new one goes in its place in <see cref="RunPropertyOrder"/>.
     /// </summary>
-    private static string Set(string properties, string prefix, string localName, string? element)
+    internal static string Set(string properties, string prefix, string localName, string? element)
     {
         // wrapped so the reader sees one element with the properties as children
         string wrapped = $"<{prefix}rPr>{properties}</{prefix}rPr>";

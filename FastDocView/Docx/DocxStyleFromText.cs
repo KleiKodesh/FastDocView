@@ -81,7 +81,7 @@ internal static class DocxStyleFromText
     /// Toggle properties (ECMA-376 Part 1 17.7.3): set by the paragraph style and by a table or character style at once they cancel
     /// each other, so as direct formatting they stay in a table.
     /// </summary>
-    private static readonly HashSet<string> Toggles = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> Toggles = new(StringComparer.Ordinal)
         { "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "vanish" };
 
     /// <summary>

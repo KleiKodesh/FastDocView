@@ -772,6 +772,20 @@ public static class DocxTableEditTest
         broken.Undo();
         broken.ApplyParagraphEdit(2, new DocxInsertTable(0, 1, 1));
         TestReport.Check(!broken.BlockXml(2).Contains("pageBreakBefore") && broken.BlockXml(3).Contains("<w:pageBreakBefore w:val=\"0\"/>"), "one turned off stays where it is");
+
+        // a style made from a cell's text has what the table's style gives it, but what its own style sets and toggles; a note in a character style's text has that style's look
+        string styledPath = DocxFormatEditTest.WritePackage("table-style-look-v1.docx", RtlDefaults
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Tight\"><w:name w:val=\"Tight\"/><w:pPr><w:spacing w:line=\"300\"/></w:pPr></w:style><w:style w:type=\"character\" w:styleId=\"Strong\"><w:name w:val=\"Strong\"/><w:rPr><w:b/><w:bCs/><w:color w:val=\"C00000\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"table\" w:styleId=\"Held\"><w:name w:val=\"Held\"/><w:pPr><w:spacing w:after=\"0\" w:line=\"240\"/></w:pPr><w:rPr><w:i/><w:sz w:val=\"28\"/></w:rPr></w:style>",
+            P("one") + "<w:tbl><w:tblPr><w:tblStyle w:val=\"Held\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid><w:tr><w:tc><w:p><w:pPr><w:pStyle w:val=\"Tight\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:t>held</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+            + "<w:p><w:r><w:rPr><w:rStyle w:val=\"Strong\"/><w:color w:val=\"0070C0\"/></w:rPr><w:t>styled</w:t></w:r></w:p>");
+        using DocxWindowedDocument styledLook = DocxWindowedDocument.Open(styledPath, InMemory);
+        styledLook.ScanAhead(int.MaxValue);
+        styledLook.ApplyParagraphEdit(1, new DocxParagraphCreateStyle(1, "Of the cell", 0, 4));
+        string madeStyle = styledLook.StyleDefinitionForTest(Regex.Match(styledLook.BlockXml(1), "<w:pStyle w:val=\"([^\"]+)\"").Groups[1].Value) ?? "";
+        TestReport.Check(Regex.IsMatch(madeStyle, "<w:pPr><w:spacing w:after=\"0\" ?/><w:jc w:val=\"center\" ?/></w:pPr><w:rPr><w:sz w:val=\"28\" ?/></w:rPr>") && !styledLook.BlockXml(1).Contains("<w:jc"), "a style made in a cell has the table style's look: " + madeStyle);
+        styledLook.ApplyParagraphEdit(2, new DocxParagraphInsertNote(3));
+        TestReport.Check(Regex.IsMatch(styledLook.BlockXml(2), "<w:r><w:rPr>(<w:rStyle w:val=\"FootnoteReference\"/>)?<w:b/><w:bCs/><w:color w:val=\"0070C0\"/>(<w:vertAlign w:val=\"superscript\"/>)?</w:rPr><w:footnoteReference"), "a note in a character style's text has its look, the text's own over it: " + styledLook.BlockXml(2));
         TestReport.Check(Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 0, 2))) && Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 2, 64))), "no rows, or more than 63 columns, are refused");
     }
 

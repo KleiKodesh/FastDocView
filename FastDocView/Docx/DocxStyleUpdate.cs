@@ -84,6 +84,14 @@ internal static class DocxStyleUpdate
         return Updated(style, own, [("", deleted)], style, basedOn);
     }
 
+    /// <summary>The w:rPr a character style gives with those it is based on (<paramref name="chain"/>, the furthest first).</summary>
+    public static XElement RunLookOf(IEnumerable<XElement> chain)
+    {
+        var look = new XElement(W + "rPr");
+        foreach (XElement style in chain) Merge(look, style.Element(W + "rPr"), _ => true);
+        return look;
+    }
+
     /// <summary>w:basedOn set (null: none) in its place: after the name and the aliases.</summary>
     public static void SetBasedOn(XElement style, string? basedOn)
     {
@@ -92,6 +100,37 @@ internal static class DocxStyleUpdate
         var element = new XElement(W + "basedOn", new XAttribute(W + "val", basedOn));
         if ((style.Element(W + "aliases") ?? style.Element(W + "name")) is { } before) before.AddAfterSelf(element);
         else style.AddFirst(element);
+    }
+
+    /// <summary>
+    /// The w:style <paramref name="definition"/> made from a paragraph in a table, with what the table's style (<paramref name="table"/>: its layers, the furthest first) gives the
+    /// text there and the paragraph's own style (<paramref name="chain"/>) and look do not: a style made from an example is all of its look, in Word
+    /// (word-edit-fidelity `select-end-create-style-cell`) and in LibreOffice, where a table style's properties are the paragraph's own once read
+    /// (sw/source/writerfilter/dmapper/DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle). Toggles are left out: set by the
+    /// table's style and the paragraph's at once they cancel each other (ECMA-376 Part 1 17.7.3).
+    /// </summary>
+    public static XElement WithTable(XElement definition, IReadOnlyList<XElement> table, IReadOnlyList<XElement> chain)
+    {
+        if (table.Count == 0) return definition;
+        var made = new XElement(definition);
+        foreach ((string part, string[] order) in new[] { ("pPr", DocxParagraphPropertyXml.Order), ("rPr", DocxParagraphFormatter.RunPropertyOrder) })
+        {
+            var look = new XElement(W + part);
+            foreach (XElement layer in table) Merge(look, layer.Element(W + part), name => !OfTheStyle.Contains(name) && !DocxStyleFromText.Toggles.Contains(name));
+            foreach (XElement set in chain.SelectMany(style => style.Element(W + part)?.Elements() ?? []))
+            {
+                if (look.Element(set.Name) is not { } held) continue;
+                if (set.Name.LocalName is "ind" or "rFonts" or "lang" || set.Name.LocalName == "spacing" && set.Attribute(W + "val") is null)
+                    foreach (string name in set.Attributes().SelectMany(attribute => AttributeGroups.FirstOrDefault(group => group.Contains(attribute.Name.LocalName)) ?? [attribute.Name.LocalName]).ToList())
+                        held.SetAttributeValue(W + name, null);
+                else held.Remove();
+                if (!held.HasAttributes && !held.HasElements) held.Remove();
+            }
+            Merge(look, made.Element(W + part), _ => true);
+            made.Elements(W + part).Remove();
+            if (look.HasElements) made.Add(Ordered(look, order));
+        }
+        return made;
     }
 
     private static void Merge(XElement target, XElement? source, Func<string, bool> takes)

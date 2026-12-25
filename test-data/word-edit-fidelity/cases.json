@@ -2990,7 +2990,7 @@
     }
    }
   ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  "open": "LibreOffice's rule: a note's mark stays raised whatever is taken off its text: the notes' style is laid over the text's look (txtftn.cxx SwFootnoteSave); Word takes the raising away"
  },
  {
   "name": "edge-lone-mark-baseline",
@@ -3005,7 +3005,7 @@
     }
    }
   ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  "open": "LibreOffice's rule: a note's mark stays raised whatever is taken off its text: the notes' style is laid over the text's look (txtftn.cxx SwFootnoteSave); Word takes the raising away"
  },
  {
   "name": "edge-lone-mark-bold",
@@ -3881,7 +3881,18 @@
     "style": "Made here"
    }
   ],
-  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
+ },
+ {
+  "name": "create-style-in-sized-cell",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "sized| cell words",
+    "style": "Made here"
+   }
+  ]
  },
  {
   "name": "style-select-one-part",
@@ -4064,8 +4075,7 @@
     "kind": "footnote",
     "text": "in styled text"
    }
-  ],
-  "open": "gap: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone"
+  ]
  },
  {
   "name": "note-new-link-tail",
@@ -4078,7 +4088,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "gap: at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
  },
  {
   "name": "note-new-link-head",
@@ -4091,7 +4101,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "gap: at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
  },
  {
   "name": "note-new-link-middle",
@@ -4103,8 +4113,7 @@
     "kind": "footnote",
     "text": "a note by a link"
    }
-  ],
-  "open": "gap: at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
+  ]
  },
  {
   "name": "note-new-link-heavy",
@@ -4117,7 +4126,7 @@
     "text": "a note by a link"
    }
   ],
-  "open": "gap: at a link's edge Word puts a note's mark into the link, ours beside it as typed text (LibreOffice); in text of a character style Word gives the mark that style's look as its own"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link, with the link's look"
  },
  {
   "name": "note-new-hebrew",
@@ -7052,7 +7061,7 @@
     "columns": 2
    }
   ],
-  "open": "Word writes the cells' w:tcW as wide as without the indent (4675) beside its own narrower columns (w:gridCol 4315); ours writes the columns' width in both"
+  "open": "LibreOffice's rule: a cell's width is its column's (docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties); Word writes the width the column had without the indent (4675) beside its own narrower column (4315), and shows both alike"
  },
  {
   "name": "table-in-rtl",
@@ -7568,7 +7577,7 @@
     "columns": 2
    }
   ],
-  "open": "Word writes the cells' w:tcW as wide as without the indent (4675) beside its own narrower columns (w:gridCol 4475); ours writes the columns' width in both"
+  "open": "LibreOffice's rule: a cell's width is its column's (docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties); Word writes the width the column had without the indent (4675) beside its own narrower column (4475), and shows both alike"
  },
  {
   "name": "table-in-list-item",

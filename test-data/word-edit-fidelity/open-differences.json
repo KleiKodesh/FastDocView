@@ -640,14 +640,6 @@
   "note-new-link-heavy-word": [
     "2 lines, BCF797F895F323D1, pages 1 / 1"
   ],
-  "note-new-link-middle": [
-    "2 lines, 9AD89709C5058727, pages 1 / 1",
-    "word/document.xml Word:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>",
-    "word/document.xml ours:   <p><r><t>midlink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the held</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t> target</t></r></hyperlink><r><t> and after</t></r></p>"
-  ],
-  "note-new-link-middle-word": [
-    "2 lines, 9AD89709C5058727, pages 1 / 1"
-  ],
   "note-new-link-tail": [
     "2 lines, 5FC7106A70C45A0D, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>taillink before </t></r><hyperlink anchor=\"here\"><r><rPr><rStyle val=\"Hyperlink\" /></rPr><t>the last target</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><color val=\"0563C1\" /><u val=\"single\" /></rPr><footnoteReference id=\"1\" /></r></hyperlink></p>",
@@ -655,14 +647,6 @@
   ],
   "note-new-link-tail-word": [
     "2 lines, 5FC7106A70C45A0D, pages 1 / 1"
-  ],
-  "note-new-styled": [
-    "2 lines, 628588DF4B874466, pages 2 / 2",
-    "word/document.xml Word:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled</t></r><r><rPr><rStyle val=\"FootnoteReference\" /><b /><bCs /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>",
-    "word/document.xml ours:   <p><pPr><keepNext /><tabs><tab val=\"left\" pos=\"2880\" /></tabs><spacing before=\"120\" after=\"240\" /><ind left=\"360\" /><jc val=\"both\" /></pPr><r><t>keeps look </t></r><r><rPr><rStyle val=\"Strong\" /></rPr><t>styled</t></r><r><rPr><rStyle val=\"FootnoteReference\" /></rPr><footnoteReference id=\"1\" /></r><r><rPr><rStyle val=\"Strong\" /></rPr><t> strong</t></r><r><rPr><sz val=\"28\" /><w14:glow w14:rad=\"63500\"><w14:srgbClr w14:val=\"FF0000\" /></w14:glow></rPr><t> glow</t></r><r><rPr><lang val=\"fr-FR\" /></rPr><t> tail</t></r></p>"
-  ],
-  "note-new-styled-word": [
-    "2 lines, 628588DF4B874466, pages 2 / 2"
   ],
   "paste-at-title-end": [
     "2 lines, 5AAA5612BB086168, pages 1 / 1",

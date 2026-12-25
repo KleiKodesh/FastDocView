@@ -48,7 +48,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Sort | `DocxWindowedDocument.Paragraphs.cs` | paragraphs moved | `sort` | same as Word |
 | Replace All (`ReplacePlain`) | `DocxWindowedDocument.FindReplace.cs` | as typing | `replace-*` | open: a match partly in a tracked insertion |
 | Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
-| Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | as Word but `note-new-styled` |
+| Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | as Word; at a link's edge as LibreOffice |
 | Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
 | Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | new tables as Word; columns, rows in a merge as LibreOffice: see Tables |
 | Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
@@ -90,7 +90,7 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - Each paragraph by itself: a direct character look that all of its text has goes, highlight and language too; a part's look and a character style stay (`txtedt.cxx SwTextNode::RstTextAttr`,
   exact range). Word decides by what most characters of the first selected paragraph have.
 - A selection that ends at a paragraph's start takes that paragraph too, with every command on whole paragraphs, in a cell too (`docfmt.cxx SwDoc::SetTextFormatColl`; `select-end-*`). Word leaves it.
-  A style made or updated from the selection takes no look from it (`select-end-create-style*`).
+  A style made or updated from the selection takes no look from it (`select-end-create-style*`); one made from a cell's text has what the table's style gives it too, but toggles and what its own style sets (`create-style-in-sized-cell`).
 - Not done: Ctrl + click (all character formatting reset), an inline heading for a part of a paragraph (`docst.cxx MakeInlineHeading`).
 
 ## Clearing
@@ -119,7 +119,7 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 
 - The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
   none (`note-new-minimal`), Default Paragraph Font with them.
-- The mark in the text has the direct look of the text it is put in (`note-new-bold`, `note-new-hebrew`), of the paragraph's mark in an empty one (`note-new-empty`).
+- The mark in the text has the look of the text it is put in, its character style's too, as its own (`note-new-bold`, `note-new-hebrew`, `note-new-styled`, `note-new-link-middle`), of the paragraph's mark in an empty one (`note-new-empty`).
 
 ## Font sizes (Grow / Shrink Font)
 
@@ -169,15 +169,14 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.NoteMarksBefore`; in
   LibreOffice the mark is a character of the text, `ndtxt.cxx SwTextNode::InsertText`). The page does not tell it yet, so there it still goes before the mark.
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
-- `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
 - `clear-*`, `all-clear-*`: LibreOffice's rule, see Clearing; Word takes the character style, the language, the list and the writing direction too, and keeps the highlight
   (Font.Reset always; ClearFormatting on one word (`clear-looks-all`) took it in most runs and kept it in some, the same file and Word: that one word is compared without it, by the case's "accept", which `--record` cannot lose).
-- `table-in-indent`, `table-in-right-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both.
+- `table-in-indent`, `table-in-right-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both, as LibreOffice (`docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties`).
 - `table-column-*`, `table-columns-*`, `table-split-rows`: LibreOffice's rules, see Tables; `table-in-text-14`: Word joins two tables side by side, ours stay two, as LibreOffice's.
 - `color-over-field`: the format is Word's; the second turn's typing in a paragraph with a field is refused (`openTurns`), with the work on fields in the body.
-- `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
+- `note-new-link-tail`, `-head`, `-heavy`: at a link's edge a note's mark goes beside the link as typed text, as in LibreOffice (`thints.cxx SwTextNode::InsertHint` puts it in with `InsertText`); Word puts it into the link.
+- `edge-lone-mark-clear`, `-baseline`: a note's mark stays raised whatever is taken off its text, as in LibreOffice (`txtftn.cxx SwFootnoteSave` lays the notes' style over the text's look); Word takes the raising away.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
-- `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
 - Not covered: change tracking switched on, Strict documents, and the gaps in the table above.
