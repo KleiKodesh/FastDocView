@@ -76,6 +76,7 @@ for (int i = 0; i < args.Length; i++)
         case "--cold-warm": QuickSearchTest.ColdWarm(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return TestReport.FailureCount == 0 ? 0 : 1;   // <lists|folders|files>: today's path cold (index built on demand) vs warm (sidecar) - identical
         case "--quick-search-time": QuickSearchTest.Time(QuickSearchTest.FilesOf(args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")))); return 0;   // <lists|folders|files>: quick vs today's path ms, sequential + parallel
         case "--search": searchOnly = true; while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) searchPaths.Add(args[++i]); break;   // in-document search checks (+ timings on the given files)
+        case "--table-probe": return DocxTableEditTest.WriteProbeEdits(args[i + 1], args[i + 2]);   // <folder> <pattern>: our edits of Word's files (scripts/word-table-probe.ps1)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
         case "--range-delete": { var deleteArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { deleteArgs.Add(value); i++; } DocxRangeDeleteTest.Run(deleteArgs.Count > 0 ? deleteArgs[0] : 400, deleteArgs.Count > 1 ? deleteArgs[1] : 20261224); } skipSynthetic = true; break;   // a delete over many paragraphs, its undo and redo (seconds): [edits] [seed]
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)

@@ -493,6 +493,31 @@ public static class DocxTableEditTest
         TestReport.Check(read[0] == read[1] && read[1] == read[2] && !read[0].Contains("nothing done"), $"rows read by each command + its undo, redo and undo: the same in 10 rows ({read[0]}), 2,000 ({read[1]}) and 20,000 ({read[2]})");
     }
 
+    /// <summary>
+    /// For scripts/word-table-probe.ps1: each of Word's files (<paramref name="pattern"/>) edited by us at its cell "MARK" and saved as &lt;name&gt;-ours.docx: a long word typed there
+    /// (grid-*), a row put in under it (bands-*).
+    /// </summary>
+    public static int WriteProbeEdits(string folder, string pattern)
+    {
+        int made = 0;
+        foreach (string source in Directory.GetFiles(folder, pattern).Where(file => !Path.GetFileNameWithoutExtension(file).Contains("-ours")).OrderBy(file => file, StringComparer.Ordinal))
+        {
+            string copy = Path.Combine(folder, Path.GetFileNameWithoutExtension(source) + "-ours.docx");
+            File.Copy(source, copy, overwrite: true);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(copy, InMemory);
+            document.ScanAhead(int.MaxValue);
+            int table = Enumerable.Range(0, document.BlockCount).First(block => document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal));
+            int at = document.ParagraphText(table).IndexOf("MARK", StringComparison.Ordinal);
+            if (at < 0) throw new InvalidOperationException($"No MARK in {source}.");
+            document.ApplyParagraphEdit(table, Path.GetFileName(source).StartsWith("bands", StringComparison.Ordinal)
+                ? new DocxTableEdit(at, at, DocxTableCommand.InsertRowsBelow) : new DocxParagraphReplaceText(at + 4, 0, "Averylongwordthatneedsroom"));
+            document.SaveEdits();
+            Console.WriteLine($"our edit: {Path.GetFileName(copy)}");
+            made++;
+        }
+        return made > 0 ? 0 : 1;
+    }
+
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
 
     private static void CheckIndex(DocxWindowedDocument document, string what)
