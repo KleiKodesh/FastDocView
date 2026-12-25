@@ -50,16 +50,63 @@ public sealed partial class DocxWindowedDocument
         int count = live.Tree.BlockCount;
         Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last);
         if (reach.Before && first > 0) first--;
-        if (reach.After) last = JoinedAfter(Math.Min(last + 1, count - 1));
+        if (reach.After) last = DrawnToLocked(Math.Min(last + 1, count - 1));
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
-
-        // a paragraph whose mark is a tracked deletion draws in the one after it, a chain of them in the last one's
-        int JoinedAfter(int block)
-        {
-            while (block + 1 < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph && BesideFactsOf(CurrentBlockXmlLocked(block), _blocks.StyleIdOf(block)).DrawsInNext) block++;
-            return block;
-        }
     }
+
+    /// <summary>
+    /// The block that draws the text of <paramref name="block"/>: it itself, or the one after it when it is a drop cap's frame or its mark is a tracked deletion, a chain
+    /// of them the one after the last. LibreOffice does: a chain is one frame, which listens to all its paragraphs (redlnitr.cxx <c>CheckParaRedlineMerge</c>,
+    /// StartListening for each node), so a letter in any of them is told to it (txtfrm.cxx <c>SwTextFrame::SwClientNotify</c>, sw::InsertText); a drop cap is letters of
+    /// the paragraph itself from the import on (writerfilter DomainMapper_Impl.cxx <c>finishParagraph</c>).
+    /// </summary>
+    /// <param name="xml">The block's XML when the caller has it.</param>
+    private int DrawnToLocked(int block, string? xml = null)
+    {
+        while (block + 1 < _blocks.BlockCount && DrawsInNextLocked(block, xml)) (block, xml) = (block + 1, null);
+        return block;
+    }
+
+    private bool DrawsInNextLocked(int block, string? xml = null) =>
+        _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph && BesideFactsOf(xml ?? CurrentBlockXmlLocked(block), _blocks.StyleIdOf(block)).DrawsInNext;
+
+    /// <summary>
+    /// The blocks a replace that keeps the block count changed, and those that draw their text (<see cref="DrawnToLocked"/>), as [first, last] pairs in order; more than
+    /// <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> of them: none.
+    /// </summary>
+    internal sealed class ChangedBlockRanges(DocxWindowedDocument? document)
+    {
+        private List<int>? _pairs = [];
+        private bool? _hasDropCapStyle;
+
+        /// <param name="bytes">The block's bytes: a paragraph that draws in the next one is known by them, one that surely does not is not parsed.</param>
+        public void Add(int block, ReadOnlySpan<byte> bytes)
+        {
+            // inside a chain already followed to its end
+            if (_pairs is not { } pairs || pairs.Count > 0 && block < pairs[pairs.Count - 1] && block >= pairs[pairs.Count - 2]) return;
+            Add(block, MayDrawInNext(bytes) ? document!.DrawnToLocked(block, Encoding.UTF8.GetString(bytes.ToArray())) : block);
+        }
+
+        private void Add(int first, int last)
+        {
+            List<int> pairs = _pairs!;
+            if (pairs.Count > 0 && first < pairs[pairs.Count - 2]) _pairs = null;          // not ascending: not told
+            else if (pairs.Count > 0 && first <= pairs[pairs.Count - 1] + 1) pairs[pairs.Count - 1] = Math.Max(pairs[pairs.Count - 1], last);
+            else if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) _pairs = null;
+            else { pairs.Add(first); pairs.Add(last); }
+        }
+
+        public void Drop() => _pairs = null;
+
+        public int[]? Found() => _pairs is { Count: > 0 } pairs ? pairs.ToArray() : null;
+
+        private bool MayDrawInNext(ReadOnlySpan<byte> bytes) =>
+            bytes.IndexOf("pPr"u8) >= 0 && (bytes.IndexOf("framePr"u8) >= 0 || bytes.IndexOf(":del"u8) >= 0 || bytes.IndexOf("<del"u8) >= 0 || bytes.IndexOf("moveFrom"u8) >= 0
+                                            || bytes.IndexOf("pStyle"u8) >= 0 && (_hasDropCapStyle ??= document!.HasDropCapStyles()));
+    }
+
+    /// <summary>Whether any paragraph style is a drop cap's.</summary>
+    private bool HasDropCapStyles() => _styles.ParagraphStyles().Select(style => style.Id).ToList().Any(id => _styles.HasDropCapStyle(id));
 
     private string? OpenFieldsAfter(int block) => block + 1 < _blocks.BlockCount ? _blocks.OpenFieldsAt(block + 1) : null;
 
@@ -122,11 +169,11 @@ public sealed partial class DocxWindowedDocument
         DocxBlocksChange.Add(told, AfterChangeLocked(live, before, changedBlocks));
     }
 
-    /// <summary>Letters in one block: it alone, unless it draws in the one after it (a drop cap).</summary>
+    /// <summary>Letters in one block: it alone, unless another one draws them (<see cref="DrawnToLocked"/>).</summary>
     private void TellLettersLocked(int block, string? edited = null)
     {
         if (_told is not { } told) return;
-        int last = block + 1 < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph && BesideFactsOf(edited ?? CurrentBlockXmlLocked(block), _blocks.StyleIdOf(block)).DrawsInNext ? block + 1 : block;
+        int last = DrawnToLocked(block, edited);
         DocxBlocksChange.Add(told, new DocxBlocksChange(block, last, last));
     }
 
@@ -145,7 +192,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A step of block overlays (no edited body yet): one block, its texts.</summary>
     private int? ToldAlone(int? block)
     {
-        _undoRedoChange = block is { } changed ? new DocxBlocksChange(changed, changed, changed) : null;
+        _undoRedoChange = block is { } changed && DrawnToLocked(changed) is var last ? new DocxBlocksChange(changed, last, last) : null;
         return block;
     }
 
@@ -195,7 +242,7 @@ public sealed partial class DocxWindowedDocument
     private Reach ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return new Reach(IsWhole: true);
-        if (step.Texts is { } texts) return new Reach(ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
+        if (step.Texts is { } texts) return new Reach(After: DrawsInNextLocked(last), ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
         if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return default;
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
         if (!SameSections(now, then)) return new Reach(IsWhole: true);

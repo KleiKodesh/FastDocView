@@ -6797,6 +6797,12 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
 | Counted fields (SEQ), a field open over the range's end | `RenumbersFrom`: every block from there | - (nothing says what each shows) |
 | What a field reads elsewhere: a number (REF \w), a heading (TOC), a style (STYLEREF), the block a contents or index line gives the page of | the count changed, one of the above, or `IsReadElsewhere` | `ReadsOtherBlocks`, wherever it stands, before the edit too |
 | The blocks beside the range | in the range | - |
+| Text another paragraph draws: a drop cap's, a paragraph's with a deleted mark (`DrawnToLocked`: a chain of them to its end) | in the range, or in `ChangedBlocks` | - |
+
+- That last row holds for letters typed, a Replace All (each changed block, found from the bytes in hand; only one that may be such a paragraph is parsed), their undo and
+  redo. LibreOffice does: such a chain is one frame that listens to all its paragraphs (redlnitr.cxx `CheckParaRedlineMerge`: StartListening for each node), a letter in any
+  is told to it (txtfrm.cxx `SwTextFrame::SwClientNotify`, sw::InsertText: `UpdateMergedParaForInsert`, `InvalidateRange_`); a drop cap is letters of the paragraph itself
+  from the import on (DomainMapper_Impl.cxx `finishParagraph`).
 
 - A PAGEREF holds its bookmark's name, not a block: the page asks for the block once and forgets it at an edit that may have moved it (`PagedView.bookmarksMoved`; before, it
   was asked once per open document, and the reference gave the page of the block that had that number then).
@@ -6812,10 +6818,16 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
 
 - Work of an Enter: the blocks of the range scanned before and after, two spans for the list, and one walk over the bounded cache. Read again: the cached items after it that
   show the level.
-- Known limits: letters typed in a heading or bookmark do not have a contents list or REF elsewhere drawn again until something else does (a Replace All does); a page that is
-  not shown is not laid out again because a number in it got wider, only read again when drawn.
+- Known limits: letters typed in a heading or bookmark, or in a paragraph whose style a STYLEREF names, do not have the contents list, REF or STYLEREF elsewhere drawn again
+  until something else does (a Replace All in a heading does). LibreOffice does: a letter does not work them out either; reffld.cxx `UpdateGetReferences` runs with an update
+  of all fields (DocumentFieldsManager.cxx `UpdateFields`, `UpdateExpFields`) and when idle if the fields are marked dirty and set to update by themselves
+  (DocumentTimerManager.cxx `GetNextIdleJob`, `DoIdleJobs`); a letter marks nothing in ndtxt.cxx, thints.cxx or DocumentContentOperationsManager.cxx (no `SetFieldsDirty`
+  there; other callers not looked for). STYLEREF alone also with the page fields (`UpdatePageFields` -> `UpdateStyleReferences`).
+- A page that is not shown is not laid out again because a number in it got wider, only read again when drawn.
+- List items in table cells show no number and are not counted: the scan reads w:numPr of a body paragraph only (DocxBodyBlockScanner.cs `OnTagNameComplete`), so the
+  items of the same list after the table are numbered as if the cells were not there. LibreOffice and Word: not looked up here.
 
-Check: `--told-edits [items]` (a cache kept over random edits, undos and redos against a fresh read; each thing the refresh of everything used to hide, red without its part of the
+Check: `--told-edits [items]` (a cache kept over random edits, undos and redos against a fresh read; text drawn in the next paragraph; each thing the refresh of everything used to hide, red without its part of the
 telling; where a list counts as before; one Enter in 1,000 and 50,000 items), `--undo-range`, `--section-mark-number`; `node playwright/rowsAfterEditCheck.mjs` ("kept blocks after an edit").
 
 ## Pages view: the pages after an edit stay, moved, until the layout reaches them (2026-12-25)

@@ -481,8 +481,8 @@ public sealed partial class DocxWindowedDocument
         private readonly GcMark _gc = FineTimings ? GcMark.Now() : default;
         private int _firstBlock = firstBlock, _next = firstBlock;      // the blocks before _next are in the run
         private bool _changed;
-        // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
-        private List<int>? _changedRanges = [];
+        // (the count kept: old and new numbers are the same)
+        private readonly ChangedBlockRanges _changedRanges = new(document);
         private long _readTicks, _keptTicks, _addTicks;
 
         // the blocks without a match since the last one, as the find read them, while they are short: not read (in a big document,
@@ -517,7 +517,7 @@ public sealed partial class DocxWindowedDocument
             if (made.Differs)
             {
                 _changed = true;
-                Touched(block);
+                _changedRanges.Add(block, after);
                 // only a paragraph left without text, or that had none but white space, may change its place in a list: its old bytes are read for that one alone
                 if (DocxTextOnlyChanges.MayChangeSectionEndItem(made.BeforeMayBeBlank, after)) Renumbers(block, BytesOf(block), after);
                 // a block the replacement left as it was is not listed (its undo would tell it as changed)
@@ -563,7 +563,7 @@ public sealed partial class DocxWindowedDocument
                 if (!_written.Written().SequenceEqual(bytes))
                 {
                     _changed = true;
-                    Touched(block);
+                    _changedRanges.Add(block, _written.Written());
                     Renumbers(block, bytes, _written.Written());
                     if (_texts.IsTextsOnly) _texts.AddTextOnly(block, bytes, _written.Written(), textDelta);
                 }
@@ -593,8 +593,8 @@ public sealed partial class DocxWindowedDocument
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
             }
             _changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
-            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges = null; }
-            else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) Touched(block + i);
+            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges.Drop(); }
+            else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) _changedRanges.Add(block + i, Encoding.UTF8.GetBytes(made[i]));
             for (int i = 0; i < made.Count; i++)
             {
                 byte[] now = Encoding.UTF8.GetBytes(block == _firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]);
@@ -615,9 +615,8 @@ public sealed partial class DocxWindowedDocument
             document.Stage("build");
             DocxTextOnlyChanges? texts = _texts.Found();
             // items came to count and others not, and the index is not brought up to date by the texts: the ones between them have other numbers too
-            int[]? changedBlocks = _changed && (texts is not null || _texts.Recounted.Count == 0) ? _changedRanges?.ToArray() : null;
+            int[]? changedBlocks = _changed && (texts is not null || _texts.Recounted.Count == 0) ? _changedRanges.Found() : null;
             if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, texts, changedBlocks);
-            if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
             return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks };
         }
 
@@ -636,15 +635,6 @@ public sealed partial class DocxWindowedDocument
             byte[] read = live.Read(start, _tree.BlockEndOffset(block) - start);
             _readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - mark;
             return read;
-        }
-
-        private void Touched(int block)
-        {
-            if (_changedRanges is null) return;
-            if (_changedRanges.Count > 0 && _changedRanges[_changedRanges.Count - 1] >= block - 1) { _changedRanges[_changedRanges.Count - 1] = Math.Max(_changedRanges[_changedRanges.Count - 1], block); return; }
-            if (_changedRanges.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) { _changedRanges = null; return; }
-            _changedRanges.Add(block);
-            _changedRanges.Add(block);
         }
 
         /// <summary>Under <see cref="VerifiesTreeBounds"/>: the short stretch the find read is the live bytes, its starts the tree's; else a bug.</summary>
