@@ -129,6 +129,11 @@ jobs:
             if [ -s "$RUNNER_TEMP/live-head.txt" ] && grep -q '^PROBLEMS' "$RUNNER_TEMP/live-head.txt" && [ -z "$new" ]; then echo "every problem is $base's too, on this runner"; exit 0; fi
           done
           echo "problems $base does not have:"; echo "$new"; exit 1
+      # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
+      - name: Rows and pages an edit keeps
+        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
+        shell: bash
+        run: cd paged-view && node playwright/keptPagesCheck.mjs
       # spaces past Word's limits: which text each page shows (test-data/paged-spacing/make-space-limits-fixture.py)
       - name: Spaces past Word's limits
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}

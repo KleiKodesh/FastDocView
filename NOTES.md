@@ -6678,3 +6678,44 @@ the file); every block outside what was told is drawn before and after and must 
 Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
 paste, run edits, and the first letter's cost at 1,000 and 50,000 paragraphs; Word's own files in
 test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).
+
+## An edit keeps the page rows after it (2026-12-24)
+
+The scroller lists one row per page and is told which rows came and went. A row was known by its page's first block number, so after an Enter
+or a join every page after it counted as taken out and put in: the scroller took in up to 300 rows, and the view drew all of their pages.
+
+| | VS Code | Here |
+|---|---|---|
+| Lines after an inserted one | `viewLayer.ts RenderedLinesCollection.onLinesInserted`: the line objects stay, their numbers shift | `PagedRows.renumber`: the rows told before move with the numbering, so an unmoved page is its row still |
+| A line inserted in view | `onLinesInserted`: as many new lines as came in | `PagedRows.publish`: only as many rows come or go as there are pages more or fewer; a page that starts elsewhere keeps its row and is drawn again |
+
+LibreOffice does: a page frame is made only where one is missing (`pagechg.cxx SwFrame::InsertPage`) and taken out only when empty at the end
+(`SwRootFrame::RemoveSuperfluous`); every other `SwPageFrame` stays the same object, whatever text it holds.
+Counts (`playwright/keptPagesCheck.mjs`, 4,000 paragraphs, an Enter in the middle): rows 3 before, 163 after and 162 pages drawn; now 3 and 2.
+At the first page: 2 before, 301 after and 301 pages drawn; now 2 and 2.
+
+`PagedLayout.isComplete` said the document was laid out whole while the new pages had reached the old ones without meeting them (two runs side by
+side, the first still going on). The page count was told as exact and the layout was saved too early. Now the last run must end the document.
+`isCovered` (every block is on a page, though pages may still be laid out again) is what a jump, the loading bar and the last row ask: after an
+edit there is a page to go to at once, and nothing is loading.
+
+**A jump goes to a place in the text**, not to a row (`PagedView.showAnchor`): its block moves with the numbering while its rows are brought in,
+and when the place is another row by then, that one is shown. A jump beside an edit ended pages away from its block, and stayed there. VS Code:
+`viewLines.ts onRevealRangeRequest` works the position out at once, its lines being at hand; what waits for a render keeps the model range
+(`_horizontalRevealRequest`), dropped by a scroll. LibreOffice: the view goes to the cursor (`crsrsh.cxx SwCursorShell::MakeSelVisible`).
+
+**The reader's text stays** through an edit made in another view of the document (`PagedViewport.holdsText`). In the view edited nothing
+of it is held or measured: the edit is at the caret, and an undo or a Replace All brings the caret into view, as in VS Code (cursor.ts
+`onModelContentChanged`: `revealAll`). There the rows alone stay in their place (`PagedRows.keptBefore`).
+
+| | VS Code | Here |
+|---|---|---|
+| When | `viewModelImpl.ts onDidChangeContentOrInjectedText`: `!_hasFocus && getAttachedEditorCount() >= 2` | the same: the focus is not in these pages, and another view holds the document |
+| What is held | the first visible line and the distance into it (`_viewportStart`, a tracked range) | `PagedView.readerText`: the first block that starts in view and its distance from the top |
+| Put back | the same function: at once, every line's height being known | `showReaderText`: once the reader's page is drawn by the new layout, in that turn; after each later pass that starts above the reader too (pages after the edit are laid out by passes) |
+| The view is scrolled | `onDidScroll` invalidates the held start, whoever scrolled | `isWhereLeft`: the view is not where it was left (the rows come and gone counted): the text is not put back, and a jump's hold ends |
+
+LibreOffice holds the view's place in the document, not the text: `viewport.cxx SwView::DocSzChgd` changes `m_aVisArea` only where it is past the
+document's end, so text pasted above moves what is read. VS Code's rule is taken.
+Pages in a row scrolled sideways, and a paragraph longer than the window: the page holding the text the first page in view started with is held.
+A jump asked for while an edit waits goes once the edit is in the layout (`whenEdited`): until then the pages carry the old numbers.

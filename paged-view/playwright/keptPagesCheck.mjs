@@ -1,0 +1,482 @@
+// The rows a small edit leaves in place, in the Pages view: the scroller shows as many rows after an Enter, a join, a letter, a paste, an
+// undo and a redo as before (one more only when a page came in), the row that held the edited page stays the same element, only the pages
+// shown are drawn again, and after random edits the pages are those of a fresh layout - columns, footnotes and tables among them.
+//   node playwright/keptPagesCheck.mjs [--rounds <n>] [--seed <n>]
+// The document is made here (no file, no DevServer); the rows are windowed as the app's scroller windows them.
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const argv = process.argv.slice(2)
+const option = (name, value) => { const i = argv.indexOf(name); return i >= 0 ? Number(argv[i + 1]) : value }
+// --only <regular expression>: only the checks it names
+const only = new RegExp(argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '')
+const rounds = option('--rounds', 10), firstSeed = option('--seed', 1)
+const channel = process.env.PAGED_VIEW_BROWSER
+const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
+await vite.listen()
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : {})
+let failures = 0
+try {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 900 } })
+  page.on('pageerror', error => { console.log('page error', error.message); failures++ })
+  page.on('console', message => { if (message.type() === 'error' && !message.text().includes('Failed to load resource')) { console.log('console', message.text().slice(0, 400)); failures++ } })
+  await page.goto(vite.resolvedUrls.local[0])
+  await page.evaluate(async source => {
+    const { PagedView } = await import(source)
+    const host = document.getElementById('pages')
+    const plain = { firstBlockIndex: 0, textWidthTwips: 9026, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
+      pageHeightTwips: 16838, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
+      isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
+    /** A windowed scroller as the app's (vue-windowed-scroller, useWindowedScrollerWindow.ts replaceRows): every row keeps its element and moves with the change (`replaceRows`), the window moved by the change, up to 300 new rows taken in. */
+    const windowedViewport = view => {
+      const box = document.createElement('div'), content = document.createElement('div'), rows = new Map()
+      box.style.cssText = 'height:800px;overflow-y:auto;position:relative'
+      content.style.position = 'relative'
+      box.append(content)
+      host.append(box)
+      let start = 0, end = 0, tops = [0], isAsked = false, held = null
+      const count = () => view()?.rowCount ?? 0
+      const indexAt = y => { let low = 0, high = tops.length - 2, found = 0; while (low <= high) { const middle = (low + high) >> 1; if (tops[middle] <= y) { found = middle; low = middle + 1 } else high = middle - 1 } return found }
+      const patch = () => {
+        isAsked = false
+        if (!view()) return
+        end = Math.min(end, count())
+        start = Math.min(start, end)
+        tops = [0]
+        for (const size of view().rowSizes) tops.push(tops[tops.length - 1] + size)
+        content.style.height = `${tops[tops.length - 1]}px`
+        for (const [index, row] of rows) if (index < start || index >= end) { view().detachRow(row); row.remove(); rows.delete(index) }
+        for (let index = start; index < end; index++) {
+          let row = rows.get(index)
+          if (!row) { rows.set(index, row = document.createElement('div')); row.style.position = 'absolute'; content.append(row) }
+          row.style.top = `${tops[index]}px`
+          view().attachRow(index, row)
+        }
+        // a scroll between the change and the patch stands, as in the scroller (rememberAnchor)
+        if (held && held.row < count() && box.scrollTop === held.scrollTop) box.scrollTop = tops[held.row] + held.offset
+        held = null
+      }
+      let patched = Promise.resolve()
+      const ask = () => { if (!isAsked) { isAsked = true; patched = Promise.resolve().then(patch) } }
+      const showAround = () => { start = Math.max(0, indexAt(box.scrollTop) - 1); end = Math.min(count(), indexAt(box.scrollTop + box.clientHeight) + 2); ask() }
+      box.addEventListener('scroll', () => { showAround(); view()?.pageInfo() })     // the app asks for the page in view at each scroll
+      return { box, rows, dispose: () => box.remove(),
+        firstVisible: () => { if (count() === 0 || tops.length < 2) return null; const row = indexAt(box.scrollTop); return { row, offset: box.scrollTop - tops[row] } },
+        size: () => ({ width: box.clientWidth, height: box.clientHeight }),
+        // as the scroller's landing: the row's number is kept while its rows are asked for, whatever comes and goes meanwhile
+        landsIn: 0, landing: 0,
+        async showRow(row, offset) {
+          const own = ++this.landing
+          if (this.landsIn > 0) await new Promise(resolve => setTimeout(resolve, this.landsIn))
+          if (own !== this.landing) return false
+          row = Math.min(row, count() - 1)
+          patch(); box.scrollTop = tops[row] + offset; showAround(); patch(); return true
+        },
+        scrollAcross() {},
+        rowsChanged({ at, removed, inserted }) {
+          const delta = inserted - removed
+          // the reader's row stays where it is on the screen, as the scroller's anchor holds it
+          held ??= { ...this.firstVisible(), scrollTop: box.scrollTop }
+          if (held && held.row >= at + removed) held = { ...held, row: held.row + delta }
+          if (removed > 0 || inserted > 0) {
+            const moved = [...rows].filter(([index]) => index >= at)
+            for (const [index] of moved) rows.delete(index)
+            for (const [index, row] of moved) if (index >= at + removed) rows.set(index + delta, row); else { view().detachRow(row); row.remove() }
+          }
+          if (removed === 0 && inserted === 0 || end <= at) { if (end - start < 2) showAround() }
+          else if (start >= at + removed) { start += delta; end += delta }
+          else { start = Math.min(start, at); end = Math.max(start + 1, inserted > 300 ? at + 300 : Math.max(at + inserted, end + delta)) }
+          ask()
+          if (removed > 0 || inserted > 0) this.onRows?.()
+          return patched
+        },
+        // another view of the document has the focus and makes the edits (set by a check)
+        isOther: false,
+        holdsText() { return this.isOther },
+        rowsReplaced() { showAround() } }
+    }
+    const lines = n => Array.from({ length: n }, (_, i) => `line ${i}`).join('<br>')
+    const htmlOf = block => block.table
+      ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial">cell ${i}</td><td style="border:1px solid">b</td></tr>`).join('')}</table>`
+      : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`
+    window.openText = async (blocks, sections) => {
+      const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
+      const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
+      const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
+        isRightToLeft: false, sections: doc.sections, anchors: [], weights: null,
+        renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
+      const weigh = () => { documentSource.weights = Int32Array.from(doc.blocks, block => block.table ? block.table * 60 : block.words * 12) }
+      weigh()
+      const viewport = windowedViewport(() => doc.view)
+      doc.viewport = viewport
+      doc.view = new PagedView(host, documentSource, { viewport })
+      await doc.view.ready
+      return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
+        /** Blocks [first, oldLast] become `added`; the edit that takes it back is returned. `keep`: the page typed into. */
+        async edit(first, oldLast, added, keep = null) {
+          const old = doc.blocks.splice(first, oldLast - first + 1, ...added), newLast = first + added.length - 1
+          for (const section of doc.sections) if (section.firstBlockIndex > first) section.firstBlockIndex = section.firstBlockIndex > oldLast ? section.firstBlockIndex + newLast - oldLast : Math.min(section.firstBlockIndex, newLast)
+          weigh()
+          await doc.view.blocksChanged(first, oldLast, newLast, keep, keep ? htmlOf(added[0]) : undefined)
+          return keepNow => doc.edit(first, newLast, old, keepNow)
+        } })
+    }
+    window.settled = async view => {
+      for (let quiet = 0, k = 0; quiet < 3; k++) {
+        if (k > 6000) throw new Error('not settled: ' + JSON.stringify(view.state()))
+        await new Promise(resolve => setTimeout(resolve, 10))
+        quiet = view.pageInfo().isExact && view.editsPending === 0 ? quiet + 1 : 0
+      }
+      return view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => `${region.run.pages.blockAt(i)}:${region.run.pages.offsetAt(i)}`))
+    }
+    window.goTo = async (doc, block) => { await doc.view.showBlock?.(block); await settled(doc.view) }
+    /** The numbers and text of the blocks the shown pages hold, as they stand in the document: null when right. */
+    window.wrongPages = doc => {
+      for (const element of doc.viewport.box.querySelectorAll('.paged-block[data-block]')) {
+        const block = doc.blocks[Number(element.dataset.block)]
+        if (!block) return `block ${element.dataset.block} is past the end`
+        if (Boolean(block.table) !== (element.querySelector('table') !== null || element.tagName === 'TABLE')) return `block ${element.dataset.block} shows another block`
+      }
+      return null
+    }
+    window.compare = async doc => {
+      const now = await settled(doc.view), wrong = wrongPages(doc), { blocks, sections } = doc
+      doc.dispose()
+      const fresh = await openText(blocks, sections), wanted = await settled(fresh.view)
+      fresh.dispose()
+      const at = now.findIndex((start, i) => start !== wanted[i])
+      return at < 0 && now.length === wanted.length && !wrong ? null : { pages: [now.length, wanted.length], page: at + 1, now: now.slice(Math.max(0, at - 1), at + 3), fresh: wanted.slice(Math.max(0, at - 1), at + 3), wrong }
+    }
+    window.plainSection = plain
+    window.random = seed => { let a = seed * 2654435761 >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+    window.someBlocks = (next, count) => Array.from({ length: count }, () => next() < 0.02 ? { table: 2 + Math.floor(next() * 60) } : { words: 1 + Math.floor(next() * next() * 60), note: next() < 0.05 ? 1 + Math.floor(next() * 3) : 0 })
+    /** One edit watched: the rows shown before and after, the page rows and pages made, the element holding the edited page. */
+    window.watched = async (doc, run) => {
+      const { box, rows } = doc.viewport, before = rows.size, elements = new Set(rows.values()), pagesBefore = doc.view.rowCount
+      let made = 0, pages = 0
+      const observer = new MutationObserver(records => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.nodeType === 1) { if (node.parentElement?.parentElement === box) made++; pages += node.matches('.paged-page') ? 1 : 0 } })
+      observer.observe(box, { childList: true, subtree: true })
+      const result = await run()
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 30))
+      observer.disconnect()
+      return { result, before, after: rows.size, came: doc.view.rowCount - pagesBefore, made, pages, kept: [...rows.values()].filter(row => elements.has(row)).length }
+    }
+  }, '/@fs' + path.join(here, '../src/index.ts'))
+
+  const tell = (name, detail) => { console.log(`${detail === null ? 'PASS' : 'FAIL'}  ${name}${detail === null ? '' : ' ' + JSON.stringify(detail)}`); if (detail !== null) failures++ }
+
+  for (const [where, at] of [['the first page', 3], ['the middle', 2000], ['the last page', 3990]]) {
+    if (!only.test(where)) continue
+    const { counts, wrong } = await page.evaluate(async at => {
+      const next = random(5), blocks = Array.from({ length: 4000 }, () => ({ words: 4 + Math.floor(next() * 30) }))
+      const doc = await openText(blocks, [plainSection])
+      await settled(doc.view)
+      if (at > 100) { const starts = await settled(doc.view), row = starts.findIndex(start => Number(start.split(':')[0]) > at) - 1; await doc.viewport.showRow(row < 0 ? starts.length - 1 : row, 0); await new Promise(resolve => setTimeout(resolve, 100)) }
+      const shown = () => [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
+      const target = shown().includes(at) ? at : shown()[2]
+      const counts = {}, take = async (name, run) => { counts[name] = await watched(doc, run); const { result } = counts[name]; delete counts[name].result; return result }
+      const block = doc.blocks[target], half = block.words >> 1
+      const undoEnter = await take('Enter', () => doc.edit(target, target, [{ words: half }, { words: block.words - half }]))
+      const redoEnter = await take('undo', () => undoEnter())
+      await take('redo', () => redoEnter())
+      await take('join', () => doc.edit(target, target + 1, [{ words: block.words }]))
+      const keep = [...doc.viewport.box.querySelectorAll('.paged-page')].find(element => element.querySelector(`.paged-block[data-block="${target}"]`))
+      await take('letter', () => doc.edit(target, target, [{ words: block.words + 1 }], keep))
+      counts.letter.keepsPage = keep.isConnected
+      const undoPaste = await take('paste of 3', () => doc.edit(target, target, [{ words: 9 }, { words: 5 }, { words: 12 }, { words: block.words }]))
+      await take('undo of the paste', () => undoPaste())
+      await take('paste of 60 (pages come in)', () => doc.edit(target, target, Array.from({ length: 60 }, () => ({ words: 20 }))))
+      const wrong = await compare(doc)
+      return { counts, wrong }
+    }, at)
+    // a page more: one row more; the rows shown stay the same elements; only the pages shown are drawn (the new ones among them)
+    const bad = Object.entries(counts).filter(([, one]) => one.after > one.before + Math.max(0, one.came) || one.made > Math.max(0, one.came) || one.kept < Math.min(one.before, one.after) - Math.max(0, -one.came) || one.pages > one.after + Math.max(0, one.came) || one.keepsPage === false)
+    tell(`${where}: ${Object.entries(counts).map(([name, one]) => `${name} ${one.before}>${one.after} rows, ${one.pages} pages drawn${one.came ? `, ${one.came} came` : ''}`).join('; ')}`, bad.length === 0 && wrong === null ? null : { bad: Object.fromEntries(bad), wrong })
+  }
+
+  const setup = `const next = random(5), doc = await openText(Array.from({ length: 4000 }, () => ({ words: 4 + Math.floor(next() * 30) })), [plainSection]), starts = await settled(doc.view)`
+  const check = async (name, body) => { if (only.test(name)) tell(name, await page.evaluate(`(async () => { ${setup}\n${body} })()`)) }
+  // an ordinary Enter: how often the browser lays out for it (its own count), and nothing measured to hold the reader's text
+  if (only.test('an Enter in view')) {
+    const session = await page.context().newCDPSession(page)
+    await session.send('Performance.enable')
+    const layouts = async () => (await session.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'LayoutCount').value
+    await page.evaluate(`(async () => { ${setup}
+      await doc.viewport.showRow(100, 0)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      window.oneDoc = doc; window.asked = 0
+      const readerText = doc.view.readerText
+      if (readerText) doc.view.readerText = function () { window.asked++; return readerText.call(this) } })()`)
+    const before = await layouts(), enters = 20
+    await page.evaluate(async enters => {
+      for (let k = 0; k < enters; k++) {
+        const top = oneDoc.viewport.box.getBoundingClientRect().top
+        const at = Number([...oneDoc.viewport.box.querySelectorAll('.paged-block[data-block]')].filter(block => block.getBoundingClientRect().top > top)[3].dataset.block)
+        await oneDoc.edit(at, at, [{ words: 6 }, { words: 6 }])
+      }
+    }, enters)
+    const count = ((await layouts()) - before) / enters
+    const { asked, end } = await page.evaluate(async () => { const { asked } = window; return { asked, end: await compare(oneDoc) } })
+    tell(`an Enter in view: ${count} layouts by the browser, the reader's text asked ${asked} times`, asked === 0 && end === null ? null : { asked, end })
+  }
+  // the end of the document deleted under the reader (the caret revealed or not): the last pages shown, never a blank view
+  await check('the reader on the last page, a stretch before the end deleted, taken back, and all but the start deleted', (`
+    const wrong = []
+    for (const [first, last] of [[1500, 3990], [3000, 3999], [1, 3999]]) {
+      await doc.viewport.showRow(doc.view.rowCount - 1, 0)
+      const undo = await doc.edit(first, last, [{ words: 5 }])
+      for (const step of ['deleted', 'taken back']) {
+        await settled(doc.view)
+        await new Promise(resolve => setTimeout(resolve, 50))
+        const box = doc.viewport.box.getBoundingClientRect()
+        const shown = [...doc.viewport.box.querySelectorAll('.paged-page:not(.paged-page-loading)')].filter(page => { const r = page.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom })
+        if (shown.length === 0) wrong.push([first, last, step, doc.viewport.rows.size + ' rows'])
+        if (step === 'deleted') await undo()
+      }
+    }
+    const end = await compare(doc)
+    return wrong.length === 0 && end === null ? null : { wrong, end }`))
+  // after an ordinary edit there is a page for every block: no loading bar, and a jump goes at once and ends on its block
+  await check('after an Enter: no layout progress told, a jump waits for nothing and stays on its block', (`
+    await doc.viewport.showRow(100, 0)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const told = [], report = doc.view.onLayoutProgress
+    doc.view.onLayoutProgress = percent => { told.push(percent); report(percent) }
+    const at = Number(doc.viewport.box.querySelector('.paged-block[data-block]').dataset.block) + 2
+    await doc.edit(at, at, [{ words: 60 }, { words: 60 }, { words: 60 }])
+    const isGoingOn = !doc.view.layout.isComplete, began = performance.now()
+    await doc.view.jumpToBlock(3500)
+    const waited = performance.now() - began
+    await settled(doc.view)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const row = doc.viewport.firstVisible().row, page = doc.view.rowPositionOf({ block: 3500, offset: 0, delta: 0 }).row
+    const progress = told.filter(percent => percent !== null), end = await compare(doc)
+    return progress.length === 0 && waited < 150 && row === page && end === null ? null : { progress: progress.length, waited, row, page, isGoingOn, end }`))
+  // an edit above what the reader sees (another window's, an undo): their text stays where it is
+  await check('100 paragraphs pasted 30 pages above in another view, and taken back: the reader\'s text stays', (`
+    doc.viewport.isOther = true
+    await doc.viewport.showRow(130, 40)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const top = () => doc.viewport.box.getBoundingClientRect().top
+    const line = () => { const reader = doc.view.readerText(); return reader && { block: reader.block, top: reader.top } }
+    const before = line(), at = Number(starts[100].split(':')[0]), told = []
+    const undo = await doc.edit(at, at, Array.from({ length: 101 }, () => ({ words: 20 })))
+    for (const [step, moved] of [['pasted', 100], ['taken back', 0]]) {
+      const soon = line()
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const now = line()
+      for (const [when, one] of [['at once', soon], ['in the end', now]]) if (!one || one.block !== before.block + moved || Math.abs(one.top - before.top) > 2) told.push({ step, when, one, before })
+      if (step === 'pasted') await undo()
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
+  // the same by an Enter, a deletion and a paste at many distances, looked at in every frame until the layout is done; and the same in
+  // the view with the focus: nothing is held there (VS Code: viewModelImpl.ts onDidChangeContentOrInjectedText), only the page counts
+  await check('an Enter, a deletion, a paste 1-90 pages above in another view: the reader\'s text in its place in every frame', (`
+    const told = [], some = random(11)
+    doc.blocks.forEach((block, i) => { block.id = i + 1 })
+    let ids = doc.blocks.length
+    const named = added => added.map((block, i) => ({ ...block, id: i === 0 && block.id || ++ids }))        // pasted ones too: any may be the reader's
+    await doc.view.blocksChanged(0, doc.blocks.length - 1, doc.blocks.length - 1)
+    doc.viewport.isOther = true
+    let edits = 0, frames = 0
+    for (const kind of ['Enter', 'deletion', 'paste']) for (let k = 0; k < 15; k++) {
+      const page = 95 + Math.floor(some() * 60), away = 1 + Math.floor(some() * 90)
+      await settled(doc.view)
+      await doc.viewport.showRow(page, Math.floor(some() * 600))
+      await new Promise(resolve => setTimeout(resolve, 60))
+      const box = doc.viewport.box.getBoundingClientRect()
+      const seen = [...doc.viewport.box.querySelectorAll('[data-id]')].map(element => ({ id: element.dataset.id, rect: element.getClientRects()[0] })).filter(one => one.rect.top > box.top + 2 && one.rect.top < box.bottom - 20 && one.rect.left < box.right)
+      const reader = seen.sort((a, b) => a.rect.top - b.rect.top)[0]
+      if (!reader) { k--; continue }                                // no paragraph starts in view: another place
+      const at = Number((await settled(doc.view))[page - away].split(':')[0])
+      let isWatching = true
+      const wrong = []
+      const look = () => {
+        if (!isWatching) return
+        frames++
+        const tops = [...doc.viewport.box.querySelectorAll('[data-id="' + reader.id + '"]')].map(element => element.getClientRects()[0].top)
+        if (!tops.some(top => Math.abs(top - reader.rect.top) <= 2)) wrong.push(tops.map(top => Math.round(top - reader.rect.top)))
+        requestAnimationFrame(() => queueMicrotask(look))
+      }
+      requestAnimationFrame(() => queueMicrotask(look))
+      const block = doc.blocks[at], half = block.words >> 1
+      if (kind === 'Enter') await doc.edit(at, at, named([{ ...block, words: half }, { words: block.words - half + 1 }]))
+      else if (kind === 'deletion') await doc.edit(at, at + Math.floor(some() * 14), named([{ words: 7 }]))
+      else await doc.edit(at, at, named(Array.from({ length: 2 + Math.floor(some() * 60) }, () => ({ words: 20 }))))
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 60))
+      isWatching = false
+      edits++
+      if (wrong.length > 0) told.push({ kind, away, frames: wrong.length, wrong: wrong.slice(0, 3) })
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { edits, frames, count: told.length, told: told.slice(0, 5), end }`))
+  // a jump in the very tick of a paste before its target: on its block
+  await check('a jump in the tick of a paste above it: on its block', (`
+    const told = []
+    for (let k = 0; k < 6; k++) {
+      const at = 500 + 300 * k
+      const pasted = doc.edit(at, at, Array.from({ length: 61 }, () => ({ words: 20 })))
+      const jumped = doc.view.jumpToBlock(3300)
+      await pasted
+      await jumped
+      const right = () => { const wanted = doc.view.rowPositionOf({ block: 3300, offset: 0, delta: 0 }), { row, offset } = doc.viewport.firstVisible(); return row === wanted.row && Math.abs(offset - wanted.offset) <= 1 ? null : { k, row, offset, wanted } }
+      const soon = right()
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 60))
+      const late = right()
+      if (soon || late) told.push({ soon, late })
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told: told.slice(0, 3), end }`))
+  // the same while the host takes its time to bring the rows in, the edit before the jump or after it
+  await check('a jump, its rows coming in slowly, beside an edit above it: on its block', (`
+    const told = []
+    for (const landsIn of [5, 30, 120]) for (const isJumpFirst of [false, true]) for (const added of [61, 1]) {
+      await doc.viewport.showRow(5, 0)
+      doc.viewport.landsIn = landsIn
+      const at = 600, last = added === 1 ? at + 60 : at, edit = () => doc.edit(at, last, Array.from({ length: added }, () => ({ words: 20 })))
+      const block = isJumpFirst ? 3300 : 3300 + added - 1 - (last - at)
+      let edited, jumped
+      if (isJumpFirst) { jumped = doc.view.jumpToBlock(block); await new Promise(resolve => setTimeout(resolve, 3)); edited = edit() } else { edited = edit(); jumped = doc.view.jumpToBlock(block) }
+      await edited
+      await jumped
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 60 + landsIn))
+      doc.viewport.landsIn = 0
+      const wanted = doc.view.rowPositionOf({ block: 3300 + added - 1 - (last - at), offset: 0, delta: 0 }), { row, offset } = doc.viewport.firstVisible()
+      if (row !== wanted.row || Math.abs(offset - wanted.offset) > 1) told.push({ landsIn, isJumpFirst, added, row, offset, wanted })
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { count: told.length, told: told.slice(0, 4), end }`))
+  // the view scrolled in the very frame of such a change - by a wheel, a scroll bar held down (one press, then moves only), the host -
+  // stays where it was scrolled to: the change's own frame, and a later pass's
+  await check('a scroll in the frame of an edit above, or of a pass after it: it stands', (`
+    doc.viewport.isOther = true
+    const told = [], line = () => { const reader = doc.view.readerText(); return reader && { block: reader.block, top: reader.top } }
+    const how = { wheel: box => box.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true })), 'scroll bar': () => {}, host: () => {} }
+    for (const [name, before] of Object.entries(how)) for (const nth of [1, 2]) {
+      await doc.viewport.showRow(130, 40)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      if (name === 'scroll bar') doc.viewport.box.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      const at = Number((await settled(doc.view))[100].split(':')[0])
+      let changes = 0, wanted = null
+      doc.viewport.onRows = () => {
+        if (++changes !== nth) return
+        doc.viewport.onRows = null
+        queueMicrotask(() => { before(doc.viewport.box); doc.viewport.box.scrollTop += 300; wanted = line() })
+      }
+      const undo = await doc.edit(at, at, Array.from({ length: 101 }, () => ({ words: 20 })))
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      doc.viewport.onRows = null
+      const now = line()
+      if (nth === 1 && !wanted) told.push(name + ': the rows never changed')
+      if (wanted && (now?.block !== wanted.block || Math.abs(now.top - wanted.top) > 2)) told.push({ name, nth, wanted, now })
+      await undo()
+      await settled(doc.view)
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
+  // a place jumped to, held while the layout goes on: an edit nobody's input made moves its number; a scroll ends the hold
+  await check('a jump, then an edit without input above it, then a scroll', (`
+    const told = [], first = () => { const { row, offset } = doc.viewport.firstVisible(); return { row, offset: Math.round(offset) } }
+    const at = Number(starts[100].split(':')[0])
+    for (const isScrolled of [false, true]) {
+      await doc.viewport.showRow(60, 0)
+      const jobs = [doc.edit(at, at, [{ words: 60 }, { words: 60 }, { words: 60 }])]
+      await jobs[0]
+      await doc.view.jumpToBlock(3500)
+      const isHeld = doc.view.held !== null
+      jobs.push(doc.edit(3000, 3049, [{ words: 5 }]))
+      await jobs[1]
+      if (isScrolled) doc.viewport.box.scrollTop -= 2000
+      const scrolled = doc.viewport.box.scrollTop
+      await settled(doc.view)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const wanted = doc.view.rowPositionOf({ block: 3451, offset: 0, delta: 0 }), now = first()
+      if (!isHeld) told.push('nothing was held: the test proves nothing')
+      if (!isScrolled && (now.row !== wanted.row || Math.abs(now.offset - wanted.offset) > 1)) told.push({ wanted, now })
+      if (isScrolled && Math.abs(doc.viewport.box.scrollTop - scrolled) > 800) told.push({ scrolled, now: doc.viewport.box.scrollTop })
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
+  // edits typed on without waiting: a read one overtakes is asked again, no error
+  await check('quick edits not awaited: no error left', (`
+    const errors = [], jobs = []
+    for (let k = 0; k < 30; k++) {
+      const at = 20 + Math.floor(next() * 3900)
+      jobs.push(doc.edit(at, at, [{ words: 9 }, { words: 30 }]))
+      if (k % 3 === 0) await new Promise(resolve => setTimeout(resolve, 8))
+      if (doc.view.lastError) errors.push(String(doc.view.lastError) + (doc.view.lastError.stack ?? '').split('\\n').slice(1, 6).join(' '))
+    }
+    await Promise.all(jobs)
+    const end = await compare(doc)
+    if (doc.view.lastError) errors.push(String(doc.view.lastError))
+    return errors.length === 0 && end === null ? null : { errors: errors.slice(0, 2), end }`))
+  // the same over random texts, with jumps between: every error the view ever keeps
+  if (only.test('random quick edits')) {
+    const errors = []
+    for (let seed = 1; seed <= 40; seed++) {
+      const told = await page.evaluate(async seed => {
+        const next = random(seed), doc = await openText(someBlocks(next, 300 + Math.floor(next() * 700)), [plainSection]), jobs = [], kept = []
+        let last = null
+        Object.defineProperty(doc.view, 'lastError', { get: () => last, set: error => { last = error; if (error) kept.push(String(error) + ' ' + String(error.stack).split('\n').slice(1, 6).map(line => line.trim().split(' ')[1]).join(' < ')) } })
+        if (next() < 0.5) await settled(doc.view)
+        for (let k = 0; k < 12; k++) {
+          const at = Math.floor(next() * (doc.blocks.length - 12)), kind = next()
+          jobs.push(kind < 0.5 ? doc.edit(at, at, [{ words: 9 }, { words: 30 }]) : kind < 0.8 ? doc.edit(at, at + 1 + Math.floor(next() * 8), [{ words: 12 }]) : doc.edit(at, at, [{ words: 1 + Math.floor(next() * 60) }]))
+          if (next() < 0.2) jobs.push(doc.view.jumpToBlock(Math.floor(next() * doc.blocks.length)))
+          if (next() < 0.6) await new Promise(resolve => setTimeout(resolve, next() * 25))
+        }
+        await Promise.all(jobs)
+        const end = await compare(doc)
+        return kept.length === 0 && end === null ? null : { seed, kept: kept.slice(0, 2), end }
+      }, seed)
+      if (told) errors.push(told)
+    }
+    tell('random quick edits, not awaited, with jumps: 40 texts, no error kept and the pages of a fresh layout', errors.length === 0 ? null : { count: errors.length, first: errors.slice(0, 3) })
+  }
+
+  let steps = 0
+  const wrong = [], grown = []
+  if (only.test('random edits')) for (let round = 0; round < rounds; round++) {
+    const result = await page.evaluate(async seed => {
+      const next = random(seed), count = 300 + Math.floor(next() * 700), third = Math.floor(count / 3)
+      const sections = [plainSection, { ...plainSection, firstBlockIndex: third, columnCount: 2, textWidthTwips: 4153 }, { ...plainSection, firstBlockIndex: 2 * third }]
+      const doc = await openText(someBlocks(next, count), sections), log = [], grown = []
+      await settled(doc.view)
+      for (let step = 0; step < 10; step++) {
+        if (next() < 0.4) { await doc.viewport.showRow(Math.floor(next() * doc.view.rowCount), 0); await new Promise(resolve => setTimeout(resolve, 60)) }
+        const shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
+        const at = Math.min(doc.blocks.length - 2, next() < 0.7 && shown.length > 0 ? shown[Math.floor(next() * shown.length)] : Math.floor(next() * doc.blocks.length))
+        const block = doc.blocks[at], kind = next()
+        // a join never takes a section's last paragraph in (its section would go with it)
+        const isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
+        const [last, added] = kind < 0.4 ? [at, block.table ? [block, { words: 0 + 1 }] : [{ words: Math.max(1, block.words >> 1), note: block.note }, { words: Math.max(1, block.words >> 1) }]]
+          : kind < 0.7 && !isEnd ? [at + 1, [block]] : kind < 0.85 ? [at, [block, ...someBlocks(next, 3)]] : [at, [block.table ? { table: block.table + 1 } : { ...block, words: block.words + 3 }]]
+        log.push(`${at}-${last}>${added.length}`)
+        const one = await watched(doc, () => doc.edit(at, last, added))
+        // one more: the reader's text is held, so another row's edge may come into the view
+        if (one.after > one.before + Math.max(0, one.came) + 1) grown.push({ step: log.at(-1), ...one, result: undefined })
+      }
+      return { steps: log.length, grown, difference: await compare(doc), log }
+    }, firstSeed + round)
+    steps += result.steps
+    if (result.difference) wrong.push({ seed: firstSeed + round, ...result.difference, log: result.log })
+    if (result.grown.length > 0) grown.push({ seed: firstSeed + round, ...result.grown[0] })
+  }
+  tell(`random edits among columns, footnotes and tables: ${steps} in ${rounds} rounds from seed ${firstSeed}, the pages of a fresh layout`, wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 3) })
+  tell('random edits: one row more shown at most than pages came in', grown.length === 0 ? null : { count: grown.length, first: grown.slice(0, 3) })
+} finally {
+  await browser.close()
+  await vite.close()
+}
+console.log(failures === 0 ? 'ALL PASSED' : `${failures} FAILURE(S)`)
+process.exit(failures === 0 ? 0 : 1)
