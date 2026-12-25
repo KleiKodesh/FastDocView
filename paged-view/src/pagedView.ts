@@ -17,8 +17,8 @@ const ESTIMATED = 'estimated: the pages before are not measured'
 
 /** Elements of a page beside its text and what they were made of: the same again, they stay. */
 interface PagePart { of: string; html: readonly (string | undefined)[]; elements: HTMLElement[] }
-const isSamePart = (before: PagePart | null, of: string, html: PagePart['html']): before is PagePart =>
-  before?.of === of && before.html.length === html.length && html.every((one, i) => one === before.html[i])
+const samePart = (before: PagePart | null, of: string, html: PagePart['html']): PagePart | null =>
+  before?.of === of && before.html.length === html.length && html.every((one, i) => one === before.html[i]) ? before : null
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
@@ -2574,7 +2574,8 @@ export class PagedView {
     const html = [this.layout.headers.storyHtml(stories.header), this.layout.headers.storyHtml(stories.footer)]
     const of = JSON.stringify([decoratedBy, pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, section.pageBorders ?? null, placement.headerTop, placement.footerBottom,
       stories.footer ? this.layout.headers.height(stories.footer, bodyWidth, pageHeight) : 0])
-    if (isSamePart(before, of, html)) return before
+    const same = samePart(before, of, html)
+    if (same) return same
     for (const old of before?.elements ?? []) old.remove()
     const elements: HTMLElement[] = []
     const border = this.addPageBorder(element, section, geometry, isFirst)
@@ -2667,10 +2668,11 @@ export class PagedView {
     const html = section.pageFootnotes ? [] : notes.map(htmlOf)
     const of = section.pageFootnotes ? '' : JSON.stringify([decoratedBy, geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
       this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
-    if (notes.length > 0 && of !== '' && isSamePart(before, of, html)) {
+    const same = notes.length > 0 && of !== '' ? samePart(before, of, html) : null
+    if (same) {
       const shown = notes.filter(note => htmlOf(note) !== undefined)
-      before.elements[0]!.querySelectorAll<HTMLElement>('.paged-note').forEach((note, i) => { note.dataset.noteBlock = String(shown[i]!.block) })
-      return before
+      same.elements[0]!.querySelectorAll<HTMLElement>('.paged-note').forEach((note, i) => { note.dataset.noteBlock = String(shown[i]!.block) })
+      return same
     }
     for (const old of before?.elements ?? []) old.remove()
     if (notes.length === 0) return null
