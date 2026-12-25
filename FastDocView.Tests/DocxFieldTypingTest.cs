@@ -27,6 +27,7 @@ internal static class DocxFieldTypingTest
         RunRows();
         RunEveryEdit();
         RunRefused();
+        RunPairs();
         RunDrawn();
         RunAsNotes();
         RunFind();
@@ -166,6 +167,64 @@ internal static class DocxFieldTypingTest
         TestReport.Check(DocxWordAt.Of(P(T("ab") + caption + T("cdef gh")), 5) == (3, 7) && DocxWordAt.Of(P(T("ab") + caption + T("cd")), 2) == (2, 2), "a format at the caret: the word beside the field, not over it");
         Made kept = Edited("a bookmark's end in it", P("<w:bookmarkStart w:id=\"4\" w:name=\"Half\"/>" + T("ab") + Field("SEQ Figure", T("7") + "<w:bookmarkEnd w:id=\"4\"/>") + T("cd")) + P(""), (0, Type(2, "", 1)));
         Check(kept.Texts == "abcd|" && kept.Xml.Contains("<w:bookmarkEnd w:id=\"4\"/>") && !kept.Xml.Contains("fld"), "a field deleted leaves the end of a bookmark begun before it", kept);
+    }
+
+    /// <summary>
+    /// A character of two units: every edit with a place inside one is refused and leaves nothing behind (LibreOffice's commands never make such a place: node.cxx SwContentNode::GoNext, GoPrevious),
+    /// whole ones are taken whole; and the document tells how long the letter beside a caret is.
+    /// </summary>
+    private static void RunPairs()
+    {
+        const string Pair = "\U0001F600";
+        string path = Path.Combine(Folder, "field-typing-pairs.docx");
+        string rows = Cell(P(T("a" + Pair)) + P(T(Pair + "b"))).Replace("</w:tr>", "</w:tr><w:tr><w:tc>" + P(T(Pair + "z")) + "</w:tc></w:tr>");
+        string link = $"<w:hyperlink w:anchor=\"x\">{T("l" + Pair + "k")}</w:hyperlink>";
+        DocxNoteEditTest.WritePackage(path, P(T("ab" + Pair + "cd")) + P(T("ab") + T(Pair, "<w:rPr><w:b/></w:rPr>") + T("cd")) + rows + P(link + T("e")) + P(T("\tab" + Pair + "&amp;")) + P(""));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string Whole() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+        string before = Whole();
+        void Refused(string what, int block, DocxParagraphEdit edit)
+        {
+            string? said = null;
+            try { document.ApplyParagraphEdit(block, edit); }
+            catch (DocxPlaceOutsideParagraphException exception) { said = $"{exception.Block}"; }
+            TestReport.Check(said == $"{block}" && Whole() == before && !document.CanUndo, $"{what}: a place inside a character of two units is refused, told with its block, nothing changed ({said ?? "made"})");
+        }
+        // block, the place inside its pair, the pair's row or link or not
+        foreach ((int block, int inside) in new[] { (0, 3), (1, 3), (2, 2), (2, 5), (2, 9), (3, 2), (4, 4) })
+        {
+            string at = $"block {block} place {inside}";
+            Refused($"{at}, the first half deleted", block, new DocxParagraphReplaceText(inside - 1, 1, ""));
+            Refused($"{at}, the second half deleted", block, new DocxParagraphReplaceText(inside, 1, ""));
+            Refused($"{at}, typed", block, new DocxParagraphReplaceText(inside, 0, "x"));
+            Refused($"{at}, typed over a half", block, new DocxParagraphReplaceText(inside, 1, "x"));
+            Refused($"{at}, a range from it", block, new DocxParagraphReplaceRange(inside, block, inside + 1, [""]));
+            Refused($"{at}, a range to it", block, new DocxParagraphReplaceRange(inside - 1, block, inside, ["x"]));
+            Refused($"{at}, Enter", block, new DocxParagraphReplaceRange(inside, block, inside, ["", ""]));
+            Refused($"{at}, bold", block, new DocxParagraphFormatRange(inside, block, inside + 1, new DocxRunFormat(Bold: true)));
+        }
+        Refused("a range over two paragraphs", 0, new DocxParagraphReplaceRange(3, 1, 1, [""]));
+        Refused("a split", 0, new DocxParagraphSplit(0, 3));
+
+        void Same(string want, string read, string what) => TestReport.Check(read == want, $"{what} (read {read}, want {want})");
+        int Length(int block, int offset, bool backward)
+        {
+            try { return document.CharacterLengthBeside(block, offset, backward); }
+            catch (DocxPlaceOutsideParagraphException exception) { return exception.Block == block ? -1 : -2; }
+        }
+        Same("1 2 2 1 -1 -1 -1 -1", string.Join(" ", Length(0, 2, true), Length(0, 4, true), Length(0, 2, false), Length(0, 4, false), Length(0, 3, true), Length(0, 3, false), Length(0, 0, true), Length(0, 6, false)),
+            "the letter beside a caret: one unit, two, none at the paragraph's edges or inside one");
+        Same("2 2 2 2", string.Join(" ", Length(1, 4, true), Length(1, 2, false), Length(3, 3, true), Length(4, 5, true)), "the same in a run of its own, a link, and beside a tab and an escaped character");
+        // the cell's text: a, the pair, a paragraph's end, the pair, b, the cell's end; the next row: the pair, z
+        Same("2 1 1 2 1 0 0 2 1 -1", string.Join(" ", Length(2, 3, true), Length(2, 3, false), Length(2, 4, true), Length(2, 4, false), Length(2, 6, false), Length(2, 7, false), Length(2, 8, true), Length(2, 8, false), Length(2, 10, false), Length(2, 11, false)),
+            "the same in a table: its paragraphs' end is a letter, a cell's edge none");
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(2, 2, ""));
+        document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(8, 2, ""));
+        TestReport.Check(document.ParagraphText(0) == "abcd" && document.ParagraphText(2) == $"a{Pair}\r{Pair}b\az", "the whole character goes, in a paragraph and in a cell");
+        document.Undo();
+        document.Undo();
+        TestReport.Check(Whole() == before, "and comes back");
     }
 
     private static void RunRefused()

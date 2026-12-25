@@ -243,8 +243,6 @@ public static class DocxParagraphEditor
         int copied = 0, runStart = 0, next = 0;
         if (changes.Count == 1 && changes[0].From == changes[0].To && DocxLinks.MayHold(paragraphXml))
         {
-            if (SplitsPair(string.Concat(runs.Select(run => run.text)), changes[0].From))
-                throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Place {changes[0].From} splits a character of two units.");
             paragraphXml = ReplaceTextKeepingRuns(paragraphXml, changes[0].From, 0, changes[0].Text);
             return removedReference ? WithoutEmptyRuns(paragraphXml) : paragraphXml;
         }
@@ -258,8 +256,6 @@ public static class DocxParagraphEditor
             {
                 (int from, int to, string with) = changes[i];
                 if (from == to ? from > runEnd : from >= runEnd) break;
-                if (SplitsPair(text, from - runStart) || SplitsPair(text, to - runStart))
-                    throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {from}..{to} splits a character of two units.");
                 // the text goes to the run of the first character; a run the change goes on into only loses its part
                 inRun.Add((Math.Max(from, runStart) - runStart, Math.Min(to, runEnd) - runStart, from >= runStart ? with : ""));
             }
@@ -275,8 +271,6 @@ public static class DocxParagraphEditor
         if (atStart.Length > 0) paragraphXml = ReplaceTextKeepingRuns(paragraphXml, 0, 0, atStart);
         return DocxLinks.WithoutEmptied(removedReference ? WithoutEmptyRuns(paragraphXml) : paragraphXml);
     }
-
-    private static bool SplitsPair(string text, int at) => at > 0 && at < text.Length && char.IsLowSurrogate(text[at]) && char.IsHighSurrogate(text[at - 1]);
 
     /// <summary>The paragraph split at each of <paramref name="places"/> of its text (ascending): halved each time, so many places in one long paragraph do not each read all of it.</summary>
     internal static List<string> SplitAtEach(string paragraphXml, IReadOnlyList<int> places)

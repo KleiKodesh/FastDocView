@@ -313,6 +313,21 @@ public static class DocxRunEditor
 
     private static int TextLength(List<Segment> segments) => segments.Sum(s => s.Length);
 
+    /// <summary>
+    /// The one check of every edit's places: none stands inside a character of two units (a surrogate pair; a lone half is no XML, so both are in one text element). Every place in a
+    /// paragraph's text ends in a run here: text put in, taken out or replaced, a run split (Enter, a format, a note, a table). Refused, as a place past the paragraph is: it was read
+    /// from another text than the file's, so which letter was meant is not known. LibreOffice has no such place: its commands move by whole characters (docnode/node.cxx
+    /// SwContentNode::GoNext, GoPrevious ask the break iterator), and txtnode/ndtxt.cxx SwTextNode::EraseText cuts where it is told, unchecked. VS Code widens the range to the pair
+    /// (textModel.ts validateRange).
+    /// </summary>
+    private static void ThrowIfInsidePair(string text, int offset)
+    {
+        if (SplitsPair(text.AsSpan(), offset)) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Place {offset} of the text splits a character of two units.");
+    }
+
+    /// <summary>Whether a place in the text stands between the two units of one character.</summary>
+    internal static bool SplitsPair(ReadOnlySpan<char> text, int at) => at > 0 && at < text.Length && char.IsLowSurrogate(text[at]) && char.IsHighSurrogate(text[at - 1]);
+
     private static string Insert(string run, int offset, string text)
     {
         text = ValidText(text);
@@ -331,6 +346,7 @@ public static class DocxRunEditor
             if (segment.Kind == SegmentKind.Text && offset >= position && offset <= segmentEnd && (plain || (offset > position && offset < segmentEnd)))
             {
                 int within = offset - position;
+                ThrowIfInsidePair(segment.Text, within);
                 if (plain)
                     return ReplaceText(run, segment, segment.Text.Insert(within, text));
                 // A tab or break inside the text: the w:t is split around the new pieces.
@@ -369,6 +385,8 @@ public static class DocxRunEditor
             {
                 (int from, int to, string text) = edits[i];
                 if (from == to ? from > end : from >= end) break;
+                ThrowIfInsidePair(segment.Text, from - position);
+                ThrowIfInsidePair(segment.Text, to - position);
                 isTouched = true;
                 Keep(from);
                 if (from >= position && text.Length > 0)
@@ -413,6 +431,8 @@ public static class DocxRunEditor
             int to = Math.Min(offset + count, position + segment.Length) - position;
             if (segment.Length > 0 && from < to)
             {
+                ThrowIfInsidePair(segment.Text, from);
+                ThrowIfInsidePair(segment.Text, to);
                 string rest = segment.Kind == SegmentKind.Text ? segment.Text.Remove(from, to - from) : "";
                 replacements.Add(rest.Length == 0
                     ? (segment.ElementStart, segment.ElementEnd, "")

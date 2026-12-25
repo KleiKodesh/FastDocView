@@ -344,8 +344,6 @@ public static class DocxParagraphFormatter
             position += text.Length;
             // outside the range, or no text; an empty line's run holds the look the text typed there gets (a note's mark or a picture alone in the line keeps its own)
             if (runFrom >= runTo) { if (withMark && total == 0 && DocxParagraphEditor.IsEmptyRun(paragraphXml.Substring(start, end - start))) PutLook(read); continue; }
-            ThrowIfInsidePair(text, runFrom);
-            ThrowIfInsidePair(text, runTo);
             bool isRecased = cased is not null && string.CompareOrdinal(cased, casedAt, text, 0, text.Length) != 0;
             if (runFrom == 0 && runTo == text.Length && !isRecased)
             {
@@ -439,12 +437,6 @@ public static class DocxParagraphFormatter
             if (WordTextScript.IsComplexScript(c)) return true;
             else if (WordTextScript.IsStrongLeftToRight(c)) return false;
         return null;
-    }
-
-    private static void ThrowIfInsidePair(string text, int offset)
-    {
-        if (offset > 0 && offset < text.Length && char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]))
-            throw new ArgumentOutOfRangeException(nameof(offset), $"Offset {offset} falls inside a surrogate pair: a character is never split.");
     }
 
     /// <summary>

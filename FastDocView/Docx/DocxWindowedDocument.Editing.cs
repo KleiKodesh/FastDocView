@@ -330,6 +330,41 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public string ParagraphText(int blockIndex) => TextOfBlockRead(blockIndex);
 
+    /// <summary>
+    /// How much of the block's text the character before a place (<paramref name="backward"/>) or after it takes, for a key that deletes it: 2 for a surrogate pair, else 1 (LibreOffice's
+    /// SwWrtShell::DelLeft / DelRight take what the cursor goes over, delete.cxx); 0 at a cell's edge, cells are never joined. Of a table only the place's row is read.
+    /// </summary>
+    /// <exception cref="DocxPlaceOutsideParagraphException">No character stands there, or the place is inside one.</exception>
+    public int CharacterLengthBeside(int blockIndex, int offset, bool backward)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                string text;
+                int at = offset;
+                if (IsTableLocked(blockIndex))
+                {
+                    // the character before a row's first place is the mark that ends the row before
+                    TableRowsRead read = RowsOfRangeLocked(LiveForEditLocked(), blockIndex, offset, offset, keepsCodes: false)
+                        ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                    (text, at) = (read.Table.Text, offset - read.TextStart);
+                    if (offset > 0 && at == 0 && backward) return 0;
+                    // and the one after its last place the mark that ends it
+                    if (at == text.Length && !backward && read.Last < read.Rows.RowCount - 1) return 0;
+                }
+                else text = DocxParagraphEditor.Text(CurrentBlockXmlLocked(blockIndex));
+                if (at < 0 || at > text.Length || (backward ? at == 0 : at == text.Length) || DocxRunEditor.SplitsPair(text.AsSpan(), at))
+                    throw new DocxPlaceOutsideParagraphException(nameof(offset), $"No character stands {(backward ? "before" : "after")} place {offset}.");
+                if (text[backward ? at - 1 : at] == DocxTableText.CellMark) return 0;
+                return DocxRunEditor.SplitsPair(text.AsSpan(), backward ? at - 1 : at + 1) ? 2 : 1;
+            }
+            catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex); }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     /// <summary>The same; <paramref name="keepsCodes"/> (for an edit of the look): a field's code and a tracked deletion count no text, instead of a refusal.</summary>
     public string ParagraphText(int blockIndex, bool keepsCodes) => keepsCodes ? TextOfBlock(BlockXml(blockIndex), keepsCodes) : TextOfBlockRead(blockIndex);
 
