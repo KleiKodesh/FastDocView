@@ -6,11 +6,17 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, objectKept, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, LEAF_OFFSET_BASE, objectKept, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
 import { PagedRows, type PagedRowsChange } from './pagedRows'
+
+/** The tooltip of a page field whose number may change. */
+const ESTIMATED = 'estimated: the pages before are not measured'
+
+/** Elements of a page beside its text and what they were made of: the same again, they stay. */
+interface PagePart { of: string; elements: HTMLElement[] }
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
@@ -221,6 +227,14 @@ export class PagedView {
   private readonly mounted = new Map<string, HTMLElement>()
   /** Per built page: the blocks it draws [from, end) and the blocks of its footnotes - pinned in the cache while it is mounted. */
   private readonly pageBlocks = new WeakMap<HTMLElement, { start: PageStart; from: number; end: number; notes: number[]; next: PageStart }>()
+
+  /**
+   * What stands on each built page that a later drawing of it may keep: its blocks (buildFlow; not those the page itself changed inside), and its header, footer, border and number
+   * marker, and its notes, each with what it was made of.
+   */
+  private readonly drawnPages = new WeakMap<HTMLElement, { blocks: DrawnBlock[]; frame: PagePart | null; notes: PagePart | null }>()
+  /** Blocks put on pages in the DOM, and blocks that stayed when their page was drawn again: what a test counts. */
+  readonly blocksDrawn = { made: 0, kept: 0 }
 
   /** The pages in view first (their blocks are pinned before any other mounted page's, up to the cache's bound). */
   private *shownBlockRanges(): Iterable<readonly [number, number]> {
@@ -657,10 +671,11 @@ export class PagedView {
           isOvertaken = true
           return
         }
+        if (kind === 'edit' || overtaken !== null) this.renumberDrawn(first, oldLast, delta)
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
           if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
-          delete element.dataset.pageKey                       // taken out when its row is drawn again (attachRow)
+          delete element.dataset.pageKey                       // drawn again, or taken out, with its row (attachRow)
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
@@ -714,6 +729,7 @@ export class PagedView {
     if (this.isDisposed || last < first) return Promise.resolve(null)
     // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
     this.cache.dropRange(first, last)
+    this.renumberDrawn(first, last, 0)
     this.addDirty(first, last)
     // the pages not shown are laid out when idle too (SwLayIdle): the page count is exact again once none is dirty
     this.scheduleIdleLayout()
@@ -1027,6 +1043,7 @@ export class PagedView {
       measurementsPerPage: (({ total, byKind, columns }) => ({ total: Math.round(total * 1000) / 1000, byKind: byKind.map(v => Math.round(v * 1000) / 1000),
         columns: Math.round(columns * 1000) / 1000 }))(this.layout.measurementsPerPage()),
       mountedPages: this.mounted.size,
+      blocksDrawn: { ...this.blocksDrawn },
       /** Layout passes measured for edits and refetches (planBlocksChanged), not the background layout's own. */
       editPasses: this.layout.editPasses,
       /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
@@ -1779,6 +1796,7 @@ export class PagedView {
     const placed: HTMLElement[] = []
     let isMoved = false
     // fields that read other pages (NUMPAGES, SECTIONPAGES, PAGEREF): filled again whenever the layout changed
+    const again = this.pagesDrawnAgain(layer, first, end)
     const fieldsVersion = `${this.layout.passes}:${this.totalPages()}:${this.layout.isComplete}`
     for (let i = first; i < end; i++) {
       const isBlank = strip.isBlank(i), blankIndex = strip.blankIndex(i)
@@ -1786,7 +1804,7 @@ export class PagedView {
       wanted.add(key)
       let element = this.mounted.get(key)
       if (!element) {
-        element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer)
+        element = isBlank ? this.mountBlank(i, layer) : this.mountPage(key, i, layer, again.get(i))
         element.dataset.pageKey = key
         this.mounted.set(key, element)
         if (!isBlank) placed.push(element)
@@ -1883,7 +1901,69 @@ export class PagedView {
   /** The attachRow calls of each row's layer, by number: the last one takes the replaced pages out. */
   private readonly retireBatches = new WeakMap<HTMLElement, number>()
 
-  private mountPage(key: string, entry: number, layer: HTMLElement): HTMLElement {
+  /**
+   * The pages of row entries [first, end) that are drawn into a page standing in `layer` whose place in the text they take: the one with the most blocks in common. Its element stays with
+   * every block that is drawn the same (buildFlow); only the ends of the page change. A page standing for another row's sake is left to it.
+   */
+  private pagesDrawnAgain(layer: HTMLElement, first: number, end: number): Map<number, HTMLElement> {
+    const again = new Map<number, HTMLElement>(), missing: number[] = [], keys = new Set<string>()
+    for (let i = first; i < end; i++) {
+      if (this.strip.isBlank(i)) continue
+      const key = this.pageKey(i)
+      keys.add(key)
+      if (!this.mounted.has(key)) missing.push(i)
+    }
+    if (missing.length === 0) return again
+    const isWantedBeside = (key: string) => keys.has(key) || [...this.attached].some(([container, row]) => container.firstElementChild !== layer && row < this.strip.rowCount
+      && this.rowEntries(row).some(entry => !this.strip.isBlank(entry) && this.pageKey(entry) === key))
+    const pairs: { entry: number; element: HTMLElement; common: number }[] = []
+    for (const element of [...layer.children] as HTMLElement[]) {
+      const blocks = this.drawnPages.get(element)?.blocks, key = element.dataset.pageKey
+      if (!blocks?.length || element.dataset.retiring || (key && this.mounted.get(key) === element && isWantedBeside(key))) continue
+      for (const entry of missing) {
+        const { from, end } = this.pageContent(entry), common = Math.min(end - 1, blocks.at(-1)!.index) - Math.max(from, blocks[0]!.index) + 1
+        if (common > 0) pairs.push({ entry, element, common })
+      }
+    }
+    const taken = new Set<HTMLElement>()
+    for (const { entry, element } of pairs.sort((a, b) => b.common - a.common)) {
+      if (again.has(entry) || taken.has(element) || !this.pageContent(entry).isHere()) continue
+      again.set(entry, element)
+      taken.add(element)
+    }
+    return again
+  }
+
+  private rowEntries(row: number): number[] {
+    const first = this.strip.rowStart(row)
+    return Array.from({ length: this.strip.rowStart(row + 1) - first }, (_, i) => first + i)
+  }
+
+  /** The blocks an edit's numbers move, on the pages in the DOM: those edited are drawn anew whatever they read now, the others under their new number. */
+  private renumberDrawn(first: number, oldLast: number, added: number): void {
+    for (const element of this.mounted.values()) {
+      const drawn = this.drawnPages.get(element)
+      if (!drawn) continue
+      drawn.blocks = drawn.blocks.filter(({ index }) => index < first || index > oldLast)
+      if (added !== 0) for (const block of drawn.blocks) if (block.index > oldLast) block.index += added
+    }
+  }
+
+  /** The browser changed a drawn block itself (`node`: in it; typing): it is no more what its text drew, and is drawn anew with its page. */
+  typedInto(node: Node): void {
+    const block = (node instanceof Element ? node : node.parentElement)?.closest('.paged-block'), drawn = block && this.drawnPages.get(block.closest<HTMLElement>('.paged-page')!)
+    if (drawn) drawn.blocks = drawn.blocks.filter(({ element }) => element !== block)
+  }
+
+  /** `again`: the page in `layer` this one is drawn into (its blocks are here: pagesDrawnAgain). */
+  private mountPage(key: string, entry: number, layer: HTMLElement, again?: HTMLElement): HTMLElement {
+    if (again) {
+      const was = again.dataset.pageKey
+      if (was && this.mounted.get(was) === again) this.mounted.delete(was)
+      again.dataset.pageKey = key
+      this.mounted.set(key, again)
+      return this.buildPage(entry, () => !this.isDisposed, () => {}, false, undefined, again)
+    }
     let element: (HTMLElement & { filled?: Promise<void> }) | null = null
     // a page whose blocks are cached fills at once, before it is registered (element still null): wanted then too
     element = this.buildPage(entry, () => !this.isDisposed && (element === null || this.mounted.get(key) === element), () => {
@@ -1901,17 +1981,16 @@ export class PagedView {
    * page-filled hook (search marks) - `filled` resolves when its text is in.
    */
   private buildPage(entry: number, isWanted: () => boolean, onFailed: () => void, isThumbnail: boolean,
-                    place?: (element: HTMLElement) => void): HTMLElement & { filled?: Promise<void> } {
+                    place?: (element: HTMLElement) => void, again?: HTMLElement): HTMLElement & { filled?: Promise<void> } {
     // what the page needs later (it fills when its blocks arrive, after the strip may have been rebuilt): read now
-    const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndexAt(entry)
+    const { run, pageIndex, page, next, first, end, from, noteBlocks, isHere } = this.pageContent(entry)
     const sectionIndex = this.entrySection(entry), number = this.strip.numberAt(entry), isExact = this.strip.isExact(entry)
-    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
     const geometry = this.sideGeometry(page.geometry, sectionIndex, number)
     const section = this.layout.sections[sectionIndex]!
-    const element = this.document.createElement('div')
-    element.className = 'paged-page paged-page-loading'
+    const element = again ?? this.document.createElement('div')
+    if (!again) element.className = 'paged-page paged-page-loading'
     Object.assign(element.style, { left: `${(this.strip.width - geometry.pageWidth) / 2}px`, width: `${geometry.pageWidth}px`, height: `${geometry.pageHeight}px` })
-    const body = this.document.createElement('div')
+    const body = again?.querySelector<HTMLElement>(':scope > .paged-page-body') ?? this.document.createElement('div')
     body.className = 'paged-page-body'
     Object.assign(body.style, {
       left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight}px`,
@@ -1921,46 +2000,50 @@ export class PagedView {
     })
     element.style.setProperty('--paged-body-height', `${geometry.pageHeight / 2}px`)      // its header and footer (storyHeight)
     body.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
-    element.append(body)
+    if (!again) element.append(body)
     element.dataset.block = String(page.start.block)
     element.dataset.offset = String(page.start.offset)
-
-    // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
-    const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
-    const count = this.layout.blockCount
-    const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
-    const first = page.start.block
-    // a page that ends where a continuous section starts (the layout started it on the next page: footnotes from before it on
-    // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
-    const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
-    const end = endsAtContinuousSection ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
     const fill = () => {
       if (!isWanted()) return
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
-      buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined)
-      if (page.notes.length > 0) element.appendChild(this.notesArea(page.notes, geometry, page.bodyHeight))
+      const before = this.drawnPages.get(element), stood = new Set(before?.blocks)
+      // what the text's blocks put on the page itself (placeOnPage): put there again by them
+      for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
+      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [])
+      const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section)
+      const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
-      this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry)
-      this.decorate(element)
+      if (!before) this.decorate(element)
+      else {
+        const isNew = (part: PagePart | null, old: PagePart | null) => part !== old ? part?.elements ?? [] : []
+        const stay = new Set(blocks.filter(block => stood.has(block)).map(block => block.element))
+        for (const child of [...body.children] as HTMLElement[]) if (!stay.has(child)) this.decorate(child)
+        for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
+      }
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
       this.placeOnPage(element, body, geometry)
+      if (!isThumbnail) {
+        // not to be kept: a block the page changed inside (moved down, an object taken out of it, its notes numbered by the page)
+        const isOwn = ({ element }: DrawnBlock) => !element.querySelector('template.paged-object-kept') && !(section.pageFootnotes && element.querySelector('.note-reference'))
+        const kept = blocks.filter(block => stood.has(block)).length
+        this.blocksDrawn.kept += kept
+        this.blocksDrawn.made += items.length - kept
+        this.drawnPages.set(element, { blocks: section.verticalAlignment === 'Justified' ? [] : blocks.filter(isOwn), frame, notes })
+      }
       element.classList.remove('paged-page-loading')
       if (!isThumbnail) this.onPageFilled(element)
     }
     // placed in the document before it is filled: the host's decorate (tab stops, equations) measures what is on screen
     place?.(element)
-    const noteBlocks = [...new Set(page.notes.map(note => note.block))]
-    const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
-    this.pageBlocks.set(element, { start: page.start, from, end, notes: noteBlocks, next: next ?? blockStart(count) })
+    this.pageBlocks.set(element, { start: page.start, from, end, notes: noteBlocks, next: next ?? blockStart(this.layout.blockCount) })
     if (!isThumbnail) this.shownBlocks(from, end)
-    const ready = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     const result = element as HTMLElement & { filled?: Promise<void> }
-    if (ready()) { fill(); result.filled = Promise.resolve() }
+    if (isHere()) { fill(); result.filled = Promise.resolve() }
     else {
       result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
         onFailed()
@@ -1972,6 +2055,25 @@ export class PagedView {
       })
     }
     return result
+  }
+
+  /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
+  private pageContent(entry: number) {
+    const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndexAt(entry)
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
+    const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
+    const count = this.layout.blockCount
+    const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
+    const first = page.start.block
+    // a page that ends where a continuous section starts (the layout started it on the next page: footnotes from before it on
+    // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
+    const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
+    const end = endsAtContinuousSection ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
+    const noteBlocks = [...new Set(page.notes.map(note => note.block))]
+    const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
+    const isHere = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
+    return { run, pageIndex, page, next, first, end, from, noteBlocks, isHere }
   }
 
   // ── thumbnails: the pages drawn small, for a host's page list ──────────────────────────────────────────────
@@ -2417,11 +2519,11 @@ export class PagedView {
    * from the page edge a line's outer edge is its distance from the edge; from the text its inner edge is its distance outside
    * the text (the margins); a double line of width w is drawn three times as wide (two lines of w with a gap of w).
    */
-  private addPageBorder(element: HTMLElement, section: PagedSection, geometry: PageGeometry, isSectionFirst: boolean): void {
+  private addPageBorder(element: HTMLElement, section: PagedSection, geometry: PageGeometry, isSectionFirst: boolean): HTMLElement | null {
     const borders = section.pageBorders
-    if (!borders) return
+    if (!borders) return null
     // w:display: on every page of the section, its first page only, or all but its first
-    if ((borders.display === 'FirstPage' && !isSectionFirst) || (borders.display === 'NotFirstPage' && isSectionFirst)) return
+    if ((borders.display === 'FirstPage' && !isSectionFirst) || (borders.display === 'NotFirstPage' && isSectionFirst)) return null
     const px = (points: number) => points * 4 / 3
     const sides = { top: borders.top, left: borders.left, bottom: borders.bottom, right: borders.right }
     const width = (side?: PagedBorderSide | null) => side ? px(side.widthEighths / 8) * (side.style === 'double' ? 3 : 1) : 0
@@ -2446,6 +2548,7 @@ export class PagedView {
     }
     Object.assign(box.style, style)
     element.prepend(box)
+    return box
   }
 
   /**
@@ -2453,13 +2556,21 @@ export class PagedView {
    * empty page's: its section's paper), before the mirrored-margins side is applied.
    */
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
-  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry): void {
+  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry, before: PagePart | null = null): PagePart {
     const section = this.layout.sections[sectionIndex]!
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)
-    this.addPageBorder(element, section, geometry, isFirst)
+    const { pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight } = geometry
+    // (the marker's number, and the fields' texts, are filled again without it)
+    const of = JSON.stringify([pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, section.pageBorders ?? null, placement.headerTop, placement.footerBottom,
+      this.layout.headers.storyHtml(stories.header), this.layout.headers.storyHtml(stories.footer), stories.footer ? this.layout.headers.height(stories.footer, bodyWidth, pageHeight) : 0])
+    if (before?.of === of) return before
+    for (const old of before?.elements ?? []) old.remove()
+    const elements: HTMLElement[] = []
+    const border = this.addPageBorder(element, section, geometry, isFirst)
+    if (border) elements.push(border)
     const body = element.querySelector<HTMLElement>(':scope > .paged-page-body')
     const make = (id: number, className: string, style: Partial<CSSStyleDeclaration>, top: () => number) => {
       const html = this.layout.headers.storyHtml(id)
@@ -2470,6 +2581,7 @@ export class PagedView {
       story.innerHTML = html
       placeStoryObjects(story, geometry, top(), number % 2 === 0)
       element.insertBefore(story, body)
+      elements.push(story)
     }
     make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` }, () => placement.headerTop)
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` },
@@ -2488,8 +2600,10 @@ export class PagedView {
       marker.style.setProperty('--paged-number-left', `${geometry.bodyLeft}px`)
       marker.style.setProperty('--paged-number-right', `${geometry.pageWidth - geometry.bodyLeft - geometry.bodyWidth}px`)
       element.appendChild(marker)
+      elements.push(marker)
       this.updateNumber(element, number, isExact, sectionIndex)
     }
+    return { of, elements }
   }
 
   /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
@@ -2497,12 +2611,11 @@ export class PagedView {
     const entry = { number, isExact, section: sectionIndex }
     const sections = this.layout.sections
     const section = sections[entry.section]!
-    const estimate = (isExact: boolean, text: string) => isExact ? text : text
     for (const field of element.querySelectorAll<HTMLElement>('.field-page-placeholder[data-field]')) {
       const format = field.dataset.format ?? section.pageNumberFormat ?? null
       const name = field.dataset.field
       let text: string | null = null
-      if (name === 'PAGE' && field.dataset.block === undefined) text = estimate(entry.isExact, formatPageNumber(entry.number, format))
+      if (name === 'PAGE' && field.dataset.block === undefined) text = formatPageNumber(entry.number, format)
       else if (name === 'NUMPAGES') text = formatPageNumber(this.totalPages(), format)
       else if (name === 'SECTIONPAGES') text = formatPageNumber(this.sectionPages(entry.section), format)
       else if (name === 'SECTION') text = formatPageNumber(entry.section + 1, format)
@@ -2514,13 +2627,18 @@ export class PagedView {
         void request.then(block => {
           if (block === null || this.bookmarks.get(bookmark) !== request) return       // (asked before an edit that moved it: the fields are filled again with that one)
           const target = this.numberAtBookmark(block, bookmark)
-          if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
-          else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
+          const text = field.dataset.relative !== undefined ? (target.number < entry.number ? 'above' : 'below')
+            : formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
+          if (field.textContent !== text) field.textContent = text
           field.classList.add('paged-field')
         })
         continue
       }
-      if (text !== null) { field.textContent = text; field.classList.add('paged-field'); if (!entry.isExact) field.title = 'estimated: the pages before are not measured' }
+      if (text === null) continue
+      if (field.textContent !== text) field.textContent = text
+      field.classList.add('paged-field')
+      if (!entry.isExact) field.title = ESTIMATED
+      else if (field.title === ESTIMATED) field.removeAttribute('title')
     }
   }
 
@@ -2534,8 +2652,19 @@ export class PagedView {
   }
 
   /** A page's footnotes at the foot of its body: Word's separator, then each note (or the part of it on this page). */
-  private notesArea(notes: readonly PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
-                    textHeight: number): HTMLElement {
+  private notesArea(text: HTMLElement, notes: readonly PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
+                    textHeight: number, before: PagePart | null, section: PagedSection): PagePart | null {
+    const htmlOf = (note: PagedPageNote) => this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]?.html
+    // (notes a page numbers itself are drawn anew: numberFootnotesByPage writes in them)
+    const of = section.pageFootnotes ? '' : JSON.stringify([geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
+      this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [htmlOf(note), note.ordinal, note.from ?? 0, note.to ?? null])])
+    if (before && notes.length > 0 && of !== '' && before.of === of) {
+      const shown = notes.filter(note => htmlOf(note) !== undefined)
+      before.elements[0]!.querySelectorAll<HTMLElement>('.paged-note').forEach((note, i) => { note.dataset.noteBlock = String(shown[i]!.block) })
+      return before
+    }
+    for (const old of before?.elements ?? []) old.remove()
+    if (notes.length === 0) return null
     const area = this.document.createElement('div')
     area.className = 'paged-page-notes'
     area.dir = this.source.isRightToLeft ? 'rtl' : 'ltr'
@@ -2568,7 +2697,8 @@ export class PagedView {
         area.appendChild(clip)
       } else area.appendChild(element)
     }
-    return area
+    text.after(area)
+    return { of, elements: [area] }
   }
 
   /**

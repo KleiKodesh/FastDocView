@@ -813,13 +813,14 @@ export class PagedLayout {
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
+      const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
       // (a flow with kept boxes tells nothing of what a whole one takes)
       if (!this.wasShortened) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim})`, { start: laying, end: performance.now() })
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim}), ${this.keptCounts.blocks - laidOutBefore} blocks laid out`, { start: laying, end: performance.now() })
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }

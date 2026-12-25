@@ -115,7 +115,7 @@ try {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
       const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
       const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
-        isRightToLeft: false, sections: doc.sections, weights: null,
+        isRightToLeft: false, sections: doc.sections, weights: null, ...options.source,
         renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
       const weigh = () => { documentSource.weights = Int32Array.from(doc.blocks, block => block.html ? block.html.replace(/<[^>]*>/g, '').length : block.table ? block.table * 60 : block.words * 12) }
       weigh()
@@ -251,8 +251,8 @@ try {
       const layout = doc.view.layout, plan = layout.planBlocksChanged
       const { cache } = doc.view, { weights } = doc.view.layout
       let laidOut = 0, asked = 0, walked = 0, weighed = 0, isEdit = false
-      // pages written to a list, pages read for the strip, rows read to tell what changed, sizes told
-      const strips = () => [layout.regions[0].run.pages.constructor.written, doc.view.stripBuilder.pagesRead, doc.view.rowList.rowsRead, doc.viewport.sizesTold]
+      // pages written to a list, pages read for the strip, rows read to tell what changed, sizes told, blocks put on the pages
+      const strips = () => [layout.regions[0].run.pages.constructor.written, doc.view.stripBuilder.pagesRead, doc.view.rowList.rowsRead, doc.viewport.sizesTold, doc.view.blocksDrawn.made]
       // (the background layout goes on after the page is drawn: not counted)
       layout.planBlocksChanged = async function (...args) { isEdit = true; try { return await plan.apply(this, args) } finally { isEdit = false; walked = cache.walked - walked; weighed = weights.touched - weighed } }
       measurer.measure = function (...args) { if (isEdit) laidOut += args[3].filter(item => !item.kept).length; return measure.apply(this, args) }
@@ -275,7 +275,7 @@ try {
     }, [count, kind]))
     const [small, large] = costs
     const isRight = small.enters.every(([laidOut, asked, held, walked, weighed, ...strips], k) => strips.every((count, i) => count === large.enters[k][5 + i] && count <= 200) && Math.abs(asked - large.enters[k][1]) <= (kind === 'plain' ? 0 : 10) && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= limit))
-    tell(`an Enter costs the pages shown, ${kind}: [blocks laid out, read, held, held ones walked, weights read, pages written, pages read for the strip, rows read, sizes told] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${limit})`, isRight ? null : costs)
+    tell(`an Enter costs the pages shown, ${kind}: [blocks laid out, read, held, held ones walked, weights read, pages written, pages read for the strip, rows read, sizes told, blocks put on the pages] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${limit})`, isRight ? null : costs)
   }
   // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without
   // waiting for a read, however far the file is behind, and no pass is thrown away
@@ -681,6 +681,80 @@ try {
     }
     tell(`kept heights, zoom ${zoom}${scale > 0 ? `, screen ${scale}` : ''}: ${JSON.stringify(sum)}`, bad.length === 0 && sum.checked > 20 * rounds ? null : { count: bad.length, first: bad.slice(0, 2) })
     await page.evaluate(() => { document.getElementById('pages').style.zoom = '' })
+  }
+  // the drawn pages: each one shown after random edits is, to the letter, the page a new drawing makes, and is decorated once; of its blocks most stood
+  if (only.test('drawn pages')) {
+    const bad = [], sum = { pages: 0, made: 0, kept: 0 }
+    for (let round = 0; round < rounds; round++) {
+      const result = await page.evaluate(async seed => {
+        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], words = n => 'lorem ipsum '.repeat(n)
+        const field = (name, more = '') => `<span class="field-page-placeholder" data-field="${name}"${more}>#</span>`
+        const rich = () => {
+          const style = `margin:${of(0, 0, 3, 6.4, 12)}pt 0 ${of(0, 0, 8, 10.1)}pt;font:12pt/1.15 Arial`, some = 1 + Math.floor(next() * next() * 60), kind = next()
+          const p = (attributes, inner, own = style) => ({ html: `<p ${attributes} style="${own}">${inner}</p>` })
+          if (kind < 0.08) return p('data-keep-next=""', words(of(1, 12)))
+          if (kind < 0.16) return p('', '')
+          if (kind < 0.20) return p('data-page-break-before=""', words(some))
+          if (kind < 0.24) return p('', words(3) + '<span class="page-break"></span>' + words(of(0, 0, 9)))
+          if (kind < 0.28) return p('', '<span class="page-break" data-break-waits=""></span>')
+          if (kind < 0.34) return p('', words(some), 'margin:calc(-1 * min(40pt,var(--paged-body-height,40pt))) 0 8pt;font:12pt/1.15 Arial')
+          if (kind < 0.42) return { ...p('', words(some) + '<sup class="note-reference" data-note-kind="footnote">1</sup>' + words(of(0, 9))), note: 1 + Math.floor(next() * 4) }
+          if (kind < 0.50) return p('', `page ${field(of('PAGE', 'NUMPAGES', 'SECTIONPAGES'))} ` + words(some))
+          if (kind < 0.54) return p('', `see ${field('PAGEREF', ' data-bookmark="there"')} ` + words(some))
+          if (kind < 0.60) return p('', `<span style="--page-top:20;--page-top-origin:page;--page-left:30;--page-left-origin:page;width:20px;height:20px">o</span>` + words(some))
+          if (kind < 0.62) return { table: 2 + Math.floor(next() * 40) }
+          return p('', words(some))
+        }
+        const many = n => Array.from({ length: n }, rich), count = 60 + Math.floor(next() * 120), third = Math.floor(count / 3), larger = { usesLargerParagraphSpacing: true }
+        const headers = { headerDefault: 1, headerFirst: 2, headerEven: 3, footerDefault: 4, footerFirst: 5, footerEven: 6 }
+        const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
+          { pageBorders: { display: 'AllPages', isFromPageEdge: true, top: { style: 'single', widthEighths: 8, color: null, spacePoints: 24 } } }]
+        const decorate = root => { for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', (one.getAttribute('data-decorated') ?? '') + 'x') }
+        const doc = await openText(many(count), [{ ...plainSection, ...of(...setups) }, { ...plainSection, ...of(...setups), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...of(...setups), firstBlockIndex: 2 * third }],
+          { decorate, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
+        await settled(doc.view)
+        const log = [], undos = [], { view } = doc, wrong = []
+        let pages = 0
+        const compareDrawn = async step => {
+          const beside = document.createElement('div')
+          beside.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+          doc.viewport.box.append(beside)
+          for (const entry of view.entriesInView()) {
+            if (!view.strip.isPage(entry)) continue
+            const shown = view.mounted.get(view.pageKey(entry))
+            if (!shown || shown.classList.contains('paged-page-loading')) continue
+            const fresh = view.buildPage(entry, () => true, () => {}, true, element => beside.append(element))
+            await fresh.filled
+            await new Promise(resolve => setTimeout(resolve, 0))
+            pages++
+            const told = element => element.innerHTML.replaceAll(' title=""', ''), [now, wanted] = [shown, fresh].map(told)
+            if (now === wanted) continue
+            const at = [...now].findIndex((letter, i) => letter !== wanted[i])
+            wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
+          }
+          beside.remove()
+        }
+        for (let step = 0; step < 14 && wrong.length === 0; step++) {
+          if (next() < 0.3) { await doc.viewport.showRow(Math.floor(next() * view.rowCount), 0); await new Promise(resolve => setTimeout(resolve, 30)) }
+          const shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
+          const at = Math.min(doc.blocks.length - 2, shown.length > 0 ? shown[Math.floor(next() * shown.length)] : 0), kind = next(), isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
+          if (kind < 0.25 && undos.length > 0) { await undos.pop()(); undos.length = 0; log.push('undo') }
+          else {
+            const [last, added] = kind < 0.6 ? [at, [doc.blocks[at], rich()]] : kind < 0.75 && !isEnd ? [at + 1, [rich()]] : kind < 0.85 ? [at, [rich(), ...many(3)]] : [at, [rich()]]
+            log.push(`${at}-${last}>${added.length}`)
+            undos.push(await doc.edit(at, last, added))
+          }
+          await settled(view)
+          await compareDrawn(step)
+        }
+        const { made, kept } = view.blocksDrawn
+        doc.dispose()
+        return { pages, made, kept, wrong, log }
+      }, firstSeed + round)
+      for (const key of Object.keys(sum)) sum[key] += result[key]
+      if (result.wrong.length > 0) bad.push({ seed: firstSeed + round, ...result })
+    }
+    tell(`drawn pages after random edits, each as a new drawing of it: ${JSON.stringify(sum)}`, bad.length === 0 && sum.pages > 10 * rounds && sum.kept > sum.made / 2 ? null : { count: bad.length, first: bad.slice(0, 3) })
   }
   // what changes a height with no edit telling: a face that comes late, a picture that says no size, the zoom - never a height from before it beside one from after
   if (only.test('kept heights, late')) {

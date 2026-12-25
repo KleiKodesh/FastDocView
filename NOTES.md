@@ -7020,3 +7020,23 @@ LibreOffice layact.cxx `CheckIdleEnd`, `SwLayIdle`.
 | `readDirection` | 0.3 ms | the scroller's `onUpdated`: the first to read a style after the rows changed | not looked up | the same: the next read would pay for it |
 | `splice` of the app's block cache | 0.8 ms | the numbers of the blocks held after the edit; 800 at most, whatever the document | the lines after move in an array | the same |
 | `splice` of the pages' block cache | 0.35 ms | the numbers of the blocks held; bounded by their text (16 million characters), so 50,000 short paragraphs are all held | the same, over the lines in view | the same: one addition for each |
+
+### The drawn pages after an edit (2026-12-25)
+
+Read: VS Code main src/vs/editor/browser/view/viewLayer.ts. The body of a page is a column of paragraphs, as the lines of VS Code are; what stands around them (notes, headers, borders) has no counterpart there.
+
+| Step | VS Code | Before | Now |
+|---|---|---|---|
+| The lines after an added one | `RenderedLinesCollection.onLinesInserted`: the line objects and their elements stay, each gets its new number | every page of a row that changed was built again, all its blocks | `PagedView.renumberDrawn`: the blocks drawn on the pages get their new number |
+| A page (viewport) whose first and last line moved | `ViewLayerRenderer.render`: `_removeLinesBefore` / `_removeLinesAfter`, `_insertLinesBefore` / `_insertLinesAfter` at the ends, `_renderUntouchedLines` for the rest | a new page element | the standing page with most blocks in common gets the new page's content (`pagesDrawnAgain`): blocks go and come where they do, the others are not touched, not moved in the document (`buildFlow` with `drawn`) |
+| Which lines are drawn anew | `_finishRenderingInvalidLines`: those whose text or decorations changed, all in one `innerHTML` | all | a block with another HTML, or drawn between others (the space and border it shares with its neighbours, what the section says, where the page starts in it: `DrawnBlock.under`, `nextTakes`), and one the browser typed into (`typedInto`), whose element no longer is what its HTML says |
+| Around the lines | - | built with the page | header, footer, page border and notes stay when what they are made of is the same (`PagePart`); a page number is written in the field that is there |
+
+What is not kept: blocks in columns, in a justified section, with an object placed on the page or a note's number counted on it (the page writes in those itself). They are drawn as before.
+A page that still loads its fonts or pictures is not drawn over: a new one takes its place when it is ready.
+
+LibreOffice: a paragraph that moves to another page is the same frame, cut from one body and pasted in the next (flowfrm.cxx `SwFlowFrame::MoveFwd` -> `MoveSubTree`: `CutTree`, `PasteTree`). Ours is drawn
+anew on its new page, by choice: it is one paragraph a page, and its space above may differ there.
+
+An Enter puts 2 blocks on the pages (4 when a page more is reached, 30 in two columns), at 1,000 paragraphs and at 50,000. Checks: `node playwright/keptPagesCheck.mjs`: "drawn pages" (random edits in documents with
+sections, columns, notes, breaks, headers of three kinds: the HTML of every page against a fresh drawing of it), and the blocks put on the pages in "an Enter costs the pages shown".

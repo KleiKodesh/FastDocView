@@ -136,11 +136,15 @@ export interface FlowItem { index: number; html: string; kept?: { last: number; 
  * paragraph starts it again at its first letter (the block's text before it hidden, still in the DOM: every text offset in
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
+ *
+ * `drawn`: the page's own blocks as drawn before, by their numbers now, ascending (none: a new page). One that would be drawn the same stays, its element not moved, under its new
+ * number; what is new is put between and the others go - as VS Code keeps the lines after an added one, moves only their number and makes only the lines missing at the ends (viewLayer.ts
+ * RenderedLinesCollection.onLinesInserted, ViewLayerRenderer.render). Returned: the blocks standing now that the next drawing may keep.
  */
 export function buildFlow(container: HTMLElement, items: readonly FlowItem[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string): void {
+                          previousHtml?: string, drawn?: readonly DrawnBlock[]): DrawnBlock[] {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
-  container.textContent = ''
+  if (!drawn) container.textContent = ''
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
   const pagePoints = (Number.parseFloat(container.style.getPropertyValue('--paged-body-height')) || Number.POSITIVE_INFINITY) * 0.75
   const pointsOf = (value: string) => spacePoints(value, pagePoints)
@@ -148,6 +152,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
   let paragraph: HTMLElement | null = null
+  /** The page's old blocks not come to yet begin here: what is new goes before it, those passed over go. */
+  let rest = drawn ? container.firstChild : null
+  const put = (element: HTMLElement) => { container.insertBefore(element, rest) }
+  const made: DrawnBlock[] = []
+  let held = 0
   /** The previous block's paragraph and its space after (pt), for the larger-of spacing (PagedSection.usesLargerParagraphSpacing). */
   // the block before the first one (previousHtml): its space after, so the first block is spaced as when the measurer laid it
   // out after it - every flow from the same start must agree
@@ -176,13 +185,13 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     previousIsBreakOnly = isBreakOnly(holder)
   }
   if (previousHtml) goOnAfter(items[0]!.index - 1, previousHtml)
-  for (const item of items) {
+  for (const [place, item] of items.entries()) {
     if (item.kept) {
       const box = document.createElement('div')
       box.className = 'paged-kept'
       box.dataset.block = String(item.index)
       box.style.height = `${item.kept.height}px`
-      container.appendChild(box)
+      put(box)
       columnsWrapper = paragraph = null
       columnsSection = -1
       goOnAfter(item.kept.last, item.html)
@@ -190,6 +199,30 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     }
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
+    // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
+    const under = drawn && [pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
+      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
+      item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
+    const nextTakes = drawn !== undefined && takesSpaceBack(document, items[place + 1]?.html)
+    if (drawn) {
+      while (held < drawn.length && drawn[held]!.index < item.index) held++
+      const old = drawn[held]
+      if (old?.index === item.index && old.html === item.html && old.under === under && old.nextTakes === nextTakes && old.element.parentNode === container) {
+        while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
+        rest = old.element.nextSibling
+        if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
+        if (old.takesBack && previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
+        columnsWrapper = paragraph = null
+        columnsSection = -1
+        previousBreakWaits = old.leaves.breakWaits
+        previousParagraph = old.leaves.afterPt === null ? null : { afterPt: old.leaves.afterPt, element: old.element.firstElementChild as HTMLElement }
+        previousEndsWithBreak = old.leaves.endsWithBreak
+        previousIsBreakOnly = old.leaves.isBreakOnly
+        breaksAfterPrevious = old.leaves.breaksAfter
+        made.push(old)
+        continue
+      }
+    }
     const block = document.createElement('div')
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
@@ -238,7 +271,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
     // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
     // it back on the next, so neither is laid out (Word has no space between the two at all)
-    if (isParagraph && root.style.marginTop.startsWith('calc(')) {
+    const takesBack = isParagraph && root.style.marginTop.startsWith('calc(')
+    if (takesBack) {
       setSpace(root, 'marginTop', '0pt')
       if (previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
     }
@@ -312,7 +346,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       paragraph = null
       if (section.isRightToLeft) block.dir = 'rtl'
       if (breaksPage) block.classList.add('paged-new-page')
-      container.appendChild(block)
+      put(block)
     } else if (section.columnCount > 1) {
       if (!columnsWrapper || columnsSection !== sectionIndex) {
         // balanced only when the section's end is in this flow: a flow that stops inside the section (a pass, a page) must not
@@ -327,9 +361,9 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         columnsWrapper.style.columnGap = `${columns.gap}px`
         if (columns.hasSeparator) columnsWrapper.style.columnRule = '1px solid currentColor'
         columnsSection = sectionIndex
-        container.appendChild(columnsWrapper)
+        put(columnsWrapper)
       }
-      paragraph = isInline ? inlineParagraph(columnsWrapper, paragraph, inlineClasses, columnsWrapper.dir === 'rtl') : null
+      paragraph = isInline ? inlineParagraph(columnsWrapper, null, paragraph, inlineClasses, columnsWrapper.dir === 'rtl') : null
       ;(paragraph ?? columnsWrapper).appendChild(block)
     } else {
       columnsWrapper = null
@@ -337,10 +371,40 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       // a block without its own direction (txt) reads in the document's, as in the continuous view (the page body is ltr)
       if (section.isRightToLeft) block.dir = 'rtl'
       if (breaksPage) block.classList.add('paged-new-page')
-      paragraph = isInline ? inlineParagraph(container, paragraph, inlineClasses, section.isRightToLeft) : null
-      ;(paragraph ?? container).appendChild(block)
+      paragraph = isInline ? inlineParagraph(container, rest, paragraph, inlineClasses, section.isRightToLeft) : null
+      if (paragraph) paragraph.appendChild(block)
+      else {
+        put(block)
+        if (drawn) made.push({ index: item.index, html: item.html, under: under!, nextTakes, takesBack, element: block,
+          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious } })
+      }
     }
   }
+  while (rest) { const gone: ChildNode = rest; rest = gone.nextSibling; gone.remove() }
+  return made
+}
+
+/**
+ * A block as a page drew it: standing alone in the page's one column, from its text and what it stood under (`under`: what the block before leaves to it, its section, the page's
+ * start in it; `nextTakes`: the one after takes the space between them back). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
+ */
+export interface DrawnBlock {
+  index: number
+  html: string
+  under: string
+  nextTakes: boolean
+  takesBack: boolean
+  element: HTMLElement
+  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
+}
+
+/** A paragraph whose space before takes back the space after the one before it (contextual spacing as high as a page): buildFlow leaves both out. */
+function takesSpaceBack(document: Document, html: string | undefined): boolean {
+  if (!html?.includes('calc(')) return false
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const root = template.content.firstElementChild
+  return root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline') && root.style.marginTop.startsWith('calc(')
 }
 
 /**
@@ -469,13 +533,13 @@ export function isBreakOnly(block: HTMLElement): boolean {
 }
 
 
-/** The paragraph an inline block goes into: the open one in `parent`, else a new one with `classes`. */
-function inlineParagraph(parent: HTMLElement, open: HTMLElement | null, classes: string | null, isRightToLeft: boolean): HTMLElement {
-  if (open && open.parentElement === parent && open === parent.lastElementChild) return open
+/** The paragraph an inline block goes into: the open one in `parent` right before `rest` (null: the end), else a new one there with `classes`. */
+function inlineParagraph(parent: HTMLElement, rest: ChildNode | null, open: HTMLElement | null, classes: string | null, isRightToLeft: boolean): HTMLElement {
+  if (open && open.parentElement === parent && open.nextSibling === rest) return open
   const paragraph = parent.ownerDocument.createElement('div')
   paragraph.className = `paged-paragraph ${classes ?? ''}`.trim()
   if (isRightToLeft) paragraph.dir = 'rtl'
-  parent.appendChild(paragraph)
+  parent.insertBefore(paragraph, rest)
   return paragraph
 }
 
