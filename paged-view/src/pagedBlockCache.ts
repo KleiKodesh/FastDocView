@@ -4,11 +4,12 @@ import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDoc
  * Whether a block drawn before an edit reads otherwise after it, at `index` now (outside the blocks the edit changed): DocxBlocksChange.Reaches is the
  * rule, this its copy (`beside`: blocks inside its range, named apart by the host). `added`: how many blocks more there are.
  */
-export function isReached(block: Pick<PagedBlock, 'list' | 'levels' | 'readsOtherBlocks'> & { notes?: readonly unknown[] }, index: number, added: number, reach: PagedEditReach): boolean {
-  const { renumbered, notesFrom, renumbersFrom, beside } = reach
+export function isReached(block: Pick<PagedBlock, 'list' | 'levels' | 'readsOtherBlocks' | 'showsCounter'> & { notes?: readonly unknown[] }, index: number, added: number, reach: PagedEditReach): boolean {
+  const { renumbered, notesFrom, counted, renumbersFrom, beside } = reach
   if (beside) for (let k = 0; k < beside.length; k += 2) if (index >= beside[k]! && index <= beside[k + 1]!) return true
   if (renumbersFrom != null && index >= renumbersFrom) return true
-  if (block.readsOtherBlocks && (added !== 0 || reach.isReadElsewhere || renumbered != null || notesFrom != null || renumbersFrom != null)) return true
+  if (block.readsOtherBlocks && (added !== 0 || reach.isReadElsewhere || renumbered != null || notesFrom != null || counted != null || renumbersFrom != null)) return true
+  if (block.showsCounter && counted && index >= counted.first && index < counted.end) return true
   if (notesFrom != null && index >= notesFrom && (block.notes?.length ?? 0) > 0) return true
   if (block.list == null || !renumbered) return false
   return renumbered.some(one => (one.list === null || one.list === block.list) && (one.levels & (block.levels ?? 0)) !== 0 && index >= one.first && index < one.end)
@@ -131,8 +132,8 @@ export class PagedBlockCache {
   }
 
   /** Whether an edit can reach a block held outside those it changed: nothing named and no block held that reads others - none is looked at. */
-  private mayReach({ renumbered, notesFrom, renumbersFrom, beside }: PagedEditReach): boolean {
-    return this.readers > 0 || renumbered != null || notesFrom != null || renumbersFrom != null || beside != null
+  private mayReach({ renumbered, notesFrom, counted, renumbersFrom, beside }: PagedEditReach): boolean {
+    return this.readers > 0 || renumbered != null || notesFrom != null || counted != null || renumbersFrom != null || beside != null
   }
 
   /** True when every block of [first, first + count) is cached. */

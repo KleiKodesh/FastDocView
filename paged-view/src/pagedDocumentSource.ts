@@ -87,6 +87,8 @@ export interface PagedBlock {
   levels?: number
   /** A field in it read other blocks: another one's number or text, the headings, the block a page reference points at. */
   readsOtherBlocks?: boolean
+  /** A counted field (SEQ, AUTONUM, LISTNUM) in it. */
+  showsCounter?: boolean
 }
 
 /**
@@ -98,7 +100,9 @@ export interface PagedEditReach {
   renumbered?: readonly { list: number | null; levels: number; first: number; end: number }[] | null
   /** The notes of blocks from this one on have another number. */
   notesFrom?: number | null
-  /** Blocks from this one on read otherwise (counted fields). */
+  /** The counted fields (SEQ, AUTONUM, LISTNUM) of blocks in [first, end) may show another number. */
+  counted?: { first: number; end: number } | null
+  /** Blocks from this one on read otherwise (a field open over the range's end). */
   renumbersFrom?: number | null
   /** What a field elsewhere may read of the changed blocks is another now (a number, a heading, a bookmark's block). */
   isReadElsewhere?: boolean

@@ -183,10 +183,10 @@ public static class DocxUndoRangeTest
                     needlesslyWhole++;
                     wholeNames[names] = wholeNames.TryGetValue(names, out int n) ? n + 1 : 1;
                 }
-                if (changes.Any(change => change.IsWhole || change.Renumbered is not null || change.NotesFrom is not null || change.RenumbersFrom is not null))
+                if (changes.Any(change => change.IsWhole || change.Renumbered is not null || change.NotesFrom is not null || change.Counted is not null || change.RenumbersFrom is not null))
                 {
                     wide++;
-                    if (Followed(before, changes.Select(change => change with { Renumbered = null, NotesFrom = null, RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
+                    if (Followed(before, changes.Select(change => change with { Renumbered = null, NotesFrom = null, Counted = null, RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
                         && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is not { } kept || Text(kept) == Text(pair.Second))) needlesslyWide++;
                 }
                 wrong ??= Difference(expected, after);

@@ -33,8 +33,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     /// <summary>A numbered note came or went: the notes of blocks from this one on (numbered as after the change) have another number; null: none.</summary>
     public int? NotesFrom { get; init; }
 
-    /// <summary>Blocks from this one on (numbered as after the change) read otherwise too, at their own place; null: none. Only for counted fields and
-    /// fields that go on past the range (SEQ, a field over paragraphs), of which nothing says what each block after them shows.</summary>
+    /// <summary>The blocks (numbered as after the change; End: the one after the last) whose counted fields (SEQ, AUTONUM, LISTNUM) may show another number; null: none.
+    /// LibreOffice counts every number field of the document again (DocumentFieldsManager.cxx DocumentFieldsManager::UpdateExpFields); here up to where they count as before.</summary>
+    public (int First, int End)? Counted { get; init; }
+
+    /// <summary>Blocks from this one on (numbered as after the change) read otherwise too, at their own place; null: none. Only for a field that goes on past the
+    /// range (one over paragraphs), of which nothing says what each block after it shows.</summary>
     public int? RenumbersFrom { get; init; }
 
     /// <summary>What a field elsewhere may read of the changed blocks is another now: a number, a heading, a bookmark's or index entry's block, a style (REF, TOC,
@@ -57,7 +61,8 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     public bool Reaches(int block, WordDocumentBlockHtml drawn)
     {
         if (IsWhole || block >= RenumbersFrom) return true;
-        if (drawn.ReadsOtherBlocks && (Added != 0 || IsReadElsewhere || Renumbered is not null || NotesFrom is not null || RenumbersFrom is not null)) return true;
+        if (drawn.ReadsOtherBlocks && (Added != 0 || IsReadElsewhere || Renumbered is not null || NotesFrom is not null || Counted is not null || RenumbersFrom is not null)) return true;
+        if (drawn.ShowsCounter && Counted is { } counted && block >= counted.First && block < counted.End) return true;
         if (block >= NotesFrom && drawn.Notes.Count > 0) return true;
         if (drawn.ListId is { } list && Renumbered is { } renumbered)
             foreach (DocxListRenumbered one in renumbered)
@@ -90,6 +95,7 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
         {
             Renumbered = DocxListRenumbered.Together(Renumbered, next),
             NotesFrom = Earlier(next.Moved(NotesFrom), next.NotesFrom),
+            Counted = Together(Counted is { } counted ? (next.Moved(counted.First)!.Value, next.MovedEnd(counted.End)) : null, next.Counted),
             RenumbersFrom = Earlier(next.Moved(RenumbersFrom), next.RenumbersFrom),
             IsReadElsewhere = IsReadElsewhere || next.IsReadElsewhere || !inPlace,
             IsWhole = IsWhole || next.IsWhole,
@@ -104,14 +110,17 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
 
     public bool Equals(DocxBlocksChange other) =>
         First == other.First && OldLast == other.OldLast && NewLast == other.NewLast && NotesFrom == other.NotesFrom && RenumbersFrom == other.RenumbersFrom
-        && IsWhole == other.IsWhole && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
+        && Counted == other.Counted && IsWhole == other.IsWhole && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
 
     public override int GetHashCode() => First * 31 * 31 + OldLast * 31 + NewLast;
 
     public override string ToString() =>
         $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
         + $"{string.Concat((Renumbered ?? []).Select(one => $" list {one.List?.ToString() ?? "any"} levels {one.Levels:x} {one.First}..{one.End}"))}"
-        + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
+        + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(Counted is { } counted ? $" counted {counted.First}..{counted.End}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
+
+    private static (int First, int End)? Together((int First, int End)? one, (int First, int End)? other) =>
+        one is { } a && other is { } b ? (Math.Min(a.First, b.First), Math.Max(a.End, b.End)) : one ?? other;
 
     private static int? Earlier(int? one, int? other) => one is { } a && other is { } b ? Math.Min(a, b) : one ?? other;
 

@@ -44,7 +44,7 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
       // the known count and completeness move only in scan, together with the sections they need (a render may index further)
-      return (await reply.json() as PagedBlock[]).map(({ index, html, notes, list, levels, readsOtherBlocks }) => ({ index, html, notes, list, levels, readsOtherBlocks }))
+      return (await reply.json() as PagedBlock[]).map(({ index, html, notes, list, levels, readsOtherBlocks, showsCounter }) => ({ index, html, notes, list, levels, readsOtherBlocks, showsCounter }))
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)

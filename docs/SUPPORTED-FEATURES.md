@@ -280,7 +280,7 @@ One engine (`Fields/`) for docx, doc and rtf. A cached result shows once; a fiel
 it; a locked one stays empty), a dirty unlocked one and the fields Word draws from their code are computed. What Word prints wins over a stale saved result:
 an unlocked REF (and a bare { bookmark }), NOTEREF, STYLEREF, SEQ, DATE, TIME, PRINTDATE or SAVEDATE is computed over its
 saved result, as Word's print / PDF export does with its default options (test-data/word-fields/field-stale-result-v1); every other
-field, a locked one, and one that cannot be computed here keep the saved result. Computed: SEQ, REF (\n \r \w \h), NOTEREF, STYLEREF (block-relative),
+field, a locked one, and one that cannot be computed here keep the saved result. Computed: SEQ (\c \r \s \h, and the number at a bookmark), REF (\n \r \w \h), NOTEREF, STYLEREF (block-relative),
 TOC (from the index's headings), INDEX / TOA, LISTNUM, AUTONUM*, = formulas, IF, COMPARE, date / time and document
 properties, SYMBOL, EQ (as MathML Core), MACROBUTTON, GOTOBUTTON, HYPERLINK, form fields (text, check box, drop-down),
 ADVANCE, and the `\*` number / case switches. Page placeholders: PAGE, PAGEREF (\h still links), NUMPAGES, SECTION,

@@ -122,7 +122,7 @@ internal static class DocxToldEditTest
     /// <summary>A heading that starts a sequence over (SEQ \s 1) deleted. (The field of a paragraph deleted whole is kept by the editor: a count does not go down that way.)</summary>
     private static void RunCountedFields() =>
         Check("the counted fields after a heading that starts them over, deleted", Open("told-counted.docx", string.Concat(Enumerable.Range(0, 12).Select(i => P($"text {i} ", i == 4 ? "<w:pStyle w:val=\"Heading1\"/>" : "", i % 3 == 1 && i != 4 ? Field("SEQ Figure \\s 1") : "")))),
-              3, new DocxParagraphReplaceRange(1, 5, 1, [""]), 7, told => told with { RenumbersFrom = null });
+              3, new DocxParagraphReplaceRange(1, 5, 1, [""]), 7, told => told with { Counted = null });
 
     /// <summary>A contents list at the top over a heading after the edit: the block its line gives the page of has another number, though the field stands before the edit.</summary>
     private static void RunContentsList()

@@ -2331,7 +2331,7 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 
 | Format | Begin / separator / end | Flags | Open fields at a block start |
 |---|---|---|---|
-| .docx | w:fldChar begin / separate / end (any run, any paragraph), w:fldSimple w:instr | w:dirty, w:fldLock; w:ffData form state | open-field stacks + a `C` counters entry per block (index format 14) |
+| .docx | w:fldChar begin / separate / end (any run, any paragraph), w:fldSimple w:instr | w:dirty, w:fldLock; w:ffData form state | open-field stacks, and the counters worked out from the counted-field records (index format 36, "Counted fields" below) |
 | .doc | 0x13 / 0x14 / 0x15 in the text | PlcFld per story (FibRgFcLcb97 16 / 17 / 18 / 48 / 57 / 59, ww8scan.cxx WW8Fib read order): fResultDirty 0x04, fLocked 0x10, fPrivateResult 0x20 (POI FLDAbstractType.java:34-41; LibreOffice ww8par5.cxx:1628); FFData at the code's 0x01 data location + 68 (PICF, ww8graf2.cxx:442-457; ww8par3.cxx:2127-2240) | rebuilt per block from PlcFld (`DocBinaryFields.OpenAt`: parent chain, code re-read); counters computed once on first need |
 | .rtf | {\field ... {\*\fldinst} {\fldrslt}} | \fldlock, \fldpriv (\flddirty is a formatting mark in RTF 1.5 "Fields", not a recalculation); {\*\formfield} \fftype \ffres \ffdefres {\*\ffl} {\*\ffdeftext} (RTF 1.5 "Form Fields"; LibreOffice rtfdispatchvalue.cxx:1426-1455) | anchor heads carry the open fields + counters, span rescans track them per block (index format 7) |
 
@@ -2399,6 +2399,51 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
 - RTF REF without a result reads from {\*\bkmkstart} to {\*\bkmkend} (on into later blocks when the bookmark spans them).
 - **Paged view TODO**: PAGE / NUMPAGES / SECTION / SECTIONPAGES / PAGEREF placeholders get their numbers when the paged
   view lays out pages.
+- Counted fields (2026-12-25, index format 36): the index keeps one record per SEQ / AUTONUM / LISTNUM field and per heading (an empty one too:
+  it starts SEQ \s over; before its own fields), what it does to the counters (`WordFieldCount`), in body order beside the note and bookmark records
+  (DocxBlockRecordTree). Before, every block after the first SEQ held the counters as text in its open-field entry, so each edit of a heading or
+  a field paragraph anywhere after one caption read the whole body again.
+
+  | | VS Code (textModelTokens.ts, tokenizer states) | LibreOffice (DocumentFieldsManager.cxx) | Ours (DocxCounterStates) |
+  |---|---|---|---|
+  | What is kept | the end state of every line (`TokenizationStateStore`) | a sorted list of all fields, made again from the field types at every update (docfld.cxx `SwDocUpdateField::MakeFieldList`, called with bAll = true), each field with its value | a record per counted field; the counters every 256 of them |
+  | State at a place | the line's | the value in the field | from the last kept state on, at most 256 records; the first time after an edit that moved the counters, the records since it |
+  | After an edit | lines after are invalid until an end state equals the old one | `UpdateExpFields`: every field again | the counters after the changed blocks compared with the old: the same = done, the kept states shifted; else as below |
+  | The rest | `DefaultBackgroundTokenizer`, when idle, until a state is as before | the idle job (DocumentTimerManager.cxx `DoIdleJobs`), all fields | nothing waits: the kept states after the edit are dropped and made again by the first question there; no idle count |
+  | How the edit says it | `onDidChangeTokens` with the lines | a flag, set when a changed paragraph holds a field or is a heading (`SetFieldsDirty`) | `DocxBlocksChange.Counted` of the edit, its undo and its redo: from the first block that shows another number to the last, looked for in the next 512 records, else to the end; a kept block is read again when it is in there and shows a counter (`ShowsCounter`) |
+  | References (REF) | none | after the numbers, all of them, in the same idle job (`DoIdleJobs`: `UpdateExpFields`, `UpdateTableFields`, `UpdateRefFields`) | `IsReadElsewhere`: the kept blocks with a field that reads other blocks, above the edit too |
+
+  LibreOffice does: an edit marks the fields dirty (DocumentFieldsManager.cxx `DocumentFieldsManager::SetFieldsDirty`: looks at the changed nodes only),
+  the values are counted when idle (DocumentTimerManager.cxx `DocumentTimerManager::DoIdleJobs`, case IdleJob::Fields -> `UpdateExpFields`).
+  SEQ without a name has no counter (Word 16: "Error! No sequence specified.", probe run 51444830166, case counters).
+  Word 16 as measured (word-automation-probe run 51491980241, part counting, case by case; `RunWordCases`):
+  - \s belongs to the field that has it: it starts over when a heading of its level or a higher one stands between it and the last SEQ of the name, with \s
+    or without (seq-level-of-one-field, seq-levels). \c beside \s says nothing. A state so holds, per name, the highest heading since its last field.
+  - A heading comes before its own fields (seq-in-heading, seq-in-heading-after-captions). LibreOffice's `SwNode::FindOutlineNodeOfLevel` (docnode/node.cxx)
+    finds the paragraph itself too, but its import of a .docx reads no \s (DomainMapper_Impl.cxx `CloseFieldCommand`, FIELD_SEQ: "TODO \s isn't handled").
+  - \h hides the number, not beside a \* format; MERGEFORMAT and CHARFORMAT are none (seq-hidden). Not measured: \h with Upper, Lower, Caps, FirstCap (shown here).
+  - { SEQ name bookmark } shows the counter at the bookmark and does not count; 0 before the first field of the name; without the bookmark
+    "Error! Bookmark not defined." (counter-at-bookmark), here only where the file holds no result: Word's Hebrew wording was not seen, a saved result has it. Measured with a bookmark around the number; around more, the bookmark's end is taken (not measured). LibreOffice reads
+    "name bookmark" as one name of its own (FIELD_SEQ again).
+  - A tracked deletion: a deleted row's fields do not count (seq-in-deleted-row, the changes shown; hidden the case could not read them); a heading whose
+    paragraph mark is deleted starts nothing over (seq-after-deleted-heading). Find reads no deleted row, as none is drawn.
+  - A REF shows its bookmark's number as counted, not as saved, before and after it alike (ref-to-moved-caption).
+  Find runs its counters over a piece of 1000 blocks: it is told of the headings in it; before, a number after \s could be found where another was drawn.
+  Nothing is told for a name no field outside the edit has, nor for a heading when no field has \s.
+  Work: an edit that leaves the counters alone (letters, Enter, a paste without a caption) reads the state after its blocks, at most 256 records from a kept one; one that moves them walks at most 512
+  records more; what is read again is the kept blocks that show a counter in the range. The first question far below walks the records since the edit once (10,000 captions: `RunKeptStates` prints it).
+  A SEQ's range is told without its name: kept blocks between that count only another label are read again too (the work is that of the kept blocks, not the document's).
+  The first edit that changes a counted field after the index is made counts the names once, one walk of the records (`CountUses`).
+  Known differences: LibreOffice does them all in one idle pass, `UpdateExpFields` (every field in document order), then `UpdateRefFields`.
+  - REF in notes and headers: `SwGetRefFieldType::UpdateGetReferences` (reffld.cxx) updates every reference field there is, wherever it stands; here one shows the new number when it is drawn again.
+  - A REF to a bookmark around another REF: the same single loop, each `SwGetRefField::UpdateField` taking the target's text as it is then, no second pass; here it is read again with every other block that reads elsewhere.
+  - A bookmark in IF or a formula: a formula field is worked out again in `UpdateExpFieldsImpl`, hidden text there too by its condition (`SwHiddenTextField::SetValue`, `Evaluate`); here when it is drawn again.
+  A damaged record in the index file: `InvalidDataException`, the index is made again.
+
+  Harness `--field-counters`: a letter in a heading, a caption and a reference far below one caption reads the body 0 times; 10,000 captions on
+  50,000 paragraphs; Word's cases; references; random fields, headings, tables, edits, undo and redo against a fresh scan at every block.
+  Cost of the list (GitHub, Linux, run 51454550856): 10,000 counted fields and 1,000 headings among 50,000 blocks against the same bytes with a field
+  that does not count: scan 31.2 / 29.6 ms, held 7566 / 7208 KB, Find 32.6 / 27.2 ms.
 - Harness: `--fields` (seconds; also in `--fidelity`): WordFieldsFidelityTest (switches, formulas, counters, .docx render
   + both search readers), WordFieldsOtherFormatsTest (test-data/word-fields/fields-v1.doc / .rtf saved by Word 16 with
   make-fields-fixtures.ps1, and hand-written RTF: no \fldrslt, \fldlock, \fldpriv, \formfield, counters across index
@@ -6672,8 +6717,8 @@ frame a paragraph listening for its node, so the range is told instead.
 
 What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
 - A note's text: no body block changed; the range is the block that refers to it.
-- `Renumbered` (which lists, which levels, from where to where), `NotesFrom` (a counted footnote or endnote more or less) and `RenumbersFrom` (other field
-  counters after the range, `OpenFieldsAt`: SEQ): "What an edit tells of the blocks it did not change" (2026-12-25). Typing or bold in a list item changes none of
+- `Renumbered` (which lists, which levels, from where to where), `NotesFrom` (a counted footnote or endnote more or less), `Counted` (SEQ, AUTONUM,
+  LISTNUM: from where to where) and `RenumbersFrom` (a field open over the range's end, `OpenFieldStackAt`): "What an edit tells of the blocks it did not change" (2026-12-25). Typing or bold in a list item changes none of
   these. A step over 64 KB that takes blocks out or puts them back is told from the index's records and its two end blocks, not scanned (`ReachOfMany`), when it
   holds no list items; one of more than 1 MB is not scanned: any list and note is told as counting otherwise.
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
@@ -6889,7 +6934,8 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
 |---|---|---|
 | A list's numbers | `Renumbered`: the list, the levels (a bit each), from the block after the range to where the list counts as before again | `ListId`, `ListLevels`: the levels its label shows |
 | The numbers of notes | `NotesFrom` | its notes |
-| Counted fields (SEQ), a field open over the range's end | `RenumbersFrom`: every block from there | - (nothing says what each shows) |
+| Counted fields (SEQ, AUTONUM, LISTNUM) | `Counted`: from the first that shows another number to the last | `ShowsCounter` |
+| A field open over the range's end | `RenumbersFrom`: every block from there | - (nothing says what each shows) |
 | What a field reads elsewhere: a number (REF \w), a heading (TOC), a style (STYLEREF), the block a contents or index line gives the page of | the count changed, one of the above, or `IsReadElsewhere` | `ReadsOtherBlocks`, wherever it stands, before the edit too |
 | The blocks beside the range | in the range | - |
 | Text another paragraph draws: a drop cap's, a paragraph's with a deleted mark (`DrawnToLocked`: a chain of them to its end) | in the range, or in `ChangedBlocks` | - |

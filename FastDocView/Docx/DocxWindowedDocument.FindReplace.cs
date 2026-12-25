@@ -740,6 +740,7 @@ public sealed partial class DocxWindowedDocument
                    && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || Equals(LabelOf(a), LabelOf(b))) && a.LastListPlace == b.LastListPlace
                    && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
+                   && a.Counts.SequenceEqual(b.Counts)
                    && a.PageAnchors.Count == b.PageAnchors.Count;
         }
 
