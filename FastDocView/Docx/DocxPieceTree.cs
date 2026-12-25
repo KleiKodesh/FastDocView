@@ -388,6 +388,9 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// at <paramref name="blockStarts"/> / <paramref name="blockEnds"/> (relative to <paramref name="bytes"/>): VS Code
     /// <c>_doApplyEdits</c> for one operation, a delete then an insert.
     /// </summary>
+    /// <summary>For tests: the bytes edits wrote so far, into the change buffer and into buffers of their own.</summary>
+    internal long BytesWrittenForTest => _buffers.OfType<DocxAddedBuffer>().Sum(buffer => buffer.Length);
+
     /// <summary>For tests: run between the delete and the insert of <see cref="Replace"/> (throws there to fail a change halfway).</summary>
     internal Action? FailAfterDeleteForTest { get; set; }
 

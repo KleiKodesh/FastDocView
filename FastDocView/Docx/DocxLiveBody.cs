@@ -366,7 +366,8 @@ internal sealed partial class DocxLiveBody
             // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
             var ends = new int[starts.Length];
             for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : bytes.Length;
-            _tree.Replace(start, end, bytes, starts, ends);
+            if (starts.Length == 1 && KeptEnds(start, end, bytes, removed.Pieces.Length) is { } kept) _tree.Replace(start + kept.First, end - kept.Last, bytes.AsSpan(kept.First, bytes.Length - kept.First - kept.Last), [], []);
+            else _tree.Replace(start, end, bytes, starts, ends);
             _flattened = null;
             // the bytes put in, as the pieces now holding them (the change buffer only appends: they read the same for good)
             inserted = _tree.Slice(start, start + bytes.Length);
@@ -376,6 +377,34 @@ internal sealed partial class DocxLiveBody
         else if (note is { } cleared) _notes.Remove((cleared.Kind, cleared.Id));
         Pushed(new Splice(start, removed, inserted, caretBlock, _nextId, joinable, Note: note), continuesStep, keepRedo, applied: false);
         if (bytes.Length > 0 || end > start) SpliceObserver?.Invoke(start, (int)(end - start), bytes);
+    }
+
+    /// <summary>A block shorter than this is written whole: a short paragraph stays one piece.</summary>
+    private const int ShortBlockBytes = 1024;
+
+    /// <summary>A block in more pieces than this is written whole again: an undo step keeps a reference to each piece of its block.</summary>
+    private const int MaxBlockPieces = 64;
+
+    /// <summary>
+    /// How many bytes at the start and at the end of a block one version keeps from the other; null: write it whole. Only what lies between goes
+    /// into the append-only buffer, so a letter in a table cell adds the letter there and not the table. The undo step still spans the block,
+    /// whatever was written, so typing joins and is undone as before. VS Code: pieceTreeBase.ts <c>insert</c>, only the typed text is written.
+    /// </summary>
+    private (int First, int Last)? KeptEnds(long start, long end, byte[] bytes, int pieces)
+    {
+        int before = (int)Math.Min(int.MaxValue, end - start), shorter = Math.Min(before, bytes.Length);
+        // one block for one block: its start and its end stay in the bytes kept
+        if (shorter < ShortBlockBytes || before == int.MaxValue || pieces > MaxBlockPieces || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return null;
+        byte[] old = _tree.Read(start, before);
+        int first = 0;
+        while (first < shorter && old[first] == bytes[first]) first++;
+        while (first > 0 && (IsInsideCharacter(old, first) || IsInsideCharacter(bytes, first))) first--;
+        int last = 0;
+        while (last < shorter - first && old[before - 1 - last] == bytes[bytes.Length - 1 - last]) last++;
+        while (last > 0 && IsInsideCharacter(bytes, bytes.Length - last)) last--;
+        return first == 0 || last == 0 || (first + last == before && first + last == bytes.Length) ? null : (first, last);
+
+        static bool IsInsideCharacter(byte[] text, int at) => at < text.Length && (text[at] & 0xC0) == 0x80;
     }
 
     /// <summary>

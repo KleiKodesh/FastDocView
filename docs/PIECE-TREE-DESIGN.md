@@ -229,6 +229,13 @@ List numbers from what each span does (2026-12-25; replaces the list states kept
 told by `FoldListNumbering`, all deleted): every anchor keeps the function its span's paragraphs apply to their lists (`DocxListFunction`), so an edit
 changes one or two of them and every number after it is right when asked for. NOTES.md, "List numbers from what each span does to its lists".
 
+A key in a long block writes what it changed, not the block (2026-12-25, `DocxLiveBody.KeptEnds`): a table is one block, and each letter in a cell put the whole
+table into the append-only change buffer again. VS Code: pieceTreeBase.ts `insert` writes the typed text only. A block under 1 KB is written whole (it stays one
+piece). Past 64 pieces, about every 32 new places typed in, the block is written whole once: an undo step names its whole block, a reference to each piece of it, so
+without a bound the steps would grow with the square of the places. That write grows with the table; VS Code has none (its step holds the change alone).
+The block is still read, compared and scanned at every key, as before. Check: `--table-edit`, bytes written by each key in tables of 10 and of 2,000 rows. A formatting command still writes its blocks
+whole (`DocxPieceRunBuilder`).
+
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the
 tree; (5) before/after stress numbers, rebase on the footnote commits (coordinator signals), QA, merge.
