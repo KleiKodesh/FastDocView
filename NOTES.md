@@ -2438,12 +2438,15 @@ One engine in `Fields/` for .docx, .doc and .rtf; each format only finds the fie
   A SEQ's range is told without its name: kept blocks between that count only another label are read again too (the work is that of the kept blocks, not the document's).
   The first edit that changes a counted field after the index is made counts the names once, one walk of the records (`CountUses`).
   Known differences: LibreOffice does them all in one idle pass, `UpdateExpFields` (every field in document order), then `UpdateRefFields`.
-  - REF in notes and headers: `SwGetRefFieldType::UpdateGetReferences` (reffld.cxx) updates every reference field there is, wherever it stands; here one shows the new number when it is drawn again.
+  - REF and { SEQ name bookmark } in a note: `SwGetRefFieldType::UpdateGetReferences` (reffld.cxx: GatherFields, then UpdateField on each) updates every reference field there is, wherever it stands. Here a note
+    tells that a field in it read the body (`WordDocumentNoteHtml.ReadsOtherBlocks`); after an edit that tells something elsewhere (the rule of `DocxBlocksChange.Reaches` for a block that reads others) the page reads
+    again the notes it keeps that do, no other. Read by one such edit: those notes, each with its target's block; the page's walk is over the notes it keeps (at most 800), and the pages showing one are laid out again.
+    `RunInNotes`: 2 of 100 notes on 1,000 and on 50,000 paragraphs; none after a letter. Not told: a note open for typing, until it is closed.
+  - REF in a header or footer: the new number when it is drawn again.
   - A REF to a bookmark around another REF: the same single loop, each `SwGetRefField::UpdateField` taking the target's text as it is then, no second pass; here it is read again with every other block that reads elsewhere.
   - A letter typed inside a bookmark, a caption's text too now that captions are edited: a REF to that bookmark keeps the old text until it is drawn again; the caption's number is told. Told, each letter
     in a bookmarked caption would read again every kept block with a field that reads elsewhere (`IsReadElsewhere` names no bookmark), not the references to that one alone.
     LibreOffice does: `DoIdleJobs` again, `UpdateRefFields`, all of them when idle.
-  - { SEQ name bookmark } in a note, as a REF there: the new number when the note is drawn again.
   - A bookmark in IF or a formula: a formula field is worked out again in `UpdateExpFieldsImpl`, hidden text there too by its condition (`SwHiddenTextField::SetValue`, `Evaluate`); here when it is drawn again.
   A damaged record in the index file: `InvalidDataException`, the index is made again.
 

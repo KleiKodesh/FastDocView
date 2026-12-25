@@ -20,6 +20,8 @@ public static class DocxFieldCountersTest
         RunLocal();
         RunNumbersMoved();
         RunReferences();
+        RunInNotes(1_000);
+        RunInNotes(50_000);
         RunRecords();
         RunWordCases();
         RunKeptStates();
@@ -185,6 +187,44 @@ public static class DocxFieldCountersTest
         var kept = new Host(letters);
         List<int> told = kept.Follow(letters.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x")).Told);
         TestReport.Check(told.Count == 0 && kept.Untold is null, "a letter in the caption moves no number: nothing else is read again: " + string.Join(" ", told));
+    }
+
+    /// <summary>
+    /// A REF and a counter at a bookmark in footnotes: a caption put in before the one they name is told as read elsewhere, and the notes a host keeps say
+    /// whether they read the body. Read again after it: those notes, no other, however long the document.
+    /// </summary>
+    private static void RunInNotes(int paragraphs)
+    {
+        const int notes = 100;
+        static string Note(int id, string content) => $"<w:footnote w:id=\"{id}\"><w:p>{content}</w:p></w:footnote>";
+        string Refers(int id) => $"<w:p>{Run("text")}<w:r><w:footnoteReference w:id=\"{id + 2}\"/></w:r></w:p>";
+        string body = P("start") + Marked("Fig", Run("Figure ") + Field("SEQ Figure")) + string.Concat(Enumerable.Range(0, notes).Select(Refers))
+                      + string.Concat(Enumerable.Repeat(P("text of a paragraph"), paragraphs));
+        string texts = string.Concat(Enumerable.Range(0, notes).Select(i => Note(i + 2, i == 3 ? Run("see ") + Field("REF Fig \\h") : i == 7 ? Run("at ") + Field("SEQ Figure Fig") : Run("own note"))));
+        string path = DocxHeadersFootersTest.WritePackage($"counters-in-notes-{paragraphs}", body,
+            [("rIdN", "word/footnotes.xml", $"<?xml version=\"1.0\"?><w:footnotes xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{texts}</w:footnotes>", [])], null);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        WordDocumentNoteHtml[] kept = [.. document.RenderNotes(0, notes)];
+        string Text(WordDocumentNoteHtml note) => Regex.Replace(note.Html, "<[^>]*>", "").Trim();
+        int[] readers = [.. Enumerable.Range(0, notes).Where(i => kept[i].ReadsOtherBlocks)];
+        TestReport.Check(readers.SequenceEqual([3, 7]) && Text(kept[3]).EndsWith("see Figure 1") && Text(kept[7]).EndsWith("at 1"), $"{paragraphs} paragraphs, the notes that read the body: {string.Join(" ", readers)}; {Text(kept[3])}, {Text(kept[7])}");
+        TestReport.Check(document.RenderNotes(0, notes).SequenceEqual(kept) && document.RenderNotes(3, 1)[0].ReadsOtherBlocks && !document.RenderNotes(4, 1)[0].ReadsOtherBlocks, "the notes kept drawn say the same");
+
+        void After(string what, string see, string at, Func<DocxBlocksChange[]> edit, bool isTold = true)
+        {
+            DocxBlocksChange[] told = edit();
+            int before = document.StoriesDrawnForTest;
+            bool isReadElsewhere = told.Any(change => change.IsReadElsewhere || change.OldLast != change.NewLast);
+            if (isReadElsewhere) foreach (int i in readers) kept[i] = document.RenderNotes(i, 1)[0];
+            int drawn = document.StoriesDrawnForTest - before;
+            TestReport.Check(isReadElsewhere == isTold && drawn == (isTold ? 2 : 0) && Text(kept[3]).EndsWith(see) && Text(kept[7]).EndsWith(at) && document.RenderNotes(0, notes).SequenceEqual(kept),
+                             $"{what}: {drawn} notes of {notes} drawn again; {Text(kept[3])}, {Text(kept[7])}; {string.Join(" ", told)}");
+        }
+        After("a letter in a plain paragraph", "see Figure 1", "at 1", () => document.ApplyParagraphEdit(paragraphs, new DocxParagraphReplaceText(0, 0, "x")).Told, isTold: false);
+        After("a caption in place of a paragraph above", "see Figure 2", "at 2", () => document.ReplaceBlockXmlForTest(0, Counted("SEQ Figure", "Figure ")));
+        After("its number deleted by a key", "see Figure 1", "at 1", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(7, 1, "")).Told);
+        After("undone", "see Figure 2", "at 2", () => { document.Undo(out DocxUndoneChange? undone); return undone!.Blocks; });
     }
 
     /// <summary>What Word 16 showed in word-automation-probe run 51491980241 (each case by its name there), in the window, in Find and in the quick search.</summary>

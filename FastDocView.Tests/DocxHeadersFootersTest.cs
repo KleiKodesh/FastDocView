@@ -331,7 +331,7 @@ public static class DocxHeadersFootersTest
         DrawnAfter(document, "its redo", () => document.Redo(), 2, now => document.Sections.Count == 1 && OnTheRight(now) == 0);
     }
 
-    private static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings, string styles = "")
+    internal static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings, string styles = "")
     {
         string path = Path.Combine(TestReport.OutputDirectory, $"headers-docx-{FixtureVersion}-{name}.docx");
         if (File.Exists(path)) File.Delete(path);

@@ -508,11 +508,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _usedUnknownNoteSection = false;
         if (_renderer.FieldContext is { } context) context.UsedIncompleteIndex = false;
         string label = NoteLabel(reference);
+        bool blockReadsOthers = _readsOtherBlocks;
+        _readsOtherBlocks = false;
         (string html, bool bodyProvisional) = _rendersNoteBodies ? RenderNoteBody(reference, label) : ("", false);
-        bool isProvisional = _usedUnknownNoteSection || bodyProvisional;
+        bool isProvisional = _usedUnknownNoteSection || bodyProvisional, readsOthers = _readsOtherBlocks;
+        _readsOtherBlocks |= blockReadsOthers;
         _usedUnknownNoteSection = outerSection || _usedUnknownNoteSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
-        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional);
+        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional) { ReadsOtherBlocks = readsOthers };
     }
 
     /// <summary>One note read on demand from its part (never the whole part), rendered, kept in a size-bounded cache with its provisional flag
@@ -524,12 +527,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         bool isCached = _noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out DrawnStory? cached);
         if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held))
         {
-            _readsOtherBlocks |= cached!.BodyVersion is not null;
+            _readsOtherBlocks = cached!.BodyVersion is not null;
             return (cached.Html, cached.IsProvisional);
         }
         StoriesDrawnForTest++;
-        bool blockReadsOthers = _readsOtherBlocks;
-        _readsOtherBlocks = false;
         XElement? body = held is not null ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
         bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
@@ -537,7 +538,6 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         else if (isCached) _noteHtmlCacheCharacters -= cached!.Html.Length;
         _noteHtmlCache[(reference.Kind, reference.NoteId)] = new DrawnStory(html, isProvisional, _readsOtherBlocks ? _bodyVersion : null, _styles.Version,
                                                                             _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held);
-        _readsOtherBlocks |= blockReadsOthers;
         _noteHtmlCacheCharacters += html.Length;
         return (html, isProvisional);
     }

@@ -66,8 +66,9 @@ public sealed partial class DocxWindowedDocument
     /// Starts logging this document's edits to its journal in <paramref name="journalFolder"/> (the host's folder for
     /// journals). Unsaved edits found there from an earlier session on this same version of the file are replayed
     /// first (<see cref="DocxEditJournalState.Recoverable"/>; the blocks to draw again are <see cref="EditedBlocks"/>).
-    /// Edits of another version are not replayed (<see cref="DocxEditJournalState.ChangedOutside"/>): the host asks,
-    /// then <see cref="DiscardJournal"/> - until then editing is refused, so the old records are not mixed with new ones.
+    /// Edits made on another version of the document are not replayed (<see cref="DocxEditJournalState.ChangedOutside"/>): the host asks,
+    /// then <see cref="DiscardJournal"/> - until then editing is refused, so the old records are not mixed with new ones. Those of an app
+    /// version with another journal format are put beside, and editing goes on (<see cref="DocxEditJournalState.OtherVersionKept"/>).
     /// Idempotent: on a copy whose journal is already attached (the host starts editing again on a copy another view
     /// kept open) nothing is replayed; the edits held stay and <see cref="DocxEditJournalState.Empty"/> is returned.
     /// </summary>
