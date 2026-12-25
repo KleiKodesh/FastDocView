@@ -7053,7 +7053,7 @@ Differences, by choice:
   lines of no height in text larger than its paragraph, both until the rest.
 - Where only the file can tell (a box over both halves, automatic spacing, an initial, a break in the paragraph, an empty line after a heading: the style's next one) the Enter is read as soon as it is in the file.
 While an IME composes, the answers wait as they do while the file is behind (app: useFastDocViewPagedEditing `readAtRest`): the word is in the drawing, and its page drawn again would end the composition.
-A block composed in that is drawn anew in a page that stands, whatever asked for it, ends the composition there and then (`pageFilled`, `pageOf` -> `rootReplaced`), as a page replaced whole does.
+A block composed in that is drawn anew in a page that stands, or gone over to another page, whatever asked for it, ends the composition there and then (`pageFilled` -> `rootReplaced`), as a page replaced whole does.
 VS Code: the edit context is no part of the lines, so drawing them again touches no composition (named in the app beside `isComposedIn`).
 
 Check: `node playwright/keptPagesCheck.mjs` ("a held Enter": 45 at 33 ms, every read 150 ms away; no read asked, no pass thrown away, every one drawn).
