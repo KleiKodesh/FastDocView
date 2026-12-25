@@ -65,6 +65,8 @@ export interface PagedViewOptions {
   verifyY0?: boolean
   /** Checks: every flow laid out with kept heights is laid out whole after it and compared (state().keptChecks). Off in the app. */
   verifyKept?: boolean
+  /** Checks: the background layout goes on this long after input or an edit (ms; default 1500). Unset in the app. */
+  quietMs?: number
   /** Checks: the pages a layout pass aims at (default 6); page starts must be the same whatever it is. Unset in the app. */
   pagesPerPass?: number
   /** Initial zoom (1 = 96 dpi). */
@@ -280,6 +282,7 @@ export class PagedView {
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
+    this.quietMs = options.quietMs ?? IDLE_QUIET_MS
     this.layout.verifyKept = options.verifyKept ?? false
     this.layout.inputCount = () => this.inputs
     this.stripBuilder = new PagedStripBuilder(this.layout, this.pageGap)
@@ -560,6 +563,7 @@ export class PagedView {
   private realEditAnnounced(): void { this.realEdits++; this.lastRealEditAt = performance.now() }
   /** When the last real edit was announced (performance.now()): idle steps wait IDLE_QUIET_MS after it. */
   private lastRealEditAt = -Infinity
+  private readonly quietMs: number
   /** When input last came in the view's window while idle steps were wanted: they wait IDLE_QUIET_MS after it too. */
   private lastInputAt = -Infinity
 
@@ -863,12 +867,12 @@ export class PagedView {
   private async idleLayoutStep(): Promise<void> {
     if (this.isDisposed) return
     const quietFor = performance.now() - Math.max(this.lastRealEditAt, this.lastInputAt)
-    if (quietFor < IDLE_QUIET_MS) {
+    if (quietFor < this.quietMs) {
       // a real edit just now: the next one (an undo, a redo, the next key) is likely soon and its own layout comes first -
       // the step waits until edits have been quiet that long (measured on GitHub: an idle pass started between Replace All
       // and undo / redo cost them 100+ ms)
       const view = this.document.defaultView
-      if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, IDLE_QUIET_MS - quietFor); return }
+      if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, this.quietMs - quietFor); return }
     }
     if (this.inputSince || this.editsPending > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
@@ -1094,11 +1098,13 @@ export class PagedView {
         // input just now: the next pass waits until input has been quiet IDLE_QUIET_MS, as the idle steps do (SwLayIdle stops at
         // input; a pass under way when it comes is given up once its blocks are read, PagedLayout.measurePass isInterrupted)
         // (a jump waiting for the layout is never held back: it asked for these pages)
-        const quietFor = performance.now() - this.lastInputAt
+        // an edit is input too: the key that made it came before the loop looked for input, and the passes over the rest of the document then ran in
+        // front of the second key (live run 51730960776: 700 blocks, 41 ms, between the first two Enters)
+        const quietFor = performance.now() - Math.max(this.lastInputAt, this.lastRealEditAt)
         const view = this.document.defaultView
-        if (quietFor < IDLE_QUIET_MS && view && this.isBackgroundLayout()) {
+        if (quietFor < this.quietMs && view && this.isBackgroundLayout()) {
           await new Promise<void>(resolve => {
-            const timer = view.setTimeout(() => { this.endPumpWait = null; resolve() }, Math.min(IDLE_QUIET_MS - quietFor, PUMP_INPUT_CHECK_MS))
+            const timer = view.setTimeout(() => { this.endPumpWait = null; resolve() }, Math.min(this.quietMs - quietFor, PUMP_INPUT_CHECK_MS))
             this.endPumpWait = () => { view.clearTimeout(timer); this.endPumpWait = null; resolve() }
           })
           if (this.isDisposed) return

@@ -60,7 +60,7 @@ try {
       weigh()
       setSections()
       const viewport = doc.viewport = createDemoViewport(host, () => doc.view)
-      const view = doc.view = new PagedView(host, source, { viewport, spread })
+      const view = doc.view = new PagedView(host, source, { viewport, spread, quietMs: 0 })
       await view.ready
       doc.settled = async () => {
         for (let quiet = 0, k = 0; quiet < 3; k++) {

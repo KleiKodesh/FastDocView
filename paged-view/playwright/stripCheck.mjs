@@ -91,8 +91,8 @@ class Document {
     for (const { kind, run, plain } of this.regions) {
       if (kind === 'gap') continue
       const next = run.next && move(run.next)
-      // the page before the edit is laid out again too
-      const isAfter = one => one.block > oldLast && !one.carry?.some(({ block }) => block >= first && block <= oldLast)
+      // the page before the edit is laid out again too, and one that starts in the block right after it (its space before goes by the edited one)
+      const isAfter = one => one.block > oldLast + 1 && !one.carry?.some(({ block }) => block >= first && block <= oldLast)
       const pages = run.pages.pagesAfter(first, oldLast, delta), after = plain.filter(isAfter).map(one => ({ ...move(one), ...(one.carry ? { carry: one.carry.map(move) } : {}), notes: one.notes.map(move) }))
       const kept = Math.max(0, plain.filter(({ block }) => block < first).length - 1)
       if (kept > 0 || (!isCut && regions.length === 0)) {

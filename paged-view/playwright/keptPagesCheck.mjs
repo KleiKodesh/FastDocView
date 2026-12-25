@@ -121,7 +121,8 @@ try {
       weigh()
       const viewport = windowedViewport(() => doc.view)
       doc.viewport = viewport
-      doc.view = new PagedView(host, documentSource, { viewport, ...options })
+      // (the layout behind an edit goes on at once: the checks wait for it)
+      doc.view = new PagedView(host, documentSource, { viewport, quietMs: 0, ...options })
       await doc.view.ready
       return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
         /** Blocks [first, oldLast] become `added`; the edit that takes it back is returned. `keep`: the page typed into. */
@@ -279,6 +280,7 @@ try {
   // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without
   // waiting for a read, however far the file is behind, and no pass is thrown away
   await check('a held Enter', (`
+    doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)
     await new Promise(resolve => setTimeout(resolve, 200))
     const source = doc.view.cache.source, read = source.renderBlocks, drawn = new WeakSet(), layout = doc.view.layout, measurer = layout.measurer, measure = measurer.measure
