@@ -43,6 +43,8 @@ const PLACE_STEPS = 2 ** 26
  * block's start), `textBefore` characters of the block before it, `y0` px below the block's top. A fraction between the text offsets on
  * either side of it - (textBefore - 1, textBefore), the upper half of it; the lower half of (0, 1) with no text before -, higher
  * further down: the page starts of a block stay in one order, text or none, which every binary search over them needs (compareStarts).
+ * A cut row is named by the smallest text offset one of its cells goes on from, never by the cell that is the highest (another one from page to
+ * page): pagedMeasurer splitStart. Not told apart yet: a cell that goes on with a picture and has text after it, beside a cell that goes on with text.
  */
 export function placeOffset(textBefore: number, y0: number): number {
   const place = Math.min(PLACE_STEPS - 1, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2
@@ -455,7 +457,8 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
     if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
     offset += node.data.length
   }
-  const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === start.offset)
+  const text = textBeforeStart(start.offset)      // (a row whose text is the block's first is named by a place: insideOffset)
+  const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === text)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do

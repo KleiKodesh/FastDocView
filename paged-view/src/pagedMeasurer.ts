@@ -539,7 +539,7 @@ export class PagedMeasurer {
       const drawn = this.rectOf(this.probed.clone).height - start.y0
       return Math.abs(flowed - drawn) > 0.5 ? { ...start, cutsTable: true } : start
     }
-    let best: PageStart | null = null
+    let best: PageStart | null = null, first = Infinity
     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
     // in this flow has no box: the search passes over it)
     if (block.classList.contains('paged-inline')) {
@@ -564,7 +564,8 @@ export class PagedMeasurer {
       const y0 = known !== null && !this.verifyY0 ? known
         : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
-      if (y0 !== null && (best === null || y0 < best.y0)) best = { block: index, offset, y0 }
+      // the highest cell places the page; the smallest offset any cell goes on from names it: it only grows from page to page, whichever is the highest
+      if (y0 !== null) { first = Math.min(first, offset); best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) } }
     }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them

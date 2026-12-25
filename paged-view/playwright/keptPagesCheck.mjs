@@ -604,6 +604,50 @@ try {
     tell('random quick edits, not awaited, with jumps: 40 texts, no error kept and the pages of a fresh layout', errors.length === 0 ? null : { count: errors.length, first: errors.slice(0, 3) })
   }
 
+  // tables whose pages begin where offsets are easily taken for one another: rows without text under a header row without any, and a row cut in cells of
+  // other line heights (the cell that goes on highest is another one from page to page)
+  if (only.test('table page starts')) {
+    const told = await page.evaluate(async () => {
+      const cell = (name, lines, pitch) => `<td style="vertical-align:top;border:1px solid;font:16px/${pitch}px Arial">${Array.from({ length: lines }, (_, i) => `${name}${i}x`).join('<br>')}</td>`
+      const table = rows => ({ table: 1, html: `<table style="border-collapse:collapse;width:100%">${rows.join('')}</table>` }), empty = height => `<tr><td style="border:1px solid;height:${height}px"></td></tr>`
+      const texts = (name, count) => Array.from({ length: count }, (_, i) => `<tr>${cell(`${name}${i}y`, 1, 20)}</tr>`)
+      const header = '<tr data-header-row><td style="border:1px solid;height:40px"></td></tr>'
+      const cases = {
+        'the first row with text begins a page': [table([header, empty(430), empty(430), ...texts('a', 90)])],
+        'a row without text begins a page': [table([header, ...texts('b', 5), empty(500), empty(500), empty(500), ...texts('c', 90)])],
+        'cells of other line heights': [table([`<tr>${cell('d', 200, 24)}${cell('e', 130, 37)}${cell('f', 30, 61)}</tr>`, `<tr>${cell('g', 40, 24)}${cell('h', 100, 31)}</tr>`, ...texts('i', 50)])],
+        'a merged cell running on': [table([`<tr><td rowspan="3" style="vertical-align:top;border:1px solid;font:16px/29px Arial">${Array.from({ length: 150 }, (_, i) => `j${i}x`).join('<br>')}</td>${cell('k', 60, 23)}</tr>`, `<tr>${cell('l', 60, 41)}</tr>`, `<tr>${cell('m', 60, 20)}</tr>`, ...texts('n', 50)])],
+      }
+      const wrong = []
+      for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12]) {
+        const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
+        const starts = await settled(doc.view), seen = new Map()
+        for (let row = 0; row < doc.view.rowCount; row++) {
+          await doc.viewport.showRow(row, 0); await new Promise(resolve => setTimeout(resolve, 60))
+          const body = doc.viewport.rows.get(row)?.querySelector('.paged-page-body'), box = body?.getBoundingClientRect(), range = document.createRange()
+          if (!body) { wrong.push(`${name}, ${before} before: page ${row + 1} is not drawn`); break }
+          const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.data.endsWith('x') || node.parentElement.closest('.paged-repeated-header')) continue
+            range.selectNodeContents(node)
+            const at = range.getClientRects()[0]
+            if (at && at.left >= box.left && at.right <= box.right + 1 && at.top + at.height / 2 > box.top && at.top + at.height / 2 < box.bottom) seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+          }
+        }
+        const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)
+        // (a cut row is drawn from one place for all its cells: with other line heights a line at the cut can be on both pages or on none)
+        if (off.length > 0 && !/other line heights|merged cell/.test(name)) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        const place = start => start.split(':').map(Number)
+        if (starts.some((start, i) => i > 0 && (place(start)[0] < place(starts[i - 1])[0] || (place(start)[0] === place(starts[i - 1])[0] && place(start)[1] <= place(starts[i - 1])[1])))) wrong.push(`${name}, ${before} before: the starts are out of order: ${starts}`)
+        await doc.edit(0, 0, [{ words: 90 }, doc.blocks[0]])
+        const difference = await compare(doc)
+        if (difference) wrong.push({ case: `${name}, ${before} before, a paragraph added above`, ...difference })
+      }
+      return wrong
+    })
+    tell('table page starts: rows without text, cells of other line heights, a merged cell: the lines on one page each, the starts in order', told.length === 0 ? null : { count: told.length, first: told.slice(0, 6) })
+  }
+
   let steps = 0
   const wrong = [], grown = []
   // (every other round the rows are higher than their text: a page's end then falls below the text of a row too, a place without text)

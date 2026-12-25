@@ -6572,6 +6572,11 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   offset (1e9 and on), a later page of the same table sorted before such a start, `joinFollowing` took the page between for one behind it, and the rows on it
   stood on no page (found on Windows, whose font heights cut rows there; `keptPagesCheck.mjs`, tables with rows higher than their text). The rest of such
   a row goes through `withTableCut` as every cut row does: its page's end no more moves by a line with the place in the pass.
+- A page that begins in a cut row is placed by the cell that goes on the highest and named by the smallest text offset any of its cells goes on from. Named by the
+  highest cell, two pages of a row with other line heights in its cells stood out of order (offsets 1457, 1516, 395). A page that begins with the table's first
+  text under header rows without text has a place's name too: `repeatHeaderRows` finds its row by the text before it. Without that the header rows and all the rows
+  above came again, page after page without end (`keptPagesCheck.mjs`, "table page starts"). Still so: all cells of a cut row are drawn from one place, so with other line
+  heights a line at the cut can be on both pages or on none.
 - Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
   each paragraph, a small page) take 20 and 16 pages here, LibreOffice 24.2 lays out 7 and 7. Before that work 17 and 12, with most of their letters on no page.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's
