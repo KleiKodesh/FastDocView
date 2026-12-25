@@ -175,7 +175,7 @@ try {
       observer.disconnect()
       return { result, before, after: rows.size, came: doc.view.rowCount - pagesBefore, made, pages, kept: [...rows.values()].filter(row => elements.has(row)).length }
     }
-  }, '/@fs' + path.join(here, '../src/index.ts'))
+  }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`)
 
   const tell = (name, detail) => { console.log(`${detail === null ? 'PASS' : 'FAIL'}  ${name}${detail === null ? '' : ' ' + JSON.stringify(detail)}`); if (detail !== null) failures++ }
 
@@ -274,7 +274,7 @@ try {
       return { enters, end: await compare(doc) }
     }, [count, kind]))
     const [small, large] = costs
-    const isRight = small.enters.every(([laidOut, asked, held, walked, weighed, ...strips], k) => strips.every((count, i) => count === large.enters[k][5 + i] && count <= 200) && Math.abs(asked - large.enters[k][1]) <= (kind === 'plain' ? 0 : 10) && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= limit))
+    const isRight = small.enters.every(([laidOut, asked, held, walked, weighed, ...strips], k) => strips.every((count, i) => count === large.enters[k][5 + i] && count <= 200) && Math.abs(asked - large.enters[k][1]) <= (kind === 'plain' ? 0 : 10) && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= limit))
     tell(`an Enter costs the pages shown, ${kind}: [blocks laid out, read, held, held ones walked, weights read, pages written, pages read for the strip, rows read, sizes told, blocks put on the pages] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${limit})`, isRight ? null : costs)
   }
   // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without

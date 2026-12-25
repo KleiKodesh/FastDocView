@@ -1,3 +1,4 @@
+import { NumberedPieces } from './numberedPieces'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
 
@@ -31,8 +32,8 @@ export function isSupersededFetchError(error: unknown): boolean {
   return error instanceof BlockNotDeliveredError || (typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true)
 }
 
-/** A block held under its number, when it was read last (the oldest go first), and what it takes on a page, once measured. */
-interface HeldBlock { index: number; block: PagedBlock; used: number; height?: BlockHeight }
+/** A block held, when it was read last (the oldest go first), and what it takes on a page, once measured. */
+interface HeldBlock { block: PagedBlock; used: number; height?: BlockHeight }
 
 /**
  * A block beside `held` changed or went: its height is near what it was, no more exact. One block to either side and no further: the spaces and
@@ -57,13 +58,12 @@ export class PagedBlockCache {
   /** Fetches of one block per get() before it fails as not delivered (a trim or a drop can take it each time). */
   private static readonly refetchAttempts = 3
   /**
-   * The blocks held, by their number, ascending: found by a binary search, and an edit only moves the numbers of those after it, as VS Code's view layer keeps
-   * its lines in one array (viewLayer.ts RenderedLinesCollection.onLinesInserted). A block moved by an edit gets its new `index` when it is read next
-   * (peek). Every walk goes over the blocks held (bounded by the capacity), never over the document's numbers.
+   * The blocks held, by their number. A block moved by an edit gets its new `index` when it is read next (peek). Every walk goes over the blocks held
+   * (bounded by the capacity), never over the document's numbers.
    */
-  private held: HeldBlock[] = []
-  /** The blocks held that walks looked at, in all: what a test counts. */
-  walked = 0
+  private readonly held = new NumberedPieces<HeldBlock>()
+  /** The blocks held that walks looked at and the numbers that edits moved, in all: what a test counts. */
+  get walked(): number { return this.held.walked }
   private clock = 0
   /** How many of them read other blocks (PagedBlock.readsOtherBlocks). */
   private readers = 0
@@ -87,62 +87,47 @@ export class PagedBlockCache {
 
   /** Block `index` if cached (refreshes its age), else undefined. */
   peek(index: number): PagedBlock | undefined {
-    const held = this.held[this.placeOf(index)]
-    if (held?.index !== index) return undefined
+    const held = this.held.get(index)
+    if (!held) return undefined
     held.used = ++this.clock
     if (held.block.index !== index) held.block = { ...held.block, index }
     return held.block
   }
 
   /** Block `index` is held as `html`: what a pass read before an edit may be another block by now. */
-  isHeldAs(index: number, html: string): boolean {
-    const held = this.held[this.placeOf(index)]
-    return held?.index === index && held.block.html === html
-  }
+  isHeldAs(index: number, html: string): boolean { return this.held.get(index)?.block.html === html }
 
   /** What block `index` takes on a page, as last measured with the neighbours it has now. */
-  heightOf(index: number): BlockHeight | undefined {
-    const held = this.held[this.placeOf(index)]
-    return held?.index === index ? held.height : undefined
-  }
+  heightOf(index: number): BlockHeight | undefined { return this.held.get(index)?.height }
 
   /** Block `index` was laid out between its neighbours. An exact height stays when a later flow saw the block only in part. */
   keepHeight(index: number, height: BlockHeight): void {
-    const held = this.held[this.placeOf(index)]
-    if (held?.index === index && (height.isExact || !held.height?.isExact || held.height.key !== height.key)) held.height = height
+    const held = this.held.get(index)
+    if (held && (height.isExact || !held.height?.isExact || held.height.key !== height.key)) held.height = height
   }
 
   /** The blocks held now, by their number (their ages stay): what a test reads. */
-  heldBlocks(): Map<number, PagedBlock> { return new Map(this.held.map(({ index, block }) => [index, block])) }
+  heldBlocks(): Map<number, PagedBlock> { return new Map([...this.held].map(([index, { block }]) => [index, block])) }
 
-  /** The place in `held` of block `index`, or of the first one after it. */
-  private placeOf(index: number): number {
-    let low = 0, high = this.held.length
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (this.held[middle]!.index < index) low = middle + 1
-      else high = middle
-    }
-    return low
-  }
-
-  private isHeld(index: number): boolean { return this.held[this.placeOf(index)]?.index === index }
+  private isHeld(index: number): boolean { return this.held.get(index) !== undefined }
 
   /** Block `block.index` held as it is now, in place of what was held for it. */
   private hold(block: PagedBlock): void {
-    const at = this.placeOf(block.index), old = this.held[at], now: HeldBlock = { index: block.index, block, used: ++this.clock }
-    if (old?.index === block.index) {
+    const now: HeldBlock = { block, used: ++this.clock }, old = this.held.set(block.index, now)
+    if (old) {
       this.uncount(old.block)
-      this.held[at] = now
       now.height = old.height
-      if (old.block.html !== block.html) for (const near of [now, this.held[at - 1], this.held[at + 1]]) neighbourChanged(near)
-    } else {
-      this.held.splice(at, 0, now)
-      neighbourChanged(this.held[at - 1])
-      neighbourChanged(this.held[at + 1])
+      if (old.block.html !== block.html) neighbourChanged(now)
     }
+    if (old?.block.html !== block.html) this.neighboursChanged(block.index, block.index)
     this.characters += PagedBlockCache.sizeOf(block)
     if (block.readsOtherBlocks) this.readers++
+  }
+
+  /** Blocks [first, last] changed, came or went. */
+  private neighboursChanged(first: number, last: number): void {
+    neighbourChanged(this.held.get(first - 1))
+    neighbourChanged(this.held.get(last + 1))
   }
 
   /** A block held no more: its size and its reading of others taken off. */
@@ -152,24 +137,15 @@ export class PagedBlockCache {
   }
 
   /** The blocks held that `goes` names go, in one walk over those held. Returns their numbers, ascending. */
-  private takeOut(goes: (held: HeldBlock) => boolean): number[] {
-    const gone: number[] = []
-    this.walked += this.held.length
-    let last: HeldBlock | undefined, isAfterGone = false
-    this.held = this.held.filter(held => {
-      if (!goes(held)) {
-        if (isAfterGone) neighbourChanged(held)
-        isAfterGone = false
-        last = held
-        return true
-      }
-      neighbourChanged(last)
-      isAfterGone = true
-      this.uncount(held.block)
-      gone.push(held.index)
-      return false
-    })
-    return gone
+  private takeOut(goes: (held: HeldBlock, index: number) => boolean): number[] {
+    const gone = this.held.takeOut(goes)
+    for (let i = 0, from = 0; i < gone.length; i++) {
+      this.uncount(gone[i]![1].block)
+      if (gone[i + 1]?.[0] === gone[i]![0] + 1) continue
+      this.neighboursChanged(gone[from]![0], gone[i]![0])
+      from = i + 1
+    }
+    return gone.map(([index]) => index)
   }
 
   /** Whether an edit can reach a block held outside those it changed: nothing named and no block held that reads others - none is looked at. */
@@ -225,15 +201,10 @@ export class PagedBlockCache {
     this.epoch++
     this.pending.clear()
     this.drops = []
-    const added = newLast - oldLast, at = this.placeOf(first), end = this.placeOf(oldLast + 1)
-    for (const { block } of this.held.splice(at, end - at)) this.uncount(block)
-    neighbourChanged(this.held[at - 1])
-    neighbourChanged(this.held[at])
-    if (added !== 0) {
-      this.walked += this.held.length - at
-      for (let i = at; i < this.held.length; i++) this.held[i]!.index += added
-    }
-    return this.mayReach(reach) ? this.takeOut(({ block, index }) => isReached(block, index, added, reach)) : []
+    const added = newLast - oldLast
+    for (const { block } of this.held.replace(first, oldLast, newLast)) this.uncount(block)
+    this.neighboursChanged(first, newLast)
+    return this.mayReach(reach) ? this.takeOut(({ block }, index) => isReached(block, index, added, reach)) : []
   }
 
   /**
@@ -259,7 +230,7 @@ export class PagedBlockCache {
   private drop(isStale: (block: PagedBlock, index: number) => boolean): number[] {
     this.generation++
     if (this.pending.size > 0) this.drops.push({ isStale, generation: this.generation })
-    return this.takeOut(({ block, index }) => isStale(block, index))
+    return this.takeOut(({ block }, index) => isStale(block, index))
   }
 
   /** A block drawn by the host itself (typing not sent yet): measured as it shows. */
@@ -306,8 +277,7 @@ export class PagedBlockCache {
     }
     // down to 90 % of the capacity: the next fetches add without a trim (and its pinned set) each
     const target = this.capacityCharacters * 0.9
-    this.walked += this.held.length
-    const oldest = this.held.filter(({ index }) => !kept.has(index)).sort((a, b) => a.used - b.used)
+    const oldest = [...this.held].filter(([index]) => !kept.has(index)).map(([, held]) => held).sort((a, b) => a.used - b.used)
     let characters = this.characters
     const gone = new Set<HeldBlock>()
     for (const held of oldest) {
