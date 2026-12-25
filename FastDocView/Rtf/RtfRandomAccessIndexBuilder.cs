@@ -117,6 +117,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
 
     // the block being read
     private bool _hasStart, _hasContent, _isRow;
+    private bool _hasItems;            // the paragraph being read holds something: text, a break, a field, a picture, a note (not its number's text, a bookmark)
     private long _start;
     private int _stateId;
     private int _textLength;
@@ -497,7 +498,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _stateId = InternState();
         _fieldStateId = InternFieldState();
         _hasStart = true;
-        _hasContent = false;
+        _hasContent = _hasItems = false;
         _isRow = false;
         _textLength = 0;
         _blockStyle = -1;
@@ -603,6 +604,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// </summary>
     public override void DestinationSkipped(ReadOnlySpan<byte> name)
     {
+        // an index or contents entry alone in a paragraph is something in it, as its XE / TC field is in a .docx
+        if (!_parser.IsInFootnote && (name.SequenceEqual("xe"u8) || name.SequenceEqual("tc"u8) || name.SequenceEqual("tcn"u8))) _hasItems = true;
         if (_isSpanScan || _pendingStoryDepth >= 0 || name.Length < 6 || name[0] is not ((byte)'h' or (byte)'f')) return;
         RtfHeaderFooterKind? kind = HeaderFooterKindOf(name);
         if (kind is null || _parser.IsInFootnote || _parser.IsInTextBox || _parser.Current.Destination != RtfDestination.Body) return;
@@ -644,6 +647,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void FieldStart(int depth)
     {
         _fields.Start(depth);
+        if (!_parser.IsInFootnote) _hasItems = true;
         _searchFields?.Start(depth);
         if (_parser.IsInFootnote) _noteText?.FieldStarted();
     }
@@ -706,7 +710,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (_parser.IsInTextBox) return;              // text-box text: searched, not the block's own text (the shape counts as a placeholder)
         if (_parser.IsInListText) { _hasContent = true; _listText.Append(text.ToArray()); return; }
         if (_parser.IsInFootnote) return;
-        _hasContent = true;
+        _hasContent = _hasItems = true;
         _textLength += text.Length;
         int room = HeadingTextLimit - _paragraphText.Length;
         if (room > 0) _paragraphText.Append(text.Slice(0, Math.Min(room, text.Length)).ToArray());
@@ -715,7 +719,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void TextLength(int length, in RtfGroupState state)
     {
         if (_parser.IsInFootnote || _parser.IsInListText || _parser.IsInTextBox) return;
-        _hasContent = true;
+        _hasContent = _hasItems = true;
         _textLength += length;
     }
 
@@ -726,7 +730,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     public override void ShapeEnd(RtfShapePlacement shape, in RtfGroupState state) { if (IsSearching) _search!.Separator(); _noteText?.Separator(_parser); }
     public override void TextBoxParagraphEnd(in RtfGroupState state) { if (IsSearching) _search!.Separator(); _noteText?.Separator(_parser); }
 
-    public override void Embedded(RtfEmbeddedKind kind, in RtfGroupState state) { if (!_parser.IsInFootnote) { _hasContent = true; _textLength += 8; } }
+    public override void Embedded(RtfEmbeddedKind kind, in RtfGroupState state) { if (!_parser.IsInFootnote) { _hasContent = _hasItems = true; _textLength += 8; } }
 
     /// <summary>A span search reads an equation's text (as RtfSearchTextSink); the block counts it as the index pass did (an embedded object).</summary>
     public override bool WantsMath => IsSearching || _noteText is not null;
@@ -763,7 +767,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     {
         if (IsSearching) _search!.Separator();
         _noteText?.Separator(_parser);
-        if (!_parser.IsInFootnote) _hasContent = true;
+        if (!_parser.IsInFootnote) _hasContent = _hasItems = true;
     }
 
     /// <summary>
@@ -931,7 +935,11 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (_parser.IsInFootnote || _parser.IsInListText) return;
         if (_blockStyle < 0 && !_parser.IsInTextBox) { _blockStyle = state.Style; _blockList = state.ListOverride; }   // the block's (first) paragraph style and list (\ls) - STYLEREF, REF \r \w
         _hasContent = true;
-        string? label = CountList(state, out bool hasListParagraph);
+        bool isInRow = state.IsInTable || _rowCells > 0;
+        // one that holds nothing but the end of its section is no item (DocxBodyBlockScanner.LookForContent; after a \par,
+        // LibreOffice's rtfdispatchsymbol.cxx RTFKeyword::SECT ends the section without a paragraph for it)
+        bool hasListParagraph = false;
+        string? label = isSectionEnd && !isInRow && !_hasItems ? null : CountList(state, out hasListParagraph);
         // in a row until the row mark; a stray cell mark or in-table flag without one must not swallow the rest of the file
         bool isStray = (!state.IsInTable && _rowCells > 0) || _parser.Position - _start > MaxRowBytes;
         if ((state.IsInTable || _rowCells > 0) && !isStray)
@@ -1067,7 +1075,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     {
         if (IsSearching && !_parser.IsNoteInFieldInstruction && !SearchFields.IsInReplacedResult) _search!.Separator();   // a note in a field code draws no mark (as RtfSearchTextSink)
         _noteText?.Begin(isInField: !_fields.IsIdle || _parser.IsNoteInFieldInstruction);
-        _hasContent = true;
+        _hasContent = _hasItems = true;
     }
 
     public override void FootnoteEnd(bool isEndnote)

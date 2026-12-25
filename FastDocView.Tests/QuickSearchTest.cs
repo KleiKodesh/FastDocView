@@ -55,10 +55,11 @@ public static class QuickSearchTest
         return $"{x.Length} vs {y.Length} entries, first difference at {i}: {(i < x.Length ? x[i] : "-")} vs {(i < y.Length ? y[i] : "-")}";
     }
 
-    public static void Compare(List<string> files)
+    public static void Compare(List<string> files, string[]? queries = null)
     {
+        queries ??= Queries;
         WordDocumentQuickSearch.UsesWarmIndex = false;   // compare the read itself, also on files whose sidecar the reference pass built
-        TestReport.Step($"Quick all hits vs open + every Search + SearchNotes batch: {files.Count} .docx-family files x {Queries.Length} queries x match case");
+        TestReport.Step($"Quick all hits vs open + every Search + SearchNotes batch: {files.Count} .docx-family files x {queries.Length} queries x match case");
         var policy = NewPolicy("quick-search-reference");
         int checks = 0, differences = 0, textDifferences = 0, hits = 0;
         var routes = new ConcurrentDictionary<string, int>();
@@ -79,7 +80,7 @@ public static class QuickSearchTest
         {
             var fileWatch = Stopwatch.StartNew();
             inFlight[path] = fileWatch;
-            foreach (string query in Queries)
+            foreach (string query in queries)
                 foreach (bool matchCase in new[] { false, true })
                 {
                     var options = new WordDocumentSearchOptions(MatchCase: matchCase);
@@ -111,7 +112,7 @@ public static class QuickSearchTest
                         }
                 }
             if (fileWatch.Elapsed.TotalSeconds > 10)
-                Console.WriteLine($"   SLOW {path} ({new FileInfo(path).Length / 1024} KB): {fileWatch.Elapsed.TotalSeconds:0} s for {Queries.Length * 2} checks");
+                Console.WriteLine($"   SLOW {path} ({new FileInfo(path).Length / 1024} KB): {fileWatch.Elapsed.TotalSeconds:0} s for {queries.Length * 2} checks");
             inFlight.TryRemove(path, out _);
             int n = Interlocked.Increment(ref done);
             if (n % 100 == 0) Console.WriteLine($"   ... {n}/{files.Count} files, {differences} differences, {watch.Elapsed.TotalSeconds:0} s");

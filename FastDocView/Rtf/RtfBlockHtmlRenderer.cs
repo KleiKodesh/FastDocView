@@ -416,6 +416,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         EmitParagraph(state, isSectionEnd);
     }
 
+    /// <summary>Only the empty bookmark spans of <see cref="BookmarkStart"/> and <see cref="BookmarkEnd"/>, or nothing.</summary>
+    private static bool HoldsOnlyBookmarks(StringBuilder inline) =>
+        inline.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(inline.ToString(), "^(<span class=\"bookmark[^>]*></span>)*$");
+
     private void EmitParagraph(in RtfGroupState state, bool isSectionEnd)
     {
         bool isInTable = (_flow == _bodyFlow || _flow.IsTextBox) && (state.IsInTable || _flow.Tables.Count > 0 && _flow.Tables[0].Cells.Count > 0);
@@ -441,6 +445,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             formatting.IsBorderJoinedAbove = _isBorderJoinedAbove;
             formatting.IsBorderJoinedBelow = _isBorderJoinedBelow;
         }
+
+        // nothing but the end of a section is no list item (RtfRandomAccessIndexBuilder.ParagraphEnd): Word saves a {\listtext} copy with it all the same
+        if (isTopLevel && isSectionEnd && _flow.ListText is not null && HoldsOnlyBookmarks(_flow.Inline)) _flow.ListText = null;
 
         // a link field whose result spans paragraphs: closed with each paragraph and reopened in the next
         string? openLink = _flow.OpenLink;

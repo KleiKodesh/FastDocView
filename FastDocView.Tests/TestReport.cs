@@ -28,7 +28,20 @@ public static class TestReport
 
     public static void Timed(string what, Action action) => Timed(what, () => { action(); return 0; });
 
+    /// <summary>The repo's test-data folder.</summary>
+    public static string DataDirectory => Path.Combine(RootDirectory, "test-data");
+
     public static string OutputDirectory
+    {
+        get
+        {
+            string directory = Path.Combine(RootDirectory, "TestOutput");
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+    }
+
+    private static string RootDirectory
     {
         get
         {
@@ -39,9 +52,7 @@ public static class TestReport
                 folder = folder.Parent;
             if (folder == null)
                 throw new InvalidOperationException($"FastDocView repo root not found above {AppContext.BaseDirectory}");
-            string directory = Path.Combine(folder.FullName, "TestOutput");
-            Directory.CreateDirectory(directory);
-            return directory;
+            return folder.FullName;
         }
     }
 }

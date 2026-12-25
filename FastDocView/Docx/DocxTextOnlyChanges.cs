@@ -2,11 +2,13 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// What a big change that touched only the texts of blocks did to the index (Replace All): the changed blocks (ascending), and by
-/// how much each one's bytes and text grew. Every other fact of a block (kind, style, list item, notes, bookmarks, fields) is as it
+/// how much each one's bytes and text grew. Every other fact of a block (kind, style, notes, bookmarks, fields) is as it
 /// was, so the index follows from these numbers alone, and goes back by them on undo: the body is not read again.
 /// </summary>
+/// <param name="Recounted">The blocks (ascending, among <paramref name="Blocks"/>) that became an item of their list by their text, or stopped
+/// being one (a paragraph that ends a section, <see cref="DocxBodyBlockScanner"/> LookForContent): the list states after them follow.</param>
 internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[] TextDeltas,
-                                           DocxTextOnlyChanges.HeadingChange[] Headings, DocxTextOnlyChanges.PageChange[] Pages)
+                                           DocxTextOnlyChanges.HeadingChange[] Headings, DocxTextOnlyChanges.PageChange[] Pages, int[] Recounted)
 {
     /// <summary>A heading's text before and after.</summary>
     internal readonly record struct HeadingChange(int Block, string Before, string After);
@@ -81,6 +83,37 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
             block = block.Slice(tagEnd);
             if (isText && !IsTextMaybeBlank(block.IndexOf((byte)'<') is var length and >= 0 ? block.Slice(0, length) : block)) return false;
         }
+    }
+
+    /// <summary>
+    /// Whether a changed paragraph ends a section (before or after) and did not hold text both before and after: a list paragraph
+    /// that ends a section is an item only with something in it (<see cref="DocxBodyBlockScanner"/> LookForContent), so the change
+    /// may have made it one, or none. A scan of the two decides (DocxWindowedDocument.ChangesSectionEndItem).
+    /// </summary>
+    public static bool MayChangeSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
+        !(HoldsText(before) && HoldsText(after)) && (EndsSection(before) || EndsSection(after));
+
+    /// <summary><see cref="MayChangeSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/> without the old bytes (<paramref name="beforeMayBeBlank"/>:
+    /// <see cref="MayBeBlank"/> of them), the w:sectPr the same.</summary>
+    public static bool MayChangeSectionEndItem(bool beforeMayBeBlank, ReadOnlySpan<byte> after) => (beforeMayBeBlank || !HoldsText(after)) && EndsSection(after);
+
+    private static bool EndsSection(ReadOnlySpan<byte> paragraph) => paragraph.IndexOf("<w:sectPr"u8) >= 0;
+
+    /// <summary>Whether any w:t of the block holds something (<see cref="DocxTextContent"/>).</summary>
+    private static bool HoldsText(ReadOnlySpan<byte> block)
+    {
+        while (block.IndexOf("<w:t"u8) is var open and >= 0)
+        {
+            block = block.Slice(open);
+            int tagEnd = block.IndexOf((byte)'>') + 1;
+            if (tagEnd == 0) return false;
+            ReadOnlySpan<byte> tag = block.Slice(0, tagEnd);
+            block = block.Slice(tagEnd);
+            if (!OpensText(tag)) continue;
+            int length = block.IndexOf((byte)'<');
+            if (new DocxTextContent(tag).HoldsMore(length < 0 ? block : block.Slice(0, length))) return true;
+        }
+        return false;
     }
 
     private static bool OpensText(ReadOnlySpan<byte> tag) =>

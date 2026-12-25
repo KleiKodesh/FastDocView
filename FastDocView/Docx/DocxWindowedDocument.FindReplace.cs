@@ -483,6 +483,8 @@ public sealed partial class DocxWindowedDocument
         private bool _changed;
         // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
         private List<int>? _changedRanges = [];
+        private int? _renumbersFrom;      // DocxEditOutcome.RenumbersFrom, told while no block came or went
+        private bool _keepsCount = true;
         private long _readTicks, _keptTicks, _addTicks;
 
         // the blocks without a match since the last one, as the find read them, while they are short: not read (in a big document,
@@ -518,6 +520,8 @@ public sealed partial class DocxWindowedDocument
             {
                 _changed = true;
                 Touched(block);
+                // only a paragraph left without text, or that had none but white space, may change its place in a list: its old bytes are read for that one alone
+                if (DocxTextOnlyChanges.MayChangeSectionEndItem(made.BeforeMayBeBlank, after)) Renumbers(block, BytesOf(block), after);
                 // a block the replacement left as it was is not listed (its undo would tell it as changed)
                 if (_texts.IsTextsOnly) _texts.AddTextOnly(block, made.BeforeLength, made.BeforeMayBeBlank, after, made.TextDelta);
             }
@@ -562,6 +566,7 @@ public sealed partial class DocxWindowedDocument
                 {
                     _changed = true;
                     Touched(block);
+                    Renumbers(block, bytes, _written.Written());
                     if (_texts.IsTextsOnly) _texts.AddTextOnly(block, bytes, _written.Written(), textDelta);
                 }
                 _builder.Add(_written.Written(), OneBlock);
@@ -590,11 +595,12 @@ public sealed partial class DocxWindowedDocument
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
             }
             _changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
-            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges = null; }
+            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges = null; _keepsCount = false; }
             else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) Touched(block + i);
             for (int i = 0; i < made.Count; i++)
             {
                 byte[] now = Encoding.UTF8.GetBytes(block == _firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]);
+                if (made.Count == held.Count) Renumbers(block + i, heldBytes[i], now);
                 if (_texts.IsTextsOnly) _texts.Add(block + i, heldBytes[i], now);
                 _builder.Add(now, OneBlock);
             }
@@ -612,7 +618,18 @@ public sealed partial class DocxWindowedDocument
             int[]? changedBlocks = _changed ? _changedRanges?.ToArray() : null;
             if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, _texts.Found());
             if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
-            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks };
+            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks, RenumbersFrom = _keepsCount ? _renumbersFrom : null };
+        }
+
+        /// <summary>
+        /// Notes a block whose change made it an item of its list or none (<see cref="DocxWindowedDocument.ChangesSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>):
+        /// the list states after it change (<see cref="DocxTextOnlyChanges.Recounted"/>).
+        /// </summary>
+        private void Renumbers(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
+        {
+            if (!document.ChangesSectionEndItem(before, after)) return;
+            _texts.Recounted.Add(block);
+            _renumbersFrom ??= block + 1;
         }
 
         private byte[] BytesOf(int block)
@@ -654,6 +671,8 @@ public sealed partial class DocxWindowedDocument
         private int _count;
         private readonly List<DocxTextOnlyChanges.HeadingChange> _headings = [];
         private readonly List<DocxTextOnlyChanges.PageChange> _pages = [];
+        /// <summary><see cref="DocxTextOnlyChanges.Recounted"/>: told before the block is added.</summary>
+        public readonly List<int> Recounted = [];
         private readonly DocxBlockRecordTree? _records = document._index!.RecordsForEdit();
         /// <summary>The changed blocks come in ascending order: their headings and page breaks read by a cursor that moves forward.</summary>
         private DocxBlockRecordTree.HeadingsAndPagesCursor? _recordsAt;
@@ -673,7 +692,7 @@ public sealed partial class DocxWindowedDocument
                 // runs came or went (a match over several runs): the same facts all the same, when both scan alike
                 DocxBodyBlockScanner was = Scanned(before);
                 scanned = Scanned(after);
-                if (!HaveSameFacts(was, scanned)) { IsTextsOnly = false; return; }
+                if (!HaveSameFacts(was, scanned, isRecounted: Recounted.Count > 0 && Recounted[Recounted.Count - 1] == block) || !HaveSameSection(before, after)) { IsTextsOnly = false; return; }
                 textDelta = scanned.BlockTextLengths[0] - was.BlockTextLengths[0];
             }
             AddTextOnly(block, before, after, textDelta, scanned);
@@ -714,21 +733,28 @@ public sealed partial class DocxWindowedDocument
             _count++;
         }
 
-        private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b)
+        private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b, bool isRecounted)
         {
             static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
             static DocxListLabel? LabelOf(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds[0] is var label and >= 0 ? scanner.ListLabels[label] : null;
             return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
-                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && Equals(LabelOf(a), LabelOf(b)) && a.LastListPlace == b.LastListPlace
-                   && a.SectionLastBlocks.Count == 0 && b.SectionLastBlocks.Count == 0
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || Equals(LabelOf(a), LabelOf(b))) && a.LastListPlace == b.LastListPlace
+                   && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
                    && a.PageAnchors.Count == b.PageAnchors.Count;
+        }
+
+        /// <summary>Whether two versions of a block end the same section, or none: their w:sectPr is the same, byte for byte.</summary>
+        private static bool HaveSameSection(byte[] before, byte[] after)
+        {
+            byte[]? was = SectionPropertiesOf(before, out int count), now = SectionPropertiesOf(after, out int countNow);
+            return count == countNow && count <= 1 && (count == 0 || was is not null && now is not null && was.AsSpan().SequenceEqual(now));
         }
 
         /// <summary>The changes gathered, once; the buffers go back to the pool.</summary>
         public DocxTextOnlyChanges? Found()
         {
-            DocxTextOnlyChanges? found = IsTextsOnly ? new DocxTextOnlyChanges(Part(_blocks), Part(_bytes), Part(_texts), _headings.ToArray(), _pages.ToArray()) : null;
+            DocxTextOnlyChanges? found = IsTextsOnly ? new DocxTextOnlyChanges(Part(_blocks), Part(_bytes), Part(_texts), _headings.ToArray(), _pages.ToArray(), Recounted.ToArray()) : null;
             foreach (int[] buffer in new[] { _blocks, _bytes, _texts }) System.Buffers.ArrayPool<int>.Shared.Return(buffer);
             _blocks = _bytes = _texts = [];
             return found;

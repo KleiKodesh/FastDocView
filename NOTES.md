@@ -6608,3 +6608,71 @@ Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app r
 - Not measured: undo of a footnote or endnote in the Pages view; the start of the Pages view and the continuous view since this change.
 Check: `--undo-range` (also in `--editing`): random edits of every kind undone and redone, one to five steps at once, over saves (held and over
 the file); every block outside what was told is drawn before and after and must be the same.
+
+## A list paragraph that ends a section is an item only with something in it (2026-12-24; docx, doc, rtf)
+
+- The paragraph that holds a w:sectPr and nothing else gets no number and the list does not count it. Word: scripts/word-section-mark-probe.ps1, run
+  51504212731, 46 cases (docx in compatibility modes 11 to 15 alike). LibreOffice 24.2.7 gives the same numbers on those files: writerfilter DomainMapper.cxx
+  `lcl_utext` removes such a paragraph with its numbering (bRemove, bNoNumbering).
+- Counted in Word (runs 51504212731, 51682902882, 51683550771): text (hidden or deleted too), a tab, a break, a picture, a symbol, a note's or a comment's mark, an index
+  entry, an equation with something in it; and, whatever is in them, even nothing: a link (w:hyperlink), a field (w:fldSimple) and a content control (w:sdt).
+- Nothing in Word (same runs): a run without content, an empty w:t, a bookmark, a comment's range alone, an empty m:oMath, a tracked mark, spacing or a size of its own;
+  and w:smartTag, w:customXml, w:ins and w:moveTo that hold only such.
+- White space (space, tab, line feed, return) at the ends of a w:t or w:delText without xml:space="preserve" on that element is dropped, so alone it is nothing; no-break, em
+  and ideographic spaces are text (runs 51682135614, 51682902882). `DocxTextContent`, for the scanner and the edits alike.
+- DIFFERS between the two, ours as Word and as before: only a line break, or only a page break, in it. Word counts it, LibreOffice does not: it puts the
+  break aside (`deferBreak`), finds the paragraph empty and removes it. Decided (2026-12-25): as Word, an import guess is no command (docs/notebook-designs/RULINGS.md of the app, rule 1).
+- docx: at </w:pPr> the scanner knows the paragraph ends a section, not whether content follows: the count waits for it (DocxBodyBlockScanner `LookForContent`,
+  `CountOpenParagraph`), so whole scans, span rescans, splices and the search agree. doc: DocBinaryBlockScanner `OnParagraphEnd`; rtf: RtfRandomAccessIndexBuilder
+  `ParagraphEnd`, and the renderer drops the {\listtext} copy Word saves with it all the same.
+- rtf: LibreOffice counts such a paragraph when it is the document's first; ours goes by Word's .docx. What Word shows on opening its own .rtf: not checked.
+- The first arm of LibreOffice's bRemove (`GetRemoveThisPara`) is no rule about sections: `StartIndexSectionChecked` sets it for the rest of a paragraph split where an index field
+  begins after other text, and it goes when nothing more comes. Such a paragraph holds a field, which Word and ours count.
+- LibreOffice, read (sw/source/writerfilter/dmapper/DomainMapper.cxx `lcl_utext`: bRemove, bNoNumbering; DomainMapper_Impl.cxx `finishParagraph`, `appendTextPortion`,
+  `HasTopAnchoredObjects`, `PushFieldContext`, `appendStarMath`, `appendTextContent`, `PopAnnotation`, `PopSdt`, `EndParaMarkerChange`; DomainMapper.cxx `HandleRedline`;
+  ooxml/OOXMLFastContextHandler.cxx `text`, `IsPreserveSpace`; ooxml/model.xml CT_Hyperlink, CT_SimpleField, CT_SdtRun, CT_SmartTagRun, CT_CustomXmlRun).
+  Its conditions beside Word's numbers and ours. The LibreOffice side is read, not run, but for the first two rows:
+
+| `lcl_utext` keeps the number when | Word | Ours |
+|---|---|---|
+| a picture, inline or anchored, or a field is in it | counted (run 51504212731) | counted |
+| a column break is in it | counted (same run) | counted |
+| a link or a simple field, even with nothing in it (model.xml: fieldstart at its start; `PushFieldContext` sets bParaHadField) | counted (run 51682902882) | counted |
+| a w:t of white space without preserve: trimmed to nothing, yet `appendTextPortion` sets bParaChanged | not counted (run 51682135614) | not counted: as Word |
+| the paragraph before is in a frame (w:framePr) | not counted (run 51682135614) | not counted: as Word |
+| all before it in its section are empty paragraphs whose mark has a tracked change (bSingleParagraphAfterRedline; `HandleRedline`, `EndParaMarkerChange`) | not counted (run 51682135614; an inserted mark, run 51683550771) | not counted: as Word |
+| it is in the last section group | - | never so for a paragraph with a w:sectPr of its own: `markLastSectionGroup` comes at the body's end |
+
+  The only paragraph of its section (bSingleParagraph) stays there, without its number: the same numbers as Word and ours.
+  And it removes the paragraph, where Word and ours count it, when it holds only an equation (`appendStarMath`), a comment's mark (`PopAnnotation`; both go through
+  `appendTextContent`, which does not set bParaChanged) or a content control with nothing in it (`PopSdt` and its cases in `lcl_attribute` do not either). A smart tag and
+  custom XML have no action of their own: nothing, as in Word. xml:space: it takes the nearest one above the text (`IsPreserveSpace`), Word only the element's own.
+- OPEN: the dropped white space is still drawn, counted in lengths, found and edited as text; only the numbers follow Word.
+- OPEN, track changes (step 19): a list item whose mark is deleted (w:rPr/w:del) takes no number of its own in Word, whatever it holds: empty, with text, or its text deleted
+  too (runs 51682135614, 51683317755). Ours counts it, so the items after it are one too high. An inserted mark is counted in both.
+- Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxWindowedDocument.ChangesSectionEndItem`:
+  the block scanned alone before and after), as the fast one for texts alone leaves the list states at the index's anchors as they were. Only an edit that begins or ends with
+  no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`; the scan decides, so a link, a field or a content control that stays keeps the number; a link left without text goes, `DocxLinks.WithoutEmptied`, and its number with it); an ordinary letter is not. A section end outside every list stays on the fast path.
+- The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a note put in or taken out, a replace in one paragraph, a replace of found text and Replace All,
+  as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, "Clear All Formatting" (a run's look alone is not
+  asked) and a sort, when their blocks count otherwise than before (`NumbersMove`, the comparison undo makes). It says "from here on", so the view reads what it shows after there; FastDocView's branch wip/list-numbers narrows it to the items
+  whose number changed.
+  A replace, a join or a deletion over the section's break is refused, as before.
+- Cost: the blocks changed, for an edit, its undo and its redo; the body is not scanned. A replace at many places names the blocks that count otherwise
+  (`DocxTextOnlyChanges.Recounted`) and only the list states after them are folded again, lazily. A splice over several section breaks carries all their records (`CarriedSection`)
+  when the new blocks hold the same ones in the same order.
+- Whole scans that REMAIN, one for the edit and one for each undo and redo of it. All need a step whose old and new bytes, first changed block to last, are at least half the
+  body's together (`IsWorthLocal`; a smaller one is a local splice), and in which some block changed in more than its text:
+  - a replace (Replace All, at places, or of a query's matches) in which a heading loses all its text or a paragraph of a heading style gets its first (one that ends a section or
+    not): the heading leaves or joins the contents list, or in which a block's fields, notes, bookmarks or saved page breaks change (`TextOnlyChangesFound.Add`, `AddTextOnly`);
+  - a format, a paragraph style, "Clear All Formatting", a sort or a range replace over that much.
+  An undo does not avoid it: it puts back a stretch of that size, so scanning only the stretch, as it was and as it is, reads no less than half of what the scan of the body
+  does. Taking the texts' way needs `DocxBlockRecordTree.ChangeTexts` to add and drop heading records, but it changes records in place: every piece after one in its buffer names
+  its headings by their ordinal, so an added one moves them all. Not built.
+  A replace of a query's matches (`DocxParagraphReplaceFound`, `DocxParagraphReplaceSpans`) goes the texts' way like Replace All: it, its undo and its redo scan nothing.
+- A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries its list states over a save
+  and would be wrong. A save from the edited body keeps no index; it is built on the next open, as after every paragraph edit.
+- Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.
+Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
+paste, run edits, and the first letter's cost at 1,000 and 50,000 paragraphs; Word's own files in
+test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).

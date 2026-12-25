@@ -39,7 +39,8 @@ public sealed partial class DocxWindowedDocument
             ? new DocxBlocksChange(0, Math.Max(0, countBefore - 1), Math.Max(0, tree.BlockCount - 1)) { IsWhole = true }
             : new DocxBlocksChange(first, oldLast, newLast)
             {
-                RenumbersFrom = renumbers || !string.Equals(fieldsBefore, OpenFieldsAfter(newLast), StringComparison.Ordinal) ? newLast + 1 : null,
+                // texts alone: from the first block that counts otherwise, the ones between it and the last changed too
+                RenumbersFrom = step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] + 1 : renumbers || !string.Equals(fieldsBefore, OpenFieldsAfter(newLast), StringComparison.Ordinal) ? newLast + 1 : null,
                 ChangedBlocks = newLast == oldLast && !reachesBefore && !reachesAfter ? _undoRedoChangedBlocks : null,
             };
         return result;
@@ -94,22 +95,35 @@ public sealed partial class DocxWindowedDocument
     /// Whole: a style others are in changed or went (a new or renamed one: none is), or a w:sectPr did - it holds for all the
     /// blocks before it back to the last one (ECMA-376 17.6.17), so blocks before the range change too.
     /// Renumbers: another list place or count of numbered notes in them - the numbers after them move. Fields counted (SEQ) are
-    /// compared by their state after the range, by the caller. A note's text, and texts alone (Replace All), do neither.
+    /// compared by their state after the range, by the caller. A note's text does neither, texts alone (Replace All) as they say themselves.
     /// Before / After: the block beside the range draws otherwise too (<see cref="BesideFactsOf"/>).
     /// </summary>
     private (bool IsWhole, bool Renumbers, bool Before, bool After) ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return (true, true, false, false);
-        if (step.IsNoteOnly || step.Texts is not null || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
+        if (step.Texts is { } texts) return (false, texts.Recounted.Length > 0, false, false);
+        if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return (false, false, false, false);
         if (!SameSections(now, then)) return (true, true, false, false);
         if (now.Length + then.Length > Math.Max(ReachScanBytes, live.Length / 2)) return (false, true, true, true);
         if (ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after) return (false, true, true, true);
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
-        return (false, !before.ListLabels.CountsAs(after.ListLabels) || Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote)
-                       || Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote), reachesBefore, reachesAfter);
+        return (false, CountOtherwise(before, after), reachesBefore, reachesAfter);
+    }
+
+    /// <summary>Whether two versions of blocks count otherwise: another list place, or another number of numbered notes.</summary>
+    private static bool CountOtherwise(DocxBodyBlockScanner before, DocxBodyBlockScanner after)
+    {
+        return !before.ListLabels.CountsAs(after.ListLabels) || Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote)
+               || Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote);
 
         static int Counted(DocxBodyBlockScanner scanner, WordDocumentNoteKind kind) => scanner.NoteReferences.Count(note => note.Kind == kind && note.Number > 0);
     }
+
+    /// <summary>Whether the numbers after blocks changed from <paramref name="before"/> to <paramref name="after"/> move; past
+    /// <see cref="ReachScanBytes"/> and most of the body taken as so, as <see cref="ReachOf"/> takes it.</summary>
+    private bool NumbersMove(DocxLiveBody live, DocxPieceRun before, DocxPieceRun after) =>
+        before.Length + after.Length > Math.Max(ReachScanBytes, live.Length / 2)
+        || ScanRunAlone(before, 0) is not { } was || ScanRunAlone(after, 0) is not { } now || CountOtherwise(was, now);
 
     /// <summary>
     /// Whether the blocks beside the range draw otherwise after the change. LibreOffice tells both (wsfrm.cxx
