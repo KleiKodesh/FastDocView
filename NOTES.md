@@ -6071,7 +6071,13 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   What still grows: the read when the caret comes in, with the table (`--table-edit` prints it for 10, 2,000 and 20,000 rows); a key, with its row, so a row holding a big nested table
   costs that table; the first key after an edit elsewhere copies the block's notes, bookmarks and saved page breaks; typing joined over two far places of the table is undone as one
   range from the first to the last. A key that takes a note reference, a field or a bookmark with it, Enter, a paste and the commands still read the table (`KeptEnds`).
+  Measured (`--table-edit`, in memory, one LOCAL run, 2026-12-25; not a GitHub run, not beside Monaco), 10 / 2,000 / 20,000 rows: the read when the caret comes in 0.0 / 5.5 / 116.2 ms,
+  a key's, undo's or redo's median 0.11 / 0.34 / 0.11 ms (longest 0.4 / 0.8 / 0.3), one row read each time, 10.6 / 9.3 / 9.3 bytes held a row.
   OPEN: the page draws the whole table again after a key.
+- A step names only the bytes it changed, so a big document's edited paragraph is mostly in the file. For the text saved when another program changed that file
+  (`DocxWindowedDocument.SaveEditedTextAsCopy`), what the file has of an edited block is held from its first edit on, once (`DocxLiveBody.EditedText.cs`): the paragraph; of a table
+  the rows typed in; all of a table a command changed (it reads it all: ends with `KeptEnds`). Before (from 2adfa64c on) the copy had the typed letters without their paragraph, so none.
+  VS Code has no such case: it holds the whole file's text.
 
 ## Paged view: page backgrounds and watermarks in headers / footers (2026-12-15; PAGED_LAYOUT_VERSION 27)
 

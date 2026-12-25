@@ -33,6 +33,7 @@ public static class DocxTableEditTest
         RunTableOver4MB();
         RunRowsReadPerKey();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed);
+        RunEditedRowsSaved();
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -57,11 +58,11 @@ public static class DocxTableEditTest
         return text.ToString();
     }
 
-    private static DocxWindowedDocument OpenTable(int rows, out string table, int fillerLength = 0)
+    private static DocxWindowedDocument OpenTable(int rows, out string table, int fillerLength = 0, WordIndexPolicy? policy = null)
     {
         table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
                 + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P("אב " + row + new string('x', fillerLength))}</w:tc><w:tc>{P("aaaa")}</w:tc></w:tr>")) + "</w:tbl>";
-        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows{(fillerLength > 0 ? "-long" : "")}-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
+        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows{(fillerLength > 0 ? "-long" : "")}-v1.docx", RtlDefaults, P("before") + table + P("after")), policy ?? InMemory);
         document.ScanAhead(int.MaxValue);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));      // the live body made
         document.Undo();
@@ -194,6 +195,38 @@ public static class DocxTableEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "b"));
             TestReport.Check(!document.HoldsTableRowsForTest, "an edit of another block lets go of them");
         }
+    }
+
+    /// <summary>
+    /// A big document whose file another program changed: of a table typed in, the rows typed in are saved whole to the new file, the others not; of the paragraphs, the one edited,
+    /// bold put in its middle among its changes. The file's bytes held for that are those rows' and that paragraph's.
+    /// </summary>
+    private static void RunEditedRowsSaved()
+    {
+        using DocxWindowedDocument document = OpenTable(2000, out _, policy: new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar });
+        string Text() => document.ParagraphText(1);
+        void Type(string row, int at, int length, string text) => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(Text().IndexOf(row, StringComparison.Ordinal) + at, length, text));
+        Type("אב 700\a", 3, 0, "typed ");
+        // the end of one row's text and the start of the next one's; the last row; one typed in and undone
+        Type("אב 900\a", 9, 6, "over");
+        Type("אב 1999\a", 8, 0, "last ");
+        Type("אב 702\a", 3, 0, "undone ");
+        document.Undo();
+        long held = document.HeldBytesForTest;
+        document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(1, 2, 3, new DocxRunFormat(Bold: true)));
+        string path = document.FilePath, copy = Path.Combine(Path.GetDirectoryName(path)!, "table-edited-rows-copy.docx");
+        File.Delete(copy);
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        File.SetLastWriteTimeUtc(path, written.AddHours(1));
+        string saved;
+        try { document.SaveEditedTextAsCopy(copy); }
+        finally { File.SetLastWriteTimeUtc(path, written); }
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(copy))
+        using (Stream part = zip.GetEntry("word/document.xml")!.Open())
+            saved = string.Join("|", XDocument.Load(part).Descendants(W + "p").Select(paragraph => string.Concat(paragraph.Descendants(W + "t").Select(text => text.Value))));
+        const string expected = "אב typed 700|aaaa|אב 900|aaover|901|aaaa|אב 1999|last aaaa|after";
+        TestReport.Check(saved == expected, $"the file changed outside: the rows typed in and the paragraph edited are saved whole ({saved})");
+        TestReport.Check(held is > 0 and < 2000, $"{held} bytes of the table are held for it");
     }
 
     /// <summary>

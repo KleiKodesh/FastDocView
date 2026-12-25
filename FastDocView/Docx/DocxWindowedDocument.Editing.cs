@@ -2063,6 +2063,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: whether the index holds block records (none after a failed migration of a big document).</summary>
     internal bool HasBlockRecordsForTest { get { lock (_readLock) return _index?.HasBlockRecords ?? false; } }
 
+    /// <summary>For tests: the bytes of the file held of the edited blocks (<see cref="DocxLiveBody.EditedText"/>).</summary>
+    internal long HeldBytesForTest { get { lock (_readLock) return _live?.HeldBytesForTest ?? 0; } }
+
     /// <summary>For tests: whether the start tags for the edited-text rescue are held.</summary>
     internal bool HoldsDocumentHeadForTest { get { lock (_readLock) return _documentHead is not null; } }
 
@@ -2115,9 +2118,9 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote (the
-    /// pieces of the edited body that are not the file's) goes into a plain new .docx <paramref name="copyPath"/>
-    /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only the edits are read - nothing from the file.
+    /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote, whole
+    /// (of a table typed in, the rows typed in: <see cref="DocxLiveBody.EditedText"/>), goes into a plain new .docx <paramref name="copyPath"/>
+    /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only what is held is read - nothing from the file.
     /// The edits stay held, and in the journal.
     /// </summary>
     public void SaveEditedTextAsCopy(string copyPath)
@@ -2129,15 +2132,10 @@ public sealed partial class DocxWindowedDocument
                 throw new DocxEditRefusedException("The edited text is saved to a new file, never over the document itself.");
             if (_live is not { } live) throw new DocxEditRefusedException("No paragraph edits are held: there is no edited text to save.");
             // the blocks go into the document's own start tags (their namespace declarations), read when editing began; the
-            // edits' pieces are streamed to the copy, never gathered into one array
+            // edited blocks are streamed to the copy, never gathered into one array
             byte[] head = _documentHead ?? Encoding.UTF8.GetBytes("<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
             var segments = new List<(DocxPieceBuffer? Buffer, long Start, long Length, byte[]? Bytes)> { (null, 0, head.Length, head) };
-            foreach (DocxPieceTree.Piece piece in live.Tree.Snapshot())
-            {
-                DocxPieceBuffer buffer = live.Tree.BufferOf(piece);
-                if (buffer is DocxOriginalBodyBuffer) continue;      // the file's own text: never read
-                segments.Add((buffer, piece.Start, piece.Length, null));
-            }
+            segments.AddRange(live.EditedText());
             byte[] tail = Encoding.UTF8.GetBytes("</w:body></w:document>");
             segments.Add((null, 0, tail.Length, tail));
             using var edited = new DocxSegmentStream(segments);

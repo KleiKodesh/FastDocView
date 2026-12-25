@@ -116,6 +116,7 @@ public sealed partial class DocxWindowedDocument
             SpliceBlocksLocked(live, blockIndex, blockIndex, whole, continuesStep);
             return new DocxEditOutcome(true);
         }
+        HoldRowsLocked(live, blockIndex, start, rows, first, last, before);
         (int same, int sameEnd) = DocxLiveBody.SameEnds(before, after);
         live.ReplaceInside(start, end, rowStart + same, rowStart + before.Length - sameEnd, after.AsSpan(same, after.Length - same - sameEnd).ToArray(), blockIndex, continuesStep);
         live.MarkLastBlocks(1, 1);
@@ -199,6 +200,28 @@ public sealed partial class DocxWindowedDocument
     {
         int open = rows.Prefix.Length + 5;
         return table.Substring(open, table.Length - open - EndOfRows(rows, last).Length);
+    }
+
+    /// <summary>
+    /// The rows about to be changed are held as the file has them (<see cref="DocxLiveBody.HoldOfFile"/>), each from its start tag to its end tag. A change over several rows
+    /// with something between them (a content control's tags, a bookmark) holds the table: only there those tags are whole.
+    /// </summary>
+    private static void HoldRowsLocked(DocxLiveBody live, int blockIndex, long blockStart, DocxTableRowIndex rows, int first, int last, ReadOnlySpan<byte> bytes)
+    {
+        if (!live.IsOverFile) return;
+        byte[] endTag = Encoding.UTF8.GetBytes($"</{rows.Prefix}tr>");
+        int length = 0;         // up to the end tag of the row read last
+        for (int row = first, at = 0; row <= last; at += rows.BytesOf(row), row++)
+        {
+            int end = bytes.Slice(at, rows.BytesOf(row)).LastIndexOf(endTag);
+            if (end < 0 || length < at)
+            {
+                live.HoldOfFile(blockStart, live.Tree.BlockEndOffset(blockIndex));
+                return;
+            }
+            length = at + end + endTag.Length;
+        }
+        live.HoldOfFile(blockStart + rows.StartOf(first), blockStart + rows.StartOf(first) + length);
     }
 
     /// <summary>What a change of rows does to the table's record and to the index of its rows.</summary>
@@ -334,6 +357,7 @@ public sealed partial class DocxWindowedDocument
         then.Read(0, (int)then.Length).CopyTo(after, from);
         before.AsSpan(to).CopyTo(after.AsSpan(from + (int)then.Length));
         if (ChangeOfRowsLocked(live, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
+        HoldRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before);
         _undoRedoChangedBlocks = null;
         block = apply();
         live.KeepTaken(undone: undo, null);

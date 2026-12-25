@@ -365,6 +365,7 @@ internal sealed partial class DocxLiveBody
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         (long First, long Last) kept = starts.Length == 1 ? KeptEnds(start, end, bytes) : (0, 0);
+        if (kept.First > 0) HoldOfFile(start, end);
         Put(start, end, kept, kept.First == 0 ? bytes : bytes.AsSpan((int)kept.First, bytes.Length - (int)kept.First - (int)kept.Last).ToArray(), starts, caretBlock, continuesStep, keepRedo, joinable, note);
     }
 
@@ -376,6 +377,7 @@ internal sealed partial class DocxLiveBody
     {
         if (from <= start || to < from || to >= end) throw new ArgumentOutOfRangeException(nameof(from), "The change reaches the block's start or end.");
         ThrowIfTooLong(_tree.Length - (to - from) + bytes.LongLength);
+        HoldAround(start, end, from, to);
         Put(start, end, (from - start, end - to), bytes, [], caretBlock, continuesStep, keepRedo: false, joinable: true, null);
     }
 
@@ -516,6 +518,7 @@ internal sealed partial class DocxLiveBody
         NoteChange? held = note is { } given ? given with { Before = _notes.TryGetValue((given.Kind, given.Id), out string? now) ? now : null } : null;
         if (held is { } seen) SeeNoteId(seen.Kind, seen.Id);
         var splice = new Splice(start, _tree.Slice(start, start + removedLength), inserted, caretBlock, _nextId, Joinable: false, Note: held, KeptFirst: kept.First, KeptLast: kept.Last);
+        HoldAround(splice);
         Do(splice);
         Pushed(splice, keepRedo: true);
     }
@@ -542,6 +545,7 @@ internal sealed partial class DocxLiveBody
         if (NextUndo is null) return null;      // _clearedRedo kept: a change refused after it was made is taken back as an undo
         // VS Code (undoRedoService.ts _undo): the element moves to the future stack (moveBackward), then its undo runs; an error
         // drops the resource's undo / redo stacks (_onError -> removeElements)
+        HoldAround(_undo.Peek().Inverted);
         Splice splice = _undo.Pop();
         _redo.Push(splice);
         DoOrDropHistory(splice.Inverted);
@@ -572,6 +576,7 @@ internal sealed partial class DocxLiveBody
         _clearedRedo = null;
         if (NextRedo is null) return null;
         // VS Code (undoRedoService.ts _redo): moveForward, then redo; an error drops the stacks
+        HoldAround(_redo.Peek());
         Splice splice = _redo.Pop();
         _undo.Push(splice);
         DoOrDropHistory(splice);

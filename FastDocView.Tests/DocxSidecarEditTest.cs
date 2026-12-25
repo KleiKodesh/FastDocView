@@ -211,9 +211,11 @@ public static class DocxSidecarEditTest
             using (var zip = System.IO.Compression.ZipFile.OpenRead(rescue))
             using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
                 rescued = reader.ReadToEnd();
-            string typed = model.First(text => text.Contains("typed", StringComparison.Ordinal));
             TestReport.Check(rescued.Contains("typed", StringComparison.Ordinal) && !rescued.Contains(model[unedited], StringComparison.Ordinal),
                              "changed outside: the edits' text is saved to a new file (and none of the file's own text)");
+            List<string> edited = model.FindAll(text => text.Contains("typed", StringComparison.Ordinal));
+            int missing = edited.Count(text => !rescued.Contains(text, StringComparison.Ordinal));
+            TestReport.Check(edited.Count > 0 && missing == 0, $"changed outside: each paragraph typed in is in it whole ({edited.Count}, {missing} not)");
             TestReport.Check(document.EditJournalPath is { } journal && File.Exists(journal), "changed outside: the edit journal is named and kept");
             TestReport.Check(Refused2(() => document.SaveEditedTextAsCopy(path)), "the edited text is never saved over the document itself");
         }
