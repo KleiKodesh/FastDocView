@@ -1,4 +1,17 @@
-import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
+import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
+
+/**
+ * Whether a block drawn before an edit reads otherwise after it, at `index` now (outside the blocks the edit changed): DocxBlocksChange.Reaches is the
+ * rule, this its copy. `added`: how many blocks more there are.
+ */
+export function isReached(block: PagedBlock, index: number, added: number, reach: PagedEditReach): boolean {
+  const { renumbered, notesFrom, renumbersFrom } = reach
+  if (renumbersFrom != null && index >= renumbersFrom) return true
+  if (block.readsOtherBlocks && (added !== 0 || reach.isReadElsewhere || renumbered != null || notesFrom != null || renumbersFrom != null)) return true
+  if (notesFrom != null && index >= notesFrom && (block.notes?.length ?? 0) > 0) return true
+  if (block.list == null || !renumbered) return false
+  return renumbered.some(one => (one.list === null || one.list === block.list) && (one.levels & (block.levels ?? 0)) !== 0 && index >= one.first && index < one.end)
+}
 
 /** A block the cache was asked for and could not give (dropped by an edit's splice meanwhile): never measured as empty. */
 export class BlockNotDeliveredError extends Error {
@@ -25,7 +38,7 @@ const MAX_PINNED_BLOCKS = 2000
  * Bounded by the HTML it holds (characters, notes included), not by a block count: short blocks no longer crowd out the
  * blocks near the reader during a whole-document layout (the .doc sample, 3773 pages: 75.7 s, 6.0 s waiting for blocks,
  * against 79-81 s and 6.4-6.6 s with 4000 blocks). The blocks `pinned` names (the pages on screen, their footnotes) are never
- * evicted. An edit's splice drops the fetches under way (old numbering); a dropRange keeps them but does not store what
+ * evicted. An edit's splice drops the fetches under way (old numbering); dropRange and dropReached keep them but do not store what
  * they bring for the dropped blocks (old HTML): those are fetched again when asked.
  */
 export class PagedBlockCache {
@@ -96,23 +109,40 @@ export class PagedBlockCache {
   }
 
   /**
-   * An edit replaced blocks [first, oldLast] by [first, newLast]: those go (read again when asked), the blocks after them
-   * move with the numbering - or go too when the count changed (list numbers after an added / removed paragraph
-   * change). Fetches under way bring the old numbering: they are dropped (asked again when needed).
+   * An edit replaced blocks [first, oldLast] by [first, newLast]: those go (read again when asked), and the blocks elsewhere it reaches (isReached: a list
+   * number after it, say). Every other block is kept, the ones after the edit under their new number - VS Code keeps the lines after an added one and moves
+   * only their number (viewLayer.ts RenderedLinesCollection.onLinesInserted / onLinesDeleted). Walks the cache (bounded), never the document. Fetches under
+   * way bring the old numbering: they are dropped (asked again when needed). Returns the reached blocks that went, ascending, by their new number.
    */
-  splice(first: number, oldLast: number, newLast: number): void {
+  splice(first: number, oldLast: number, newLast: number, reach: PagedEditReach): number[] {
     this.epoch++
     this.pending.clear()
     this.drops = []
-    const delta = newLast - oldLast
-    const moved: [number, PagedBlock][] = []
+    const added = newLast - oldLast
+    const reached: number[] = []
+    const kept: [number, PagedBlock][] = []
     for (const [index, block] of this.entries) {
-      if (index < first) continue
-      this.entries.delete(index)
-      if (index <= oldLast || delta !== 0) { this.characters -= PagedBlockCache.sizeOf(block); continue }
-      moved.push([index + delta, block.index === index + delta ? block : { ...block, index: index + delta }])
+      const now = index > oldLast ? index + added : index
+      const isChanged = index >= first && index <= oldLast
+      if (!isChanged && !isReached(block, now, added, reach)) {
+        kept.push([now, now === index ? block : { ...block, index: now }])
+        continue
+      }
+      this.characters -= PagedBlockCache.sizeOf(block)
+      if (!isChanged) reached.push(now)
     }
-    for (const [index, block] of moved) this.entries.set(index, block)
+    // put back in the order they were used (the first goes first)
+    this.entries.clear()
+    for (const [index, block] of kept) this.entries.set(index, block)
+    return reached.sort((a, b) => a - b)
+  }
+
+  /**
+   * An edit that kept the count reaches blocks outside those it changed: they go (as in dropRange, a fetch under way does not bring them back). Returns
+   * them, ascending.
+   */
+  dropReached(reach: PagedEditReach): number[] {
+    return this.drop(block => isReached(block, block.index, 0, reach)).sort((a, b) => a - b)
   }
 
   /**
@@ -122,13 +152,21 @@ export class PagedBlockCache {
    * fetch began before the drop). A page waiting on such a block finds it missing and asks it again (get).
    */
   dropRange(first: number, last: number): void {
+    this.drop(block => block.index >= first && block.index <= last)
+  }
+
+  /** The blocks `isStale` names go, and a fetch under way does not store them. Returns their numbers. */
+  private drop(isStale: (block: PagedBlock) => boolean): number[] {
     this.generation++
-    if (this.pending.size > 0) this.drops.push({ first, last, generation: this.generation })
+    if (this.pending.size > 0) this.drops.push({ isStale, generation: this.generation })
+    const dropped: number[] = []
     for (const [index, block] of this.entries) {
-      if (index < first || index > last) continue
+      if (!isStale(block)) continue
       this.entries.delete(index)
       this.characters -= PagedBlockCache.sizeOf(block)
+      dropped.push(index)
     }
+    return dropped
   }
 
   /** A block drawn by the host itself (typing not sent yet): measured as it shows. */
@@ -141,15 +179,14 @@ export class PagedBlockCache {
 
   /** Bumped by every splice: a fetch begun before it brings blocks by the old numbering. */
   private epoch = 0
-  /** Bumped by every dropRange: a fetch begun before a drop brings the dropped blocks' old HTML. */
+  /** Bumped by every drop: a fetch begun before a drop brings the dropped blocks' old HTML. */
   private generation = 0
   /** The drops made while fetches were in flight (cleared once none is): only those fetches are checked against them. */
-  private drops: { first: number; last: number; generation: number }[] = []
+  private drops: { isStale: (block: PagedBlock) => boolean; generation: number }[] = []
 
-  /** A block a fetch begun at `generation` brought that a later dropRange made stale. */
-  private droppedSince(index: number, generation: number): boolean {
-    for (const drop of this.drops) if (drop.generation > generation && index >= drop.first && index <= drop.last) return true
-    return false
+  /** A block a fetch begun at `generation` brought that a later drop made stale. */
+  private droppedSince(block: PagedBlock, generation: number): boolean {
+    return this.drops.some(drop => drop.generation > generation && drop.isStale(block))
   }
 
   private fetch(first: number, count: number): Promise<void> {
@@ -158,7 +195,7 @@ export class PagedBlockCache {
     const request = this.source.renderBlocks(first, count).then(blocks => {
       if (epoch !== this.epoch) return
       for (const block of blocks) {
-        if (this.droppedSince(block.index, generation)) continue
+        if (this.droppedSince(block, generation)) continue
         const old = this.entries.get(block.index)
         if (old) { this.characters -= PagedBlockCache.sizeOf(old); this.entries.delete(block.index) }
         this.entries.set(block.index, block)

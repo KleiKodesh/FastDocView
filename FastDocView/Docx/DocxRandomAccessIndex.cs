@@ -547,23 +547,36 @@ public sealed class DocxRandomAccessIndex
     /// What stands before span <paramref name="anchorIndex"/> in the lists: what the span's scan counts on from. The spans <see cref="FirstUnreadListSpan"/>
     /// names are read first.
     /// </summary>
-    internal DocxHtml.IDocxListStart ListStartOf(int anchorIndex)
-    {
-        if (_records is not null) return FreshRecords!.ListStartOf(anchorIndex);
-        if (_listSpans is not { } made)
-        {
-            var spans = new DocxListSpans();
-            var each = new DocxListSpans.Span[Anchors.Length];
-            for (int i = 0; i < each.Length; i++) each[i] = spans.Add(i == 0 ? null : each[i - 1], Anchors[i].ListRun);
-            _listSpans = made = Tuple.Create(spans, each);
-        }
-        return made.Item1.StartOf(made.Item2[anchorIndex]);
-    }
+    internal DocxHtml.IDocxListStart ListStartOf(int anchorIndex) =>
+        _records is not null ? FreshRecords!.ListStartOf(anchorIndex) : ListSpansOfArrays.Item1.StartOf(ListSpansOfArrays.Item2[anchorIndex]);
 
     private Tuple<DocxListSpans, DocxListSpans.Span[]>? _listSpans;      // over the arrays (no records): never changed once made
 
-    /// <summary>The first span before <paramref name="anchorIndex"/> an edit changed the list items of and nobody read since (edited records only); null: none.</summary>
-    internal int? FirstUnreadListSpan(int anchorIndex) => _records is not null ? FreshRecords!.FirstUnreadListSpan(anchorIndex) : null;
+    private Tuple<DocxListSpans, DocxListSpans.Span[]> ListSpansOfArrays
+    {
+        get
+        {
+            if (_listSpans is { } made) return made;
+            var spans = new DocxListSpans();
+            var each = new DocxListSpans.Span[Anchors.Length];
+            for (int i = 0; i < each.Length; i++) each[i] = spans.Add(i == 0 ? null : each[i - 1], Anchors[i].ListRun);
+            return _listSpans = Tuple.Create(spans, each);
+        }
+    }
+
+    /// <summary>
+    /// The first span after <paramref name="anchorIndex"/> by whose end every one of <paramref name="levels"/> (a bit each) of a list was given a number of
+    /// its own, whatever came before; null: none. The spans <see cref="FirstUnreadListSpan"/> names (of all) are read first.
+    /// </summary>
+    internal int? FirstListSpanSetting(int anchorIndex, int listId, int levels)
+    {
+        if (_records is not null) return FreshRecords!.FirstListSpanSetting(anchorIndex, listId, levels);
+        (DocxListSpans spans, DocxListSpans.Span[] each) = ListSpansOfArrays;
+        return spans.FirstSetting(each[anchorIndex], listId, levels) is { } found ? Array.IndexOf(each, found, anchorIndex) : null;
+    }
+
+    /// <summary>The first span before <paramref name="anchorIndex"/> (null: of all) an edit changed the list items of and nobody read since (edited records only); null: none.</summary>
+    internal int? FirstUnreadListSpan(int? anchorIndex) => _records is not null ? FreshRecords!.FirstUnreadListSpan(anchorIndex) : null;
 
     /// <summary>What span <paramref name="anchorIndex"/>, read again, does to the lists (<see cref="DocxHtml.DocxListRun"/>).</summary>
     internal void SetListRun(int anchorIndex, byte[] run) => FreshRecords!.SetListRun(anchorIndex, run);

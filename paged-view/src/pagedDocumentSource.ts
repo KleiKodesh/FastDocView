@@ -82,6 +82,26 @@ export interface PagedBlock {
   index: number
   html: string
   notes?: PagedNote[]
+  /** The list its label is counted in, and the levels (a bit each) whose numbers the label shows; absent: no number. */
+  list?: number | null
+  levels?: number
+  /** A field in it read other blocks: another one's number or text, the headings, the block a page reference points at. */
+  readsOtherBlocks?: boolean
+}
+
+/**
+ * What an edit, an undo or a redo changed outside the blocks it changed (FastDocView.Docx.DocxBlocksChange, block numbers as after it): named, never
+ * listed block by block. `{}`: nothing. A cached block it reaches (pagedBlockCache.ts isReached) is read again, every other one is kept and moved.
+ */
+export interface PagedEditReach {
+  /** Items of a list (null: of any) in [first, end) whose label shows one of `levels` (a bit each). */
+  renumbered?: readonly { list: number | null; levels: number; first: number; end: number }[] | null
+  /** The notes of blocks from this one on have another number. */
+  notesFrom?: number | null
+  /** Blocks from this one on read otherwise (counted fields). */
+  renumbersFrom?: number | null
+  /** What a field elsewhere may read of the changed blocks is another now (a number, a heading, a bookmark's block). */
+  isReadElsewhere?: boolean
 }
 
 /**

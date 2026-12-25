@@ -109,7 +109,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// The spans before <paramref name="anchorIndex"/> whose list items an edit changed (two an edit at most, whatever its size) are read again: what
     /// they do to their lists now. The numbers after them follow (<see cref="DocxListSpans"/>): no other span is read for them.
     /// </summary>
-    private void ReadListRunsBefore(int anchorIndex)
+    /// <param name="anchorIndex">Null: all such spans.</param>
+    private void ReadListRunsBefore(int? anchorIndex)
     {
         while (_index.FirstUnreadListSpan(anchorIndex) is { } unread)
         {
@@ -118,6 +119,51 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             ListSpansReadForTest++;
             _index.SetListRun(unread, span.Scanner.ListLabels.RunOf(0, span.Scanner.ListLabels.End));
         }
+    }
+
+    /// <summary>
+    /// Where a list whose counters differ at <paramref name="levels"/> (a bit each) before block <paramref name="blockIndex"/> counts alike again: the block
+    /// after the item that gave the last of them a number of its own; <see cref="BlockCount"/>: nowhere. Read: the rest of the block's span and the one span
+    /// where it happens, found from what the spans between do to the list (O(log spans)).
+    /// </summary>
+    internal int EndOfListDifference(int blockIndex, int listId, int levels)
+    {
+        if (blockIndex >= BlockCount) return BlockCount;
+        int anchor = _index.AnchorIndexOf(blockIndex);
+        if (EndIn(anchor, blockIndex - AnchorAt(anchor).FirstBlock) is { } near) return near;
+        ReadListRunsBefore(null);
+        if (_index.FirstListSpanSetting(anchor, listId, levels) is not { } far) return BlockCount;
+        // (an override at its first use sets its level too, which the items alone do not tell: then the span's end)
+        return EndIn(far, 0) ?? (far + 1 < AnchorCount ? AnchorAt(far + 1).FirstBlock : BlockCount);
+
+        int? EndIn(int anchorIndex, int local)
+        {
+            Span span = GetSpan(anchorIndex);
+            for (int blocks = SpanBlockCount(anchorIndex); local < blocks; local++)
+            {
+                while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
+                int id = span.Scanner.BlockListLabelIds[local];
+                if (id < 0) continue;
+                levels &= ~span.Scanner.ListLabels.LevelsSetBy(id, listId);
+                if (levels == 0) return AnchorAt(anchorIndex).FirstBlock + local + 1;
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Whether an item before block <paramref name="blockIndex"/> is in this list.</summary>
+    internal bool IsListUsedBefore(int blockIndex, int listId)
+    {
+        int anchor = _index.AnchorIndexOf(blockIndex);
+        ReadListRunsBefore(anchor);
+        if (_index.ListStartOf(anchor).CountersOf(listId) is not null) return true;
+        Span span = GetSpan(anchor);
+        for (int local = 0; local < blockIndex - AnchorAt(anchor).FirstBlock; local++)
+        {
+            while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
+            if (span.Scanner.BlockListLabelIds[local] is var id and >= 0 && span.Scanner.ListLabels.ListOf(id) == listId) return true;
+        }
+        return false;
     }
 
     /// <summary>For tests: spans read again for what they do to their lists.</summary>

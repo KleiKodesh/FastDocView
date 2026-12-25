@@ -6585,11 +6585,10 @@ frame a paragraph listening for its node, so the range is told instead.
 
 What VS Code has no answer for (a line's text is its own; a block's drawing may follow from others), told with the range:
 - A note's text: no body block changed; the range is the block that refers to it.
-- `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
-  each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
-  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step over 64 KB
-  that takes blocks out or puts them back is told from the index's records and its two end blocks, not scanned (`ReachOfMany`). Where
-  that cannot tell, one of more than 1 MB and half the body is taken as renumbering.
+- `Renumbered` (which lists, which levels, from where to where), `NotesFrom` (a counted footnote or endnote more or less) and `RenumbersFrom` (other field
+  counters after the range, `OpenFieldsAt`: SEQ): "What an edit tells of the blocks it did not change" (2026-12-25). Typing or bold in a list item changes none of
+  these. A step over 64 KB that takes blocks out or puts them back is told from the index's records and its two end blocks, not scanned (`ReachOfMany`), when it
+  holds no list items; one of more than 1 MB is not scanned: any list and note is told as counting otherwise.
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
@@ -6601,7 +6600,6 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
   LibreOffice does: tells the previous and next paragraph's frame for spacing, indents, border, shadow and a style change, not for text, characters,
   alignment or tabs (wsfrm.cxx `SwContentFrame::UpdateAttr_`: InvalidateNextPrt | InvalidatePrevPrt; `UpdateAttrForFormatChange`).
 Known gaps, the same after an ordinary edit:
-- An ordinary edit does not tell the blocks beside it yet (the host counts its range itself); it will come with the edit's reply.
 - REF, NOTEREF and STYLEREF without a stored result are worked out when drawn; one outside the told range that names a changed paragraph keeps its old text until
   drawn again. LibreOffice does: works all reference fields out again when idle (DocumentTimerManager.cxx `DoIdleJobs`, IdleJob::Fields -> `UpdateRefFields`).
 Still short of Monaco, to be closed (Pages view, end of 50,000 paragraphs, app run 51418912312; every figure in the app's docs/COMMAND-SPEED.md):
@@ -6656,10 +6654,7 @@ the file); every block outside what was told is drawn before and after and must 
 - Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxWindowedDocument.ChangesSectionEndItem`:
   the block scanned alone before and after), as the fast one for texts alone leaves what the index's spans do to their lists as it was. Only an edit that begins or ends with
   no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`; the scan decides, so a link, a field or a content control that stays keeps the number; a link left without text goes, `DocxLinks.WithoutEmptied`, and its number with it); an ordinary letter is not. A section end outside every list stays on the fast path.
-- The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a note put in or taken out, a replace in one paragraph, a replace of found text and Replace All,
-  as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, "Clear All Formatting" (a run's look alone is not
-  asked) and a sort, when their blocks count otherwise than before (`NumbersMove`, the comparison undo makes). It says "from here on", so the view reads what it shows after there; FastDocView's branch wip/list-numbers narrows it to the items
-  whose number changed.
+- The host is told by `DocxEditOutcome.Told`, as undo and redo say it: "What an edit tells of the blocks it did not change" (2026-12-25).
   A replace, a join or a deletion over the section's break is refused, as before.
 - Cost: the blocks changed, for an edit, its undo and its redo; the body is not scanned. A replace at many places names the blocks that count otherwise
   (`DocxTextOnlyChanges.Recounted`) and only their spans are read again, when something after them is asked for. A splice over several section breaks carries all their records (`CarriedSection`)
@@ -6744,6 +6739,41 @@ Check: `--list-function [items]`: the law against `DocxListCounter` (random list
 50,000 start overrides, REF \w, \r and STYLEREF of an item far after an edit, typing in the last block of a span, and the numbers far after every kind of edit with the bytes and spans read, at 10,000
 and 50,000 items. `--list-edits`, `--range-delete` and `--piece-tree` compare with a fresh scan.
 
+## What an edit tells of the blocks it did not change (2026-12-25; docx, Pages view)
+
+Before, an edit that changed the block count had every drawn block after it thrown away and read again, and one that moved a list number told "from here on". Now a
+drawn block carries what in it stands on other blocks, an edit tells what it moved, and only the blocks where the two meet are read again; the others are kept and moved.
+
+- One telling for an edit, its undo and its redo (`DocxBlocksChange`; `BeforeChangeLocked` and `AfterChangeLocked`, called by every splice of the body). An edit's is
+  `DocxEditOutcome.Told`; `DocxEditOutcome.RenumbersFrom` is gone.
+- One rule, `DocxBlocksChange.Reaches(block, drawn)`, and its copy in the page, `isReached` (pagedBlockCache.ts).
+
+| What moved | Told | A drawn block carries (`WordDocumentBlockHtml`) |
+|---|---|---|
+| A list's numbers | `Renumbered`: the list, the levels (a bit each), from the block after the range to where the list counts as before again | `ListId`, `ListLevels`: the levels its label shows |
+| The numbers of notes | `NotesFrom` | its notes |
+| Counted fields (SEQ), a field open over the range's end | `RenumbersFrom`: every block from there | - (nothing says what each shows) |
+| What a field reads elsewhere: a number (REF \w), a heading (TOC), a style (STYLEREF), the block a bookmark is in (PAGEREF) | the count changed, one of the above, or `IsReadElsewhere` | `ReadsOtherBlocks`, wherever it stands, before the edit too |
+| The blocks beside the range | in the range | - |
+
+- Where a list counts as before (`DocxCompactBlockTable.EndOfListDifference`): an item restarts the levels under it (w:lvlRestart), so a second level that differs is alike
+  after the next item of the first. Found from what the spans do to the list, O(log spans), and two spans read at most. First level: to the document's end. Start
+  overrides that only one version uses, or a list nothing before used: to the end, all levels.
+- More than 1 MB changed is not scanned: any list, the notes and the blocks beside. More than 16 lists: any list.
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| Who is told of another number | SwNumberTree.cxx `NotifyInvalidChildren`: every later item's node | - (line numbers are drawn from the line's place) | the list, its levels and the stretch: the kept blocks are asked, not the document |
+| The lines after an added one | - | viewLayer.ts `RenderedLinesCollection.onLinesInserted`: kept, moved | `PagedBlockCache.splice`: kept, moved |
+
+- Work of an Enter: the blocks of the range scanned before and after, two spans for the list, and one walk over the bounded cache. Read again: the cached items after it that
+  show the level.
+- Known limits: letters typed in a heading or bookmark do not have a contents list or REF elsewhere drawn again until something else does (a Replace All does); a page that is
+  not shown is not laid out again because a number in it got wider, only read again when drawn.
+
+Check: `--told-edits [items]` (a cache kept over random edits, undos and redos against a fresh read; each thing the refresh of everything used to hide, red without its part of the
+telling; where a list counts as before; one Enter in 1,000 and 50,000 items), `--undo-range`, `--section-mark-number`; `node playwright/rowsAfterEditCheck.mjs` ("kept blocks after an edit").
+
 ## Pages view: the pages after an edit stay, moved, until the layout reaches them (2026-12-25)
 
 What was wrong: an edit that changed the block count left a gap (blocks on no page) between the pages it laid out and the kept ones (`planBlocksChanged`), and only rows
@@ -6772,7 +6802,7 @@ Differences, by choice:
 
 What an Enter costs: measured, the pages from the one before it to the last one shown (more only until the starts meet, a bounded number of passes). Moving the starts after it, building the
 strip and comparing the rows go over the number of pages, in typed arrays, as before; no block is read for it. That part grows with the document.
-Not in this change: the block cache still drops every block after an edit that changes the count (`PagedBlockCache.splice`), as a kept block's HTML may hold its old list number.
+The block cache keeps the blocks after such an edit too: "What an edit tells of the blocks it did not change" (2026-12-25).
 The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read them any more.
 Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
 Check: `node playwright/rowsAfterEditCheck.mjs`.

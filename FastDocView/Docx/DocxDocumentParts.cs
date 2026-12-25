@@ -416,6 +416,20 @@ public sealed class DocxDocumentParts
         /// <summary>Makes the functions of a run of paragraphs this labeller's document counts.</summary>
         internal DocxListRun.Builder NewRun() => new(_numbering);
 
+        internal int? ListOf(int numId) => _numbering.AbstractIdOf(numId);
+
+        /// <summary>The deeper levels (a bit each) an item restarts (<see cref="DocxListCounter.Restarts"/>).</summary>
+        internal int LevelsRestartedBy(int numId, int level)
+        {
+            if (_numbering.AbstractIdOf(numId) is not { } listId) return 0;
+            level = DocxListCounter.LevelInRange(level);
+            DocxNumberingDefinitions.LevelDefinition?[] levels = _numbering.LevelsOf(numId, listId);
+            int restarted = 0;
+            for (int deeper = level + 1; deeper < DocxListCounter.MaxLevels; deeper++)
+                if (DocxListCounter.Restarts(levels[deeper], level)) restarted |= 1 << deeper;
+            return restarted;
+        }
+
         /// <summary>The next label of the paragraph's list (its style and direct numPr, numId -1 when absent), or null when it is not a list item.</summary>
         public DocxListLabel? Resolve(string? styleId, int numId, int level)
             => Count(styleId, ref numId, ref level) is { } counters ? LabelOf(numId, level, counters) : null;
@@ -457,7 +471,11 @@ public sealed class DocxDocumentParts
             if (definition is not null && !_levelParagraphXml.TryGetValue(definition, out paragraphXml!))
                 _levelParagraphXml[definition] = paragraphXml = definition.ParagraphProperties?.ToString(SaveOptions.DisableFormatting) ?? "";
             return new DocxListLabel(label, DocxListLabel.SuffixOf(definition?.Suffix), css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
-                                     Counter!.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
+                                     Counter!.ContextStringOf(numId, level, counted, counters), definition?.Legacy)
+            {
+                ListId = _numbering.AbstractIdOf(numId),
+                CountedLevels = DocxListLabel.CountedLevelsOf(definition?.Text),
+            };
         }
     }
 

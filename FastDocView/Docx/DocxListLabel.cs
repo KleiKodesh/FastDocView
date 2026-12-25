@@ -14,6 +14,20 @@ public readonly record struct DocxListLabel(string Text, DocxListLabelSuffix Suf
                                             Html.WordListLabelAlignment Alignment = Html.WordListLabelAlignment.Start, string? Context = null,
                                             Html.WordListLabelLegacy? Legacy = null)
 {
+    /// <summary>The list (w:abstractNum) it is counted in.</summary>
+    public int? ListId { get; init; }
+
+    /// <summary>The levels (a bit each) whose numbers the label shows (w:lvlText's %1 .. %9): none for a bullet.</summary>
+    public int CountedLevels { get; init; }
+
+    internal static int CountedLevelsOf(string? levelText)
+    {
+        int levels = 0;
+        for (int i = 0; levelText is not null && i + 1 < levelText.Length; i++)
+            if (levelText[i] == '%' && levelText[i + 1] is >= '1' and <= '9') levels |= 1 << (levelText[i + 1] - '1');
+        return levels;
+    }
+
     /// <summary>By the text and its list alone: the level's CSS and w:pPr are long and the same for a level; equality compares everything.</summary>
     public override int GetHashCode() => unchecked((Text?.GetHashCode() ?? 0) * 397 ^ (Context?.GetHashCode() ?? 0));
 

@@ -26,9 +26,20 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 /// <param name="NewLast">The last one, by the numbering after.</param>
 public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLast)
 {
-    /// <summary>Blocks from this one on (numbered as after the change) read otherwise too, at their own place; null: none. A list item, a
-    /// counted note or a counted field came, went or changed, so the numbers after it follow (VS Code has no such text: a line's text is its own).</summary>
+    /// <summary>The lists that count otherwise after the range, each with where: usually none or one. LibreOffice tells every later item of the list
+    /// (SwNumberTree.cxx SwNumberTreeNode::NotifyInvalidChildren); here the list and its levels are named, never the items. Null: none.</summary>
+    public DocxListRenumbered[]? Renumbered { get; init; }
+
+    /// <summary>A numbered note came or went: the notes of blocks from this one on (numbered as after the change) have another number; null: none.</summary>
+    public int? NotesFrom { get; init; }
+
+    /// <summary>Blocks from this one on (numbered as after the change) read otherwise too, at their own place; null: none. Only for counted fields and
+    /// fields that go on past the range (SEQ, a field over paragraphs), of which nothing says what each block after them shows.</summary>
     public int? RenumbersFrom { get; init; }
+
+    /// <summary>What a field elsewhere may read of the changed blocks is another now: a number, a heading, a bookmark's or index entry's block, a style (REF, TOC,
+    /// PAGEREF, INDEX, STYLEREF). Letters alone do not tell it, a heading's in a Replace All do.</summary>
+    public bool IsReadElsewhere { get; init; }
 
     /// <summary>Blocks anywhere may look otherwise: a style that others are in, or a section's properties (page size, columns,
     /// headers, how notes count - of the blocks before its end). The range is then the document's.</summary>
@@ -38,6 +49,21 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     public int[]? ChangedBlocks { get; init; }
 
     private int Added => NewLast - OldLast;
+
+    /// <summary>
+    /// Whether <paramref name="block"/> (its number after the change; none of the blocks changed), as it was drawn before the change, reads otherwise now. THE rule for
+    /// every cache of drawn blocks: what it does not name is kept, and only moved (paged-view/src/pagedBlockCache.ts isReached is its copy).
+    /// </summary>
+    public bool Reaches(int block, WordDocumentBlockHtml drawn)
+    {
+        if (IsWhole || block >= RenumbersFrom) return true;
+        if (drawn.ReadsOtherBlocks && (Added != 0 || IsReadElsewhere || Renumbered is not null || NotesFrom is not null || RenumbersFrom is not null)) return true;
+        if (block >= NotesFrom && drawn.Notes.Count > 0) return true;
+        if (drawn.ListId is { } list && Renumbered is { } renumbered)
+            foreach (DocxListRenumbered one in renumbered)
+                if ((one.List is null || one.List == list) && (one.Levels & drawn.ListLevels) != 0 && block >= one.First && block < one.End) return true;
+        return false;
+    }
 
     /// <summary>How many changes <see cref="Add"/> keeps apart.</summary>
     internal const int MostApart = 16;
@@ -62,10 +88,30 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
             next.OldLast > NewLast ? next.OldLast - Added : OldLast,
             NewLast > next.OldLast ? NewLast + next.Added : next.NewLast)
         {
-            RenumbersFrom = Earlier(RenumbersFrom is not { } from ? null : from > next.OldLast ? from + next.Added : Math.Min(from, next.First), next.RenumbersFrom),
+            Renumbered = DocxListRenumbered.Together(Renumbered, next),
+            NotesFrom = Earlier(next.Moved(NotesFrom), next.NotesFrom),
+            RenumbersFrom = Earlier(next.Moved(RenumbersFrom), next.RenumbersFrom),
+            IsReadElsewhere = IsReadElsewhere || next.IsReadElsewhere || !inPlace,
             IsWhole = IsWhole || next.IsWhole,
             ChangedBlocks = inPlace ? Union(ChangedBlocks ?? [First, OldLast], next.ChangedBlocks ?? [next.First, next.OldLast]) : null,
         };
+
+    /// <summary>Where a place the blocks after which were told is once this change is made too.</summary>
+    internal int? Moved(int? from) => from is not { } block ? null : block > OldLast ? block + Added : Math.Min(block, First);
+
+    /// <summary>The same for the end of such a place: the block after its last.</summary>
+    internal int MovedEnd(int end) => end > OldLast ? end + Added : Math.Max(end, NewLast + 1);
+
+    public bool Equals(DocxBlocksChange other) =>
+        First == other.First && OldLast == other.OldLast && NewLast == other.NewLast && NotesFrom == other.NotesFrom && RenumbersFrom == other.RenumbersFrom
+        && IsWhole == other.IsWhole && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
+
+    public override int GetHashCode() => First * 31 * 31 + OldLast * 31 + NewLast;
+
+    public override string ToString() =>
+        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
+        + $"{string.Concat((Renumbered ?? []).Select(one => $" list {one.List?.ToString() ?? "any"} levels {one.Levels:x} {one.First}..{one.End}"))}"
+        + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
 
     private static int? Earlier(int? one, int? other) => one is { } a && other is { } b ? Math.Min(a, b) : one ?? other;
 
@@ -85,4 +131,35 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
         }
         return pairs.ToArray();
     }
+}
+
+/// <summary>Items of a list whose number is another after a change: those from <see cref="First"/> up to <see cref="End"/> (not in it; numbered as after the
+/// change) whose label shows one of <see cref="Levels"/>. From End on the list counts as before.</summary>
+/// <param name="List">The w:abstractNum; null: any list (a change too big to be read for what it counts).</param>
+/// <param name="Levels">The levels that count otherwise, a bit each.</param>
+public readonly record struct DocxListRenumbered(int? List, int Levels, int First, int End)
+{
+    /// <summary>How many lists a change names one by one; past it: any list.</summary>
+    internal const int MostLists = 16;
+
+    /// <summary><paramref name="earlier"/>, where <paramref name="next"/>, made after it, leaves it, with what that one tells: a list once.</summary>
+    internal static DocxListRenumbered[]? Together(DocxListRenumbered[]? earlier, DocxBlocksChange next)
+    {
+        if (earlier is null) return next.Renumbered;
+        var lists = new List<DocxListRenumbered>();
+        foreach (DocxListRenumbered one in earlier) Add(one with { First = next.Moved(one.First)!.Value, End = next.MovedEnd(one.End) });
+        foreach (DocxListRenumbered one in next.Renumbered ?? []) Add(one);
+        return Bounded(lists);
+
+        void Add(DocxListRenumbered one)
+        {
+            int at = lists.FindIndex(held => held.List == one.List);
+            if (at < 0) lists.Add(one);
+            else lists[at] = new DocxListRenumbered(one.List, lists[at].Levels | one.Levels, Math.Min(lists[at].First, one.First), Math.Max(lists[at].End, one.End));
+        }
+    }
+
+    internal static DocxListRenumbered[]? Bounded(List<DocxListRenumbered> lists) =>
+        lists.Count == 0 ? null : lists.Count <= MostLists ? lists.ToArray()
+        : [new DocxListRenumbered(null, lists.Aggregate(0, (levels, one) => levels | one.Levels), lists.Min(one => one.First), lists.Max(one => one.End))];
 }

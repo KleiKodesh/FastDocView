@@ -198,7 +198,7 @@ public static class DocxRangeDeleteTest
             TestReport.Check(deleted && undone && redone && document.LiveIndexMatchesFreshScan(out problem) && document.BlockCount == count + 1, $"{what}: deleted, undone, redone and undone, the index is a fresh scan's {problem}");
             TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans && DocxWindowedDocument.BlocksPutBackForTest == back + 2 && document.CurrentIndex.AnchorCount == anchors,
                              $"{what}: no scan of the body ({DocxWindowedDocument.WholeRescansForTest - rescans}), the records put back ({DocxWindowedDocument.BlocksPutBackForTest - back}) with their anchors ({document.CurrentIndex.AnchorCount} of {anchors})");
-            TestReport.Check(told is { IsWhole: false, RenumbersFrom: null } && told.First == from && told.OldLast == from && told.NewLast == to, $"{what}: the undo tells the blocks it put back, and that nothing after them is numbered otherwise ({told})");
+            TestReport.Check(told is { IsWhole: false, Renumbered: null, NotesFrom: null, RenumbersFrom: null } && told.First == from && told.OldLast == from && told.NewLast == to, $"{what}: the undo tells the blocks it put back, and that nothing after them is numbered otherwise ({told})");
         }
     }
 

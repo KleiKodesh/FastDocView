@@ -483,8 +483,6 @@ public sealed partial class DocxWindowedDocument
         private bool _changed;
         // the blocks really changed, [first, last] pairs (the count kept: old and new numbers are the same); null once past the bound
         private List<int>? _changedRanges = [];
-        private int? _renumbersFrom;      // DocxEditOutcome.RenumbersFrom, told while no block came or went
-        private bool _keepsCount = true;
         private long _readTicks, _keptTicks, _addTicks;
 
         // the blocks without a match since the last one, as the find read them, while they are short: not read (in a big document,
@@ -595,7 +593,7 @@ public sealed partial class DocxWindowedDocument
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
             }
             _changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
-            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges = null; _keepsCount = false; }
+            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges = null; }
             else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) Touched(block + i);
             for (int i = 0; i < made.Count; i++)
             {
@@ -615,10 +613,12 @@ public sealed partial class DocxWindowedDocument
             static double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             document._stages.Append(FormattableString.Invariant($"(run: read={Ms(_readTicks):0.0} add={Ms(_addTicks):0.0} kept={Ms(_keptTicks):0.0} changes={edit.Changes.Length}{(FineTimings ? " " + _gc.Since() : "")}) "));
             document.Stage("build");
-            int[]? changedBlocks = _changed ? _changedRanges?.ToArray() : null;
-            if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, _texts.Found());
+            DocxTextOnlyChanges? texts = _texts.Found();
+            // items came to count and others not, and the index is not brought up to date by the texts: the ones between them have other numbers too
+            int[]? changedBlocks = _changed && (texts is not null || _texts.Recounted.Count == 0) ? _changedRanges?.ToArray() : null;
+            if (_changed) document.SpliceRunLocked(live, _firstBlock, edit.EndBlock, _builder, texts, changedBlocks);
             if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
-            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks, RenumbersFrom = _keepsCount ? _renumbersFrom : null };
+            return new DocxEditOutcome(_changed, Replaced: edit.Changes.Length) { ChangedBlocks = changedBlocks };
         }
 
         /// <summary>
@@ -627,9 +627,7 @@ public sealed partial class DocxWindowedDocument
         /// </summary>
         private void Renumbers(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
         {
-            if (!document.ChangesSectionEndItem(before, after)) return;
-            _texts.Recounted.Add(block);
-            _renumbersFrom ??= block + 1;
+            if (document.ChangesSectionEndItem(before, after)) _texts.Recounted.Add(block);
         }
 
         private byte[] BytesOf(int block)

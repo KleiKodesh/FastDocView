@@ -56,7 +56,7 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
         const notes = await endnotes.render(noteFirst, noteEnd - noteFirst)
         notes.forEach((note, i) => {
           const separator = noteFirst + i === 0 ? '<div class="paged-endnotes-separator"></div>' : ''
-          result.push({ index: body + noteFirst + i, html: `${separator}<div class="paged-endnote" dir="${source.isRightToLeft ? 'rtl' : 'ltr'}">${note.html}</div>` })
+          result.push({ index: body + noteFirst + i, html: `${separator}<div class="paged-endnote" dir="${source.isRightToLeft ? 'rtl' : 'ltr'}">${note.html}</div>`, readsOtherBlocks: true })   // its number and which note it is: by the notes in the body
         })
       }
       return result

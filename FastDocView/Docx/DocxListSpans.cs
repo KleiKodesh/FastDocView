@@ -137,6 +137,32 @@ internal sealed class DocxListSpans
         return counters;
     }
 
+    /// <summary>
+    /// The first span after <paramref name="after"/> by whose end every one of <paramref name="levels"/> (a bit each) of a list was given a number of its own,
+    /// whatever it was before: O(log spans), a subtree's composed step tells whether it is in it. Null: no such span. Unread spans are read first.
+    /// </summary>
+    public Span? FirstSetting(Span after, int listId, int levels)
+    {
+        if (_unread.Count > 0) throw new InvalidOperationException("The unread spans are read first.");
+        return _lists.TryGetValue(listId, out Node? root) ? FirstSetting(root, after.Order, ref levels) : null;
+    }
+
+    private static Span? FirstSetting(Node? at, long after, ref int levels)
+    {
+        if (at is null) return null;
+        if (at.Span.Order <= after) return FirstSetting(at.Right, after, ref levels);
+        if (FirstSetting(at.Left, after, ref levels) is { } found) return found;
+        levels &= ~at.Own.SetLevels;
+        if (levels == 0) return at.Span;
+        // all of the right subtree is after: gone into only when it sets the rest
+        if (at.Right is not { } right) return null;
+        if ((levels & ~right.All.SetLevels) != 0) { levels &= ~right.All.SetLevels; return null; }
+        return FirstSetting(right, after, ref levels);
+    }
+
+    /// <summary>The first span to read, wherever it is; null: none.</summary>
+    public Span? FirstUnread => _unread.Count > 0 ? _unread.Min : null;
+
     private void Link(Span span, Span? previous)
     {
         Span? next = previous is null ? _first : previous.Next;

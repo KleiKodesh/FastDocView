@@ -3,7 +3,7 @@
 //   POST /api/documents  { path, forceSidecar? }   opens (indexing if needed) → document summary
 //   GET  /api/documents/{id}/weights          estimated text length per block, raw little-endian Int32 (scrollbar weights)
 //   GET  /api/documents/{id}/headings         [{ blockIndex, level, text }] — from the index, no block reads
-//   GET  /api/documents/{id}/blocks?first&count    rendered blocks [{ index, kind, html, notes: [{ kind, number, label, html }] }];
+//   GET  /api/documents/{id}/blocks?first&count    rendered blocks [{ index, kind, html, notes: [{ kind, number, label, html }], list, levels, readsOtherBlocks }];
 //        headers X-Known-Block-Count / X-Index-Complete: a .docx first open builds its index
 //        on demand (each request scans as far as it needs), so the reader corrects its count from every response.
 //        Headings / weights / note-references return what is known so far.
@@ -205,7 +205,7 @@ app.MapGet("/api/documents/{id}/blocks", (string id, int first, int count, HttpR
     response.Headers["X-Index-Complete"] = document.IsIndexComplete ? "true" : "false";
     response.Headers["X-Settled-Block-Count"] = SettledBlockCount(document).ToString(System.Globalization.CultureInfo.InvariantCulture);
     return Results.Ok(blocks.Select(b => new BlockBody(b.BlockIndex, (int)b.Kind, b.Html,
-        b.Notes.Select(n => new NoteBody(n.Kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote", n.Number, n.Label, n.Html, n.IsProvisional ? true : null)).ToList(), b.IsProvisional)).ToList());
+        b.Notes.Select(n => new NoteBody(n.Kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote", n.Number, n.Label, n.Html, n.IsProvisional ? true : null)).ToList(), b.IsProvisional, b.ListId, b.ListLevels, b.ReadsOtherBlocks)).ToList());
 }));
 
 // One picture of a rendered block, by the id its <img data-word-picture> carries (the app service's GET
@@ -277,7 +277,7 @@ record DocumentSummary(string Id, string FileName, string Path, int BlockCount, 
 record NoteBody(string Kind, int Number, string Label, string Html, bool? Provisional = null);
 record NoteReferenceBody(string Kind, int Number, int BlockIndex);
 record ScanBody(int KnownBlockCount, bool IsIndexComplete, int FootnoteCount, int EndnoteCount, int SettledBlockCount);
-record BlockBody(int Index, int Kind, string Html, List<NoteBody> Notes, bool Provisional);
+record BlockBody(int Index, int Kind, string Html, List<NoteBody> Notes, bool Provisional, int? List, int Levels, bool ReadsOtherBlocks);
 record ProgressBody(long BytesDone, long BytesTotal, int BlocksFound);
 record MemoryBody(long ManagedHeapMegabytes, long WorkingSetMegabytes, int OpenDocuments);
 

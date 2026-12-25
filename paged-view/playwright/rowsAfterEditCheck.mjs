@@ -44,7 +44,14 @@ try {
       const source = { knownBlockCount: doc.known, isIndexComplete: () => known >= doc.blocks.length, stylesheet: '', isRightToLeft: false,
         scan: async () => { await pause(3); known += 60; weigh(); return doc.known() },
         sections: [], weights: null,
-        renderBlocks: async (first, count) => { await pause(2); return doc.blocks.slice(first, first + count).map((block, i) => ({ index: first + i, html: htmlOf(block), notes: notesOf(block) })) } }
+        renderBlocks: async (first, count) => { await pause(2); return doc.blocks.slice(first, first + count).map((block, i) => { doc.fetched?.add(first + i); return { index: first + i, html: htmlOf({ ...block, text: doc.textAt(first + i) }), notes: notesOf(block), ...tagsOf(block) } }) } }
+      const tagsOf = ({ list, pointsAt }) => ({ list, levels: list === undefined ? 0 : 1, readsOtherBlocks: pointsAt !== undefined })
+      /** A block's text as the document stands: `list` - an item, its number in it first; `pointsAt` - the block that holds that text. */
+      doc.textAt = index => {
+        const { text, list, pointsAt } = doc.blocks[index]
+        const number = list === undefined ? '' : `(${doc.blocks.slice(0, index + 1).filter(one => one.list === list).length}) `
+        return number + text + (pointsAt === undefined ? '' : ` at ${doc.blocks.findIndex(one => one.text === pointsAt)}`)
+      }
       const weigh = () => { source.weights = Int32Array.from(doc.blocks.slice(0, doc.known()), block => block.lines * 60) }
       const setSections = () => { source.sections = doc.sectionAt > 0 && doc.sectionAt < doc.blocks.length ? [section, otherSection(doc.sectionAt)] : [section] }
       weigh()
@@ -89,8 +96,8 @@ try {
         return [...host.querySelectorAll('.paged-page:not(.paged-page-loading) .paged-page-body .paged-block')].filter(one => { const { top, bottom } = one.getBoundingClientRect(); return bottom > box.top && top < box.bottom })
           .map(one => Number(one.dataset.block))
       }
-      /** Blocks [first, last] become `added`. */
-      doc.edit = (first, last, added) => {
+      /** Blocks [first, last] become `added`; `reach`: what that does to the others. */
+      doc.edit = (first, last, added, reach = {}) => {
         doc.blocks.splice(first, last - first + 1, ...added)
         known += added.length - (last - first + 1)
         const newLast = first + added.length - 1
@@ -98,7 +105,7 @@ try {
         setSections()
         weigh()
         doc.fewestRows = Infinity
-        return view.blocksChanged(first, last, newLast)
+        return view.blocksChanged(first, last, newLast, reach)
       }
       /** `edit`, and what it did in its first change: the pages of the first run then, the rows told as others. */
       doc.firstChange = async edit => {
@@ -113,7 +120,7 @@ try {
       doc.changedInPlace = (first, last, how) => {
         for (let i = first; i <= last; i++) doc.blocks[i] = { ...doc.blocks[i], text: `${i} read` }
         doc.fewestRows = Infinity
-        return how === 'one edit' ? view.blocksChanged(first, last, last) : view.blocksChangedInPlace([first, last])
+        return how === 'one edit' ? view.blocksChanged(first, last, last, {}) : view.blocksChangedInPlace([first, last], {})
       }
       doc.dispose = () => { view.dispose(); viewport.dispose() }
       return doc
@@ -237,7 +244,7 @@ try {
     view.rebuildStrip()
     doc.blocks[long] = { lines: 61, text: 'long' }
     const before = view.layout.passes
-    await view.blocksChanged(long, long, long)
+    await view.blocksChanged(long, long, long, {})
     const passes = view.layout.passes - before
     const holds = view.layout.regions.some(region => region.kind === 'run' && region.run.pages.length > 0 && region.run.pages.blockAt(0) <= long && (region.run.next === null || region.run.next.block > long))
     if (!holds) doc.problems.push('the paragraph typed in is on no page')
@@ -248,6 +255,38 @@ try {
     if (fresh.pages().join() !== now) doc.problems.push('the pages are not those of a layout from nothing')
     fresh.dispose()
     return { ...seen, passes, problems: doc.problems }
+  }))
+
+  // a list's items after an edit have other numbers up to where it is told, every other block is kept: it is not asked for again
+  report('kept blocks after an edit', await page.evaluate(async () => {
+    const problems = [], seen = [], COUNT = 600, END = 300
+    // items of two lists and plain ones; list 1 stops at END (from there on another), block 0 says where "text 400" is
+    const doc = await open(Array.from({ length: COUNT }, (_, i) => ({ lines: 1, text: `text ${i}`, list: i % 3 === 0 ? undefined : i % 3 === 1 ? (i < END ? 1 : 3) : 2, pointsAt: i === 0 ? 'text 400' : undefined }))), { view, viewport } = doc
+    const look = async (step, changed, isReached, edit) => {
+      const cached = new Set([...view.cache.entries.keys()].map(block => doc.blocks[block]))
+      doc.fetched = new Set()
+      await edit()
+      await doc.settled()
+      const wrong = [...doc.fetched].filter(block => cached.has(doc.blocks[block]) && !changed.includes(block) && !isReached(doc.blocks[block], block))
+      if (cached.size < COUNT / 2) problems.push(`${step}: ${cached.size} blocks were cached, nothing was tested`)
+      if (wrong.length > 0) problems.push(`${step}: ${wrong.length} blocks asked for again that nothing reached: ${wrong.slice(0, 8)}`)
+      for (const [block, { html }] of view.cache.entries) if (!html.includes(`>${doc.textAt(block)} 0`)) { problems.push(`${step}: block ${block} is kept as ${html.slice(0, 80)}, it reads ${doc.textAt(block)}`); break }
+      const drawn = [...document.querySelectorAll('.paged-page:not(.paged-page-loading) .paged-page-body .paged-block')]
+      const stale = drawn.find(one => !one.textContent.trim().startsWith(`${doc.textAt(Number(one.dataset.block))} 0`))
+      if (drawn.length === 0 || stale) problems.push(`${step}: block ${stale?.dataset.block} is drawn as ${stale?.textContent}, it reads ${stale && doc.textAt(Number(stale.dataset.block))}`)
+      seen.push(`${step}: ${doc.fetched.size} asked for`)
+    }
+    const renumbered = (first, end) => ({ renumbered: [{ list: 1, levels: 1, first, end }] })
+    const isItem = (first, end) => ({ list, pointsAt }, block) => pointsAt !== undefined || (list === 1 && block >= first && block < end)
+    await look('an Enter in an item', [4, 5], isItem(6, END + 1), () => doc.edit(4, 4, [{ lines: 1, text: 'text', list: 1 }, { lines: 1, text: '4', list: 1 }], renumbered(6, END + 1)))
+    await look('its undo', [4], isItem(5, END), () => doc.edit(4, 5, [{ lines: 1, text: 'text 4', list: 1 }], renumbered(5, END)))
+    await look('an item made plain', [7], isItem(8, END), () => { doc.blocks[7] = { lines: 1, text: 'text 7' }; return view.blocksChanged(7, 7, 7, renumbered(8, END)) })
+    await look('two items made plain in place', [10, 13], isItem(11, END), () => { for (const at of [10, 13]) doc.blocks[at] = { lines: 1, text: `text ${at}` }; return view.blocksChangedInPlace([10, 10, 13, 13], renumbered(11, END)) })
+    await view.jumpToBlock(200)
+    await look('an Enter before the pages shown', [20, 21], ({ pointsAt }) => pointsAt !== undefined, () => doc.edit(20, 20, [{ lines: 1, text: 'te', list: 2 }, { lines: 1, text: 'xt' }]))
+    problems.push(...doc.problems)
+    doc.dispose()
+    return { seen, problems }
   }))
 
   // random edits, one on the other before the layout has met the old pages, the reader anywhere

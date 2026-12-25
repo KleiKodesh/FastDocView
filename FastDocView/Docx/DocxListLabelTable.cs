@@ -65,6 +65,20 @@ public sealed class DocxListLabelTable
         return position;
     }
 
+    /// <summary>The list (w:abstractNum) of the paragraph with this id.</summary>
+    internal int? ListOf(int id)
+    {
+        ReadPlace(ref id, out int numId, out _);
+        return _labeller!.ListOf(numId);
+    }
+
+    /// <summary>The levels (a bit each) of list <paramref name="listId"/> the paragraph with this id gives a number of its own: the deeper ones it restarts.</summary>
+    internal int LevelsSetBy(int id, int listId)
+    {
+        ReadPlace(ref id, out int numId, out int level);
+        return _labeller!.ListOf(numId) == listId ? _labeller.LevelsRestartedBy(numId, level) : 0;
+    }
+
     private void ReadPlace(ref int position, out int numId, out int level)
     {
         numId = (int)Read(ref position);

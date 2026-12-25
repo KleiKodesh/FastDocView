@@ -1177,15 +1177,21 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>What stands before anchor <paramref name="ordinal"/> in the lists; the spans before it are read first (<see cref="FirstUnreadListSpan"/>).</summary>
     public DocxHtml.IDocxListStart ListStartOf(int ordinal) => ListSpans.StartOf(SpanOf(ordinal));
 
-    /// <summary>The first anchor before <paramref name="ordinal"/> whose span an edit changed and nobody read since; null: none.</summary>
-    public int? FirstUnreadListSpan(int ordinal)
+    /// <summary>The first anchor before <paramref name="ordinal"/> (null: of all) whose span an edit changed and nobody read since; null: none.</summary>
+    public int? FirstUnreadListSpan(int? ordinal) =>
+        (ordinal is { } before ? ListSpans.FirstUnreadBefore(SpanOf(before)) : ListSpans.FirstUnread) is { } unread ? OrdinalOf(unread) : null;
+
+    /// <summary>The first anchor after <paramref name="ordinal"/> by whose span's end every one of <paramref name="levels"/> of a list got a number of its own; null: none.</summary>
+    public int? FirstListSpanSetting(int ordinal, int listId, int levels) =>
+        ListSpans.FirstSetting(SpanOf(ordinal), listId, levels) is { } found ? OrdinalOf(found) : null;
+
+    private int OrdinalOf(DocxListSpans.Span span)
     {
-        if (ListSpans.FirstUnreadBefore(SpanOf(ordinal)) is not { } unread) return null;
-        int low = 0, high = ordinal - 1;
+        int low = 0, high = Total.Anchors - 1;
         while (low < high)
         {
             int middle = (low + high) >>> 1;
-            if (SpanOf(middle).Order < unread.Order) low = middle + 1; else high = middle;
+            if (SpanOf(middle).Order < span.Order) low = middle + 1; else high = middle;
         }
         return low;
     }

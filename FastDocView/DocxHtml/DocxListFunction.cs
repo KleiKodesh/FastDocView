@@ -21,6 +21,18 @@ internal sealed class DocxListStep
             counters[level] = (_set & (1 << level)) != 0 ? ValueOf(level) : counters[level] + ValueOf(level);
     }
 
+    /// <summary>The levels (a bit each) this step gives a number of its own, whatever they were before.</summary>
+    public int SetLevels => _set;
+
+    /// <summary>The levels (a bit each) this step and <paramref name="other"/> leave with another number, from counters that were alike.</summary>
+    public int LevelsApart(DocxListStep other)
+    {
+        int apart = _set ^ other._set;
+        for (int level = 0; level < DocxListCounter.MaxLevels; level++)
+            if (ValueOf(level) != other.ValueOf(level)) apart |= 1 << level;
+        return apart;
+    }
+
     /// <summary>This step, then <paramref name="next"/>, as one.</summary>
     public DocxListStep Then(DocxListStep next)
     {
@@ -203,6 +215,55 @@ internal static class DocxListRun
             lists[i] = new DocxListFunction(listId, starts, first, overrides);
         }
         return lists;
+    }
+
+    /// <summary>
+    /// What two versions of the same paragraphs leave otherwise in one list, from counters that were alike before them.
+    /// </summary>
+    /// <param name="Levels">The levels (a bit each) that may count otherwise after them.</param>
+    /// <param name="IsUntilSet">Both versions use the same start overrides: a level counts alike again once something after them gives it a number of its own.
+    /// Else an override used in one version only sets its level later in the other, so nothing after them is known to count alike.</param>
+    /// <param name="NeedsUseBefore">Only so when something before them used the list: else the first paragraph of each version starts it, at its own num's numbers.</param>
+    internal readonly record struct Difference(int ListId, int Levels, bool IsUntilSet, bool NeedsUseBefore);
+
+    /// <summary>Every level.</summary>
+    internal const int AllLevels = (1 << DocxListCounter.MaxLevels) - 1;
+
+    /// <summary>The lists that count otherwise after a run became another: usually none or one. The work follows the lists and overrides the two runs use.</summary>
+    public static List<Difference> Differences(byte[] before, byte[] after)
+    {
+        var differences = new List<Difference>();
+        if (before.AsSpan().SequenceEqual(after)) return differences;
+        DocxListFunction[] was = Read(before), now = Read(after);
+        for (int i = 0, j = 0; i < was.Length || j < now.Length;)
+        {
+            // both by list id, ascending
+            DocxListFunction? one = i < was.Length && (j >= now.Length || was[i].ListId <= now[j].ListId) ? was[i] : null;
+            DocxListFunction? other = j < now.Length && (i >= was.Length || now[j].ListId <= was[i].ListId) ? now[j] : null;
+            if (one is not null) i++;
+            if (other is not null) j++;
+            if (LevelsApart(one, other) is not { } levels) differences.Add(new Difference((one ?? other)!.ListId, AllLevels, false, false));
+            else if (one is null || other is null || !one.Starts.AsSpan().SequenceEqual(other.Starts)) differences.Add(new Difference((one ?? other)!.ListId, levels, true, true));
+            else if (levels != 0) differences.Add(new Difference(one.ListId, levels, true, false));
+        }
+        return differences;
+    }
+
+    /// <summary>The levels two functions of one list (null: the paragraphs do not use it) leave otherwise; null when they do not use the same overrides.</summary>
+    private static int? LevelsApart(DocxListFunction? one, DocxListFunction? other)
+    {
+        DocxListFunction.Override[] was = one?.Overrides ?? [], now = other?.Overrides ?? [];
+        if (was.Length != now.Length) return null;
+        int apart = 0;
+        void Then(DocxListStep a, DocxListStep b) => apart = apart & ~(a.SetLevels & b.SetLevels) | a.LevelsApart(b);
+        Then(one?.First ?? DocxListStep.None, other?.First ?? DocxListStep.None);
+        for (int i = 0; i < was.Length; i++)
+        {
+            if (was[i].NumId != now[i].NumId || was[i].Level != now[i].Level) return null;
+            if (was[i].Value != now[i].Value) apart |= 1 << was[i].Level;
+            Then(was[i].After, now[i].After);
+        }
+        return apart;
     }
 
     /// <summary>The values up to the last that is not 0.</summary>

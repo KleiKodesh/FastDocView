@@ -59,6 +59,9 @@ public static class DocxSectionMarkNumberTest
     /// <summary>The label drawn at every block ("-": none), the body's own last w:sectPr left out.</summary>
     private static string Labels(DocxWindowedDocument document) => Labels(document.RenderBlocks(0, document.BlockCount - 1).Select(block => block.Html));
 
+    /// <summary>The first block after the changed ones whose list number is told to be another; null: none.</summary>
+    private static int? From(DocxBlocksChange? change) => change?.Renumbered is [var one, ..] ? one.First : null;
+
     private static string Labels(IEnumerable<string> blocks) =>
         string.Join(" ", blocks.Select(html =>
             Regex.Match(html, "<span class=\"list-marker\"[^>]*>(.*?)</span>", RegexOptions.Singleline) is { Success: true } marker ? Regex.Replace(marker.Groups[1].Value, "<[^>]*>|\\s", "") : "-"));
@@ -302,9 +305,9 @@ public static class DocxSectionMarkNumberTest
             document.Redo(out DocxUndoneChange? redone);
             bool isFreshRedone = document.LiveIndexMatchesFreshScan(out string problemRedone);
             int counted = after.Split(' ').Count(label => label == "-"), scans = DocxWindowedDocument.WholeRescansForTest - rescans;
-            TestReport.Check(outcome.RenumbersFrom == 8 && undone?.Blocks[0].RenumbersFrom == 8 && redone?.Blocks[0].RenumbersFrom == 8 && counted == left && back == before && Labels(document) == after
+            TestReport.Check(outcome.Told is [var told] && From(told) == 8 && From(undone?.Blocks[0]) == 8 && From(redone?.Blocks[0]) == 8 && counted == left && back == before && Labels(document) == after
                              && isFresh && isFreshAgain && isFreshRedone && scans == 0,
-                             $"{counted} section ends left their list by one {what}, undone, redone: told from {outcome.RenumbersFrom}, {undone?.Blocks[0].RenumbersFrom}, {redone?.Blocks[0].RenumbersFrom}; {scans} scans of the body {problem}{problemAgain}{problemRedone}");
+                             $"{counted} section ends left their list by one {what}, undone, redone: told {string.Join(" ", outcome.Told)}, {undone?.Blocks[0]}, {redone?.Blocks[0]}; {scans} scans of the body {problem}{problemAgain}{problemRedone}");
         }
     }
 
@@ -325,9 +328,9 @@ public static class DocxSectionMarkNumberTest
         document.Undo();
         bool isFreshAgain = document.LiveIndexMatchesFreshScan(out string problemAgain);
         int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
-        TestReport.Check(headings == 2 && outcome.RenumbersFrom == 2 && Labels(document) == before && before.StartsWith("1. 2. 3. 4. 5.", StringComparison.Ordinal) && after.StartsWith("1. - 2. - 3.", StringComparison.Ordinal)
+        TestReport.Check(headings == 2 && outcome.Told is [{ First: <= 2, NewLast: >= 4, ChangedBlocks: null, Renumbered: not null }] && Labels(document) == before && before.StartsWith("1. 2. 3. 4. 5.", StringComparison.Ordinal) && after.StartsWith("1. - 2. - 3.", StringComparison.Ordinal)
                          && isFresh && isFreshAgain && scans == 0,
-                         $"two headings that end sections emptied by one edit and undone: {before} -> {after}, told from {outcome.RenumbersFrom}, {scans} scans of the body, {headings} headings {problem}{problemAgain}");
+                         $"two headings that end sections emptied by one edit and undone: {before} -> {after}, told {string.Join(" ", outcome.Told)}, {scans} scans of the body, {headings} headings {problem}{problemAgain}");
     }
 
     /// <summary>A range that gives a paragraph another list place, and a numbered style: told, as their undo tells it.</summary>
@@ -356,11 +359,12 @@ public static class DocxSectionMarkNumberTest
             DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
             string after = Labels(document);
             document.Undo(out DocxUndoneChange? undone);
-            // the undo draws the range again with the blocks beside it when paragraph properties changed, and tells from after that
-            DocxBlocksChange? back = undone?.Blocks[0];
-            int? undoTold = back?.RenumbersFrom;
+            // both draw the range again with the blocks beside it when paragraph properties changed, and tell from after that (nothing after it: nothing)
+            DocxBlocksChange? told = outcome.Told is [var one] ? one : null, back = undone?.Blocks[0];
+            int count = document.BlockCount;
+            bool IsRight(DocxBlocksChange? change) => change is { } made && From(made) == (from is null || made.NewLast + 1 >= count ? null : made.NewLast + 1) && !(made.NewLast + 1 < from);
             int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
-            TestReport.Check(outcome.RenumbersFrom == from && undoTold == (from is null ? null : back?.NewLast + 1) && !(undoTold < from) && Labels(document) == before && scans == 0, $"{what}: {before} -> {after}, told from {outcome.RenumbersFrom} (undo {undoTold}), {scans} scans of the body");
+            TestReport.Check(IsRight(told) && IsRight(back) && Labels(document) == before && scans == 0, $"{what}: {before} -> {after}, told {told} (undo {back}), {scans} scans of the body");
         }
     }
 
@@ -402,14 +406,14 @@ public static class DocxSectionMarkNumberTest
         isBack &= Labels(document) == before;
         int scans = DocxWindowedDocument.WholeRescansForTest - rescans, put = DocxWindowedDocument.BlocksPutBackForTest - back;
         DocxBlocksChange? told = cutUndone?.Blocks[0];
-        TestReport.Check(problems.Length == 0 && isBack && lettered != before && scans == 0 && put == 2 && told is { IsWhole: false } && told?.RenumbersFrom == told?.NewLast + 1,
+        TestReport.Check(problems.Length == 0 && isBack && lettered != before && scans == 0 && put == 2 && told is { IsWhole: false } && From(told) == told?.NewLast + 1,
                          $"191 items deleted before a section's end, its first letter before them, undone and redone: {scans} scans of the body, records put back {put} times, told {told}{problems}");
 
         DocxEditOutcome bold = document.ApplyParagraphEdit(10, new DocxParagraphFormatRange(0, 150, 3, new DocxRunFormat(Bold: true)));
         document.Undo(out DocxUndoneChange? boldUndone);
         Fresh("a format undone");
-        TestReport.Check(problems.Length == 0 && bold is { Changed: true, RenumbersFrom: null } && boldUndone?.Blocks[0].RenumbersFrom is null && Labels(document) == before,
-                         $"141 items made bold: no numbers move, by the edit ({bold.RenumbersFrom}) nor by its undo ({boldUndone?.Blocks[0].RenumbersFrom}){problems}");
+        TestReport.Check(problems.Length == 0 && bold is { Changed: true, Told: [{ Renumbered: null }] } && boldUndone?.Blocks is [{ Renumbered: null }] && Labels(document) == before,
+                         $"141 items made bold: no numbers move, by the edit ({string.Join(" ", bold.Told)}) nor by its undo ({boldUndone?.Blocks[0]}){problems}");
 
         int refused = 0;
         try { document.CheckDelete(10, 0, End + 4, 0); } catch (DocxEditRefusedException) { refused++; }
@@ -492,12 +496,12 @@ public static class DocxSectionMarkNumberTest
                 string[] after = Labels(document).Split(' ');
                 int? expected = changes && numbering.Length > 0 ? 2 : null;
                 bool moved = before[2] != after[2];
-                if (outcome.RenumbersFrom != expected || moved != expected.HasValue || !isLocal || !isFresh)
-                    wrong.Add($"{what}: told {outcome.RenumbersFrom}, expected {expected}; the numbers {string.Join(" ", before)} became {string.Join(" ", after)}; local {isLocal} {problem}");
+                int? notes = edit is DocxParagraphInsertNote ? 2 : null;       // a note put in or taken back: the later notes' numbers follow, whatever the lists do
+                if (outcome.Told is not [var told] || From(told) != expected || told.NotesFrom != notes || moved != expected.HasValue || !isLocal || !isFresh)
+                    wrong.Add($"{what}: told {string.Join(" ", outcome.Told)}, expected {expected}; the numbers {string.Join(" ", before)} became {string.Join(" ", after)}; local {isLocal} {problem}");
                 document.Undo(out DocxUndoneChange? undone);
-                int? toldBack = edit is DocxParagraphInsertNote ? 2 : expected;       // a note taken back: the later notes' numbers follow, whatever the lists do
-                if (undone?.Blocks.Length != 1 || undone.Blocks[0].RenumbersFrom != toldBack || string.Join(" ", before) != Labels(document))
-                    wrong.Add($"{what}, undone: told {undone?.Blocks.FirstOrDefault().RenumbersFrom}, expected {toldBack}; {Labels(document)}");
+                if (undone?.Blocks is not [var toldBack] || From(toldBack) != expected || toldBack.NotesFrom != notes || string.Join(" ", before) != Labels(document))
+                    wrong.Add($"{what}, undone: told {undone?.Blocks.FirstOrDefault()}, expected {expected}; {Labels(document)}");
             }
             TestReport.Check(wrong.Count == 0, $"{how}: {edits.Length} edits tell from where the numbers follow, or that none do, as their undo{string.Concat(wrong.Select(one => "\n      " + one))}");
         }
@@ -576,8 +580,8 @@ public static class DocxSectionMarkNumberTest
         document.Redo();
         int scanned = DocxWindowedDocument.WholeRescansForTest - rescans;
         bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
-        TestReport.Check(outcome is { Replaced: 200, RenumbersFrom: null } && scanned == 0 && isFresh && Labels(document) == before,
-                         $"{outcome.Replaced} paragraphs that end a section outside a list emptied, undone and redone: {scanned} scans of the body, told {outcome.RenumbersFrom} {problem}");
+        TestReport.Check(outcome is { Replaced: 200, Told: [{ Renumbered: null }] } && scanned == 0 && isFresh && Labels(document) == before,
+                         $"{outcome.Replaced} paragraphs that end a section outside a list emptied, undone and redone: {scanned} scans of the body, told {string.Join(" ", outcome.Told)} {problem}");
     }
 
     /// <summary>
@@ -643,9 +647,9 @@ public static class DocxSectionMarkNumberTest
             document.Undo();
             string undone = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
             costs.Add((paragraphs, DocxCompactBlockTable.FedBytesForTest - fed, DocxCompactBlockTable.ListSpansReadForTest - listSpans, DocxWindowedDocument.WholeRescansForTest - rescans,
-                       $"{outcome.RenumbersFrom} {typed} | {undone}"));
+                       $"{From(outcome.Told[0])} {typed} | {undone}"));
             string Numbers(int first) => string.Join(" ", Enumerable.Range(first, shown - 1).Select(number => number + "."));
-            TestReport.Check(outcome.RenumbersFrom == at + 1 && typed == $"{at + 1}. {Numbers(at + 2)}" && undone == $"- {Numbers(at + 1)}",
+            TestReport.Check(outcome.Told is [var told] && From(told) == at + 1 && told.Renumbered![0].End == document.BlockCount && typed == $"{at + 1}. {Numbers(at + 2)}" && undone == $"- {Numbers(at + 1)}",
                              $"{paragraphs} paragraphs: the numbers on the screen after the first letter and after its undo ({typed.Substring(0, 20)}..., {undone.Substring(0, 20)}...)");
         }
         // a span is cut at the first block past its size, so the bytes differ by less than one span between the two documents

@@ -9,7 +9,21 @@ namespace FastDocView;
 /// to shapes whose geometry is recorded when the index completes) - the host fetches the block again once the index is complete.
 /// </summary>
 public sealed record WordDocumentBlockHtml(int BlockIndex, WordDocumentBlockKind Kind, string Html, IReadOnlyList<WordDocumentNoteHtml> Notes,
-                                           bool IsProvisional = false);
+                                           bool IsProvisional = false)
+{
+    // What in it stands on the blocks before it or elsewhere, for a host that keeps drawn blocks while the document is edited: an edit names what
+    // moved (Docx.DocxBlocksChange), and only the kept blocks that show it are read again (DocxBlocksChange.Reaches). Told by the edited format, .docx.
+
+    /// <summary>The list its label is counted in; null: no label, or one without a number (a bullet).</summary>
+    public int? ListId { get; init; }
+
+    /// <summary>The levels of that list (a bit each) whose numbers the label shows.</summary>
+    public int ListLevels { get; init; }
+
+    /// <summary>A field in it or in its notes read other blocks: another one's number or text, the headings, or the place of a block (a page reference's
+    /// target, written into the HTML by its number).</summary>
+    public bool ReadsOtherBlocks { get; init; }
+}
 
 public enum WordDocumentBlockKind : byte
 {
