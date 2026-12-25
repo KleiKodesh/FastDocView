@@ -269,6 +269,41 @@ try {
     const isRight = small.enters.every(([laidOut, asked, held, walked, weighed, ...strips], k) => strips.every((count, i) => count === large.enters[k][5 + i] && count <= 150) && asked === large.enters[k][1] && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
     tell(`an Enter costs the pages shown: [blocks laid out, read, held, held ones walked, weights read, pages written, pages read for the strip, rows read, sizes told] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
   }
+  // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without
+  // waiting for a read, however far the file is behind, and no pass is thrown away
+  await check('a held Enter', (`
+    await doc.viewport.showRow(100, 0)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    const source = doc.view.cache.source, read = source.renderBlocks, drawn = new WeakSet(), layout = doc.view.layout, measurer = layout.measurer, measure = measurer.measure
+    let asked = [], laidOut = 0, spent = 0
+    source.renderBlocks = async (first, count) => {
+      const blocks = doc.blocks.slice(first, first + count), isDrawn = blocks.every(block => drawn.has(block))
+      if (isDrawn) return blocks.map((block, i) => ({ index: first + i, html: '<p style="margin:0 0 8px;font:16px/20px Arial"><br></p>' }))
+      if (isHeld) asked.push([first, count])
+      await new Promise(resolve => setTimeout(resolve, 150))
+      return read.call(source, first, count)
+    }
+    measurer.measure = function (...args) { const began = performance.now(); try { return measure.apply(this, args) } finally { laidOut += args[3].length; spent += performance.now() - began } }
+    const top = doc.viewport.box.getBoundingClientRect().top, retries = layout.editRetries, passes = layout.passes
+    const at = Number([...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].filter(block => block.getBoundingClientRect().top > top)[8].dataset.block)
+    const times = [], presses = 45, isShown = block => doc.viewport.box.querySelector('.paged-page:not(.paged-page-loading) .paged-block[data-block="' + block + '"] br') !== null
+    let isHeld = true, done = 0
+    const began = performance.now(), edits = []
+    for (let k = 0; k < presses; k++) {
+      const wait = began + k * 33 - performance.now()
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+      const pressed = performance.now(), added = [{ words: 0 }, { words: 0 }]
+      for (const block of added) drawn.add(block)
+      const block = at + k
+      edits.push(doc.edit(block, block, added).then(() => new Promise(resolve => requestAnimationFrame(() => { const channel = new MessageChannel(); channel.port1.onmessage = () => { times.push(isShown(block + 1) ? performance.now() - pressed : -1); resolve() }; channel.port2.postMessage(0) }))))
+    }
+    await Promise.all(edits)
+    isHeld = false
+    measurer.measure = measure; source.renderBlocks = read
+    const sorted = times.toSorted((a, b) => a - b), told = { undrawn: times.filter(time => time < 0).length, median: Math.round(sorted[presses >> 1]), worst: Math.round(sorted[presses - 1]), asked, laidOut: laidOut / presses, ms: spent / presses, passes: layout.passes - passes, retries: layout.editRetries - retries }
+    window.heldEnter = told
+    return sorted[0] < 0 || asked.length > 0 || told.retries > 0 || told.worst > 100 ? told : null`))
+  if (only.test('a held Enter')) console.log('      ' + JSON.stringify(await page.evaluate(() => window.heldEnter)))
   // the arrangements, at a zoom that is no whole pixel: the sizes told a change at a time are the rows', each row holds its pages, and they are in it
   await check('side by side, the first page alone, wrapped, sideways: the rows after edits and a zoom', (`
     const told = []

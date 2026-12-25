@@ -1,5 +1,6 @@
 import { PagedWeights } from './pagedWeights'
-import type { PagedDocumentSource } from './pagedDocumentSource'
+import { mergeDirtyRanges, renumberedRanges, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { blockStart, compareStarts, isSamePage, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
@@ -178,7 +179,7 @@ export class PagedLayout {
 
   /**
    * Re-reads the known block count (an on-demand index grows): new blocks join the last gap, or a new gap. Per frame this
-   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (renumberWeights).
+   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (blocksEdited).
    */
   refreshBlockCount(): void {
     const count = this.blockCount
@@ -218,12 +219,32 @@ export class PagedLayout {
     if (this.source.weights === this.weightsFrom) return
     this.weightsFrom = this.source.weights
     this.weights = new PagedWeights(this.weightsFrom)
+    this.unweighed = []
   }
 
+  /** Blocks an edit changed since the index was read, not read themselves yet: the pass that reads them weighs them (weighRead). */
+  private unweighed: DirtyRange[] = []
+
   /** An edit replaced blocks [first, oldLast] by [first, newLast]: the weights follow the new numbering at once, as the source's count does. */
-  renumberWeights(first: number, oldLast: number, newLast: number): void {
+  blocksEdited(first: number, oldLast: number, newLast: number): void {
     this.readWeights()                                          // (index data not seen yet is from before this edit)
-    this.weights.splice(first, oldLast, newLast)
+    if (newLast !== oldLast) {
+      this.weights.splice(first, oldLast, newLast, this.source.weighedBlockCount?.())
+      this.unweighed = renumberedRanges(this.unweighed, { first, oldLast, newLast })
+    }
+    this.blocksChangedInPlace([first, newLast])
+  }
+
+  /** The blocks of `pairs` ([first, last, ...], ascending) were changed in place. */
+  blocksChangedInPlace(pairs: readonly number[]): void { this.unweighed = mergeDirtyRanges(this.unweighed, pairs) }
+
+  /** `blocks` (in a row) were read: those an edit changed weigh what their text is long, as the index counts it (a drawn label counts here too). */
+  private weighRead(blocks: readonly PagedBlock[]): void {
+    if (this.unweighed.length === 0 || blocks.length === 0) return
+    const from = blocks[0]!.index, { span, kept } = takeDirty(this.unweighed, from, from + blocks.length - 1)
+    if (!span) return
+    this.unweighed = kept
+    this.weights.weigh(span.first, blocks.slice(span.first - from, span.last - from + 1).map(({ html }) => html.replace(/<[^>]*>/g, '').replace(/&[^;]*;/g, ' ').length))
   }
 
   /** The estimated weight of the blocks before `end`; one past the index data weighs as the source says (the endnotes), or the average. */
@@ -690,6 +711,7 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      this.weighRead(blocks)
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -732,7 +754,7 @@ export class PagedLayout {
       this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim})`, { start: laying, end: performance.now() })
       if (!bounded) this.counted(pass, MeasuredKind.Pass)
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {

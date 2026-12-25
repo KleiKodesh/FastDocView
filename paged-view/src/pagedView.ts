@@ -1,4 +1,4 @@
-import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, renumberedRanges, takeDirty, type BlocksEdit, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedEditReach, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
@@ -167,9 +167,6 @@ const VIEW_CSS = `
 .paged-notes-continued::after { width: 100%; }
 `
 
-/** Blocks [first, oldLast] became [first, newLast]. */
-interface BlocksEdit { first: number; oldLast: number; newLast: number }
-
 /** Two edits, `second` by the numbering `first` left, as one. */
 function composedEdit(first: BlocksEdit, second: BlocksEdit): BlocksEdit {
   const last = Math.max(first.newLast, second.oldLast)                             // by the numbering between the two
@@ -178,19 +175,6 @@ function composedEdit(first: BlocksEdit, second: BlocksEdit): BlocksEdit {
     oldLast: last - (first.newLast - first.oldLast),
     newLast: last + (second.newLast - second.oldLast),
   }
-}
-
-/** Block ranges by the numbering after `edit`, without its own blocks (the edit measures them). */
-function renumberedRanges(ranges: { first: number; last: number }[], edit: BlocksEdit): { first: number; last: number }[] {
-  const { first, oldLast, newLast } = edit, delta = newLast - oldLast
-  return ranges.flatMap(range => {
-    if (range.last < first) return [range]
-    if (range.first > oldLast) return [{ first: range.first + delta, last: range.last + delta }]
-    const out: { first: number; last: number }[] = []
-    if (range.first < first) out.push({ first: range.first, last: first - 1 })
-    if (range.last > oldLast) out.push({ first: newLast + 1, last: range.last + delta })
-    return out
-  })
 }
 
 /** The view's place: its first row (null: that row is gone) and the CSS px into it; the input counted until then; scrolled away from since. */
@@ -594,9 +578,9 @@ export class PagedView {
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
-      if (kind === 'edit') this.layout.renumberWeights(first, oldLast, newLast)
       if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
+    if (kind === 'edit') this.layout.blocksEdited(first, oldLast, newLast)
     // blocks elsewhere that read otherwise now: after an edit that changed the count the pages from it on are drawn again with it; the others are
     // laid out again as dirty ones are, the shown pages first
     let isElsewhere = false
@@ -763,6 +747,7 @@ export class PagedView {
     this.realEditAnnounced()
     this.bookmarksMoved(0, reach)
     for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
+    this.layout.blocksChangedInPlace(pairs)
     const reached = this.cache.dropReached(reach)
     if (pairs.length === 0 && reached.length === 0) return Promise.resolve(null)
     this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(reached))

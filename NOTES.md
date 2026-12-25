@@ -6893,7 +6893,9 @@ The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/comm
 | The sums up to a line | line heights: the default height times the line count, and an ordered list of the lines with a height of their own, each with its sum (`LineHeightsManager`); wrapped lines per model line: `ConstantTimePrefixSumComputer`, one array and the index up to which it holds | one array of sums over every block | pieces of about 256 blocks, each with its sum and the sums up to it, and the index up to which those hold |
 | A line put in | the values after it move in the array, the sums from it on are added up again when asked (`_ensureValid`) | the app copied the weights, the layout added all of them up | only the edit's piece is written, the pieces after it are added up again (200 at 50,000 blocks). About 9,000 weights are read in an Enter's layout, at 1,000 blocks as at 50,000 |
 
-The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
+A block an edit changed is weighed from its own HTML as the pass that lays it out reads it (`PagedLayout.blocksEdited`, `weighRead`): a paste, a paragraph typed long, a Replace All. Until then a new
+block weighs as the one edited. Nothing is asked for it, and the index's weights are not read again. The endnotes have no weight in the list (`PagedDocumentSource.weighedBlockCount`); they come and go
+after it, by their estimate (`weightPast`).
 
 The page list, the strip and the rows (2026-12-25), read VS Code main src/vs/editor/common/viewLayout/linesLayout.ts, lineHeights.ts, viewLayout.ts; LibreOffice master sw/source/core/layout/pagechg.cxx,
 trvlfrm.cxx, layact.cxx:
@@ -6922,3 +6924,23 @@ Checks: `node playwright/stripCheck.mjs` (no browser: random edits, seams, secti
 
 A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
+
+### The answers to this view's own Enters (2026-12-25)
+
+Live run 51716542628, 60 Enters at 33 ms, median 328 ms from key to paint. A layout itself took about 17-20 ms. What stood still 130-200 ms at a time: each Enter's answer from the file told the pages to
+lay out its blocks again; that pass read a block after the first drawn edit, which waits until the file has all the Enters drawn since (`drawsInFile`), and the next Enter's layout stood in line behind it.
+Read: VS Code cursor.ts `CursorsController._executeEdit`, viewLayer.ts; LibreOffice layact.cxx `SwLayAction::FormatContent`, `CheckIdleEnd`, `SwLayIdle::SwLayIdle`.
+
+| Step | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What the key's own edit shows | the lines from the model, which has the edit already | the document has the edit already | the page draws the two halves and lays the shown pages out from them | the same |
+| What comes back later | nothing | nothing: the text is in the process | each answer laid its blocks and every shown page after them out again | the answers are kept as ranges, moved with later edits, and read once together when the input has rested 200 ms (`dueAtRest`, `useWhenInputRests` in the app) |
+| What the caret's paragraph waits for | - | `FormatContent` goes through the page's frames in their order and formats those that are not valid; the caret's has no turn of its own | the pass in line before it | the pass of its own Enter, from blocks held here: no read |
+| Input during the rest of the work | - | `FormatContent` calls `CheckIdleEnd` after each frame formatted and stops at input; `SwLayIdle` starts again later | the pass went on | the answers' pass does not begin while keys come |
+
+Work for each Enter: the shown pages and one more (about 240 blocks laid out at 50,000 paragraphs), no read; for the answers together: one pass over the shown pages.
+Differences, by choice:
+- LibreOffice stops a pass between two frames. A pass here is one Chromium layout and cannot stop inside; it is short instead.
+- An Enter in a paragraph with a note, or one that makes a list item with no label yet, is read at once as before: the page cannot draw those itself.
+- If the file made something else of an Enter than the page drew, it shows only after the rest.
+Check: `node playwright/keptPagesCheck.mjs` ("a held Enter": 45 at 33 ms, every read 150 ms away; no read asked, no pass thrown away, every one drawn).
