@@ -32,7 +32,7 @@ interface PageExtras {
 class PagePiece {
   length = 0
   readonly blocks = new Int32Array(PIECE)
-  readonly offsets = new Int32Array(PIECE)             // text offsets and LEAF_OFFSET_BASE + leaf index stay far below 2^31
+  readonly offsets = new Float64Array(PIECE)           // a place without text is a fraction (pagedFlow placeOffset)
   readonly y0s = new Float64Array(PIECE)
   readonly geometries: PageGeometry[] = []
   readonly extras: (PageExtras | undefined)[] = []

@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, endPagesInColumns, compareStarts, LEAF_OFFSET_BASE, objectKept, PAGED_FLOW_CSS, SPLIT_OFFSET_BASE, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, PAGED_FLOW_CSS, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -1085,7 +1085,7 @@ export class PagedView {
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
       const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
-      if (!next || next.offset >= SPLIT_OFFSET_BASE) continue      // a start that is no text offset (a split without text, a leaf): nothing to check
+      if (!next || !isTextOffset(next.offset)) continue            // a place without text: nothing to check
       const body = element.querySelector<HTMLElement>('.paged-page-body')!
       const bodyRect = body.getBoundingClientRect()
       const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
@@ -1411,7 +1411,7 @@ export class PagedView {
     while (low <= high) {
       const middle = (low + high) >> 1
       const startBlock = this.entryBlock(middle), startOffset = this.entryOffset(middle)
-      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset && startOffset < LEAF_OFFSET_BASE)
+      const isBefore = startBlock < block || (startBlock === block && startOffset <= offset)
       if (isBefore) { found = middle; low = middle + 1 } else high = middle - 1
     }
     // the bookmark is inside a gap (not measured) or before any page: the block's page, estimated as before

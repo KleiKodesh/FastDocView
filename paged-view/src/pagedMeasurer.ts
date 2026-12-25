@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { BREAKING, buildFlow, endPagesInColumns, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, endPagesInColumns, blockStart, isBreakOnly, innerWidth, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -568,12 +568,14 @@ export class PagedMeasurer {
     }
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
-    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, repeatsHeader: true }
+    if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, offset: insideOffset(best.offset, best.y0), repeatsHeader: true }
     if (best && repeatsHeader) {
       const range = textRange(texts, repeatsHeader)
-      if (range && best.offset === range[0]) return { block: index, offset: best.offset, y0: 0, repeatsHeader: true }
+      if (range && best.offset === range[0]) return { block: index, offset: insideOffset(best.offset, 0), y0: 0, repeatsHeader: true }
     }
-    if (best) return withTableCut(best)
+    if (best) return withTableCut({ ...best, offset: insideOffset(best.offset, best.y0) })
+    // the characters above a cut row's place without text: every cell's (each ended before it), and those of the rows before
+    const row = cutRow, textAbove = row && Math.max(texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...ranges.map(([, to]) => to))
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
@@ -583,7 +585,8 @@ export class PagedMeasurer {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
-      return withTableCut({ block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 })
+      const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
+      return withTableCut({ block: index, offset: placeOffset(above, y0 ?? 0), y0: y0 ?? 0 })
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -592,9 +595,18 @@ export class PagedMeasurer {
     // page's place in the block by its distance below the block's top (the part shown on pages before this pass, hiddenAbove,
     // counted too) - never by the pass's columns, so the same page gets the same start whichever pass measures it, and later
     // pages of the block get larger offsets (compareStarts orders them)
+    // (in a row whose cells all end on the page before, its height alone goes on: at its place in the block laid out whole, as the page draws it)
+    if (row) {
+      const shown = [...this.rectsOf(row)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0), at = rows.indexOf(row)
+      const y0 = this.probeTop(block, index, sections, geometry, probe => {
+        const whole = [...probe.querySelectorAll('tr')].filter(one => !one.closest('.paged-repeated-header'))[at]
+        return whole ? this.rectOf(whole) : null
+      }, -shown)
+      if (y0 !== null) return withTableCut({ block: index, offset: placeOffset(textAbove ?? total, y0), y0 })
+    }
     let y0 = 0
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
-    return { block: index, offset: SPLIT_OFFSET_BASE + Math.round(hiddenAbove + y0), y0 }
+    return { block: index, offset: placeOffset(textAbove ?? total, hiddenAbove + y0), y0 }
   }
 
   /**
@@ -780,6 +792,9 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
 
 /** Inline elements that hold only text (no replaced content, no line break): their lines stack evenly when styled alike. */
 const INLINE_TEXT_TAGS = new Set(['SPAN', 'A', 'B', 'I', 'U', 'S', 'EM', 'STRONG', 'BDI', 'BDO', 'MARK', 'Q', 'CITE', 'DFN', 'ABBR', 'TIME', 'DATA', 'FONT', 'INS', 'DEL', 'SMALL', 'CODE', 'KBD', 'SAMP', 'VAR'])
+
+/** The offset of a page start inside a block: 0 is the block's own start, so its first text further down is a place. */
+const insideOffset = (offset: number, y0: number) => offset > 0 ? offset : placeOffset(0, y0)
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
 function textRange(texts: TextRun[], element: Element): [number, number] | null {

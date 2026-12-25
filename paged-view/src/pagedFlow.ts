@@ -3,7 +3,7 @@ import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
- * >= LEAF_OFFSET_BASE = a leaf element without text, e.g. a picture), and y0 = how far the block's first line on this page
+ * not a whole number = a place where no text begins, e.g. a picture: placeOffset), and y0 = how far the block's first line on this page
  * sits below the block's top when the block is laid out whole at the page's text width (CSS px). A page shows its blocks
  * from `block` on, the first one pulled up by y0, so the page's first line is at the top. Pure data: two starts are the
  * same page start when block and offset are equal.
@@ -36,10 +36,22 @@ export interface NoteCarry {
   shown: number
 }
 
-export const LEAF_OFFSET_BASE = 1_000_000_000
-/** Page starts inside a block that has no text where the page begins: SPLIT_OFFSET_BASE + px below the block's top (below the
- * leaves' LEAF_OFFSET_BASE, far above any text offset). Offsets from here on are not text offsets. */
-export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
+/** Places in a block are told apart by whole px below its top, up to this (Chromium lays out no box higher). */
+const PLACE_STEPS = 2 ** 26
+/**
+ * The offset of a page start inside a block where no text begins (a picture, an empty paragraph cut, the text after a picture at the
+ * block's start), `textBefore` characters of the block before it, `y0` px below the block's top. A fraction between the text offsets on
+ * either side of it - (textBefore - 1, textBefore), the upper half of it; the lower half of (0, 1) with no text before -, higher
+ * further down: the page starts of a block stay in one order, text or none, which every binary search over them needs (compareStarts).
+ */
+export function placeOffset(textBefore: number, y0: number): number {
+  const place = Math.min(PLACE_STEPS - 1, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2
+  return textBefore === 0 ? place : textBefore - 0.5 + place
+}
+/** Whether a start's offset is a text offset, not a place without text (placeOffset). */
+export const isTextOffset = (offset: number) => Number.isInteger(offset)
+/** The characters of the block before a page start. */
+export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(offset)
 
 /** A character with a box of its own: no space, tab or combining mark (as the measurer reads a line's first and last letter). */
 const LETTER = /[^\s\p{M}]/u
@@ -340,20 +352,15 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     if (isInline) {
       // no y0: a page inside the paragraph starts it again at the cut
       block.classList.add('paged-inline')
-      if (item.index === start.block && start.offset > 0 && start.offset < LEAF_OFFSET_BASE) hideTextBefore(block, start.offset)
+      if (item.index === start.block && start.offset > 0 && isTextOffset(start.offset)) hideTextBefore(block, start.offset)
     }
     else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
     else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
-    // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset (0 too, with a y0: a picture and a
-    // break before the first letter), a leaf without text (a picture after the break), or a place in a block with neither
-    if (item.index === start.block) {
-      if (start.offset >= LEAF_OFFSET_BASE) markBreaksDoneBefore(block, start.offset - LEAF_OFFSET_BASE)
-      else if (start.offset >= SPLIT_OFFSET_BASE) markBreaksDone(block, Number.MAX_SAFE_INTEGER)
-      else if (start.offset > 0 || start.y0 > 0) markBreaksDone(block, start.offset)
-    }
+    // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset, or a place without text (placeOffset)
+    if (item.index === start.block && start.offset > 0) markBreaksDone(block, start.offset)
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -567,26 +574,27 @@ function inlineParagraph(parent: HTMLElement, rest: ChildNode | null, open: HTML
  * Marks the page / column breaks of `block` before the first letter at or after text offset `offset` (UTF-16 units) as done.
  * That letter is the first on the page: the measurer names a start by the offset right after the last letter of the page
  * before (pagedMeasurer splitStart: spaces, tabs and combining marks have no box of their own), so between the two there may be
- * blanks and points, the break after them ("abc " and a break) and more blanks.
+ * blanks and points, the break after them ("abc " and a break) and more blanks. A place without text (placeOffset) is a picture or a line beside the text before it:
+ * a break after a picture there is still to come (a page that begins with something else after a break has a mark's character first, markBreaksWithoutText).
  */
 function markBreaksDone(block: HTMLElement, offset: number): void {
+  if (!block.querySelector('.page-break, .column-break')) return
+  const isPlace = !isTextOffset(offset), before = textBeforeStart(offset)
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
-  let seen = 0
+  let seen = 0, hasLeaf = false                                              // a picture or a line break since the last character
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node.nodeType === Node.TEXT_NODE) {
       const parent = node.parentElement
       if (parent && (parent.tagName === 'STYLE' || parent.tagName === 'SCRIPT' || parent.closest('.paged-repeated-header'))) continue
-      const text = (node as Text).data
-      if (seen + text.length > offset && LETTER.test(text.slice(Math.max(0, offset - seen)))) return
-      seen += text.length
-    } else if ((node as Element).matches('.page-break, .column-break')) (node as Element).classList.add('paged-break-done')
+      const text = (node as Text).data, { length } = text
+      if (seen + length > before && LETTER.test(text.slice(Math.max(0, before - seen)))) return
+      if (length > 0) hasLeaf = false
+      seen += length
+    } else if ((node as Element).matches('.page-break, .column-break')) {
+      if (isPlace && hasLeaf && seen >= before) return
+      ;(node as Element).classList.add('paged-break-done')
+    } else if ((node as Element).matches('img, svg, canvas, object, table, br')) hasLeaf = true
   }
-}
-
-/** The same for a page that starts at leaf element `leaf` of the block (LEAF_OFFSET_BASE, counted as pagedMeasurer splitStart does); the leaf itself is on the page, a break before it is done. */
-function markBreaksDoneBefore(block: HTMLElement, leaf: number): void {
-  const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
-  for (const element of leaves.slice(0, leaf + 1)) if (element.matches('.page-break, .column-break')) element.classList.add('paged-break-done')
 }
 
 /**

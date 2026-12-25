@@ -17,7 +17,12 @@ const rounds = option('--rounds', 10), firstSeed = option('--seed', 1)
 // --scale <n>: a screen that draws n device pixels to a pixel (Windows at 125 %)
 const scale = option('--scale', 0)
 const channel = process.env.PAGED_VIEW_BROWSER
-const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
+// pictures that come late, kept by the browser as an app's are (a request answered by the test driver turns its cache off: each is asked for again at every layout)
+const latePictures = { name: 'late-pictures', configureServer: server => { server.middlewares.use((request, response, next) => {
+  if (!request.url?.startsWith('/late-picture-')) return next()
+  setTimeout(() => { response.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=3600' }); response.end('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="130"><rect width="60" height="130"/></svg>') }, 60)
+}) } }
+const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error', plugins: [latePictures] })
 await vite.listen()
 const args = scale > 0 ? [`--force-device-scale-factor=${scale}`] : []
 const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new', ...args] } : { args })
@@ -109,7 +114,7 @@ try {
     }
     const lines = n => Array.from({ length: n }, (_, i) => `line ${i}`).join('<br>')
     const htmlOf = block => block.html ?? (block.table
-      ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial">cell ${i}</td><td style="border:1px solid">b</td></tr>`).join('')}</table>`
+      ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial;${block.isTall ? 'vertical-align:top' : ''}">cell ${i}</td><td style="border:1px solid;${block.isTall ? 'height:40px' : ''}">b</td></tr>`).join('')}</table>`
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`)
     window.openText = async (blocks, sections, options = {}) => {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
@@ -601,8 +606,10 @@ try {
 
   let steps = 0
   const wrong = [], grown = []
-  if (only.test('random edits')) for (let round = 0; round < rounds; round++) {
-    const result = await page.evaluate(async seed => {
+  // (every other round the rows are higher than their text: a page's end then falls below the text of a row too, a place without text)
+  if (only.test('random edits')) for (let round = 0; round < 2 * rounds; round++) {
+    const result = await page.evaluate(async ([seed, isTall]) => {
+      const someBlocks = (...of) => window.someBlocks(...of).map(block => block.table ? { ...block, isTall } : block)
       const next = random(seed), count = 300 + Math.floor(next() * 700), third = Math.floor(count / 3)
       const sections = [plainSection, { ...plainSection, firstBlockIndex: third, columnCount: 2, textWidthTwips: 4153 }, { ...plainSection, firstBlockIndex: 2 * third }]
       const doc = await openText(someBlocks(next, count), sections), log = [], grown = []
@@ -615,17 +622,17 @@ try {
         // a join never takes a section's last paragraph in (its section would go with it)
         const isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
         const [last, added] = kind < 0.4 ? [at, block.table ? [block, { words: 0 + 1 }] : [{ words: Math.max(1, block.words >> 1), note: block.note }, { words: Math.max(1, block.words >> 1) }]]
-          : kind < 0.7 && !isEnd ? [at + 1, [block]] : kind < 0.85 ? [at, [block, ...someBlocks(next, 3)]] : [at, [block.table ? { table: block.table + 1 } : { ...block, words: block.words + 3 }]]
+          : kind < 0.7 && !isEnd ? [at + 1, [block]] : kind < 0.85 ? [at, [block, ...someBlocks(next, 3)]] : [at, [block.table ? { ...block, table: block.table + 1 } : { ...block, words: block.words + 3 }]]
         log.push(`${at}-${last}>${added.length}`)
         const one = await watched(doc, () => doc.edit(at, last, added))
         // one more: the reader's text is held, so another row's edge may come into the view
         if (one.after > one.before + Math.max(0, one.came) + 1) grown.push({ step: log.at(-1), ...one, result: undefined })
       }
       return { steps: log.length, grown, difference: await compare(doc), log }
-    }, firstSeed + round)
+    }, [firstSeed + (round >> 1), round % 2 === 1])
     steps += result.steps
-    if (result.difference) wrong.push({ seed: firstSeed + round, ...result.difference, log: result.log })
-    if (result.grown.length > 0) grown.push({ seed: firstSeed + round, ...result.grown[0] })
+    if (result.difference) wrong.push({ seed: firstSeed + (round >> 1), isTall: round % 2 === 1, ...result.difference, log: result.log })
+    if (result.grown.length > 0) grown.push({ seed: firstSeed + (round >> 1), ...result.grown[0] })
   }
   // the heights kept from earlier layouts: every shortened flow of random edits beside the whole flow (verifyKept: page starts, y0, note lines), the end
   // beside a fresh layout; paragraphs of every sort that decides a page's end, at the zooms of a screen and of a host. Every other document has columns and
@@ -799,8 +806,6 @@ try {
   }
   // what changes a height with no edit telling: a face that comes late, a picture that says no size, the zoom - never a height from before it beside one from after
   if (only.test('kept heights, late')) {
-    const picture = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="130"><rect width="60" height="130"/></svg>')
-    await page.route('**/late-picture-*.svg', async route => { await new Promise(resolve => setTimeout(resolve, 60)); await route.fulfill({ contentType: 'image/svg+xml', body: picture }) })
     for (const withPictures of [false, true]) {
     const seen = await page.evaluate(async withPictures => {
       const next = random(9), host = document.getElementById('pages'), wait = ms => new Promise(resolve => setTimeout(resolve, ms))

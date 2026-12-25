@@ -1,7 +1,7 @@
 import type { PageGeometry } from './pagedGeometry'
 import type { PagedLayoutSnapshot, PagedRegion } from './pagedLayout'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
-import type { NoteCarry, PageStart } from './pagedFlow'
+import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
 
 /**
  * The page index as a few bytes, for the disk: what the layout needs to show the same pages again and nothing else -
@@ -9,9 +9,11 @@ import type { NoteCarry, PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 1
+const FORMAT_VERSION = 2   // 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32
+/** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
+const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
 
 class Writer {
@@ -47,7 +49,8 @@ class Reader {
 
 function writeStart(out: Writer, start: PageStart, previousBlock: number, flags: number) {
   out.varint(start.block - previousBlock)
-  out.varint(start.offset)
+  out.varint(Math.floor(start.offset))
+  if (flags & IS_PLACE) out.varint((start.offset % 1) * PLACE_FRACTION_STEPS)
   out.pixels(start.y0)
   if (flags & HAS_CARRY) {
     out.varint(start.carry!.length)
@@ -58,11 +61,11 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
 
 /** The flags a page start itself needs (repeated header, continued notes, empty pages before it). */
 function startFlags(start: PageStart): number {
-  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0)
+  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number): PageStart {
-  const start: PageStart = { block: previousBlock + input.varint(), offset: input.varint(), y0: input.pixels() }
+  const start: PageStart = { block: previousBlock + input.varint(), offset: input.varint() + (flags & IS_PLACE ? input.varint() / PLACE_FRACTION_STEPS : 0), y0: input.pixels() }
   if (flags & HAS_REPEATED_HEADER) start.repeatsHeader = true
   if (flags & HAS_CARRY) {
     const carry: NoteCarry[] = []
