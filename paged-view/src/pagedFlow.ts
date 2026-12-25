@@ -44,7 +44,7 @@ const PLACE_STEPS = 2 ** 26
  * either side of it - (textBefore - 1, textBefore), the upper half of it; the lower half of (0, 1) with no text before -, higher
  * further down: the page starts of a block stay in one order, text or none, which every binary search over them needs (compareStarts).
  * A cut row is named by the smallest text offset one of its cells goes on from, never by the cell that is the highest (another one from page to
- * page): pagedMeasurer splitStart. Not told apart yet: a cell that goes on with a picture and has text after it, beside a cell that goes on with text.
+ * page): pagedMeasurer splitStart. A cell that goes on with a picture, its next text on a later page, names a place before that text.
  */
 export function placeOffset(textBefore: number, y0: number): number {
   const place = Math.min(PLACE_STEPS - 1, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2

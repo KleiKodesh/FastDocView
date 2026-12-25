@@ -539,7 +539,7 @@ export class PagedMeasurer {
       const drawn = this.rectOf(this.probed.clone).height - start.y0
       return Math.abs(flowed - drawn) > 0.5 ? { ...start, cutsTable: true } : start
     }
-    let best: PageStart | null = null, first = Infinity
+    let best: PageStart | null = null, first = Infinity, isFirstLater = false, isOnPage = false
     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
     // in this flow has no box: the search passes over it)
     if (block.classList.contains('paged-inline')) {
@@ -565,8 +565,14 @@ export class PagedMeasurer {
         : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
       // the highest cell places the page; the smallest offset any cell goes on from names it: it only grows from page to page, whichever is the highest
-      if (y0 !== null) { first = Math.min(first, offset); best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) } }
+      if (y0 === null) continue
+      // a cell that goes on with a picture, its next text on a page after this one: that text names that page
+      const isLater = cutRow !== null && this.columnAt(fragmentRect, boxLeft, pitch) > column
+      if (!isLater) isOnPage = true
+      if (offset < first) { first = offset; isFirstLater = isLater }
+      best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) }
     }
+    if (best && isFirstLater) best = isOnPage ? { ...(best as PageStart), offset: placeOffset(first, (best as PageStart).y0) } : null      // (no text of the row on this page at all: a place, below)
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, offset: insideOffset(best.offset, best.y0), repeatsHeader: true }

@@ -7113,3 +7113,11 @@ one into the other (useFastDocViewPagedEditing.ts `pageOffset`, over the paginat
 
 One line more above the notes (pagedLayout.ts `withLastLineGap`) goes by letters: since a place without text is named by its height, an empty paragraph that went whole passed for a line, and
 page 2 of tdf158349_SDTstreamStateStack.docx began 18.75 px too far down, the paragraph on neither page (page-starts.txt line 655: y0 429.4375 again, as before the new names).
+
+Which page of a cut row shows a cell: the page starts name the smallest offset any cell goes on from, so they do not say it for the others. `revealBlock` goes on by halves over the pages
+that hold the block, each asked by the app whether the place is on it, before it or after it (`sideOf`): 7 pages looked at for a row over 100. LibreOffice needs no search, its cell's text
+frames are per page (the cursor's frame gives its rectangle).
+A cell that goes on with a picture and has text after it named two or more pages alike (one was not drawn): its next text is a place before that offset until the page it is on.
+A caret beside the text area is on the page up to the text area's width away: a table may be wider than the text.
+
+Known, older: a find's landing (app: `drawBlockOf`, `revealInCenterIfOutsideViewport`) jumps by the block, without the offset, and can land on the copy a page holds hidden.

@@ -982,8 +982,10 @@ export class PagedView {
    * left where it is, and so is the view when it was scrolled since. The caret's own line is the host's to bring into view, once drawn.
    * LibreOffice: viewsh.cxx SwViewShell::MakeVisible scrolls only for a rectangle that is not in VisArea. VS Code: viewLines.ts
    * _computeMinimumScrolling: a box in the viewport keeps the scroll position.
+   * `sideOf`: whether a drawn page shows the place (0, or null: not known), or a page before it (-1) or after it (1) does. A page in a row cut over pages is
+   * named by the smallest offset one of its cells goes on from (pagedMeasurer.ts splitStart), so the place of another cell may be on any page of the block.
    */
-  async revealBlock(block: number, offset = 0): Promise<void> {
+  async revealBlock(block: number, offset = 0, sideOf?: (page: HTMLElement) => number | null): Promise<void> {
     this.letGo()
     const jump = this.jump = { anchor: { block, offset, delta: 0 } }, place = this.viewPlace()
     do {
@@ -993,8 +995,30 @@ export class PagedView {
       if (this.isDisposed || !this.viewport || this.jump !== jump) { if (place) this.places.delete(place); return }
     } while (this.editsPending > 0)
     const isLeft = place !== null && !this.isWhereLeft(place)
-    if (isLeft || this.viewport.isRowShown(this.rowPositionOf(jump.anchor).row)) { this.jump = null; return }
-    await this.showAnchor(jump.anchor)
+    if (isLeft) { this.jump = null; return }
+    if (this.viewport.isRowShown(this.rowPositionOf(jump.anchor).row)) this.jump = null
+    else await this.showAnchor(jump.anchor)
+    if (sideOf) await this.revealSide(jump.anchor, sideOf)
+  }
+
+  /** From the page of `anchor`, by halves over the pages that hold its block, to the one that shows the place (`sideOf`: revealBlock). */
+  private async revealSide(anchor: ReadingAnchor, sideOf: (page: HTMLElement) => number | null): Promise<void> {
+    this.rebuildStrip()
+    const inputs = this.inputs, { block } = anchor
+    let at = this.entryOf(anchor), low = this.entryOf({ block, offset: 0, delta: 0 }), high = this.entryOf({ block, offset: Infinity, delta: 0 })
+    for (;;) {
+      const page: (HTMLElement & { filled?: Promise<void> }) | undefined = this.mounted.get(this.pageKey(at))
+      if (page?.classList.contains('paged-page-loading')) await page.filled?.catch(() => {})
+      // the reader moved, another place was asked for, or an edit numbers the pages anew: that one brings its own caret
+      if (!page?.isConnected || this.isDisposed || this.jump || this.inputs !== inputs || this.editsPending > 0) return
+      const side = sideOf(page)
+      if (!side) return
+      if (side < 0) high = at - 1; else low = at + 1
+      if (low > high) return
+      this.rebuildStrip()
+      at = (low + high) >> 1
+      await this.showAnchor({ block: this.entryBlock(at), offset: this.entryOffset(at), delta: 0 })
+    }
   }
 
   /** The pages in the DOM now (the host looks for what it marked in them). */
@@ -1495,17 +1519,22 @@ export class PagedView {
     return { block: this.layout.blockAtFraction(gap, fraction), offset: 0, delta: 0 }
   }
 
-  /** The strip y (zoom 1) of a reading anchor: binary search by document position. */
-  private anchorY(anchor: ReadingAnchor): number {
-    if (this.strip.length === 0) return 0
-    const strip = this.strip
-    let low = 0, high = strip.length - 1, found = 0
+  /** The strip entry (a page, a blank one, a gap) `anchor` is on, the last one that begins at or before it: binary search by document position. */
+  private entryOf(anchor: ReadingAnchor): number {
+    let low = 0, high = this.strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
       const startBlock = this.entryBlock(middle)
       const order = startBlock !== anchor.block ? startBlock - anchor.block : this.entryOffset(middle) - anchor.offset
       if (order <= 0) { found = middle; low = middle + 1 } else high = middle - 1
     }
+    return found
+  }
+
+  /** The strip y (zoom 1) of a reading anchor. */
+  private anchorY(anchor: ReadingAnchor): number {
+    if (this.strip.length === 0) return 0
+    const strip = this.strip, found = this.entryOf(anchor)
     const y = strip.yAt(found), height = this.entryHeight(found)
     const gap = strip.gapAt(found)
     if (gap) {

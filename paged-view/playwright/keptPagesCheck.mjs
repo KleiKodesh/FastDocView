@@ -618,6 +618,8 @@ try {
         'cells of other line heights': [table([`<tr>${cell('d', 200, 24)}${cell('e', 130, 37)}${cell('f', 30, 61)}</tr>`, `<tr>${cell('g', 40, 24)}${cell('h', 100, 31)}</tr>`, ...texts('i', 50)])],
         'a merged cell running on': [table([`<tr><td rowspan="3" style="vertical-align:top;border:1px solid;font:16px/29px Arial">${Array.from({ length: 150 }, (_, i) => `j${i}x`).join('<br>')}</td>${cell('k', 60, 23)}</tr>`, `<tr>${cell('l', 60, 41)}</tr>`, `<tr>${cell('m', 60, 20)}</tr>`, ...texts('n', 50)])],
       }
+      const pictures = count => '<img style="display:block;width:100px;height:600px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">'.repeat(count)
+      cases['a cell with pictures beside one of text'] = [table([`<tr>${cell('m', 10, 24).replace('</td>', `${pictures(4)}${Array.from({ length: 60 }, (_, i) => `n${i}x`).join('<br>')}</td>`)}${cell('o', 220, 24)}</tr>`])]
       const wrong = []
       for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
@@ -636,7 +638,7 @@ try {
         }
         const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)
         // (a cut row is drawn from one place for all its cells: with other line heights a line at the cut can be on both pages or on none)
-        if (off.length > 0 && !/other line heights|merged cell/.test(name)) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        if (off.length > 0 && !/other line heights|merged cell|pictures/.test(name)) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
         const place = start => start.split(':').map(Number)
         if (starts.some((start, i) => i > 0 && (place(start)[0] < place(starts[i - 1])[0] || (place(start)[0] === place(starts[i - 1])[0] && place(start)[1] <= place(starts[i - 1])[1])))) wrong.push(`${name}, ${before} before: the starts are out of order: ${starts}`)
         await doc.edit(0, 0, [{ words: 90 }, doc.blocks[0]])
