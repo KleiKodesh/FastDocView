@@ -69,6 +69,7 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
       else scrollBox.scrollTop = position
       return true
     },
+    isRowShown: row => !!rows[row]?.firstElementChild,
     scrollAcross(left) { if (!isHorizontal) scrollBox.scrollLeft = left },
     rowsChanged() {
       sync()

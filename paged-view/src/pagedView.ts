@@ -40,6 +40,8 @@ export interface PagedViewport {
   size(): { width: number; height: number }
   /** Shows `row` at the viewport's start, `offset` px into it (a jump). Resolves true when shown; false when superseded. */
   showRow(row: number, offset: number): Promise<boolean>
+  /** The row is one of those the scroller shows now or keeps drawn just beside the view; not one mounted away from it (the caret's, a selection's). */
+  isRowShown(row: number): boolean
   /** Scrolls across the rows (a vertical arrangement's horizontal scroll: the column centred, the text column of a 'text' fit). */
   scrollAcross(left: number): void
   /**
@@ -962,6 +964,26 @@ export class PagedView {
   }
 
   /** The pages in the DOM now (the host looks for what it marked in them). */
+  /**
+   * The page of a place in the text (`offset`: in the block's text) brought in, for a caret that goes there: a page the scroller has already is
+   * left where it is, and so is the view when it was scrolled since. The caret's own line is the host's to bring into view, once drawn.
+   * LibreOffice: viewsh.cxx SwViewShell::MakeVisible scrolls only for a rectangle that is not in VisArea. VS Code: viewLines.ts
+   * _computeMinimumScrolling: a box in the viewport keeps the scroll position.
+   */
+  async revealBlock(block: number, offset = 0): Promise<void> {
+    this.letGo()
+    const jump = this.jump = { anchor: { block, offset, delta: 0 } }, place = this.viewPlace()
+    do {
+      await this.whenEdited()
+      await this.whenLaidOut(jump.anchor.block)
+      await this.hostRows
+      if (this.isDisposed || !this.viewport || this.jump !== jump) { if (place) this.places.delete(place); return }
+    } while (this.editsPending > 0)
+    const isLeft = place !== null && !this.isWhereLeft(place)
+    if (isLeft || this.viewport.isRowShown(this.rowPositionOf(jump.anchor).row)) { this.jump = null; return }
+    await this.showAnchor(jump.anchor)
+  }
+
   shownPages(): HTMLElement[] { return [...this.mounted.values()] }
 
   /** The exact reading position: the page start at the top and the distance below it. The host saves it; `jumpToPosition` returns to it. */
