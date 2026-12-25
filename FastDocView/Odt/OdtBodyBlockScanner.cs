@@ -550,8 +550,7 @@ internal sealed class OdtBodyBlockScanner
             case Frame.List:
                 if (name is Name.ListItem or Name.ListHeader)
                 {
-                    int startValue = -1;
-                    if (name == Name.ListItem && Attribute(tag, nameEnd, "text:start-value") is { } start && int.TryParse(start, out int parsed) && parsed >= 0) startValue = parsed;
+                    int startValue = name == Name.ListItem ? OdtListStyle.ItemStartOf(Attribute(tag, nameEnd, "text:start-value")) : -1;
                     _numbering.OpenItem(name == Name.ListHeader, startValue);
                     frame = Frame.ListItem;
                 }
@@ -593,7 +592,7 @@ internal sealed class OdtBodyBlockScanner
                     // heading numbering (text:outline-style): every text:h outside a list that is not a list header (probe 2026-11-17)
                     bool isCounted = !isListItemParagraph && !_numbering.IsInsideList && Attribute(tag, nameEnd, "text:is-list-header") != "true";
                     OdtListStyle? outline = _styles.ListStyle(OdtListStyle.OutlineStyleName);
-                    int? startValue = Attribute(tag, nameEnd, "text:start-value") is { } start && int.TryParse(start, out int startParsed) && startParsed >= 0 ? startParsed
+                    int? startValue = OdtListStyle.HeadingStartOf(Attribute(tag, nameEnd, "text:start-value")) is { } start ? start
                                     : Attribute(tag, nameEnd, "text:restart-numbering") == "true" ? outline?.LevelAt(headingLevel - 1).StartValue : null;
                     _fieldState = _fieldState.HeadingNumbered(headingLevel, outline, startValue, isCounted, out outlineLabel);
                     if (outlineLabel is not null) _numbering.UsedListStyles[OdtListStyle.OutlineStyleName] = outline!;

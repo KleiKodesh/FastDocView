@@ -125,6 +125,7 @@ for (int i = 0; i < args.Length; i++)
             while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) big.Add(args[++i]);
             Word2003WindowedTest.Run(big); skipSynthetic = true; break;
         }
+        case "--odt-start-values": OdtIndexAndRenderTest.RunStartValueLimits(); skipSynthetic = true; break;   // .odt / .fodt start values past 16 bits (seconds)
         case "--odt-malformed": OdtMalformedRecoveryTest.Run(); skipSynthetic = true; break;   // only the malformed .odt / .fodt checks (seconds)   // only the Flat OPC / Word 2003 XML checks (seconds)
         case "--paged-docx": { var paged = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) paged.Add(args[++i]); DocxPagedViewDataTest.Run(paged); skipSynthetic = true; break; }   // .docx paged-view data: sections, saved page breaks, pagination attributes (+ given .docx files: counts, cold index ms)
         case "--headers-docx": { var stories = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) stories.Add(args[++i]); DocxHeadersFootersTest.Run(stories); skipSynthetic = true; break; }   // .docx headers / footers: story ids per section (linked to previous), page fields, header pictures (+ given .docx files: ids, first story size and ms)

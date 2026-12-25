@@ -6852,6 +6852,20 @@ Check: `--headers-docx` (how many are drawn again after each edit, and as a fres
 Check: `--told-edits [items]` (a cache kept over random edits, undos and redos against a fresh read; text drawn in the next paragraph; each thing the refresh of everything used to hide, red without its part of the
 telling; where a list counts as before; one Enter in 1,000 and 50,000 items), `--undo-range`, `--section-mark-number`; `node playwright/rowsAfterEditCheck.mjs` ("kept blocks after an edit").
 
+## Start values in .odt lists (2026-12-25; ODT index format 33; display only, .odt is not edited)
+
+text:start-value="2000000000" with repeated letters made a label of 77 million letters. LibreOffice does: a letter repeats without a limit
+(defaultnumberingprovider.cxx `lcl_formatChars1`: `n / tableSize + 1` times), but the start value has 16 bits:
+
+| text:start-value of | LibreOffice, and ours now | Read in |
+|---|---|---|
+| a list level, an outline level | below 0 is 1, over 32,767 is 32,767 | xmlnumi.cxx, the list level style's attributes |
+| a list item | outside 0..32,767 not taken: it counts on | XMLTextListItemContext.cxx |
+| a heading | cut to its low 16 bits (70,000 is 4,464); below 0 then: no start | txtparai.cxx (`static_int_cast< sal_Int16 >`), unoobj.cxx `lcl_SetNodeNumStart` |
+| the notes' configuration | brought into 0..32,767 | XMLFootnoteConfigurationImportContext.cxx, converter.cxx `lcl_convertNumber64` |
+
+Check: `--odt-start-values`.
+
 ## Pages view: the pages after an edit stay, moved, until the layout reaches them (2026-12-25)
 
 What was wrong: an edit that changed the block count left a gap (blocks on no page) between the pages it laid out and the kept ones (`planBlocksChanged`), and only rows
