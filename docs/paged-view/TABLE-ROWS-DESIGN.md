@@ -472,3 +472,36 @@ Word's answer on **keep with next**: like LibreOffice (`ShouldRowKeepWithNext`) 
 
 Two points taken otherwise than proposed. `InsertMasterBottomBorder` serves the first page piece only (`if (mrTabFrame.IsFollow() || !mrTabFrame.GetFollow()) return`, paintfrm.cxx:3019), not every page's last row. And the search in
 `SwRowFrame::Format` runs only for collapsed borders and a print area that is not valid, not at each format.
+
+## 16. Beside the Layout branch's `tableWindow.ts`
+
+Read on `pages-layout-rebased-4` aa8891d2: `paged-view/src/tableWindow.ts` whole; in `pagedMeasurer.ts` `WholeTable`, `knowTable`, `windowFrom`, the start of `measure`, `twinOf`, `heightUnderHeader`, `keepsHeader`; in `pagedFlow.ts` the page start, `cellNumbers` and
+`setColumns`' caller. The rest of that branch: not read for this.
+
+**What it does.** The block's whole HTML is laid out **once** in a second probe (`knowTable`, tables over 65,536 characters or a page that starts inside one). From that clone it reads the rows' places and the columns' widths, and each pass is then given a copy of the table with
+the rows of its pages alone (`windowOf`, `sliceOf`); one empty row above and one below, as high as the rows left out, keep every place, text offset, cell and note number as in the whole table. It ends "pages × the table" for laying out. It does not end the table itself: the whole
+HTML is still fetched and parsed, laid out whole again when its text, width or zoom changes (`isTableOf` compares the HTML), so **a key in a cell still costs n**, and its row numbers, counts and spans are lists of n.
+
+**Which one stays: the design.** `tableWindow.ts` works on a table that is there whole; the design never has it whole. Both together would be two ways of paging one table. Until steps 3-5 land, `tableWindow.ts` comes in with the Layout branch and does its work; step 4 deletes it.
+
+| In Layout | In the design |
+|---|---|
+| **Kept as rules, on rows instead of a copy** | |
+| `windowFrom`: a pass holds the rows of its pages and **one page more**, for what keeps together at its end | the look-ahead of a pass (§7), given in parts |
+| rows that all keep for more than a page (`keptUpTo`, `isChain`): the page ends where it is full, nothing after it is asked | the same rule in §7.2, "row keeps with the next"; without it a chain of n rows would be measured whole |
+| `keepsHeader`, `heightUnderHeader`: header rows left out on a page where a row that may not split has no room under them | §7.2 names the same LibreOffice code (`RowFitsUnderHeadline`); the code is taken, asking the header rows' height kept for the table (§7.1) |
+| the page start's `cells`: for each cell of a cut row how far it is pulled up, because cells cut between their own lines do not end at one height | **missing in §6**, which pulls the whole part up by one `y0`. `PageStart.cells` is kept; a cell is named by its number in the **row**, not in the block |
+| `inner`: the same window for a table in a cell | not in step 4 (§7.3 draws a row whole). It is the starting point for "parts inside a cell", with the clone it needs replaced |
+| its fixtures and checks (`tableWindowCheck.mjs`, random pages, row rule documents) | kept: they say what the pages are, however they are made. Checks of the slice's own markup go with it |
+| **Replaced, not to be ported** | |
+| `knowTable`, `WholeTable`, `tableProbe`, `forgetTable`, `isTableOf`: the table laid out whole | heights from the parts laid out, the next page from the last (§7); `probeTop` one part |
+| `tableSource`, `sliceOf`: a copy cut from the whole HTML | `TableParts` sends the rows asked for (§4) |
+| the stand-in rows and `data-outside-text / -cells / -notes`, `textLength`, `cellNumbers`, `rowNumbers`, `twinOf`, `wholeRowOf`: places counted through rows that are not there | places counted from the row (§5.4, §6); no row stands for another |
+| `columnsOf`, `columnEdges`, `setColumns`, `PageStart.columns` and its place in the page list and the codec: columns read from the automatic layout of all rows | the grid in the table's head (§5.1), the same for every page; not stored with a page start |
+| the merged-cell loop of `windowOf` over all spans | rows joined by a merge are one part (§3) |
+| `LONG_TABLE`, the size from which a table is treated so | one path for every table (§3) |
+
+**What follows for the steps.**
+- Step 4 changes page starts Layout already stores: the codec is 3 there (`columns`, `cells`), so the design's is **4** and not 2 as §6 says, and `PAGED_LAYOUT_VERSION` one above the joined one.
+- Step 4 is written on the tree that has Layout, or its rules for cut rows, keeps and headers would be made twice. Steps 1-3 do not touch these files' rules and can go before.
+- In resolving Layout onto the joined tree, nothing of the above is to be reworked first: `tableWindow.ts` is taken as it is.
