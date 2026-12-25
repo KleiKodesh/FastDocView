@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -11,6 +11,8 @@ import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_B
  * holds over 5,000 such columns of the widest paper; a pass aims at 6 pages.)
  */
 const COLUMN_GAP = 2 * 22 * 96
+
+import type { BlockHeight } from './pagedKeptHeights'
 
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
@@ -24,6 +26,8 @@ export interface MeasuredNoteReference {
 export interface MeasuredPass {
   /** Page starts found, in order; the first is the pass's start. */
   starts: PageStart[]
+  /** The block the first page starts at that this flow does not decide (kept boxes too near it): `starts` ends before it. Absent: all decided. */
+  undecidedAt?: number
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -85,9 +89,28 @@ export class PagedMeasurer {
     this.probe.setAttribute('aria-hidden', 'true')
     Object.assign(this.probe.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'layout style', direction: 'ltr' } satisfies Partial<CSSStyleDeclaration>)
     host.append(this.box, this.probe)
+    document.fonts.addEventListener('loadingdone', this.fontsCame)
   }
 
-  dispose(): void { this.box.remove(); this.probe.remove() }
+  dispose(): void {
+    this.box.remove(); this.probe.remove()
+    this.box.ownerDocument.fonts.removeEventListener('loadingdone', this.fontsCame)
+  }
+
+  /** Fonts that came later draw every height anew. */
+  private fontsLoaded = 0
+  private readonly fontsCame = () => { this.fontsLoaded++ }
+
+  /** The browser's layout units in a CSS pixel here: 1/64 of a device pixel (Chromium LayoutUnit), the zooms included. */
+  unitsPerPixel(): number {
+    this.readZoom(this.box)
+    return 64 * (this.box.ownerDocument.defaultView?.devicePixelRatio || 1) * this.cssZoom
+  }
+
+  /** What a block's height depends on beside its own text and its neighbours: the page, its section's rules, the zoom, the fonts. */
+  heightKey(geometry: PageGeometry, section: PagedSection): string {
+    return `${geometry.bodyWidth}|${geometry.bodyHeight}|${section.columnCount}|${section.usesLargerParagraphSpacing}|${section.isRightToLeft}|${this.unitsPerPixel()}|${this.fontsLoaded}`
+  }
 
   /**
    * The CSS zoom the measurer is drawn at (an ancestor's `zoom`, where a host sets one), read when a
@@ -130,9 +153,12 @@ export class PagedMeasurer {
   /** The probe emptied: what it held is laid out no more. */
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
-  /** Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. */
-  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: { index: number; html: string }[], isLastItemTheEnd: boolean,
-          bodyHeight = geometry.bodyHeight, previousHtml?: string): MeasuredPass {
+  /**
+   * Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. Some may stand as kept boxes: a page start is
+   * taken only where the blocks from the one before it to two after it are laid out themselves (undecidedAt). `learn` is told each block's height.
+   */
+  measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: readonly FlowItem[], isLastItemTheEnd: boolean,
+          bodyHeight = geometry.bodyHeight, previousHtml?: string, learn?: (index: number, height: BlockHeight) => void): MeasuredPass {
     const began = performance.now()
     const box = this.box
     this.readZoom(box)
@@ -152,19 +178,29 @@ export class PagedMeasurer {
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1
-    const blocks = box.querySelectorAll<HTMLElement>('.paged-block')
-    for (const block of blocks) {
-      let first = Number.MAX_SAFE_INTEGER, last = -1
+    const flow = [...box.querySelectorAll<HTMLElement>('.paged-block, .paged-kept')]
+    const isKept = (at: number) => flow[at]?.classList.contains('paged-kept') ?? false
+    const blocks = flow.filter((_, at) => !isKept(at))
+    const spans = flow.map(block => {
+      let first = Number.MAX_SAFE_INTEGER, last = -1, height = 0
       for (const rect of this.rectsOf(block)) {
         if (rect.width === 0 && rect.height === 0) continue
         const c = columnOf(rect)
         if (c < first) first = c
         if (c > last) last = c
+        height += rect.height
       }
+      return { first, last, height }
+    })
+    if (learn) this.learnHeights(geometry, sections, start, flow, spans, learn)
+    let undecidedAt: number | undefined
+    for (const [at, block] of flow.entries()) {
+      const { first, last } = spans[at]!
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
       // a paragraph holding only a page or column break starts no page itself: the columns it leaves empty are blank pages,
       // counted on the next block that has content (blanksBefore)
       const index = Number(block.dataset.block)
+      if (last >= column && (isKept(at) || isKept(at - 1) || isKept(at + 1) || isKept(at + 2))) { undecidedAt = index; break }
       // ...unless it starts a section or breaks before itself: that page start carries the section's restart and parity
       const breakOnly = isBreakOnly(block)
       if (breakOnly && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
@@ -189,6 +225,7 @@ export class PagedMeasurer {
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
+        if (undecidedAt !== undefined && c >= column) return
         const page = startColumns.filter(column => column <= c).length - 1
         const list = footnotes.get(page) ?? []
         const lineBottom = this.lineBottom(reference, rect) - boxTop
@@ -209,15 +246,41 @@ export class PagedMeasurer {
       const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }
-    const trailingBlanks = isLastItemTheEnd ? Math.max(0, lastBreakColumn + 1 - column) : 0
+    const isComplete = isLastItemTheEnd && undecidedAt === undefined
+    const trailingBlanks = isComplete ? Math.max(0, lastBreakColumn + 1 - column) : 0
     // the last column's content: down to the lowest bottom of a block's piece in it (a pass to the end keeps it: whole)
-    let lastColumnUsed = isLastItemTheEnd ? bodyHeight : 0
-    if (!isLastItemTheEnd) for (const block of blocks) for (const rect of this.rectsOf(block))
+    let lastColumnUsed = isComplete ? bodyHeight : 0
+    if (!isComplete) for (const block of flow) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
-    const pass = { starts, footnotes, isComplete: isLastItemTheEnd, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     return pass
+  }
+
+  /**
+   * Tells `learn` the height of every block laid out. Exact where the block stands whole on one page with the next one below it: at a page's foot
+   * Chromium cuts its space after off, and a block cut by a page, one with a break, several columns, or a picture still to come has no one height.
+   */
+  private learnHeights(geometry: PageGeometry, sections: PagedSection[], start: PageStart, flow: HTMLElement[], spans: { first: number; last: number; height: number }[],
+                       learn: (index: number, height: BlockHeight) => void): void {
+    const perPixel = this.unitsPerPixel()
+    let section: PagedSection | null = null, key = ''
+    for (const [at, block] of flow.entries()) {
+      const { first, last, height } = spans[at]!
+      if (last < 0 || block.classList.contains('paged-kept')) continue
+      const index = Number(block.dataset.block), own = sections[sectionIndexAt(sections, index)]!, root = block.firstElementChild as HTMLElement | null
+      if (own !== section) { section = own; key = this.heightKey(geometry, own) }
+      // (pulled up by y0, a cut block is as high as whole; side by side with others in columns it takes its part of the page)
+      const isCut = index === start.block && (start.offset > 0 || start.y0 > 0)
+      const exact = height * perPixel / Math.max(1, own.columnCount), units = Math.round(exact)
+      const turnsPage = block.matches('.paged-new-page, .paged-break-before') || root?.hasAttribute('data-page-break-before') === true || block.querySelector(BREAKING) !== null
+      const isExact = !isCut && first === last && spans[at + 1]?.first === last && Math.abs(exact - units) < 0.05
+        && own.columnCount <= 1 && !turnsPage && !block.classList.contains('paged-inline') && !root?.getAttribute('style')?.includes('calc(')
+        && !block.querySelector('.page-break, .column-break, .note-reference[data-note-kind="footnote"]')
+        && [...block.querySelectorAll('img')].every(image => image.complete)
+      learn(index, { key, units, isExact, turnsPage, keepsNext: block.classList.contains('paged-keep-next') || block.querySelector('[data-keep-next]') !== null })
+    }
   }
 
   /**

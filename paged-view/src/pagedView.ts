@@ -63,6 +63,8 @@ export interface PagedViewport {
 export interface PagedViewOptions {
   /** Checks: every page start's y0 found without the probe is checked against the probe (state().y0Checks). Off in the app. */
   verifyY0?: boolean
+  /** Checks: every flow laid out with kept heights is laid out whole after it and compared (state().keptChecks). Off in the app. */
+  verifyKept?: boolean
   /** Checks: the pages a layout pass aims at (default 6); page starts must be the same whatever it is. Unset in the app. */
   pagesPerPass?: number
   /** Initial zoom (1 = 96 dpi). */
@@ -278,6 +280,7 @@ export class PagedView {
     this.measurer = new PagedMeasurer(this.root, this.decorate)
     this.measurer.verifyY0 = options.verifyY0 ?? false
     this.layout = new PagedLayout(source, this.cache, this.measurer, options.pagesPerPass)
+    this.layout.verifyKept = options.verifyKept ?? false
     this.layout.inputCount = () => this.inputs
     this.stripBuilder = new PagedStripBuilder(this.layout, this.pageGap)
     this.strip = new PagedStrip([], this.pageGap)
@@ -1012,6 +1015,8 @@ export class PagedView {
       passes: this.layout.passes,
       keptBodyHeight: Math.round(this.layout.keptBodyHeight),
       // page starts whose y0 was found without the probe and checked against it (verifyY0), and how many differed
+      // flows laid out with kept heights: compared with the whole flow, different (verifyKept), and how many there were
+      keptChecks: { checked: this.layout.keptChecks[0], different: this.layout.keptChecks[1], ...this.layout.keptCounts },
       y0Checks: { checked: this.measurer.y0Checks[0], different: this.measurer.y0Checks[1] },
       // content laid out per page kept (1 = once), by cause: pass, fixpoint, lastLineGap, sectionCut, splitProbe, note; and with
       // every pass's last column counted whole

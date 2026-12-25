@@ -1,3 +1,4 @@
+import type { BlockHeight } from './pagedKeptHeights'
 import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
 
 /**
@@ -30,8 +31,15 @@ export function isSupersededFetchError(error: unknown): boolean {
   return error instanceof BlockNotDeliveredError || (typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true)
 }
 
-/** A block held under its number, and when it was read last (the oldest go first). */
-interface HeldBlock { index: number; block: PagedBlock; used: number }
+/** A block held under its number, when it was read last (the oldest go first), and what it takes on a page, once measured. */
+interface HeldBlock { index: number; block: PagedBlock; used: number; height?: BlockHeight }
+
+/**
+ * A block beside `held` changed or went: its height is near what it was, no more exact. One block to either side and no further: the spaces and
+ * borders between two paragraphs are theirs alone (pagedFlow.ts buildFlow; LibreOffice flowfrm.cxx SwFlowFrame::CalcUpperSpace reads the frame before,
+ * frmtool.cxx SwBorderAttrs::CalcJoinedWithNext the one after). A block an edit further off draws otherwise has another HTML, and is read again.
+ */
+const neighbourChanged = (held: HeldBlock | undefined): void => { if (held?.height?.isExact) held.height = { ...held.height, isExact: false } }
 
 /** Blocks kept for the pages on screen at most (far more than a screen of pages holds). */
 const MAX_PINNED_BLOCKS = 2000
@@ -86,6 +94,24 @@ export class PagedBlockCache {
     return held.block
   }
 
+  /** Block `index` is held as `html`: what a pass read before an edit may be another block by now. */
+  isHeldAs(index: number, html: string): boolean {
+    const held = this.held[this.placeOf(index)]
+    return held?.index === index && held.block.html === html
+  }
+
+  /** What block `index` takes on a page, as last measured with the neighbours it has now. */
+  heightOf(index: number): BlockHeight | undefined {
+    const held = this.held[this.placeOf(index)]
+    return held?.index === index ? held.height : undefined
+  }
+
+  /** Block `index` was laid out between its neighbours. An exact height stays when a later flow saw the block only in part. */
+  keepHeight(index: number, height: BlockHeight): void {
+    const held = this.held[this.placeOf(index)]
+    if (held?.index === index && (height.isExact || !held.height?.isExact || held.height.key !== height.key)) held.height = height
+  }
+
   /** The blocks held now, by their number (their ages stay): what a test reads. */
   heldBlocks(): Map<number, PagedBlock> { return new Map(this.held.map(({ index, block }) => [index, block])) }
 
@@ -104,9 +130,17 @@ export class PagedBlockCache {
 
   /** Block `block.index` held as it is now, in place of what was held for it. */
   private hold(block: PagedBlock): void {
-    const at = this.placeOf(block.index), old = this.held[at], now = { index: block.index, block, used: ++this.clock }
-    if (old?.index === block.index) { this.uncount(old.block); this.held[at] = now }
-    else this.held.splice(at, 0, now)
+    const at = this.placeOf(block.index), old = this.held[at], now: HeldBlock = { index: block.index, block, used: ++this.clock }
+    if (old?.index === block.index) {
+      this.uncount(old.block)
+      this.held[at] = now
+      now.height = old.height
+      if (old.block.html !== block.html) for (const near of [now, this.held[at - 1], this.held[at + 1]]) neighbourChanged(near)
+    } else {
+      this.held.splice(at, 0, now)
+      neighbourChanged(this.held[at - 1])
+      neighbourChanged(this.held[at + 1])
+    }
     this.characters += PagedBlockCache.sizeOf(block)
     if (block.readsOtherBlocks) this.readers++
   }
@@ -121,8 +155,16 @@ export class PagedBlockCache {
   private takeOut(goes: (held: HeldBlock) => boolean): number[] {
     const gone: number[] = []
     this.walked += this.held.length
+    let last: HeldBlock | undefined, isAfterGone = false
     this.held = this.held.filter(held => {
-      if (!goes(held)) return true
+      if (!goes(held)) {
+        if (isAfterGone) neighbourChanged(held)
+        isAfterGone = false
+        last = held
+        return true
+      }
+      neighbourChanged(last)
+      isAfterGone = true
       this.uncount(held.block)
       gone.push(held.index)
       return false
@@ -185,6 +227,8 @@ export class PagedBlockCache {
     this.drops = []
     const added = newLast - oldLast, at = this.placeOf(first), end = this.placeOf(oldLast + 1)
     for (const { block } of this.held.splice(at, end - at)) this.uncount(block)
+    neighbourChanged(this.held[at - 1])
+    neighbourChanged(this.held[at])
     if (added !== 0) {
       this.walked += this.held.length - at
       for (let i = at; i < this.held.length; i++) this.held[i]!.index += added

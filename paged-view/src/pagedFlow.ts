@@ -61,6 +61,8 @@ export const PAGED_FLOW_CSS = `
 /* a block that runs on in its paragraph (data-paged-inline): its text flows on the line of the block before (buildFlow) */
 .paged-block.paged-inline { display: inline; }
 .paged-paragraph { display: flow-root; }
+/* the measurer's alone: one box for a run of blocks whose heights are known (pagedKeptHeights.ts) */
+.paged-kept { break-inside: avoid; }
 .paged-cut-hidden { display: none; }
 .paged-block .paged-break-joined.paged-break-joined { display: none; }
 .paged-block .page-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
@@ -119,6 +121,9 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
+/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's. */
+export interface FlowItem { index: number; html: string; kept?: { last: number; height: number } }
+
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
  * new page breaks before its first block, consecutive blocks of a section with columns go into one nested multicol wrapper
@@ -132,7 +137,7 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
  * the block stays as in the whole block): a page's first line begins at a line start anyway, and without a first-line indent
  * the lines after it break as measured.
  */
-export function buildFlow(container: HTMLElement, items: { index: number; html: string }[], sections: PagedSection[], start: PageStart,
+export function buildFlow(container: HTMLElement, items: readonly FlowItem[], sections: PagedSection[], start: PageStart,
                           previousHtml?: string): void {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   container.textContent = ''
@@ -157,19 +162,32 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
   const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
-  if (previousHtml) {
+  /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
+  const goOnAfter = (index: number, html: string) => {
     const template = document.createElement('template')
-    template.innerHTML = previousHtml
+    template.innerHTML = html
     const before = template.content.firstElementChild
-    if (before && joinsBreaks(items[0]!.index - 1)) previousBreakWaits = joinWaitingBreaks(before, false, isFirstOfSection(items[0]!.index - 1))
-    if (before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline'))
-      previousParagraph = { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) }
-    previousEndsWithBreak = endsWithBreak(before ?? null)
+    previousBreakWaits = before !== null && joinsBreaks(index) && joinWaitingBreaks(before, false, isFirstOfSection(index))
+    previousParagraph = before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline')
+      ? { afterPt: Math.max(0, pointsOf(before.style.marginBottom) ?? 0) } : null
+    previousEndsWithBreak = endsWithBreak(before)
     const holder = document.createElement('div')
     holder.append(template.content)
     previousIsBreakOnly = isBreakOnly(holder)
   }
+  if (previousHtml) goOnAfter(items[0]!.index - 1, previousHtml)
   for (const item of items) {
+    if (item.kept) {
+      const box = document.createElement('div')
+      box.className = 'paged-kept'
+      box.dataset.block = String(item.index)
+      box.style.height = `${item.kept.height}px`
+      container.appendChild(box)
+      columnsWrapper = paragraph = null
+      columnsSection = -1
+      goOnAfter(item.kept.last, item.html)
+      continue
+    }
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
     const block = document.createElement('div')

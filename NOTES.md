@@ -6954,3 +6954,39 @@ Found by random documents laid out after edits and afresh (`node playwright/kept
   page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
 
 Still open, there before too: in a section of several columns, a page's end can depend on where the pass began (2 random documents of 36 with columns and tables). Not looked into.
+
+### Kept heights (2026-12-25)
+
+An Enter laid out all the blocks of the shown pages again (about 240 at 50,000 paragraphs, 9-15 ms on a GitHub runner), though one paragraph changed. Read: LibreOffice master sw/source/core/layout/calcmove.cxx,
+flowfrm.cxx, frmtool.cxx, layact.cxx, sw/source/core/text/txtfrm.cxx, widorp.cxx; VS Code main src/vs/editor/common/viewLayout/linesLayout.ts, lineHeights.ts.
+
+| Step | LibreOffice | VS Code | Before | Now |
+|---|---|---|---|---|
+| A paragraph's height | kept in the frame; `SwContentFrame::MakeAll` formats only under `if (!isFrameAreaSizeValid())` | kept for each line with a height of its own (`LineHeightsManager`), a default for the rest | measured again in every pass | kept with the block in the block cache (`BlockHeight`), in the browser's own layout units, so sums are exact at any zoom |
+| Where a paragraph stands | `SwFrame::MakePos`: the frame before's top and height | `getVerticalOffsetForLineNumber`: sums | the browser stacks all of them | the browser stacks the blocks laid out and one box for each run of blocks between (`shortenFlow`, `.paged-kept`) |
+| Which paragraphs decide a page's end | `MakeAll` at the page's foot: `Prepare(WidowsOrphans)`, `WouldFit_` (with the paragraphs it must stay with), else `MoveFwd` | - | all were laid out | those from two before the foretold end to three after it, and a whole chain that stays together |
+| When the end is not where it was foretold | each frame is tried in turn | - | - | the blocks beside a page's start show it (`MeasuredPass.undecidedAt`): the pages before it stand, the next pass goes on from there. For the pass's first page the end is laid out where it now shows, 3 tries, then every block |
+| A paragraph that moved | `SwTextFrame::Prepare(FramePositionChanged)`: formatted again only with an object it runs around, a line grid, or a footnote | the same line | laid out again | the same height; one with a footnote is always laid out |
+
+How far an edit reaches, case by case (what is exact stays so only with the same block on each side; `neighbourChanged` in pagedBlockCache.ts):
+- the space between two paragraphs, contextual spacing among it: `CalcUpperSpace` reads the frame before (`GetPrevFrameForUpperSpaceCalc_`). Over an empty paragraph too: an empty one counts as the one before. LibreOffice passes
+  over hidden paragraphs; here `buildFlow` takes the block before, whatever it holds;
+- a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
+- a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
+- an initial (drop cap): inside its own block, its lines are the block's;
+- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one placed on the page takes no room.
+
+Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
+columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.
+
+A pass whose blocks were read before a later edit has the old numbers: it is laid out whole and keeps nothing (`PagedLayout.layOut`, `isHeldAs`); by its numbers it would give its heights to other blocks.
+
+Work for each action: an Enter lays out the changed blocks and 6-9 around the end of each shown page, 30-43 blocks at 1,000 paragraphs as at 50,000 (132-198 before); with a table on the page 31-43, with a footnote
+32-51, with a section of two columns (28 blocks) 100-109. Of what is behind it, the pages up to the one that starts where it did: in a book of equal lines none does, and the background layout goes over the whole book when idle, as
+`SwLayIdle` does. 50,000 one-line paragraphs on 1,516 pages: 254 passes, 0.54 s of layout instead of 1.43 s, 11,880 blocks laid out instead of 58,319, spread over 4.2 s (a pass a frame) both ways.
+
+Difference, by choice: heights are kept only for blocks in the block cache; a block read again after it was evicted is measured again. LibreOffice keeps a frame for every paragraph of the document.
+
+Checks: `node playwright/keptPagesCheck.mjs`, "kept heights" (random edits; every shortened flow beside the whole one: page starts, y0, note lines; zoom 1, 0.937, 1.25; `--scale 1.25` for a screen at 125 %) and
+"an Enter costs the pages shown" (counts); `node playwright/layoutGolden.mjs <corpus> --kept` (real documents, every page shifted). In 20 random documents: 1,800 flows compared, none different; the first
+page's end not foretold in 7 of 3,030 passes, every block laid out in none.

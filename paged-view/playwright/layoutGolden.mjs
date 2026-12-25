@@ -1,12 +1,14 @@
 // Page starts of the whole layout over a corpus, recorded or compared with golden files, and the layout's speed numbers.
 //   node playwright/layoutGolden.mjs <corpus list> [--shard i/n] [--record <file>] [--check <file>] [--tree <repository>]
-//     [--letters <record>] [--check-letters <file>] [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>] [--compare <file>]
+//     [--letters <record>] [--check-letters <file>] [--warmup each|<file>] [--verify-y0] [--kept] [--pages-per-pass <n>] [--compare <file>]
 // Each document is opened in the paged view's demo (DevServer + Chromium), laid out to its end from page 1 (the canonical run,
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
 //   LETTERS <i> seen=<n> lost=<n> twice=<n>   (--letters: letters drawn on no page / on more than one, over the first pages;
 //                          --check-letters: a run with more of either than the file has fails: LETTERS-WORSE <i>)
+//   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
+//                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
 // it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
@@ -140,7 +142,7 @@ const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
 const lettersOut = lettersFile ? fs.createWriteStream(lettersFile) : null
-let lettersWorse = 0
+let lettersWorse = 0, keptWrong = 0
 const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
@@ -198,6 +200,13 @@ try {
         if (checkLettersFile && (found.lost > known.lost || found.twice > known.twice)) { lettersWorse++; console.log(`LETTERS-WORSE ${i} lost=${known.lost}->${found.lost} twice=${known.twice}->${found.twice}`) }
       }
     }
+    if (argv.includes('--kept') && !isWarmup && status === 'complete') for (const from of [1, 2]) {
+      const told = await within(page.evaluate(block => window.__pagedViewTest.layOutFrom(block), from).catch(error => ({ error: String(error?.message ?? error).split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160) })), 600_000)
+      if (told?.value === null) continue                                 // fewer blocks than that
+      const found = told?.value ?? { error: 'no answer' }
+      console.log(`KEPT ${i} from=${from} ${Object.entries(found).map(([k, v]) => `${k}=${v}`).join(' ')}`)
+      if (found.error || found.different > 0) keptWrong++
+    }
     // PAGED_GOLDEN_MEMORY=1 (Linux): what the browser's page process holds after the layout, and the script heap of it
     if (process.env.PAGED_GOLDEN_MEMORY && !isWarmup) {
       const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo')
@@ -244,5 +253,6 @@ const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
   + (checkLettersFile ? ` lettersWorse=${lettersWorse}` : '')
+  + (argv.includes('--kept') ? ` keptWrong=${keptWrong}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 ? 1 : 0)
+process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 || keptWrong > 0 ? 1 : 0)
