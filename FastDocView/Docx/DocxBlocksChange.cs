@@ -5,12 +5,17 @@ namespace FastDocView.Docx;
 /// <param name="Parts">The names of the parts of the package changed beside the body and the notes (a header's text); empty: none.</param>
 public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 {
+    /// <summary>Where the caret goes: the place the step itself names (<see cref="DocxStepCarets"/>).</summary>
+    public DocxCaret Caret { get; init; }
+    /// <summary>An undone delete of a selection, or a format of one undone or made again: it is selected again, from here to <see cref="Caret"/>; null: a bare caret.</summary>
+    public DocxCaret? SelectedFrom { get; init; }
+
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
     public DocxUndoneChange Then(DocxUndoneChange next)
     {
         var blocks = new List<DocxBlocksChange>(Blocks);
         foreach (DocxBlocksChange change in next.Blocks) DocxBlocksChange.Add(blocks, change);
-        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray());
+        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray()) { Caret = next.Caret, SelectedFrom = next.SelectedFrom };
     }
 }
 

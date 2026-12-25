@@ -15,6 +15,7 @@ public static class DocxUndoRangeTest
     {
         TestReport.Step("An edit, its undo and its redo tell the blocks they changed");
         RunExact();
+        RunCarets();
         RunComposed();
         RunRandom(20261223, 500);
         RunRandom(7, 500);
@@ -90,6 +91,105 @@ public static class DocxUndoRangeTest
         }
     }
 
+    /// <summary>
+    /// The caret an undo and a redo leave: where the step was, also after the document is recovered from its journal and after a save.
+    /// LibreOffice: unspnd.cxx SwUndoSplitNode, unins.cxx SwUndoInsert, undel.cxx SwUndoDelete (undobj.cxx SwUndRng::SetPaM: the end of the range).
+    /// </summary>
+    private static void RunCarets()
+    {
+        const int table = 8;
+        (string What, int Block, DocxParagraphEdit[] Edits, DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom)[] steps =
+        [
+            ("an Enter", Plain, [new DocxParagraphSplit(0, 4)], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter as a range", Plain, [new DocxParagraphReplaceRange(4, Plain, 4, ["", ""])], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter with a look chosen at the caret", Plain, [new DocxParagraphEnter(4, new DocxRunFormat(Bold: true))], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter in a cell with a look", table, [new DocxParagraphEnter(26, new DocxRunFormat(Bold: true))], new(table, 26), new(table, 27), null),
+            ("a selected symbol deleted", Symbol, [new DocxParagraphReplaceRange(9, Symbol, 9, [""], 0, 1) { OfSelection = true }], new(Symbol, 9), new(Symbol, 9), null),
+            ("text with a symbol in it deleted", Symbol, [new DocxParagraphReplaceRange(3, Symbol, 12, [""]) { OfSelection = true }], new(Symbol, 12), new(Symbol, 3), new(Symbol, 3)),
+            ("a delete from a paragraph into a table", 37, [new DocxParagraphReplaceRange(3, 38, 5, [""]) { OfSelection = true }], new(38, 5), new(37, 3), new(37, 3)),
+            ("a delete from a table into a paragraph", 38, [new DocxParagraphReplaceRange(26, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(38, 26), new(38, 26)),
+            ("a delete over a table", 37, [new DocxParagraphReplaceRange(3, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(37, 3), new(37, 3)),
+            ("Backspace right after a field that is text", TextField, [new DocxParagraphRemoveField(6, Backward: true)], new(TextField, 6), new(TextField, 6), null),
+            ("Delete right before one", TextField, [new DocxParagraphRemoveField(2, Backward: false)], new(TextField, 2), new(TextField, 2), null),
+            ("Backspace after one in a cell", TextFieldCell, [new DocxParagraphRemoveField(8, Backward: true)], new(TextFieldCell, 8), new(TextFieldCell, 8), null),
+            ("a counter deleted by a key", Counter, [new DocxParagraphReplaceText(CounterAt, 1, "")], new(Counter, CounterAt + 1), new(Counter, CounterAt), null),
+            ("a letter before a counter", Counter, [new DocxParagraphReplaceText(CounterAt, 0, "x")], new(Counter, CounterAt), new(Counter, CounterAt + 1), null),
+            ("Enter after a counter", Counter, [new DocxParagraphSplit(1, 1)], new(Counter, CounterAt + 1), new(Counter + 1, 0), null),
+            ("Enter with a look after a counter", Counter, [new DocxParagraphEnter(CounterAt + 1, new DocxRunFormat(Bold: true))], new(Counter, CounterAt + 1), new(Counter + 1, 0), null),
+            ("a join after a counter", Counter, [new DocxParagraphJoinNext()], new(Counter + 1, 0), new(Counter, CounterAt + 1), null),
+            ("a selection with a counter in it deleted", Counter, [new DocxParagraphReplaceRange(3, Counter + 1, 5, [""]) { OfSelection = true }], new(Counter + 1, 5), new(Counter, 3), new(Counter, 3)),
+            ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText), null),
+            ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5), null),
+            ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4), null),      // "par|agraph"
+            ("typing", Plain, [new DocxParagraphReplaceText(4, 0, "x"), new DocxParagraphReplaceText(5, 0, "yz", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 7), null),
+            ("a Backspace", Plain, [new DocxParagraphReplaceText(3, 1, "")], new(Plain, 4), new(Plain, 3), null),
+            ("Backspace held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(2, 1, "", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 2), null),
+            ("Delete held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(3, 1, "", ContinuesUndoStep: true)], new(Plain, 5), new(Plain, 3), null),
+            ("typing over a selection", Plain, [new DocxParagraphReplaceText(2, 5, "x")], new(Plain, 7), new(Plain, 3), null),
+            ("a delete over paragraphs", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""])], new(22, 5), new(20, 3), null),
+            ("a paste of lines", 20, [new DocxParagraphReplaceRange(1, 22, 2, ["a", "b", "cde"])], new(22, 2), new(22, 3), null),
+            ("bold", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true))], new(21, 6), new(21, 6), null),
+            ("a style to the paragraph's end", Plain, [new DocxParagraphSetStyle(Plain, "heading 1")], new(Plain, PlainText), new(Plain, PlainText), null),
+            ("a table", Plain, [new DocxInsertTable(3, 2, 2)], new(Plain, 3), new(Plain + 1, 0), null),
+            ("two lines in a cell", table, [new DocxParagraphReplaceRange(3, table, 3, ["ab", "c"])], new(table, 3), new(table, 7), null),
+            ("Replace All: the end of what changed", Plain, [new DocxParagraphReplacePlain(0, Plain, PlainText, new DocxPlainFind("graph", false, false), 5, "x")], new(Plain, 9), new(Plain, 5), null),
+            ("typing in a cell", table, [new DocxParagraphReplaceText(26, 0, "x"), new DocxParagraphReplaceText(27, 0, "yz", ContinuesUndoStep: true)], new(table, 26), new(table, 29), null),
+            ("Replace All in the second cell: the end of what changed there", table, [new DocxParagraphReplacePlain(24, table, 47, new DocxPlainFind("graph", false, false), 5, "x")], new(table, 33), new(table, 29), null),
+            ("two letters in place of a selection in a cell", table, [new DocxParagraphReplaceText(26, 3, "ab") { OfSelection = true }], new(table, 29), new(table, 28), new(table, 26)),
+            ("the first paragraphs deleted from the document's start", 0, [new DocxParagraphReplaceRange(DocxParagraphReplaceRange.DocumentEdge, 1, 5, [""]) { OfSelection = true }], new(1, 5), new(0, 0), new(0, 0)),
+            ("the last ones, to the document's end", 399, [new DocxParagraphReplaceRange(3, 400, DocxParagraphReplaceRange.DocumentEdge, [""]) { OfSelection = true }], new(400, 7), new(399, 3), new(399, 3)),
+            ("a letter selected and deleted", Plain, [new DocxParagraphReplaceText(3, 1, "") { OfSelection = true }], new(Plain, 4), new(Plain, 3), new(Plain, 3)),
+            ("typing over it, and on", Plain, [new DocxParagraphReplaceText(2, 5, "x") { OfSelection = true }, new DocxParagraphReplaceText(3, 0, "yz", ContinuesUndoStep: true)], new(Plain, 7), new(Plain, 5), new(Plain, 2)),
+            ("selected paragraphs deleted", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""]) { OfSelection = true }], new(22, 5), new(20, 3), new(20, 3)),
+            ("a rich paste over a selection", 20, [new DocxParagraphReplaceRangeFormatted(1, 21, 2, [new DocxPastedParagraph([new DocxPastedRun("ab", new DocxRunFormat(Bold: true))])]) { OfSelection = true }], new(21, 2), new(20, 3), new(20, 1)),
+            ("a paste where nothing is selected", Plain, [new DocxParagraphReplaceRange(3, Plain, 3, ["ab"]) { OfSelection = true }], new(Plain, 3), new(Plain, 5), null),
+            ("a selection in a cell deleted", table, [new DocxParagraphReplaceText(1, 2, "") { OfSelection = true }], new(table, 3), new(table, 1), new(table, 1)),
+            ("bold over a selection", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true)) { OfSelection = true }], new(21, 6), new(21, 6), new(20, 2)),
+            ("bold in a cell", table, [new DocxParagraphFormatRange(1, table, 3, new DocxRunFormat(Bold: true)) { OfSelection = true }], new(table, 3), new(table, 3), new(table, 1)),
+            ("a style on a selection", 20, [new DocxParagraphSetStyle(21, "heading 1", null, 3, 2) { OfSelection = true }], new(21, 2), new(21, 2), new(20, 3)),
+            ("a style on a whole paragraph", Plain, [new DocxParagraphSetStyle(Plain, "heading 1") { OfSelection = true }], new(Plain, PlainText), new(Plain, PlainText), new(Plain, 0)),
+            ("a style at a caret", Plain, [new DocxParagraphSetStyle(Plain, "heading 1", null, 4, 4) { OfSelection = true }], new(Plain, 4), new(Plain, 4), null),
+            ("a new style from a selection", 20, [new DocxParagraphCreateStyle(21, "Undo caret", 3, 2) { OfSelection = true }], new(21, 2), new(21, 2), new(20, 3)),
+            ("a style as the selection", 20, [new DocxParagraphFormatRange(0, 20, 5, new DocxRunFormat(Bold: true)), new DocxParagraphUpdateStyle(21, "heading 1", 1, 4) { OfSelection = true }], new(21, 4), new(21, 4), new(20, 1)),
+            ("a selection centered", 20, [new DocxParagraphSetFormat(22, new DocxParagraphFormat { Alignment = "center" }, 1, 3) { OfSelection = true }], new(22, 3), new(22, 3), new(20, 1)),
+            ("a list of a selection", 20, [new DocxParagraphSetFormat(22, new DocxParagraphFormat { List = "bullet:•" }, 1, 3) { OfSelection = true }], new(22, 3), new(22, 3), new(20, 1)),
+        ];
+        // (a format leaves the same range selected made again; what took text out, a bare caret)
+        foreach (bool big in new[] { false, true })
+        foreach (string after in new[] { "", ", recovered", ", after a save" })
+        {
+            string where = (big ? "over the file" : "held") + after;
+            var wrong = new List<string>();
+            foreach (var step in steps)
+            {
+                string path = WriteDocument($"undo-caret-{big}.docx", 400), journals = Fresh("undo-caret-journals");
+                DocxWindowedDocument document = Opened(path, big, journals, null);
+                try
+                {
+                    foreach (DocxParagraphEdit edit in step.Edits) document.ApplyParagraphEdit(step.Block, edit);
+                    if (after == ", after a save")
+                    {
+                        document.SaveEdits();
+                        DocxEditHistory? history = document.TakeEditHistory();
+                        document.Dispose();
+                        document = Opened(path, big, journals, history);
+                    }
+                    else if (after.Length > 0)
+                    {
+                        document.Dispose();
+                        document = Opened(path, big, journals, null);
+                    }
+                    document.Undo(out DocxUndoneChange? undo);
+                    document.Redo(out DocxUndoneChange? redo);
+                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone || undo?.SelectedFrom != step.SelectedFrom || redo?.SelectedFrom != (step.Undone == step.Redone ? step.SelectedFrom : null))
+                        wrong.Add($"{step.What}: undo {undo?.SelectedFrom}-{undo?.Caret}, redo {redo?.SelectedFrom}-{redo?.Caret}");
+                }
+                finally { document.Dispose(); }
+            }
+            TestReport.Check(wrong.Count == 0, $"the caret after an undo and a redo of {steps.Length} steps ({where}) {string.Join("; ", wrong)}");
+        }
+    }
+
     /// <summary>Several steps as one report: together where they touch or keep the count, apart where they do not.</summary>
     private static void RunComposed()
     {
@@ -112,7 +212,7 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
-    private const int Plain = 40, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
+    private const int Plain = 40, PlainText = 24, Symbol = 26, Counter = 27, CounterAt = 7, TextField = 46, TextFieldCell = 66, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
 
     /// <summary>
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
@@ -295,6 +395,7 @@ public static class DocxUndoRangeTest
         Entry("word/numbering.xml", $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
         var notes = new System.Text.StringBuilder($"<w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote>");
+        const string ofText = "<w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> ADDIN Cited </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>cdef</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
         for (int i = 0, id = 1; i < paragraphs; i++)
         {
             string text = $"<w:r><w:t>paragraph {i} of the text</w:t></w:r>";
@@ -304,6 +405,9 @@ public static class DocxUndoRangeTest
                 // drawn by what is beside them: a deleted mark, a drop cap, one border round two, automatic and contextual spacing
                 _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
                 _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",
+                _ when i == Symbol => $"<w:p><w:r><w:t>paragraph</w:t></w:r><w:r><w:sym w:font=\"Wingdings\" w:char=\"F04A\"/></w:r><w:r><w:t xml:space=\"preserve\"> {i} of the text</w:t></w:r></w:p>",
+                _ when i == TextField => $"<w:p>{ofText}<w:r><w:t>gh</w:t></w:r></w:p>",
+                _ when i == TextFieldCell => $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p><w:p>{ofText}</w:p></w:tc></w:tr></w:tbl>",
                 _ when i == Listed => $"<w:p><w:pPr><w:pStyle w:val=\"Listed\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{text}</w:p>",
                 0 or 1 when i % 20 is 10 or 11 => $"<w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>{text}</w:p>",
                 6 when i % 20 == 16 => $"<w:p><w:pPr><w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/></w:pPr>{text}</w:p>",

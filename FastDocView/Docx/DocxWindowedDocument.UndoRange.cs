@@ -7,6 +7,10 @@ public sealed partial class DocxWindowedDocument
 {
     /// <summary>What the last undo / redo changed (set under the lock, read by its caller there); null: nothing.</summary>
     private DocxBlocksChange? _undoRedoChange;
+    /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>).</summary>
+    private DocxCaret _undoRedoCaret;
+    /// <summary>What it selects again starts here and ends at <see cref="_undoRedoCaret"/>; null: a bare caret.</summary>
+    private DocxCaret? _undoRedoSelectedFrom;
 
     /// <summary>
     /// Undoes / redoes <paramref name="splice"/>, and keeps what it changed in <see cref="_undoRedoChange"/>. The range is read from the
@@ -30,8 +34,10 @@ public sealed partial class DocxWindowedDocument
             if (now.Length == 0 && step.Start >= tree.Length) first = oldLast = Clamped(countBefore - 1, countBefore);
         }
         Telling telling = BeforeChangeLocked(live, step, now, then, undo, first, oldLast);
+        string? textBefore = NamesPlace(step, undo) ? null : CaretTextLocked(step.CaretBlock);
         int? result = UndoOrRedoLocked(live, splice, undo, apply);
-        if (result is null) return null;
+        if (result is not { } caretBlock) return null;
+        TellCaretLocked(step, undo, () => EndOfChange(caretBlock, textBefore, CaretTextLocked(caretBlock)));
         _undoRedoChange = AfterChangeLocked(live, telling, _undoRedoChangedBlocks);
         return result;
 
@@ -211,10 +217,58 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A step of block overlays (no edited body yet): one block, its texts.</summary>
-    private int? ToldAlone(int? block)
+    private int? ToldAlone(int? next, Func<int?> apply)
     {
-        _undoRedoChange = block is { } changed && DrawnToLocked(changed) is var last ? new DocxBlocksChange(changed, last, last) : null;
+        _undoRedoChange = null;
+        if (next is not { } block) return null;
+        string? textBefore = CaretTextLocked(block);
+        apply();
+        int last = DrawnToLocked(block);
+        _undoRedoChange = new DocxBlocksChange(block, last, last);
+        (_undoRedoCaret, _undoRedoSelectedFrom) = (EndOfChange(block, textBefore, CaretTextLocked(block)), null);
         return block;
+    }
+
+    private static bool NamesPlace(DocxLiveBody.Splice step, bool undo) => (undo ? step.Carets?.Undone : step.Carets?.Redone) is not null;
+
+    /// <summary>Where the step just undone or redone leaves the caret, whatever way the index followed: the place it keeps, else <paramref name="endOfChange"/>.</summary>
+    private void TellCaretLocked(DocxLiveBody.Splice step, bool undo, Func<DocxCaret> endOfChange)
+    {
+        DocxCaret caret = (undo ? step.Carets?.Undone : step.Carets?.Redone) ?? endOfChange();
+        // to the text's end (int.MaxValue: a range of whole paragraphs, or on to the document's end): its length now
+        _undoRedoCaret = caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLengthLocked(caret.Block) } : caret;
+        DocxCaret? from = undo ? step.Carets?.SelectedFrom : step.Carets?.RedoneFrom;
+        _undoRedoSelectedFrom = from == _undoRedoCaret ? null : from;      // (to a text's end that holds nothing)
+    }
+
+    /// <summary>
+    /// The caret of a step that keeps no place (<see cref="DocxStepCarets.Of"/>: null): the end of what differs in its block's text, or in the
+    /// rows of it that were read, their text starting at <paramref name="textStart"/>.
+    /// </summary>
+    private static DocxCaret EndOfChange(int block, string? before, string? after, int textStart = 0)
+    {
+        if (after is null) return new(block, textStart);
+        before ??= "";
+        int shorter = Math.Min(before.Length, after.Length), prefix = 0, suffix = 0;
+        while (prefix < shorter && before[prefix] == after[prefix]) prefix++;
+        while (suffix < shorter - prefix && before[before.Length - 1 - suffix] == after[after.Length - 1 - suffix]) suffix++;
+        return new(block, textStart + after.Length - suffix);
+    }
+
+    /// <summary>The text a caret's offset counts in; null: a block without one, or one the editor does not model.</summary>
+    private string? CaretTextLocked(int block)
+    {
+        if (block < 0 || block >= _blocks.BlockCount || _blocks.BlockKindOf(block) is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)) return null;
+        try { return TextOfBlock(CurrentBlockXmlLocked(block), keepsCodes: true); }
+        catch (DocxEditRefusedException) { return null; }
+    }
+
+    /// <summary>Its length: a table's from its rows' sums, not its text.</summary>
+    private int CaretTextLengthLocked(int block)
+    {
+        if (_live is not { } live || block < 0 || block >= _blocks.BlockCount || !IsTableLocked(block)) return CaretTextLocked(block)?.Length ?? 0;
+        try { return Math.Max(0, (int)TableRowsLocked(live, block).TextTotal - 1); }
+        catch (DocxEditRefusedException) { return 0; }
     }
 
     /// <summary>Past this many bytes a step's blocks are not scanned for what they count: any list's and note's numbers after them are told as moved, which only has the kept
