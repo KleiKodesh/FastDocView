@@ -8,9 +8,11 @@ is [docs/paged-view/PAGED-VIEW-DESIGN.md](../docs/paged-view/PAGED-VIEW-DESIGN.m
 through a bounded cache, a window at a time, over the same block API (`RenderBlocksForDisplay`). The document is laid out
 whole in the background, page after page from the start, but only positions are kept: the page index holds page starts
 (block, text offset), never content, and nothing holds the whole document's text. So the pages are the same wherever the
-reader goes, a jump never lands on pages that later change, and the page count is exact once the layout ends. The part not
-laid out yet is a gap of estimated pages (sized from the index's per-block weights): it counts in the page total and the
-progress, not in the rows; a jump past the laid-out pages waits for the layout.
+reader goes, and the page count is exact once the layout ends. The part not laid out yet is a gap of estimated pages (sized
+from the index's per-block weights): it counts in the page total and the progress, not in the rows; a jump past the laid-out
+pages waits for the layout. After an edit the pages after it stay, renumbered, and the layout goes on from the edit until its
+pages meet them: a jump to a block there shows it at once, on a page whose cut can still change; a jump to a page number
+waits until that number is exact.
 
 | File | What it does |
 |---|---|
@@ -19,7 +21,7 @@ progress, not in the rows; a jump past the laid-out pages waits for the layout.
 | `src/pagedGeometry.ts` | Section page setup (twips) to page and text area (CSS px) |
 | `src/pagedFlow.ts` | Page starts; the flow builder and pagination CSS shared by the measurer and the displayed pages |
 | `src/pagedMeasurer.ts` | Chromium multicol measurer: one column = one page, many pages per layout |
-| `src/pagedLayout.ts` | The page index: measured runs and estimated gaps; one pass at a time; runs join where starts meet |
+| `src/pagedLayout.ts` | The page index: runs of measured pages, then the estimated rest; one pass at a time; after an edit the pages after it stay and the runs join where starts meet |
 | `src/pagedView.ts` | The viewer: page strip, transform zoom, reading positions, page fields filled; drawn into the rows of the host's scroller (`PagedViewport`) |
 | `src/pagedRows.ts` | The rows the host's scroller shows (a page, a pair, a wrapped row): exact sizes, and which rows a rebuild changed |
 | `src/pagedHeaders.ts` | Header / footer stories: fetched once, measured, the body they push down |

@@ -106,7 +106,7 @@ try {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
       const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
       const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
-        isRightToLeft: false, sections: doc.sections, anchors: [], weights: null,
+        isRightToLeft: false, sections: doc.sections, weights: null,
         renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
       const weigh = () => { documentSource.weights = Int32Array.from(doc.blocks, block => block.table ? block.table * 60 : block.words * 12) }
       weigh()

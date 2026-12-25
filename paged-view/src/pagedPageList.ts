@@ -108,12 +108,13 @@ export class PagedPageList {
 
   /**
    * The pages starting after block `last` as a new list, every block number in them (starts, notes, carried notes) taken
-   * through `move` - an edit replaced blocks up to `last` and renumbered the blocks after them.
+   * through `move` - an edit replaced blocks [first, last] and renumbered the blocks after them. Not a page on which a footnote of
+   * the edited blocks goes on: the note, its length or its reference may be gone, so the page is laid out again.
    */
-  pagesAfter(last: number, move: (block: number) => number): PagedPageList {
+  pagesAfter(first: number, last: number, move: (block: number) => number): PagedPageList {
     const moved = new PagedPageList()
     for (let i = 0; i < this.length; i++) {
-      if (this.blockAt(i) <= last) continue
+      if (this.blockAt(i) <= last || this.carriesFrom(i, first, last)) continue
       const start = this.startAt(i)
       start.block = move(start.block)
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry.block) }))
@@ -121,6 +122,11 @@ export class PagedPageList {
       moved.push(start, this.geometryAt(i), this.bodyHeightAt(i), notes)
     }
     return moved
+  }
+
+  /** A footnote of blocks [first, last] goes on on page i. */
+  carriesFrom(i: number, first: number, last: number): boolean {
+    return this.carryAt(i)?.some(({ block }) => block >= first && block <= last) === true
   }
 
   /** Gives page i another start (its geometry, text height and notes stay). */

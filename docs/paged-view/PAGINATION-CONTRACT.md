@@ -25,8 +25,8 @@ layout. A section that starts a new page therefore always stays in the list, and
 
 `WordDocumentPageAnchor(BlockIndex, IsAtBlockStart, PageIndex)` describes one page start that Word
 (`w:lastRenderedPageBreak`) or LibreOffice (`text:soft-page-break`) saved. `PageIndex` is the
-saved page's zero-based number. These are hints for starting measurement far into the document,
-never rules.
+saved page's zero-based number. They are hints, never rules. The paged view does not read them: it lays the document out from
+its first block (PAGED-VIEW-DESIGN.md 2.5).
 
 ## 3. Block HTML
 

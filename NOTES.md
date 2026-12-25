@@ -6687,6 +6687,7 @@ or a join every page after it counted as taken out and put in: the scroller took
 | | VS Code | Here |
 |---|---|---|
 | Lines after an inserted one | `viewLayer.ts RenderedLinesCollection.onLinesInserted`: the line objects stay, their numbers shift | `PagedRows.renumber`: the rows told before move with the numbering, so an unmoved page is its row still |
+| Lines deleted | `onLinesDeleted`: taken out, the lines after them moved | `PagedRows.renumber`: a row that started in a deleted block matches nothing, whatever block has its number now; `publish` takes such rows out first (`keptBefore`) |
 | A line inserted in view | `onLinesInserted`: as many new lines as came in | `PagedRows.publish`: only as many rows come or go as there are pages more or fewer; a page that starts elsewhere keeps its row and is drawn again |
 
 LibreOffice does: a page frame is made only where one is missing (`pagechg.cxx SwFrame::InsertPage`) and taken out only when empty at the end
@@ -6694,10 +6695,9 @@ LibreOffice does: a page frame is made only where one is missing (`pagechg.cxx S
 Counts (`playwright/keptPagesCheck.mjs`, 4,000 paragraphs, an Enter in the middle): rows 3 before, 163 after and 162 pages drawn; now 3 and 2.
 At the first page: 2 before, 301 after and 301 pages drawn; now 2 and 2.
 
-`PagedLayout.isComplete` said the document was laid out whole while the new pages had reached the old ones without meeting them (two runs side by
-side, the first still going on). The page count was told as exact and the layout was saved too early. Now the last run must end the document.
-`isCovered` (every block is on a page, though pages may still be laid out again) is what a jump, the loading bar and the last row ask: after an
-edit there is a page to go to at once, and nothing is loading.
+The loading bar and the last row ask only whether the last page is the document's last (`PagedLayout.isLaidOutToEnd`): after an edit the pages it
+left stand, and nothing is loading. A jump to a block asks for its page (`isLaidOutTo`); one to a page number waits until the numbers up to it
+are right (next section).
 
 **A jump goes to a place in the text**, not to a row (`PagedView.showAnchor`): its block moves with the numbering while its rows are brought in,
 and when the place is another row by then, that one is shown. A jump beside an edit ended pages away from its block, and stayed there. VS Code:
@@ -6707,6 +6707,7 @@ and when the place is another row by then, that one is shown. A jump beside an e
 **The reader's text stays** through an edit made in another view of the document (`PagedViewport.holdsText`). In the view edited nothing
 of it is held or measured: the edit is at the caret, and an undo or a Replace All brings the caret into view, as in VS Code (cursor.ts
 `onModelContentChanged`: `revealAll`). There the rows alone stay in their place (`PagedRows.keptBefore`).
+Blocks changed in place are laid out by idle steps: in another view each one keeps the reader's text too, and a place jumped to is held until they are done.
 
 | | VS Code | Here |
 |---|---|---|
@@ -6719,3 +6720,36 @@ LibreOffice holds the view's place in the document, not the text: `viewport.cxx 
 document's end, so text pasted above moves what is read. VS Code's rule is taken.
 Pages in a row scrolled sideways, and a paragraph longer than the window: the page holding the text the first page in view started with is held.
 A jump asked for while an edit waits goes once the edit is in the layout (`whenEdited`): until then the pages carry the old numbers.
+
+## Pages view: the pages after an edit stay, moved, until the layout reaches them (2026-12-25)
+
+What was wrong: an edit that changed the block count left a gap (blocks on no page) between the pages it laid out and the kept ones (`planBlocksChanged`), and only rows
+before the first gap are shown (`publishRows`): one block's gap took every page row after it (live log: "page rows replaced at 7, removed 903, inserted 0") until the background
+layout, which waits for input to end, had passed it. An edit in place over many blocks (list numbers, a Layout command) dropped every page inside them, with the same result.
+
+Read: LibreOffice master sw/source/core/layout/layact.cxx (3522c0c1d1b0); VS Code main src/vs/editor/common/viewLayout/linesLayout.ts and lineHeights.ts (318fc67206a8).
+
+| Step | LibreOffice | VS Code | Ours now | Why it differs |
+|---|---|---|---|---|
+| What stands after the edit | the pages stay in the layout, invalid, until formatted (`SwLayAction::InternalAction` goes from invalid page to invalid page; none is taken out first) | `LinesLayout.onLinesInserted` adds to the line count and moves each whitespace's `afterLineNumber`; the heights are moved by `lineHeights.ts` `_doLinesInserted` | the runs after the edit stay, their blocks renumbered; no gap is made before a page laid out, only after the last one (`planBlocksChanged`, `refreshBlockCount`) | - |
+| The rows the scroller holds | the same page frames | the section before this one (`viewLayer.ts`) | the published rows after the edit take the new block numbers, those that started in a deleted block match nothing (`PagedRows.renumber`), and of the rows laid out again only the surplus comes or goes (`PagedRows.publish`) | our rows are known by the block they start at |
+| Where the layout starts | the first visible page, or the earlier page where its first paragraph or its first footnote begins (`InternalAction`, `CheckFirstVisPage`); below the visible area the action ends, once the first content of that page is formatted, as it may move to the page before (`IsShortCut`). An action stopped by input still formats the visible pages once (`InternalAction`, its last part: `mbFormatContentOnInterrupt`) | the shown lines | the edit's passes go past the pages shown; then the first run goes on, or, when the place where two runs have not met is in view, the run before it (`nextTask`, `shownSeam`), and that does not wait for input (`isGapShown`), as LibreOffice's visible pages do not | the first content below the view is not laid out for its own sake: the pass goes past the last page shown already |
+| The rest | `SwLayIdle`, stopped by input | - | the background layout: old pages passed are dropped, and the runs join where a page starts at the same place (`joinFollowing`) | - |
+| Many blocks changed in place, as one edit | their frames invalid, the visible ones formatted first | - | `blocksChanged` with the count kept goes `blocksChangedInPlace`'s way: the pages shown now, the rest dirty and laid out when idle | - |
+| A jump right after | any page | any line | to a block: any page in the layout (`PagedLayout.isLaidOutTo`), at once; to a page number after a place not laid out yet: once the layout has reached it (`goToPage`, `PagedStrip.exactEnd`) | the number is an estimate until then |
+| What is on no page yet | nothing: every frame is on a page | - | counted as estimated pages in the total and in every number after it (`PagedStrip.seams`; NUMPAGES, SECTIONPAGES, PAGEREF), less than half a page as none; it has no row | we keep page starts, not frames |
+| An edit where its paragraph began before the first page kept | the frame is formatted where it is | - | laid out from the paragraph's start (`editRestart`), not from the last page before the place not laid out: that can be thousands of paragraphs back after a long paste, and the edit would cost them all | the layout before it reaches the place later and joins it or takes its pages |
+| A page on which a footnote of the edited blocks goes on | a footnote removed goes with every follow of it, on whatever page (ftnfrm.cxx, master as of 2026-12-25, `SwFootnoteBossFrame::RemoveFootnote`) | - | not kept (`PagedPageList.pagesAfter`), and pages join only where the same footnotes go on from the same line (`isSamePage`) | - |
+
+Differences, by choice:
+- LibreOffice keeps every frame, so all text is on some page at all times. Ours holds page starts only: between the pages laid out and the kept ones the blocks up to the first kept
+  start (about a page, or what was pasted) are on no page until the runs meet. In view, they are laid out at once.
+- Page numbers after that place, and the page total, are estimates until the runs have met (`PagedStrip.isExact`, `isComplete`).
+- Several edits overtaken by a later one are laid out as one range from the first to the last of them (`composedEdit`), as before: the pages between them are dropped, and those after stay.
+
+What an Enter costs: measured, the pages from the one before it to the last one shown (more only until the starts meet, a bounded number of passes). Moving the starts after it, building the
+strip and comparing the rows go over the number of pages, in typed arrays, as before; no block is read for it. That part grows with the document.
+Not in this change: the block cache still drops every block after an edit that changes the count (`PagedBlockCache.splice`), as a kept block's HTML may hold its old list number.
+The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read them any more.
+Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
+Check: `node playwright/rowsAfterEditCheck.mjs`.

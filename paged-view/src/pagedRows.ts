@@ -2,6 +2,10 @@
 export interface PagedRowsChange { at: number; removed: number; inserted: number }
 
 const INITIAL_CAPACITY = 64
+/** The block of a published row whose block was deleted: no row starts there. */
+const NO_BLOCK = -1
+/** A gone row's distance from any row now, for keptBefore: past every document's blocks, so such rows are the ones that go. */
+const GONE_DISTANCE = 1e9
 
 /**
  * The rows a paged view hands its scroller: one leaf of the arrangement each - a page, a blank page, a pair of pages side by
@@ -53,17 +57,18 @@ export class PagedRows {
   }
 
   /**
-   * An edit made blocks [first, oldLast] into [first, newLast]: the rows published before move with the numbering, so a page whose
-   * content did not move stays its row. VS Code: viewLayer.ts RenderedLinesCollection.onLinesInserted / onLinesDeleted shift the
-   * numbers of the lines after the edit and keep the lines.
+   * An edit replaced blocks [first, oldLast] by [first, newLast]: the rows published that start after them are the same rows, by their
+   * new numbers, and those that started in a block that is gone are no row any more (a block after it may have its number now). VS Code:
+   * viewLayer.ts RenderedLinesCollection.onLinesInserted / onLinesDeleted keep the lines after the edit, their numbers moved, and take
+   * the deleted ones out.
    */
-  renumber(first: number, oldLast: number, newLast: number): void {
-    const delta = newLast - oldLast, blocks = this.publishedBlock
+  renumber(oldLast: number, newLast: number): void {
+    const delta = newLast - oldLast
     if (delta === 0) return
     for (let row = 0; row < this.publishedCount; row++) {
-      const block = blocks[row]!
-      if (block > oldLast) blocks[row] = block + delta
-      else if (block > first) blocks[row] = Math.min(block, Math.max(first, newLast))
+      const block = this.publishedBlock[row]!
+      if (block > oldLast) this.publishedBlock[row] = block + delta
+      else if (block > newLast) this.publishedBlock[row] = NO_BLOCK
     }
   }
 
@@ -99,13 +104,14 @@ export class PagedRows {
 
   /**
    * How many of the `kept` rows from `prefix` stand before the rows that came or went: where the text the kept rows hold moves the
-   * least in all (the blocks between a row's start before and now, summed). One walk over the changed run.
+   * least in all (the blocks between a row's start before and now, summed); a row whose block is gone takes a place only when no other
+   * can. One walk over the changed run.
    */
   private keptBefore(prefix: number, kept: number, removed: number, inserted: number): number {
     const before = removed - kept, now = inserted - kept
     const position = (block: number, offset: number) => block + offset / (offset + 1000)
-    const moved = (row: number, published: number) =>
-      Math.abs(position(this.block[row]!, this.offset[row]!) - position(this.publishedBlock[published]!, this.publishedOffset[published]!))
+    const moved = (row: number, published: number) => this.publishedBlock[published] === NO_BLOCK ? GONE_DISTANCE
+      : Math.abs(position(this.block[row]!, this.offset[row]!) - position(this.publishedBlock[published]!, this.publishedOffset[published]!))
     // from every kept row after them, one row at a time to before them; the last best place (ties: the later one)
     let cost = 0, least = 0, best = 0
     for (let i = 0; i < kept; i++) {
