@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, endPagesInColumns, isInlineBlock, isTextOffset, objectKept, PAGED_FLOW_CSS, type CutCell, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, endPagesInColumns, isInlineBlock, isTextOffset, textBeforeStart, objectKept, PAGED_FLOW_CSS, type CutCell, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -1503,12 +1503,15 @@ export class PagedView {
       if (!element || element.classList.contains('paged-page-loading')) continue
       const start = run.pages.startAt(pageIndex), next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
       const body = element.querySelector<HTMLElement>('.paged-page-body')!, area = body.getBoundingClientRect()
-      const isOnPage = (rect: DOMRect) => rect.left + rect.width / 2 < area.right && rect.top < area.bottom - 1 && rect.bottom > area.top + 1
+      // (beside the text area too: a table may be wider than the text; the next column is two page widths away, buildPage)
+      const isOnPage = (rect: DOMRect) => rect.left + rect.width / 2 < area.right + area.width && rect.top < area.bottom - 1 && rect.bottom > area.top + 1
       const blockOf = (index: number) => body.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
       const report = (which: string, block: number, offset: number) => problems.push({ ...start, problem: `${which} (block ${block} offset ${offset})` })
       // (a paragraph whose break comes first begins with no text: its mark's line is on the page after)
       const first = isTextOffset(start.offset) && !(start.offset === 0 && blockOf(start.block)?.matches('.paged-starts-with-break')) ? blockOf(start.block) : null, firstBox = first && characterAt(first, start.offset, 1)
-      if (firstBox && !isOnPage(firstBox)) report("the page's first character is not on it", start.block, start.offset)
+      // (rows without text begin the document, the first text on a page after)
+      const isTextLater = start.offset === 0 && next?.block === start.block && textBeforeStart(next.offset) === 0
+      if (firstBox && !isTextLater && !isOnPage(firstBox)) report("the page's first character is not on it", start.block, start.offset)
       if (!next || !isTextOffset(next.offset)) continue            // a place without text: nothing to check
       const block = blockOf(next.block), nextBox = block && characterAt(block, next.offset, 1)
       if (nextBox && isOnPage(nextBox)) report("the next page's first character is shown on this page", next.block, next.offset)

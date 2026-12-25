@@ -7574,3 +7574,15 @@ alone still has the page too many.
 - Blanks alone after a break in the middle of a paragraph: the page was named by a place beside the text before them, so before the break, which then broke that page again: its text was on no page. Named
   by the blanks' own offset.
 - An .odt block's breaks outside its paragraph (`breaksAround`) were not in the drawing any more, so a copy cleaned by `removePageDrawing` had lost them. Kept in a template, put back.
+
+**Words on no page in random `mixed` documents (seeds 1, 6, 8, 13; 2026-12-25).** Three causes:
+- Most were on the paper, beside the text area: tables of tables wider than it, because the check's stylesheet broke no word (`overflow-wrap`), as the renderers' does, and the check looked at the text
+  area only. Now it has the renderers' rule and looks at the whole paper; `PagedView.verify` too counts what stands beside the text area.
+- The same in a real document: a heading had no `overflow-wrap`, so a long word in a heading in a table without widths made the cell wider than the paper and put the cell beside it off it. Headings break
+  as other paragraphs do now (WordDocumentHtmlStylesheet.cs). LibreOffice does: portxt.cxx `SwTextPortion::Format_`, case C2 -> `BreakCut`: a word wider than the line is cut at the line's end.
+  Check: breakWordsCheck "a long word in a heading in a table".
+- A page that begins at a row that keeps, beside a merged cell of the row above that goes on. The page before was ended at the row whose text goes on, not at the one the page begins with, so what stood in
+  the row above was on neither page (`rowStartingNextPage`); and that row, its content moved up to the page's top but its box far down, was kept whole and went on to the next page with it. The row's own
+  first cell is named now with its height (`splitStart`), and the row may be cut (`keepRowsShownBefore`). LibreOffice: tabfrm.cxx `SwTabFrame::Split`, a new row in the follow table for the cut one.
+  Documents: playwright/random-reduced/mixed-6-*.json (randomPagesCheck.mjs <file>).
+Open: in mixed 6 whole, one word (w2744) is on two pages: such a row's content is shown at the page's top while the merged cell beside it runs on for pages, and again where the row itself stands.

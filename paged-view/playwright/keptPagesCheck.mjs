@@ -629,6 +629,8 @@ try {
       cases['a picture beside text, nothing after it'] = [beside('u', pictures(1))]
       cases['a picture beside text, text after it'] = [beside('v', pictures(1) + more('va'))]
       cases['two pictures beside text, text a page later'] = [beside('w', pictures(2) + more('wa'))]
+      // (wider than the text area: in the margin, on the same pages)
+      cases['a table wider than the text'] = [table([`<tr>${cell('x', 90, 24)}${cell('y', 60, 24)}</tr>`, ...texts('z', 20)])].map(one => ({ ...one, html: one.html.replace('width:100%', 'width:110%') }))
       const wrong = []
       for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12, 17, 22]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
@@ -646,7 +648,7 @@ try {
             if (!node.data.endsWith('x') || node.parentElement.closest('.paged-repeated-header')) continue
             range.selectNodeContents(node)
             const at = range.getClientRects()[0]
-            if (at && at.left >= box.left && at.right <= box.right + 1 && at.top + at.height / 2 > box.top && at.top + at.height / 2 < box.bottom) seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+            if (at && at.left >= box.left && at.right <= box.right + 90 && at.top + at.height / 2 > box.top && at.top + at.height / 2 < box.bottom) seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
           }
         }
         const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)

@@ -7,7 +7,8 @@ import { createDemoViewport } from './demoViewport'
 // put it on (repeated header rows excepted), the pages do not depend on the size of a pass, and edits lead to the pages of a fresh layout.
 // Every word is its own ("w12"), so a word stands for its line.
 
-const STYLES = `p, .word-paragraph-block { margin: 0; font: 16px/20px Arial; min-height: 20px } td { padding: 0; border: 0; vertical-align: top }
+// (overflow-wrap: as the renderers' stylesheet has it, WordDocumentHtmlStylesheet.cs: without it a table of tables was wider than the paper, its last words off it)
+const STYLES = `p, .word-paragraph-block { margin: 0; font: 16px/20px Arial; min-height: 20px; overflow-wrap: anywhere } td { padding: 0; border: 0; vertical-align: top }
   table { border-collapse: collapse; border-spacing: 0 } .tall { line-height: 26px } sup { line-height: 0 }`
 const LETTER = { textWidthTwips: 9360, columnLeftTwips: 1440 }
 const pause = (milliseconds: number) => new Promise(resolve => setTimeout(resolve, milliseconds))
@@ -201,7 +202,7 @@ function drawnWords(host: HTMLElement, starts: PageStart[], document: Doc, probl
     if (page.dataset.block === undefined || !page.querySelector('.paged-page-body')) continue
     const at = starts.findIndex(start => start.block === Number(page.dataset.block) && start.offset === Number(page.dataset.offset)), start = starts[at], next = starts[at + 1]
     if (!start) { problems.push(`a page drawn from ${page.dataset.block}:${page.dataset.offset}, where none starts`); continue }
-    const area = page.querySelector('.paged-page-body')!.getBoundingClientRect()
+    const area = page.querySelector('.paged-page-body')!.getBoundingClientRect(), paper = page.getBoundingClientRect()
     for (const block of page.querySelectorAll<HTMLElement>('.paged-page-body .paged-block')) {
       const index = Number(block.dataset.block), hasTable = block.querySelector('table') !== null
       // (under header rows repeated over a cut row: in their column)
@@ -225,7 +226,8 @@ function drawnWords(host: HTMLElement, starts: PageStart[], document: Doc, probl
         for (const word of node.data.matchAll(/w\d+/g)) {
           range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length)
           const rect = range.getClientRects()[0]
-          if (!rect || rect.height === 0 || rect.left >= area.right || rect.right <= area.left) continue
+          // (what stands beside the text area, in the margin, is on the page as well: a table may be wider than the text)
+          if (!rect || rect.height === 0 || rect.left >= paper.right || rect.right <= paper.left) continue
           const top = topAt(rect)
           if (rect.bottom <= top + 1 || rect.top >= area.bottom - 1) continue
           // (Word's gap below a page's last line: its text whole, its line not)

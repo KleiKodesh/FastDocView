@@ -867,6 +867,11 @@ export class PagedMeasurer {
           // a merged cell's lines moved down by the page's end do not lengthen its rows in this pass (they run on over the rows below); from
           // the page's own start they are laid out anew
           isPassOfItsOwn = cut.hasMergedCells
+          // (a row that is not cut, only merged cells of rows above run on in it: named by a cell of its own as well, or the page before could not tell
+          // it from the row those cells are of, where its text begins that the next page goes on with)
+          const first = row.cells[0] && isRowBelow ? cellNumbers(block).get(row.cells[0]) : undefined
+          // (at the height it has in the block laid out whole: with its content moved up the merged cells' heights would all go to the rows above it, and it below them)
+          if (first !== undefined && spanning.length > 0) cells = [...cells.filter(({ cell }) => cell !== first), { up: 0, ...cells.find(({ cell }) => cell === first), cell: first, rowHeight: this.wholeRowHeight(block, row) }].sort((a, b) => a.cell - b.cell)
           if (cut.y0 !== null) best = { block: index, offset: cut.offset ?? placeOffset(cut.textAbove, cut.y0), y0: cut.y0 }
         } else { const range = textRange(texts, row); if (range) ranges.push(range) }
         // the first row of a run that keeps: what it keeps with may be the text after the table, which the page before does not hold
@@ -1210,6 +1215,12 @@ export class PagedMeasurer {
     const block = row.classList.contains('paged-row-outside') ? row.closest<HTMLElement>('.paged-block') : null, clone = block && this.wholeOf(block)
     const whole = clone && this.wholeRowOf(block, clone, row)
     return whole ? this.rectOf(whole).height : this.heightOf(row)
+  }
+
+  /** The height of a row of the pass in the block laid out whole. */
+  private wholeRowHeight(block: HTMLElement, row: HTMLTableRowElement): number {
+    const clone = this.wholeOf(block), whole = clone && this.wholeRowOf(block, clone, row)
+    return this.heightOf(whole || row)
   }
 
   private heightOf(element: Element): number { return [...this.rectsOf(element)].reduce((sum, rect) => sum + rect.height, 0) }
