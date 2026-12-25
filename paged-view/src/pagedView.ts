@@ -16,7 +16,9 @@ import { PagedRows, type PagedRowsChange } from './pagedRows'
 const ESTIMATED = 'estimated: the pages before are not measured'
 
 /** Elements of a page beside its text and what they were made of: the same again, they stay. */
-interface PagePart { of: string; elements: HTMLElement[] }
+interface PagePart { of: string; html: readonly (string | undefined)[]; elements: HTMLElement[] }
+const isSamePart = (before: PagePart | null, of: string, html: PagePart['html']): before is PagePart =>
+  before?.of === of && before.html.length === html.length && html.every((one, i) => one === before.html[i])
 
 /** How the zoom follows the window: the page's width, the whole page, the text column (the margins fall outside), 100 %, or the page's width up to 100 %. */
 export type PagedFit = 'width' | 'page' | 'text' | 'actual' | 'auto'
@@ -606,6 +608,8 @@ export class PagedView {
     // laid out again as dirty ones are, the shown pages first
     let isElsewhere = false
     if (kind === 'edit') {
+      // the drawn blocks have the numbers of the document at once, as the cache: a page drawn again, or a range told (blocksRefetched), before this edit is laid out goes by them
+      this.renumberDrawn(first, oldLast, newLast - oldLast)
       this.bookmarksMoved(newLast - oldLast, reach)
       const reached = this.cache.splice(first, oldLast, newLast, reach).filter(block => newLast === oldLast || block < first)
       isElsewhere = reached.length > 0
@@ -671,7 +675,6 @@ export class PagedView {
           isOvertaken = true
           return
         }
-        if (kind === 'edit' || overtaken !== null) this.renumberDrawn(first, oldLast, delta)
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
           if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
@@ -2013,9 +2016,10 @@ export class PagedView {
       const before = this.drawnPages.get(element), stood = new Set(before?.blocks)
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
-      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [])
-      const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section)
-      const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null)
+      const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
+      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
+      const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
+      const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       if (!before) this.decorate(element)
       else {
@@ -2559,7 +2563,7 @@ export class PagedView {
    * empty page's: its section's paper), before the mirrored-margins side is applied.
    */
   /** The page's header and footer: the section's story for the page's kind (first / even / default), page fields filled. */
-  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry, before: PagePart | null = null): PagePart {
+  private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry, before: PagePart | null = null, decoratedBy = ''): PagePart {
     const section = this.layout.sections[sectionIndex]!
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : number % 2 === 0 && section.hasEvenAndOddHeaders ? 'even' : 'default'
     const stories = this.layout.headers.stories(section, kind)
@@ -2567,9 +2571,10 @@ export class PagedView {
     const geometry = this.sideGeometry(paper, sectionIndex, number)
     const { pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight } = geometry
     // (the marker's number, and the fields' texts, are filled again without it)
-    const of = JSON.stringify([pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, section.pageBorders ?? null, placement.headerTop, placement.footerBottom,
-      this.layout.headers.storyHtml(stories.header), this.layout.headers.storyHtml(stories.footer), stories.footer ? this.layout.headers.height(stories.footer, bodyWidth, pageHeight) : 0])
-    if (before?.of === of) return before
+    const html = [this.layout.headers.storyHtml(stories.header), this.layout.headers.storyHtml(stories.footer)]
+    const of = JSON.stringify([decoratedBy, pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, section.pageBorders ?? null, placement.headerTop, placement.footerBottom,
+      stories.footer ? this.layout.headers.height(stories.footer, bodyWidth, pageHeight) : 0])
+    if (isSamePart(before, of, html)) return before
     for (const old of before?.elements ?? []) old.remove()
     const elements: HTMLElement[] = []
     const border = this.addPageBorder(element, section, geometry, isFirst)
@@ -2606,7 +2611,7 @@ export class PagedView {
       elements.push(marker)
       this.updateNumber(element, number, isExact, sectionIndex)
     }
-    return { of, elements }
+    return { of, html, elements }
   }
 
   /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
@@ -2656,12 +2661,13 @@ export class PagedView {
 
   /** A page's footnotes at the foot of its body: Word's separator, then each note (or the part of it on this page). */
   private notesArea(text: HTMLElement, notes: readonly PagedPageNote[], geometry: { bodyLeft: number; bodyTop: number; bodyWidth: number; bodyHeight: number; pageHeight: number },
-                    textHeight: number, before: PagePart | null, section: PagedSection): PagePart | null {
+                    textHeight: number, before: PagePart | null, section: PagedSection, decoratedBy: string): PagePart | null {
     const htmlOf = (note: PagedPageNote) => this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]?.html
     // (notes a page numbers itself are drawn anew: numberFootnotesByPage writes in them)
-    const of = section.pageFootnotes ? '' : JSON.stringify([geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
-      this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [htmlOf(note), note.ordinal, note.from ?? 0, note.to ?? null])])
-    if (before && notes.length > 0 && of !== '' && before.of === of) {
+    const html = section.pageFootnotes ? [] : notes.map(htmlOf)
+    const of = section.pageFootnotes ? '' : JSON.stringify([decoratedBy, geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
+      this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
+    if (notes.length > 0 && of !== '' && isSamePart(before, of, html)) {
       const shown = notes.filter(note => htmlOf(note) !== undefined)
       before.elements[0]!.querySelectorAll<HTMLElement>('.paged-note').forEach((note, i) => { note.dataset.noteBlock = String(shown[i]!.block) })
       return before
@@ -2701,7 +2707,7 @@ export class PagedView {
       } else area.appendChild(element)
     }
     text.after(area)
-    return { of, elements: [area] }
+    return { of, html, elements: [area] }
   }
 
   /**

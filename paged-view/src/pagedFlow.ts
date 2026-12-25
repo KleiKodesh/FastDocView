@@ -142,9 +142,10 @@ export interface FlowItem { index: number; html: string; kept?: { last: number; 
  * `drawn`: the page's own blocks as drawn before, by their numbers now, ascending (none: a new page). One that would be drawn the same stays, its element not moved, under its new
  * number; what is new is put between and the others go - as VS Code keeps the lines after an added one, moves only their number and makes only the lines missing at the ends (viewLayer.ts
  * RenderedLinesCollection.onLinesInserted, ViewLayerRenderer.render). Returned: the blocks standing now that the next drawing may keep.
+ * `decoratedBy`: what the host's decoration of a block goes by beside the block (tab stops are widths in pixels: the text's width, the fonts); with another, none stays.
  */
 export function buildFlow(container: HTMLElement, items: readonly FlowItem[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, drawn?: readonly DrawnBlock[]): DrawnBlock[] {
+                          previousHtml?: string, drawn?: readonly DrawnBlock[], decoratedBy = ''): DrawnBlock[] {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   if (!drawn) container.textContent = ''
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
@@ -202,7 +203,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
-    const under = drawn && [pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
+    const under = drawn && [decoratedBy, pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
       item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
     const nextTakes = drawn !== undefined && takesSpaceBack(document, items[place + 1]?.html)
@@ -405,7 +406,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
 
 /**
  * A block as a page drew it: standing alone in the page's one column, from its text and what it stood under (`under`: what the block before leaves to it, its section, the page's
- * start in it; `nextTakes`: the one after takes the space between them back). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
+ * start in it, what its decoration goes by; `nextTakes`: the one after takes the space between them back). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
  */
 export interface DrawnBlock {
   index: number

@@ -118,6 +118,9 @@ export class PagedMeasurer {
     return `${geometry.bodyWidth}|${geometry.bodyHeight}|${section.columnCount}|${section.usesLargerParagraphSpacing}|${section.isRightToLeft}|${this.unitsPerPixel()}|${this.facesLoaded()}`
   }
 
+  /** What the host's decoration of drawn text goes by beside the text (tab stops are set in pixels): its width, the zoom, the fonts. */
+  decorationKey(width: number): string { return `${width}|${this.unitsPerPixel()}|${this.facesLoaded()}` }
+
   /**
    * The CSS zoom the measurer is drawn at (an ancestor's `zoom`, where a host sets one), read when a
    * measurement begins. Client rectangles include it and the lengths a layout is made of (page sizes, y0) do not, so every

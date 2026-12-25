@@ -708,9 +708,10 @@ try {
         }
         const many = n => Array.from({ length: n }, rich), count = 60 + Math.floor(next() * 120), third = Math.floor(count / 3), larger = { usesLargerParagraphSpacing: true }
         const headers = { headerDefault: 1, headerFirst: 2, headerEven: 3, footerDefault: 4, footerFirst: 5, footerEven: 6 }
-        const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
+        const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnLeftTwips: 2200, textWidthTwips: 7000 }, { columnLeftTwips: 2200, textWidthTwips: 7000, headers }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
           { pageBorders: { display: 'AllPages', isFromPageEdge: true, top: { style: 'single', widthEighths: 8, color: null, spacePoints: 24 } } }]
-        const decorate = root => { for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', (one.getAttribute('data-decorated') ?? '') + 'x') }
+        // as tab stops are: by the text's width
+        const decorate = root => { const width = root.closest('.paged-page')?.querySelector('.paged-page-body')?.style.width; for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', (one.getAttribute('data-decorated') ?? '') + `${width} `) }
         const doc = await openText(many(count), [{ ...plainSection, ...of(...setups) }, { ...plainSection, ...of(...setups), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...of(...setups), firstBlockIndex: 2 * third }],
           { decorate, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
         await settled(doc.view)
@@ -756,6 +757,45 @@ try {
       if (result.wrong.length > 0) bad.push({ seed: firstSeed + round, ...result })
     }
     tell(`drawn pages after random edits, each as a new drawing of it: ${JSON.stringify(sum)}`, bad.length === 0 && sum.pages > 10 * rounds && sum.kept > sum.made / 2 ? null : { count: bad.length, first: bad.slice(0, 3) })
+  }
+  // blocks told to be read again, by the numbers of the document now, while an Enter above them is still laid out: they are drawn anew, no other
+  if (only.test('drawn pages, told meanwhile')) {
+    const seen = await page.evaluate(async () => {
+      const doc = await openText(Array.from({ length: 60 }, (_, i) => ({ words: 6 + i % 3 })), [plainSection])
+      const drawn = index => doc.viewport.box.querySelector(`.paged-block[data-block="${index}"]`), marked = () => [...doc.viewport.box.querySelectorAll('[data-mark]')].map(one => [Number(one.dataset.mark), Number(one.dataset.block)])
+      for (const index of [4, 5, 6, 7]) drawn(index).dataset.mark = index
+      const edit = doc.edit(1, 1, [doc.blocks[1], { words: 3 }])
+      const told = doc.view.blocksRefetched(6, 6)                       // block 5 before the Enter
+      await Promise.all([edit, told])
+      await settled(doc.view)
+      const left = marked()
+      doc.dispose()
+      return left
+    })
+    tell(`drawn pages, told meanwhile: ${JSON.stringify(seen)}`, JSON.stringify(seen) === '[[4,5],[6,7],[7,8]]' ? null : seen)
+  }
+  // a face that came since a page was drawn: what its decoration set by the face before (tab stops) is set anew in all of it, with its notes, when an edit draws the page again
+  if (only.test('drawn pages, late face')) {
+    const seen = await page.evaluate(async () => {
+      let faces = 0
+      const decorate = root => { for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', faces) }
+      const doc = await openText(Array.from({ length: 60 }, (_, i) => ({ words: 6, note: i % 20 === 1 ? 1 : 0 })), [plainSection], { decorate })
+      const told = () => { const first = doc.viewport.box.querySelector('.paged-page'); return [...first.querySelectorAll('[data-decorated]')].map(one => one.dataset.decorated) }
+      await doc.edit(0, 0, [doc.blocks[0], { words: 3 }])
+      await settled(doc.view)
+      const before = told(), { kept } = doc.view.blocksDrawn
+      const face = new FontFace('LateDrawnFace', 'local("Courier New"), local("Liberation Mono"), local("DejaVu Sans Mono")')
+      document.fonts.add(face)
+      await face.load()
+      faces = 1
+      await doc.edit(0, 0, [doc.blocks[0], { words: 3 }])
+      await settled(doc.view)
+      const after = told()
+      doc.dispose()
+      document.fonts.delete(face)
+      return { kept, before: before.length, after: after.length, old: after.filter(one => one !== '1').length }
+    })
+    tell(`drawn pages, late face: ${JSON.stringify(seen)}`, seen.kept > 5 && seen.after > 10 && seen.old === 0 ? null : seen)
   }
   // what changes a height with no edit telling: a face that comes late, a picture that says no size, the zoom - never a height from before it beside one from after
   if (only.test('kept heights, late')) {
