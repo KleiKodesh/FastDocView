@@ -2184,19 +2184,36 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    /// <summary>The file this document reads, by its size and write time: another opening with the same one reads the same file. Null while the index is being made.</summary>
+    /// <summary>
+    /// The file this document reads, by its parts (<see cref="DocxPackageDirectory.Hash"/>; not known: by its size and write time): another opening with the same one reads
+    /// the same text. Null while the index is being made.
+    /// </summary>
     public string? FileStamp
     {
-        get { lock (_readLock) return (_openedIndex ?? _index) is { } opened ? FormattableString.Invariant($"{opened.SourceFileLength}.{opened.SourceLastWriteTicksUtc}") : null; }
+        get
+        {
+            lock (_readLock)
+            {
+                if ((_openedIndex ?? _index) is not { } opened) return null;
+                byte[]? parts = _openedDirectory;
+                try
+                {
+                    // (no longer the file read: what it holds now is not this document's)
+                    if (parts is null && DocxPackageDirectory.Hash(FilePath) is { } now && CurrentStamp() == (opened.SourceFileLength, opened.SourceLastWriteTicksUtc)) parts = now;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+                return parts is null ? FormattableString.Invariant($"{opened.SourceFileLength}.{opened.SourceLastWriteTicksUtc}") : Convert.ToBase64String(parts);
+            }
+        }
     }
 
     /// <summary>
     /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits changed, whole
     /// (of a table, the rows changed: <see cref="DocxLiveBody.EditedText"/>), goes into a plain new .docx <paramref name="copyPath"/>
     /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only what is held is read - nothing from the file.
-    /// The edits stay held, and in the journal.
+    /// The edits stay held, and in the journal. False, and no file: there is no text in what was changed (paragraphs deleted whole, or emptied).
     /// </summary>
-    public void SaveEditedTextAsCopy(string copyPath)
+    public bool SaveEditedTextAsCopy(string copyPath)
     {
         lock (_readLock)
         {
@@ -2211,8 +2228,11 @@ public sealed partial class DocxWindowedDocument
             segments.AddRange(live.EditedText());
             byte[] tail = Encoding.UTF8.GetBytes("</w:body></w:document>");
             segments.Add((null, 0, tail.Length, tail));
+            using (var looked = new DocxSegmentStream(segments))      // up to the first text
+                if (!DocxPlainTextPackage.ParagraphsOf(looked).Any(paragraph => !string.IsNullOrWhiteSpace(paragraph.Text))) return false;
             using var edited = new DocxSegmentStream(segments);
             DocxPlainTextPackage.Write(copyPath, edited, _defaultRightToLeft);
+            return true;
         }
     }
 

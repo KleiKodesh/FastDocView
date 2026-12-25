@@ -187,8 +187,9 @@ own widths by the conditions of `shouldInsertRow`, drawn as its own nested grid.
   columns than the grid has. In an autofit table the last cell is widened first (:840-849).
 - **When it says no** - an autofit table whose row uses fewer columns than the grid has - no separators are set at all (:706-:875: neither branch). What Writer then makes of the row was not read. **Decision:** the cells stand on the grid columns
   they do use and the rest of the row stays empty, as Chromium draws such a row in a table with a `<colgroup>`. That is our choice, not LibreOffice's; compared in the Word run.
-- Autofit tables whose grid differs from what Chromium works out now will look different (closer to LibreOffice). Whether Word's saved `tblGrid` holds the widths Word shows is **not verified**; `scripts/word-table-probe.ps1` asks it,
-  and the answer decides (§13.3).
+- Autofit tables whose grid differs from what Chromium works out now will look different (closer to LibreOffice). Word's saved `tblGrid` holds the widths Word shows (real Word, run 51732571263: tables by contents,
+  with a long word, by the window, fixed, percent, uneven, nested, right-to-left, and a foreign one once Word saved it: 0-1 pt). **Two known differences:** a file another program made, whose grid is not its cells' widths, as given: 84 pt off;
+  a long word typed by us in an autofit cell: Word widens the column when it opens the file, 42-156 pt off our old grid (fixed and uneven tables stay). Whether our edit should widen the grid as Word does is a later step of its own, LibreOffice's answer read first.
 
 ### 5.2 Lines
 
@@ -213,13 +214,18 @@ halves whose dashes do not meet, vertical dashes that start again at each row, c
 - A changed bottom border in a row redraws the next row, as §4.1 has it already.
 
 **Proof run on this way: 0 of 80 tables differ** from the whole table drawn by the same rules, in height and in pixels. Against today's drawing: tables with the same line on every edge (1, 2, 3, 6 px) are exactly as high as today; random mixes of lines are 1 px lower to 16 px
-higher over 8 rows, because one thick line moves all cells of its row, as in LibreOffice. Whether Word does that too is asked by the `room` part of `scripts/word-table-probe.ps1`.
+higher over 8 rows, because one thick line moves all cells of its row, as in LibreOffice.
+
+**Real Word (run 51733414419, a 6 pt line where thick, else 0.5; the text's place in each cell of 5 rows by 3 columns).** *Down:* a thick line between rows 2 and 3 at one cell, written under the upper cell or over the lower one, moves the text of **all** cells of row 3
+by 5.25 pt (108.00 against 102.75) and nothing of row 2: the room is the row's under the line, whole, as LibreOffice's `lcl_GetTopSpace`. *Across:* a thick line at the side of one cell moves nothing, neither across nor down. Thick on every edge: rows 20.25-21 pt apart against
+15-15.75, the first row 5.25 pt lower, and across +2.25, +1.5 and -0.75 pt in the three columns.
 
 **Costs and open points.**
 - About one element a line more in the DOM (a plain table of c columns: 2c + 1 a row). Mounted rows only; its time is measured in step 4.
 - A row whose cells all belong to merges from above has no cell to hold its lines: they are drawn by the row that holds the merge, down to the part's end. To be built and tested; not in the probe.
 - *Joints* are simpler than LibreOffice's: a horizontal line runs over the vertical ones by half of the thicker one. A difference of some pixels at a corner where thick lines meet.
-- Text from the side: Chromium's collapsed cell loses half of its side lines; here the inset is the cell's margin alone. What Word shows is asked by the same probe; not decided before.
+- Text from the side: Chromium's collapsed cell loses half of its side lines; here the inset is the cell's margin alone. For one cell Word does the same (above: a side line of 6 pt moves no text). With thick lines on every edge Word moves it by up to
+  2.25 pt; by what rule is not known: a named difference.
 - **A page's end.** The multi-column flow shows no line under a page's last row, since the line belongs to the next row (`lined-pages.png`). The page adds the closing line itself, LibreOffice's way: the last row's own bottom line, with its room (`GetBottomLineSize`). A
   row that then does not fit goes to the next page. Today the page cuts the shared line: of 3 px, one was seen at the end of page 1 and two at the start of page 2.
 - *Lines LibreOffice adds* there for cells that carry none: the first row of a follow **without** repeated headlines gets the bottom line of its page piece's last row (`InsertFollowTopBorder` :2922), and the last row of the **first** piece the top line of its first row
@@ -431,20 +437,21 @@ Later, each its own step: parts inside a cell; a long merge by rows (§3); `page
 1. **Row anchors in the lines index: yes.** Written in the existing pass; an index of the old format is made again, no old reader; `TableRowsLocked`'s read of the whole table is deleted in the same change; the size is measured (computed: about 32 bytes per 64
    rows, 20,000 rows about 10 KB). One group moves on an edit, never all (§3.1).
 2. **Row bands: accepted**, only when the bands' formats differ in what changes height; the screen first, the pages below when idle. A count check: with equal heights as many pages are laid out in 20,000 rows as in 200. The rows below are not rewritten in
-   the file; first the Word run: a row added by us, the `w:cnfStyle` of the rows below left as it was.
-3. **Widths from `w:tblGrid` as LibreOffice: yes, after one Word run** over tables Word itself saved, and an autofit cell typed in by us, saved and opened in Word. If Word's grid is not what Word shows in more than rare cases: stop.
+   the file. Word run 51732571263: a row added by us without `w:cnfStyle`, the rows below as they were: Word shows the bands right (16b 8i 16b 8i ...) and writes `cnfStyle` right when it saves. So the rows below are left alone.
+3. **Widths from `w:tblGrid` as LibreOffice: yes, after one Word run** over tables Word itself saved, and an autofit cell typed in by us, saved and opened in Word. If Word's grid is not what Word shows in more than rare cases: stop. **Answered: it is (§5.1), the design goes on.**
 4. **A table inside a cell as one unit: allowed as a step**, named in NOTES.md as an open breach with its measured time; parts inside a cell are a later step.
 
-New, to be ruled on: **a merge of many rows as one unit** (§3), a breach of the same kind as 4, in place of the cut every 64 rows that gave wrong heights and moving parts.
+5. **A merge of many rows as one unit (§3): allowed as a step on the same terms as 4**, in place of the cut every 64 rows that gave wrong heights and moving parts: named in NOTES.md as an open breach with its measured time, its way out a later step.
+
+Word's answer on **keep with next**: like LibreOffice (`ShouldRowKeepWithNext`) it looks at the row's first cell only: the setting in the second cell alone does not hold the row, in the first or in all it does.
 
 ## 14. Not verified
 
-- That Word's `tblGrid` holds the widths Word shows, for autofit tables.
 - Floating tables (`tblpPr`): how they are drawn and paged now.
 - Markup documents in the Pages view.
 - `lcl_ArrangeLowers`, `SwTabFrame::Invalidate`, `CalcFlyOffsets`, the middle of `SwTabFrame::Format`, and the bodies of `lcl_GetFootnoteRescue`, `ShouldBwdMoved` and `CalcHeightOfFirstContentLine` (their calls were read): nothing here stands on them.
 - What Writer draws for a row without separators (§5.1), and for a merge from a headline into the body (§3).
-- Whether Word gives a thick line's room to the whole row, as LibreOffice, and how far a side line pushes the text (`room` in the Word probe).
+- By what rule Word moves text across when every edge is thick (§5.2).
 - The app's calls by block text root in find, spelling, copy and VS Code find were listed with a search, not read one by one.
 - Every number marked "computed".
 

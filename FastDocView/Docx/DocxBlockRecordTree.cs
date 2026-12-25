@@ -1081,14 +1081,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         Piece piece = node.Piece;
         RecordBuffer buffer = _buffers[piece.Buffer];
         int record = piece.Start + remainder, firstPage = buffer.PagesBefore(record), endPage = buffer.PagesBefore(record + 1);
-        int from = 0, to = 0;       // the page breaks that stand before all the text now, or no more
-        if (pagesAtStart != 0)
-        {
-            int low = firstPage, high = endPage;
-            while (low < high) { int middle = (low + high) >>> 1; if (buffer.Pages[middle].IsAtBlockStart) low = middle + 1; else high = middle; }
-            (from, to) = pagesAtStart > 0 ? (low, low + pagesAtStart) : (low + pagesAtStart, low);
-            if (from < firstPage || to > endPage) throw new InvalidOperationException($"Block {block} has no {pagesAtStart} more page breaks before its text.");
-        }
+        (int from, int to) = PagesToPut(buffer, record, pagesAtStart) ?? throw new InvalidOperationException($"Block {block} has no {pagesAtStart} more page breaks before its text.");
         if (piece.Buffer == 0 && record == buffer.Count - 1)
         {
             // (no records taken out hold it: what takes a block out puts one in after it)
@@ -1114,6 +1107,24 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             int first = before(record), count = before(record + 1) - first;
             return count == 0 ? [] : source.GetRange(first, count).Select(select).ToArray();
         }
+    }
+
+    /// <summary>Whether <see cref="ChangeBlock"/> can put these: asked before the body changes, which its index must then follow.</summary>
+    public bool CanChangeBlock(int block, int pagesAtStart)
+    {
+        if (block < 0 || block >= BlockCount) return false;
+        var (node, remainder, _) = NodeAtBlock(block);
+        return PagesToPut(_buffers[node.Piece.Buffer], node.Piece.Start + remainder, pagesAtStart) is not null;
+    }
+
+    /// <summary>The page breaks of a record that stand before all its text now, or no more; null: it has not that many.</summary>
+    private static (int From, int To)? PagesToPut(RecordBuffer buffer, int record, int pagesAtStart)
+    {
+        if (pagesAtStart == 0) return (0, 0);
+        int first = buffer.PagesBefore(record), end = buffer.PagesBefore(record + 1), low = first, high = end;
+        while (low < high) { int middle = (low + high) >>> 1; if (buffer.Pages[middle].IsAtBlockStart) low = middle + 1; else high = middle; }
+        (int from, int to) = pagesAtStart > 0 ? (low, low + pagesAtStart) : (low + pagesAtStart, low);
+        return from < first || to > end ? null : (from, to);
     }
 
     /// <summary>The text and byte sums of every piece and left subtree from the buffers as they are now; returns the subtree's.</summary>

@@ -28,6 +28,8 @@ internal sealed class DocxTableRowIndex
     public string Prefix { get; }
     /// <summary>The bytes before the first row: the table's tag, properties and grid.</summary>
     public int HeadBytes { get; }
+    /// <summary>Whether text stands in them: rows in a content control at the table's top are no rows of its own.</summary>
+    private readonly bool _headHasText;
     public int RowCount => _bytes.Length;
     public long Bytes { get { long sum = HeadBytes; foreach (long group in _groupBytes) sum += group; return sum; } }
 
@@ -40,7 +42,9 @@ internal sealed class DocxTableRowIndex
         Block = block;
         Prefix = table.Prefix;
         Row[] rows = RowsOf(table);
-        HeadBytes = Encoding.UTF8.GetByteCount(rows.Length == 0 ? table.Xml : table.Xml.Substring(0, table.Root.Rows[0].Start));
+        string head = rows.Length == 0 ? table.Xml : table.Xml.Substring(0, table.Root.Rows[0].Start);
+        HeadBytes = Encoding.UTF8.GetByteCount(head);
+        _headHasText = HoldsText(head);
         (_bytes, _text, _flags, _groupBytes, _groupText) = ([], [], [], [], []);
         Replace(0, 0, rows);
     }
@@ -80,9 +84,10 @@ internal sealed class DocxTableRowIndex
     public RowFlags FlagsOf(int row) => _flags[row];
     public int BytesOf(int row) => _bytes[row];
 
-    /// <summary>Whether a row before <paramref name="row"/> holds text. (Flags are looked at up to the first that does.)</summary>
+    /// <summary>Whether the table holds text before <paramref name="row"/>. (Flags are looked at up to the first row that does.)</summary>
     public bool HasTextBefore(int row)
     {
+        if (_headHasText) return true;
         for (int i = 0; i < row; i++) if ((_flags[i] & RowFlags.HasText) != 0) return true;
         return false;
     }
@@ -171,6 +176,6 @@ internal sealed class DocxTableRowIndex
 
     /// <summary>For tests: whether two indexes hold the same.</summary>
     internal bool IsSameAs(DocxTableRowIndex other) =>
-        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _bytes.SequenceEqual(other._bytes) && _text.SequenceEqual(other._text) && _flags.SequenceEqual(other._flags)
+        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _headHasText == other._headHasText && _bytes.SequenceEqual(other._bytes) && _text.SequenceEqual(other._text) && _flags.SequenceEqual(other._flags)
         && _groupBytes.SequenceEqual(other._groupBytes) && _groupText.SequenceEqual(other._groupText);
 }

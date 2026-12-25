@@ -121,7 +121,7 @@ public sealed partial class DocxWindowedDocument
         HoldRowsLocked(live, blockIndex, start, rows, first, last, before);
         (int same, int sameEnd) = DocxLiveBody.SameEnds(before, after);
         byte[] changed = after.AsSpan(same, after.Length - same - sameEnd).ToArray();
-        if (ChangeOfRowsLocked(live, start, rows, first, last, before, after) is not { } change)
+        if (ChangeOfRowsLocked(live, blockIndex, start, rows, first, last, before, after) is not { } change)
         {
             SpliceInsideLocked(live, blockIndex, rowStart + same, rowStart + before.Length - sameEnd, changed, continuesStep, joinable);
             return;
@@ -316,12 +316,13 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What <paramref name="after"/> in the place of rows <paramref name="first"/>..<paramref name="last"/> changes, before it is made. Null: more than the lengths of the
-    /// table - something counted after the table or read elsewhere (note references, bookmarks, index entries, fields), or text not modelled.
+    /// table - something counted after the table or read elsewhere (note references, bookmarks, index entries, fields), or text not modelled - or what the table's
+    /// record cannot take: the body is not changed before its index is known to follow.
     /// (Rows that come or go are not that: their text and bytes are counted as any.) LibreOffice does: a letter in a cell is told to its paragraph's own frame alone (ndtxt.cxx <c>SwTextNode::InsertText</c>, txtfrm.cxx <c>SwClientNotify</c>).
     /// </summary>
-    private RowsChange? ChangeOfRowsLocked(DocxLiveBody live, long blockStart, DocxTableRowIndex rows, int first, int last, byte[] before, byte[] after)
+    private RowsChange? ChangeOfRowsLocked(DocxLiveBody live, int blockIndex, long blockStart, DocxTableRowIndex rows, int first, int last, byte[] before, byte[] after)
     {
-        if (_stylesChanging) return null;       // the index is made again whatever changed
+        if (_stylesChanging || _index!.RecordsForEdit() is not { } records) return null;       // the index is made again whatever changed
         DocxTableRowIndex.Row[] made;
         try
         {
@@ -344,6 +345,7 @@ public sealed partial class DocxWindowedDocument
             int beyond = hadText == hasText ? 0 : PagesFromRowLocked(live, blockStart, rows, last + 1);
             pagesAtStart = now.PageAnchors.Count(page => page.IsAtBlockStart) - old.PageAnchors.Count(page => page.IsAtBlockStart) + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
         }
+        if (!records.CanChangeBlock(blockIndex, pagesAtStart)) return null;
         return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart);
     }
 
@@ -429,7 +431,7 @@ public sealed partial class DocxWindowedDocument
         before.AsSpan(0, from).CopyTo(after);
         then.Read(0, (int)then.Length).CopyTo(after, from);
         before.AsSpan(to).CopyTo(after.AsSpan(from + (int)then.Length));
-        if (ChangeOfRowsLocked(live, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
+        if (ChangeOfRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
         HoldRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before);
         _undoRedoChangedBlocks = null;
         block = apply();

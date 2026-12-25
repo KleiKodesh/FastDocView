@@ -35,11 +35,15 @@ public static class DocxTableEditTest
         RunTableOver4MB();
         RunRowsReadPerKey();
         RunRowsReadPerCommand();
-        foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed);
+        RunWrappedRowsFirst();
+        foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed, hasWrappedFirst: false);
+        foreach (int seed in new[] { 5, 6, 7, 8 }) RunRandomInRows(seed, hasWrappedFirst: true);
         foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 }) RunRowsAsWhole(seed, hasWrappedRows: seed % 3 == 0);
         // (a split that gives the rows as they were)
         foreach (int seed in new[] { 118, 216, 246, 252, 310 }) RunRowsAsWhole(seed, hasWrappedRows: true);
+        foreach (int seed in new[] { 11, 12, 13, 14 }) RunRowsAsWhole(seed, hasWrappedRows: true, hasWrappedFirst: true);
         RunEditedRowsSaved();
+        RunOnlyDeletedNotSaved();
         RunRowsSavedForWord();
     }
 
@@ -243,6 +247,27 @@ public static class DocxTableEditTest
         TestReport.Check(held is > 0 and < 4000, $"{held} bytes of the table are held for it");
     }
 
+    /// <summary>All the text of some paragraphs of a big document deleted: there is none to save beside the file another program changed: told, and no file; with a letter typed elsewhere there is one.</summary>
+    private static void RunOnlyDeletedNotSaved()
+    {
+        string body = string.Concat(Enumerable.Range(0, 200).Select(i => P($"line {i}")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("only-deleted-v1.docx", RtlDefaults, body), new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar });
+        document.ScanAhead(int.MaxValue);
+        string path = document.FilePath, copy = Path.Combine(Path.GetDirectoryName(path)!, "only-deleted-copy.docx");
+        File.Delete(copy);
+        bool Saved()
+        {
+            DateTime written = File.GetLastWriteTimeUtc(path);
+            File.SetLastWriteTimeUtc(path, written.AddHours(1));
+            try { return document.SaveEditedTextAsCopy(copy); }
+            finally { File.SetLastWriteTimeUtc(path, written); }
+        }
+        document.ApplyParagraphEdit(20, new DocxParagraphReplaceRange(0, 22, 7, [""]));
+        TestReport.Check(document.ParagraphText(20).Length == 0 && document.ParagraphText(21) == "line 23" && !Saved() && !File.Exists(copy), "all of three paragraphs deleted: nothing to save, and no empty file");
+        document.ApplyParagraphEdit(40, new DocxParagraphReplaceText(0, 0, "typed "));
+        TestReport.Check(Saved() && File.Exists(copy), "a letter typed: the file is written");
+    }
+
     /// <summary>
     /// A document read from its file and saved by the ranges of it that changed: in a table of 60 rows, a cell typed in, one with its end deleted, rows put in, rows deleted, cells
     /// merged and one split. Read back it is what was edited; the file is the one Word opens (docx-package-save.yml).
@@ -279,7 +304,8 @@ public static class DocxTableEditTest
     }
 
     /// <summary>A table with all that rows may hold: saved page breaks before all text, merged and deleted cells, a table in a cell, rows in a content control, a bookmark in a cell and one over rows, a counted field, tracked insertions.</summary>
-    private static string MixedTable(bool hasWrappedRows = true)
+    /// <param name="hasWrappedFirst">Two rows in content controls stand first too: a saved page break before all text, then text before the empty rows with page breaks.</param>
+    private static string MixedTable(bool hasWrappedRows = true, bool hasWrappedFirst = false)
     {
         static string Cell(string content, string properties = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{properties}</w:tcPr>{content}</w:tc>";
         static string Inserted(int id, string text) => $"<w:ins w:id=\"{id}\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:ins>";
@@ -301,16 +327,50 @@ public static class DocxTableEditTest
             _ => $"<w:tr>{Cell(P("cell " + row))}{Cell(P("aaaa"))}</w:tr>",
         };
         return "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+               + (hasWrappedFirst ? string.Concat(new[] { "<w:p><w:r><w:lastRenderedPageBreak/><w:t></w:t></w:r></w:p>", P("wrapped first") }.Select(content => $"<w:sdt><w:sdtContent><w:tr>{Cell(content)}</w:tr></w:sdtContent></w:sdt>")) : "")
                + string.Concat(Enumerable.Range(0, 140).Select(Row)) + "</w:tbl>";
+    }
+
+    /// <summary>
+    /// Rows in a content control at the table's top are no rows of its own: what they hold stands before every row all the same. Text there: a page break in an empty row
+    /// below is not before all text, whatever is typed above it. None there: it is, and typing moves it.
+    /// </summary>
+    private static void RunWrappedRowsFirst()
+    {
+        const string page = "<w:p><w:r><w:lastRenderedPageBreak/><w:t></w:t></w:r></w:p>";
+        static string Row(string content) => $"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc></w:tr>";
+        foreach ((string name, string wrapped) in new[] { ("text", P("wrapped")), ("no text", P("")), ("a page break", page), ("a page break and text", page.Replace("<w:t></w:t>", "<w:t>wrapped</w:t>")) })
+        {
+            string table = $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:sdt><w:sdtContent>{Row(wrapped)}</w:sdtContent></w:sdt>{Row(P(""))}{Row(page)}{Row(P("text"))}</w:tbl>", problem = "";
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-wrapped-first-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
+            document.ScanAhead(int.MaxValue);
+            string original = document.BlockXml(1);
+            string? wrong = null;
+            int row = document.ParagraphText(1).Length - "\a\atext".Length, tables = 0;
+            foreach ((string what, Action edit) in new (string, Action)[]
+            {
+                ("typed", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(row, 0, "x"))),
+                ("deleted", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(row, 1, ""))),
+                ("undo", () => document.Undo()), ("undo", () => document.Undo()), ("redo", () => document.Redo()), ("redo", () => document.Redo()), ("undo", () => document.Undo()),
+                ("typed below", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(row + 2, 0, "y"))), ("undo", () => document.Undo()), ("undo", () => document.Undo()),
+            })
+            {
+                try { edit(); }
+                catch (Exception exception) { wrong ??= $"{what}: {exception.GetType().Name} {exception.Message}"; break; }
+                if (!document.LiveIndexMatchesFreshScan(out problem) || !document.LiveTreeMatchesIndex(out problem)) wrong ??= $"{what}: {problem}";
+                if (what == "typed") tables = document.TablesReadForTest;
+            }
+            TestReport.Check(wrong is null && document.BlockXml(1) == original && document.TablesReadForTest == tables, $"a first row in a content control with {name}: typing in the empty row below it, deleting, undo and redo match a fresh scan, the table read once {wrong}");
+        }
     }
 
     /// <summary>
     /// Random typing, deletes over cells and rows, undo and redo in a table with all that rows may hold (<see cref="MixedTable"/>): the text is a model's, the rows held what a
     /// fresh read gives, the index what a fresh scan gives.
     /// </summary>
-    private static void RunRandomInRows(int seed)
+    private static void RunRandomInRows(int seed, bool hasWrappedFirst)
     {
-        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-random-rows-v1.docx", RtlDefaults, P("before") + MixedTable() + P("after")), InMemory);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-random-rows-v1.docx", RtlDefaults, P("before") + MixedTable(hasWrappedFirst: hasWrappedFirst) + P("after")), InMemory);
         document.ScanAhead(int.MaxValue);
         var random = new Random(seed);
         string original = document.BlockXml(1), problem = "";
@@ -353,11 +413,11 @@ public static class DocxTableEditTest
     /// Random edits of every kind in <see cref="MixedTable"/>, made in one document from the rows they are about and in another from the whole table: the same bytes, the same
     /// caret, refused alike; and the rows held and the index are what a fresh read and a fresh scan give, after undo and redo too.
     /// </summary>
-    private static void RunRowsAsWhole(int seed, bool hasWrappedRows)
+    private static void RunRowsAsWhole(int seed, bool hasWrappedRows, bool hasWrappedFirst = false)
     {
         DocxWindowedDocument Opened(string name)
         {
-            DocxWindowedDocument opened = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage(name, RtlDefaults, P("before") + MixedTable(hasWrappedRows) + P("after")), InMemory);
+            DocxWindowedDocument opened = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage(name, RtlDefaults, P("before") + MixedTable(hasWrappedRows, hasWrappedFirst) + P("after")), InMemory);
             opened.ScanAhead(int.MaxValue);
             return opened;
         }
