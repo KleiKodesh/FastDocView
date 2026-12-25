@@ -75,6 +75,7 @@ try {
           row = Math.min(row, count() - 1)
           patch(); box.scrollTop = tops[row] + offset; showAround(); patch(); return true
         },
+        isRowShown: row => rows.has(row),
         scrollAcross() {},
         rowsChanged({ at, removed, inserted }) {
           const delta = inserted - removed
@@ -317,6 +318,48 @@ try {
     }
     const end = await compare(doc)
     return told.length === 0 && end === null ? null : { edits, frames, count: told.length, told: told.slice(0, 5), end }`))
+  // a caret's page brought in: one the scroller has already does not move the view (an Enter on a page scrolled part of the way, and on
+  // the last page at the end); one far away comes; a scroll made in the turn of the edit stands
+  await check('a caret\'s page brought in: the view stays on a page it has, goes to one it has not, and not after a scroll', (`
+    const told = [], at = () => { const { row, offset } = doc.viewport.firstVisible(); return { row, offset: Math.round(offset) } }
+    const same = (one, two) => one.row === two.row && Math.abs(one.offset - two.offset) <= 1
+    const quiet = async () => { await settled(doc.view); await new Promise(resolve => setTimeout(resolve, 100)) }
+    for (const [where, row, offset] of [['the middle', 130, 400], ['the end', doc.view.rowCount - 1, 1e6]]) {
+      await doc.viewport.showRow(row, offset)
+      await quiet()
+      const before = at(), shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
+      const target = where === 'the end' ? doc.blocks.length - 1 : Number(starts[row].split(':')[0]) + 5
+      if (before.offset < 50 || !shown.includes(target)) told.push({ where, before, target, why: 'nothing was tested' })
+      const block = doc.blocks[target], edited = doc.edit(target, target, [block, { words: 0 }])
+      await doc.view.revealBlock(target + 1)
+      await edited
+      await quiet()
+      if (!same(before, at())) told.push({ where, before, now: at() })
+    }
+    // the caret's page is far away: an edit there brings it, unless the view is scrolled in its turn
+    for (const isScrolled of [false, true]) {
+      await doc.viewport.showRow(130, 400)
+      await quiet()
+      const edited = doc.edit(500, 500, [doc.blocks[500]]), brought = doc.view.revealBlock(500)
+      if (isScrolled) doc.viewport.box.scrollTop += 3000
+      const left = at()
+      await edited
+      await brought
+      await quiet()
+      const wanted = doc.view.rowPositionOf({ block: 500, offset: 0, delta: 0 })
+      if (isScrolled ? !same(left, at()) : !same(wanted, at())) told.push({ isScrolled, left, wanted, now: at() })
+    }
+    // a place in a paragraph over several pages: the page that shows it
+    await doc.edit(2000, 2000, [{ words: 2500 }])
+    await quiet()
+    const last = doc.blocks[2000].words * 12 - 2
+    await doc.viewport.showRow(5, 0)
+    await quiet()
+    await doc.view.revealBlock(2000, last)
+    const first = doc.view.rowPositionOf({ block: 2000, offset: 0, delta: 0 }).row, wanted = doc.view.rowPositionOf({ block: 2000, offset: last, delta: 0 })
+    if (wanted.row <= first || !same(wanted, at())) told.push({ first, wanted, now: at() })
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
   // a jump in the very tick of a paste before its target: on its block
   await check('a jump in the tick of a paste above it: on its block', (`
     const told = []

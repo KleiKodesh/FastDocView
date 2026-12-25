@@ -6700,6 +6700,15 @@ and when the place is another row by then, that one is shown. A jump beside an e
 `viewLines.ts onRevealRangeRequest` works the position out at once, its lines being at hand; what waits for a render keeps the model range
 (`_horizontalRevealRequest`), dropped by a scroll. LibreOffice: the view goes to the cursor (`crsrsh.cxx SwCursorShell::MakeSelVisible`).
 
+**A caret's page is brought in, not jumped to** (`PagedView.revealBlock`): a page the host's scroller has (`PagedViewport.isRowShown`) does not move the
+view, and a scroll made since the edit stands. The host then shows the caret's own line. It was `jumpToBlock`: an Enter part of the way down a page
+put that page's top at the view's.
+
+| | VS Code | LibreOffice | Here |
+|---|---|---|---|
+| The caret is in view | `viewLines.ts _computeMinimumScrolling` returns the viewport's start as it is | `viewsh.cxx SwViewShell::MakeVisible` returns when `VisArea()` contains the rectangle | `revealBlock`: nothing |
+| It is not | the smallest scroll that shows it | `ScrollMDI` to the rectangle | its page drawn: the host's smallest scroll to the line. Not drawn: the page at the top first, as its lines are not known before |
+
 **The reader's text stays** through an edit made in another view of the document (`PagedViewport.holdsText`). In the view edited nothing
 of it is held or measured: the edit is at the caret, and an undo or a Replace All brings the caret into view, as in VS Code (cursor.ts
 `onModelContentChanged`: `revealAll`). There the rows alone stay in their place (`PagedRows.keptBefore`).
