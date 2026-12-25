@@ -6563,7 +6563,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   | .rtf: a paragraph of a break alone | the mark's paragraph stands on the new page as a line, with its space after, then the paragraph's own in full | no such line: open |
   | .docx: text, then the break, in one paragraph | nothing of that paragraph on the new page (24.2, its PDF) | the mark's line and its space after, as in Word: open |
 
-- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 209 and its space after; block 210, an empty line of 12 pt, goes to page 24.
+- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 210 and its space after; block 211, an empty line of 12 pt, goes to page 24.
   LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
