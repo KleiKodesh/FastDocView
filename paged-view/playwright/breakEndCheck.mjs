@@ -50,6 +50,7 @@ const files = fs.readdirSync(folder).filter(file => /^break-end-.*-v1\.(docx?|rt
 // paragraph (LibreOffice frmtool.cxx lcl_PartiallyCollapseUpper; Word draws it 6.75 down)
 const spaces = [
   ...['14', '15'].map(mode => ({ file: `break-space-${mode}-v1.docx`, first: '^S0[1-9]$', want: { S01: 0, S02: 0, S03: 0, S04: 0 } })),
+  ...['14', '15'].map(mode => ({ file: `break-space-before-${mode}-v1.docx`, first: '^S0[1-9]$', want: { S01: 0, S02: 0, S03: 0, S04: 0, S05: 0 } })),
   { file: '../paged-real/hon-yosef.doc', first: '^אגב:$', want: { 'אגב:': 6.8 } },
 ].filter(one => one.file.includes(filter))
 const isUp = () => new Promise(resolve => {

@@ -6968,6 +6968,11 @@ Found by random documents laid out after edits and afresh (`node playwright/kept
 - A page that starts in the paragraph right after an edit was kept as it was. That paragraph's space before goes by the one before it (the larger of the two, contextual spacing), which the edit changed: the
   page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
 
+What Word shows there: not run yet for a paragraph of a break alone with a space before (break-space-before-14/15-v1.docx, for word-pdf.yml). The rows of "The space over a page's first paragraph after a break" stand:
+none of them counts that space. LibreOffice does: the page's first paragraph takes its own space before less the space after of the paragraph before it, whose space before is not read
+(flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: `GetPrevFrameForUpperSpaceCalc_` finds none on the page, so `lcl_PartiallyCollapseUpper`: `rUpper - nPrevLowerSpace`); in a .docx nothing
+at all (DomainMapper.cxx `lcl_startParagraphGroup`). LibreOffice 24.2's PDF of the two files: every paragraph after the breaks at the top margin; ours the same (`breakEndCheck.mjs`).
+
 ### A page break in a section of columns (2026-12-25; PAGED_LAYOUT_VERSION 44)
 
 In a section of several columns a page's end depended on where the pass began (2 random documents of 36). The cause: a page break moved on to the next column, not to the next page. A page of
