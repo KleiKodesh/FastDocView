@@ -6968,7 +6968,21 @@ Found by random documents laid out after edits and afresh (`node playwright/kept
 - A page that starts in the paragraph right after an edit was kept as it was. That paragraph's space before goes by the one before it (the larger of the two, contextual spacing), which the edit changed: the
   page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
 
-What Word shows there: not run yet for a paragraph of a break alone with a space before (break-space-before-14/15-v1.docx, for word-pdf.yml). The rows of "The space over a page's first paragraph after a break" stand:
+What Word shows there (run 51748275700, paragraphInfo of break-space-before-14/15-v1.docx, compatibility modes 14 and 15; the margin is at 72 pt):
+
+| The break's paragraph(s): before / after | The next paragraph's space before | Its top in Word, 14 / 15 | LibreOffice's PDF, ours |
+|---|---|---|---|
+| 22 / 0 | 0 | 72 / 72 | 72 |
+| 22 / 10 | 0 | 72 / 72 | 72 |
+| 22 / 10 | 5 | 72 / 72 | 72 |
+| 22 / 10 | 36 | 72 / 72 | 72 |
+| 22 / 10 twice | 0 | 72 / 72 | 72 |
+
+One place there is not at the margin: the second of the two break paragraphs of the last row (paragraph 15, alone on page 6, nothing on it to see) is told at 60 in mode 14 and at 72 in mode 15. 60 is 72 + 10 - 22, above the
+page's text. It is what Word tells of that place, and proves no rule: for the other paragraphs of a break alone it tells a top without their own space before too (paragraphs 5, 8, 11 and 14: 105.75, right under the
+line above at 89.25, with 22 before). LibreOffice has no such place in its PDF (an empty page), and the text after it stands at 72 everywhere: the layout is left as it is.
+
+The rows of "The space over a page's first paragraph after a break" stand:
 none of them counts that space. LibreOffice does: the page's first paragraph takes its own space before less the space after of the paragraph before it, whose space before is not read
 (flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: `GetPrevFrameForUpperSpaceCalc_` finds none on the page, so `lcl_PartiallyCollapseUpper`: `rUpper - nPrevLowerSpace`); in a .docx nothing
 at all (DomainMapper.cxx `lcl_startParagraphGroup`). LibreOffice 24.2's PDF of the two files: every paragraph after the breaks at the top margin; ours the same (`breakEndCheck.mjs`).
@@ -7038,6 +7052,17 @@ LibreOffice layact.cxx `CheckIdleEnd`, `SwLayIdle`.
 | Passes over the rest of the document between the first two Enters | 41 ms, 730 blocks, once | `PagedView.pump`: it looks for input only while it runs, and the key that made the first edit came before that | not looked up; LibreOffice: `SwLayIdle` stops at any input (`CheckIdleEnd`) | an edit counts as input: the pump waits 1.5 s after it, as the idle steps do (`quietMs`) |
 | `scroll viewport` (windowedScrollerAxis.ts) | 3.8 ms | the scroller's `onBeforeUpdate(rememberAnchor)`: the first to read a place after the pages were drawn, so the browser lays the new pages out then. Without it the caret or the frame would pay | the scroll position is a number of its own, never read from the page | the same: it goes with the pages drawn anew (the next step) |
 | `caretPositionFromPoint` | 2.8 ms | `rememberAnchor` -> `findTextAnchor`: the words at the top, to hold them when the row wraps anew | a line's number and the distance to it (`_captureStableViewport`) | not asked for a row whose size the list told and that keeps it (vue-windowed-scroller) |
+
+Pages mounted ahead of a scroll (vue-windowed-scroller f1e4942; simulated, a page 1,150 px, each read 120 ms, 150 moves; blank = moves that end with part of the view not mounted; 92ab885 is the state before 798b4de):
+
+| Scroll | Most pages mounted: 92ab885 / 798b4de / now | Blank: 92ab885 / 798b4de / now |
+|---|---|---|
+| up, 400 px each 16 ms | 17 / 145 / 16 | 20 / 18 / 26 |
+| up, 1,200 px each 60 ms | 16 / 14 / 15 | 13 / 24 / 14 |
+| down, 400 px each 16 ms | 17 / 15 / 16 | 20 / 20 / 20 |
+| down, 1,200 px each 60 ms | 44 / 14 / 47 | 7 / 16 / 8 |
+
+Worse than before in one row: up at 400 px each 16 ms, 26 blank against 20 (why: not looked into). The scroll check of the live run decides on real pages.
 | `readDirection` | 0.3 ms | the scroller's `onUpdated`: the first to read a style after the rows changed | not looked up | the same: the next read would pay for it |
 | `splice` of the app's block cache | 0.8 ms | the numbers of the blocks held after the edit; 800 at most, whatever the document | the lines after move in an array | the same |
 | `splice` of the pages' block cache | 0.35 ms | the numbers of the blocks held; bounded by their text (16 million characters), so 50,000 short paragraphs are all held | the same, over the lines in view | in pieces: one addition for each piece after the edit's |
