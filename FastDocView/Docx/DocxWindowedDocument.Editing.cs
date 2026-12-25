@@ -3473,10 +3473,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The edit history for the file <see cref="SaveEditsAsCopy"/> just wrote (<paramref name="copyPath"/>: where it is now), for the document the host opens
+    /// The edit history for the file <see cref="SaveEditsAsCopy"/> just wrote (<paramref name="copyPath"/>: where it is now; asked before it is put in another file's
+    /// place, so that what is measured is what was written), for the document the host opens
     /// on it (<see cref="AdoptEditHistory"/>): a Save As goes on in the new file with its undo, back past earlier saves too. LibreOffice: objstor.cxx
     /// <c>SfxObjectShell::DoSaveCompleted</c>, <c>pMedium = pNewMed</c>, another file under the same document. This document keeps its own edits and history:
-    /// another view may go on in it. Null when there is nothing to undo or redo, or when the old text could not be written out (a full disk).
+    /// another view may go on in it. Null when there is nothing to undo or redo, or when the old text could not be written out (a full disk)
+    /// or read any more (a big document's file changed outside).
     /// Not for a copy of plain text only: its body is another. O(pieces of the body and the steps), and one read of the text the body no longer has.
     /// </summary>
     public DocxEditHistory? CopyEditHistory(string copyPath)
@@ -3494,7 +3496,8 @@ public sealed partial class DocxWindowedDocument
                 live.CompleteCopied(carried);
                 return new DocxEditHistory(null, carried, stamp);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+            // (refused: the file changed since the copy was written, and the old text is in it. The copy is whole all the same)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DocxEditRefusedException) { return null; }
             finally { _releasableFile?.Release(); }
         }
     }

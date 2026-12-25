@@ -829,6 +829,7 @@ public static class DocxUndoAcrossSaveTest
                     else TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(saved), $"Save As ({name}): the old file is as it was");
                     TestReport.Check(HistoryFiles(journals) == 0, $"Save As ({name}): no history file is left");
                 }
+            RunSaveAsOfChangedFile();
         }
         finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
     }
@@ -840,6 +841,22 @@ public static class DocxUndoAcrossSaveTest
         document.ScanAhead(int.MaxValue);
         document.AttachJournal(journals);
         return document;
+    }
+
+    /// <summary>A big document's file is changed by another program after its copy is written: the text a step took out was in it. The copy has no undo, and that is no error.</summary>
+    private static void RunSaveAsOfChangedFile()
+    {
+        string path = DocxFormatEditTest.WritePackage("undo-save-as-changed-v1.docx", "", Paragraphs(3000)), copy = Path.Combine(Path.GetDirectoryName(path)!, "undo-save-as-changed-copy-v1.docx");
+        File.Delete(copy);
+        string journals = Fresh("undo-save-as-changed-journals");
+        using DocxWindowedDocument source = Opened(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-save-as-changed-index") }, journals, null);
+        source.ApplyParagraphEdit(100, new DocxParagraphReplaceRange(0, 1500, 0, [""]));
+        source.SaveEditsAsCopy(copy);
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
+        string found;
+        try { using DocxEditHistory? history = source.CopyEditHistory(copy); found = history is null ? "none" : "a history"; }
+        catch (Exception exception) { found = exception.GetType().Name; }
+        TestReport.Check(found == "none" && HistoryFiles(journals) == 0, $"Save As, the big file changed right after: the new file has no undo, no error ({found})");
     }
 
     private static int HistoryFiles(string journals) => Directory.Exists(journals) ? Directory.GetFiles(journals, "*.undo-*").Length : 0;
