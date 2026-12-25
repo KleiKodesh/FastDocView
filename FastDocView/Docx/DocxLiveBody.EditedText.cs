@@ -70,34 +70,46 @@ internal sealed partial class DocxLiveBody
     }
 
     /// <summary>
-    /// The blocks with bytes an edit wrote, in order, whole; of a table typed in, the rows typed in. Nothing is read from the file: its part of them is what is held.
+    /// The blocks an edit changed, in order, whole; of a table, the rows changed. Changed: bytes an edit wrote stand in it, or two stretches of the file that did not follow
+    /// on do (<see cref="FollowsOn"/>: something between them was deleted, which writes no bytes). Nothing is read from the file: its part of them is what is held.
     /// </summary>
     public IEnumerable<(DocxPieceBuffer? Buffer, long Start, long Length, byte[]? Bytes)> EditedText()
     {
         long offset = 0;
         int next = 0;
+        DocxPieceTree.Piece? before = null;
         foreach (DocxPieceTree.Piece piece in _tree.Snapshot())
         {
             long end = offset + piece.Length;
-            if (_tree.BufferOf(piece) is not DocxOriginalBodyBuffer)
+            bool isWritten = _tree.BufferOf(piece) is not DocxOriginalBodyBuffer;
+            int first = isWritten || !FollowsOn(before, piece) ? _tree.BlocksBefore(offset + 1) - 1 : -1;
+            // (two stretches of the file that meet where a block starts: whole blocks between them went, nothing of this one)
+            if (first >= 0 && (isWritten || _tree.BlockStartOffset(first) < offset))
             {
-                next = Math.Max(next, _tree.BlocksBefore(offset + 1) - 1);
-                for (int last = _tree.BlocksBefore(end) - 1; next <= last; next++)
+                next = Math.Max(next, first);
+                for (int last = isWritten ? _tree.BlocksBefore(end) - 1 : first; next <= last; next++)
                     foreach (var part in EditedTextOf(_tree.Slice(_tree.BlockStartOffset(next), _tree.BlockEndOffset(next)))) yield return part;
             }
             offset = end;
+            before = piece;
         }
     }
+
+    /// <summary>False: between two pieces of the body as it was, one after the other now, something stood then.</summary>
+    private bool FollowsOn(DocxPieceTree.Piece? before, DocxPieceTree.Piece piece) =>
+        before is not { } first || _tree.BufferOf(first) is not DocxOriginalBodyBuffer || _tree.BufferOf(piece) is not DocxOriginalBodyBuffer || first.End == piece.Start;
 
     private List<(DocxPieceBuffer? Buffer, long Start, long Length, byte[]? Bytes)> EditedTextOf(DocxPieceRun block)
     {
         var edited = new List<(DocxPieceBuffer? Buffer, long Start, long Length, byte[]? Bytes)>();
         int from = 0;           // where the stretch without a gap begins: whole rows, or the whole block
         bool isEdited = false;
+        DocxPieceTree.Piece? before = null;
         foreach (DocxPieceTree.Piece piece in block.Pieces)
         {
             DocxPieceBuffer buffer = _tree.BufferOf(piece);
-            isEdited |= buffer is not DocxOriginalBodyBuffer;
+            isEdited |= buffer is not DocxOriginalBodyBuffer || !FollowsOn(before, piece);
+            before = piece;
             if (!IsOfFile(piece)) { edited.Add((buffer, piece.Start, piece.Length, null)); continue; }
             for (long at = piece.Start; at < piece.End;)
             {
@@ -110,7 +122,7 @@ internal sealed partial class DocxLiveBody
                     at = until;
                     continue;
                 }
-                // rows not typed in: those before are edited ones or go out again
+                // rows not changed: those before are edited ones or go out again
                 if (!isEdited) edited.RemoveRange(from, edited.Count - from);
                 from = edited.Count;
                 isEdited = false;

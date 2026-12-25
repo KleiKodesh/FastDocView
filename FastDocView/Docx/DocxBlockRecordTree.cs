@@ -492,20 +492,17 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return result;
     }
 
-    /// <summary>One block's heading text (null: none), and of each saved page break in it whether it stands before all its text.</summary>
-    public (string? Heading, bool[] Pages) HeadingAndPagesAt(int block)
+    /// <summary>One block's heading text (null: none).</summary>
+    public string? HeadingAt(int block)
     {
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
-        int record = node.Piece.Start + remainder, heading = buffer.HeadingsBefore(record), first = buffer.PagesBefore(record), end = first;
-        while (end < buffer.Pages.Count && buffer.Pages[end].BlockIndex == record) end++;
-        var pages = end == first ? [] : new bool[end - first];
-        for (int i = 0; i < pages.Length; i++) pages[i] = buffer.Pages[first + i].IsAtBlockStart;
-        return (heading < buffer.Headings.Count && buffer.Headings[heading].BlockIndex == record ? buffer.Headings[heading].Text : null, pages);
+        int record = node.Piece.Start + remainder, heading = buffer.HeadingsBefore(record);
+        return heading < buffer.Headings.Count && buffer.Headings[heading].BlockIndex == record ? buffer.Headings[heading].Text : null;
     }
 
     /// <summary>
-    /// <see cref="HeadingAndPagesAt"/> for blocks asked in ascending order (Replace All's build, one call a changed block): the
+    /// Each block's heading text (null: none) and of each saved page break in it whether it stands before all its text, for blocks asked in ascending order (Replace All's build, one call a changed block): the
     /// piece and its heading and page positions are kept between calls and moved forward, not found again from the root with two
     /// binary searches each time. A block out of order or in another piece is found from the root. The tree must not change
     /// while the cursor is used.
@@ -1073,24 +1070,31 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     }
 
     /// <summary>
-    /// One block's text and bytes grew, nothing else of it changed but how many of its saved page breaks stand before all its text (<paramref name="pagesAtStart"/>; null:
-    /// as before). The record last put into the change buffer grows where it stands (VS Code pieceTreeBase.ts <c>appendToNode</c>: typing on grows the last piece, and
+    /// One block's text and bytes grew, nothing else of it changed but how many of its saved page breaks stand before all its text (<paramref name="pagesAtStart"/> more
+    /// than before: they are its first ones, and only those that change are put). The record last put into the change buffer grows where it stands (VS Code pieceTreeBase.ts <c>appendToNode</c>: typing on grows the last piece, and
     /// <c>updateTreeMetadata</c> the sums above it); any other is copied there first, with its notes, bookmarks, index entries and page breaks.
     /// </summary>
-    public void ChangeBlock(int block, int textDelta, long byteDelta, int? pagesAtStart)
+    public void ChangeBlock(int block, int textDelta, long byteDelta, int pagesAtStart)
     {
         if (block < 0 || block >= BlockCount) throw new ArgumentOutOfRangeException(nameof(block));
         var (node, remainder, _) = NodeAtBlock(block);
         Piece piece = node.Piece;
         RecordBuffer buffer = _buffers[piece.Buffer];
         int record = piece.Start + remainder, firstPage = buffer.PagesBefore(record), endPage = buffer.PagesBefore(record + 1);
-        bool IsAtStart(int page) => pagesAtStart is { } count ? page - firstPage < count : buffer.Pages[page].IsAtBlockStart;
+        int from = 0, to = 0;       // the page breaks that stand before all the text now, or no more
+        if (pagesAtStart != 0)
+        {
+            int low = firstPage, high = endPage;
+            while (low < high) { int middle = (low + high) >>> 1; if (buffer.Pages[middle].IsAtBlockStart) low = middle + 1; else high = middle; }
+            (from, to) = pagesAtStart > 0 ? (low, low + pagesAtStart) : (low + pagesAtStart, low);
+            if (from < firstPage || to > endPage) throw new InvalidOperationException($"Block {block} has no {pagesAtStart} more page breaks before its text.");
+        }
         if (piece.Buffer == 0 && record == buffer.Count - 1)
         {
             // (no records taken out hold it: what takes a block out puts one in after it)
             buffer.TextBefore.GrowLast(textDelta);
             buffer.BytesBefore.GrowLast(byteDelta);
-            for (int page = firstPage; page < endPage; page++) buffer.Pages[page] = buffer.Pages[page] with { IsAtBlockStart = IsAtStart(page) };
+            for (int page = from; page < to; page++) buffer.Pages[page] = buffer.Pages[page] with { IsAtBlockStart = pagesAtStart > 0 };
             var grown = new Metrics(0, textDelta, byteDelta, 0, 0, 0, 0, 0, 0);
             node.Piece = piece with { Sums = piece.Sums.Plus(grown) };
             UpdateTreeMetadata(node, grown);
@@ -1100,7 +1104,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         Replace(block, 1, new NewBlocks([checked((int)(buffer.TextBefore[record + 1] - buffer.TextBefore[record] + textDelta))], [buffer.BytesBefore[record + 1] - buffer.BytesBefore[record] + byteDelta],
             Items(buffer.Headings, buffer.HeadingsBefore, heading => heading with { BlockIndex = 0 }),
-            Enumerable.Range(firstPage, endPage - firstPage).Select(page => buffer.Pages[page] with { BlockIndex = 0, IsAtBlockStart = IsAtStart(page) }).ToArray(),
+            Enumerable.Range(firstPage, endPage - firstPage).Select(page => buffer.Pages[page] with { BlockIndex = 0, IsAtBlockStart = page >= from && page < to ? pagesAtStart > 0 : buffer.Pages[page].IsAtBlockStart }).ToArray(),
             Items(buffer.Notes, buffer.NotesBefore, note => note with { Record = 0 }), [],
             Items(buffer.Bookmarks, buffer.BookmarksBefore, bookmark => (0, bookmark.Name)), Items(buffer.IndexEntries, buffer.IndexEntriesBefore, entry => (0, entry.Code)),
             Items(buffer.Sections, buffer.SectionsBefore, section => section with { Record = 0 }), Items(buffer.OpenFields, buffer.OpenFieldsBefore, field => (0, field.Stack))));

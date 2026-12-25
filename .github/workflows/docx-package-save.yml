@@ -349,6 +349,29 @@ jobs:
             'Word: PASS (rows and columns put in and taken out, opened without repair)'
           } finally { $word.Quit(0) }
 
+      - name: Word opens the table whose rows were typed in, put in, deleted, merged and split, saved by ranges of the file
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open((Resolve-Path 'TestOutput\package-save\table-rows-saved-v1.docx').Path, $false, $true, $false)
+            try {
+              if ($doc.Tables.Count -ne 1) { throw "Word: $($doc.Tables.Count) tables, expected 1" }
+              $table = $doc.Tables.Item(1)
+              $cells = @($table.Range.Cells | ForEach-Object { $_.Range.Text -replace '\r?\a$', '' -replace '\r', '/' })
+              "Word: $($table.Rows.Count) rows, $($cells.Count) cells: $($cells -join '|')"
+              if ($table.Rows.Count -ne 59) { throw 'Word: not 59 rows' }
+              # 60 x 3, a row more, three less, one cell less by each merge, one more by the split
+              if ($cells.Count -ne 173) { throw "Word: $($cells.Count) cells, expected 173" }
+              foreach ($text in 'typed b5', 'c', 'new', 'a30/b30', 'c40/c41', 'a45', 'c60 last') { if ($cells -cnotcontains $text) { throw "Word: no cell '$text'" } }
+              foreach ($text in 'a20', 'b21', 'c22', 'c52') { if ($cells -ccontains $text) { throw "Word: '$text' was deleted" } }
+              if ($doc.Paragraphs.Item(1).Range.Text -ne "before`r") { throw 'Word: the paragraph before the table is another' }
+              'Word: PASS (table-rows-saved-v1.docx opened without repair, the rows as edited)'
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+
       - name: The files with edited links are valid against the Office schema
         shell: pwsh
         run: |

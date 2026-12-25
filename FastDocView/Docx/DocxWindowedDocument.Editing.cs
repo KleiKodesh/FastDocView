@@ -2184,9 +2184,15 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>The file this document reads, by its size and write time: another opening with the same one reads the same file. Null while the index is being made.</summary>
+    public string? FileStamp
+    {
+        get { lock (_readLock) return (_openedIndex ?? _index) is { } opened ? FormattableString.Invariant($"{opened.SourceFileLength}.{opened.SourceLastWriteTicksUtc}") : null; }
+    }
+
     /// <summary>
-    /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote, whole
-    /// (of a table typed in, the rows typed in: <see cref="DocxLiveBody.EditedText"/>), goes into a plain new .docx <paramref name="copyPath"/>
+    /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits changed, whole
+    /// (of a table, the rows changed: <see cref="DocxLiveBody.EditedText"/>), goes into a plain new .docx <paramref name="copyPath"/>
     /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only what is held is read - nothing from the file.
     /// The edits stay held, and in the journal.
     /// </summary>

@@ -37,7 +37,10 @@ public static class DocxTableEditTest
         RunRowsReadPerCommand();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed);
         foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 }) RunRowsAsWhole(seed, hasWrappedRows: seed % 3 == 0);
+        // (a split that gives the rows as they were)
+        foreach (int seed in new[] { 118, 216, 246, 252, 310 }) RunRowsAsWhole(seed, hasWrappedRows: true);
         RunEditedRowsSaved();
+        RunRowsSavedForWord();
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -202,8 +205,8 @@ public static class DocxTableEditTest
     }
 
     /// <summary>
-    /// A big document whose file another program changed: of a table typed in, the rows typed in are saved whole to the new file, the others not; of the paragraphs, the one edited,
-    /// bold put in its middle among its changes. The file's bytes held for that are those rows' and that paragraph's.
+    /// A big document whose file another program changed: of a table edited, the rows changed are saved whole to the new file, the others not, with only something
+    /// deleted in them too; of the paragraphs, those edited, bold put in the middle of one among its changes. What was undone is not there. The file's bytes held for that are those rows' and that paragraph's.
     /// </summary>
     private static void RunEditedRowsSaved()
     {
@@ -216,8 +219,15 @@ public static class DocxTableEditTest
         Type("אב 1999\a", 8, 0, "last ");
         Type("אב 702\a", 3, 0, "undone ");
         document.Undo();
+        // only deleted: the end of a cell's text, its middle, all of another; one undone
+        Type("אב 800\a", 3, 3, "");
+        Type("אב 850\a", 4, 1, "");
+        Type("אב 860\a", 7, 4, "");
+        Type("אב 704\a", 3, 1, "");
+        document.Undo();
         long held = document.HeldOfFileBytesForTest;
         document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(1, 2, 3, new DocxRunFormat(Bold: true)));
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 3, ""));
         string path = document.FilePath, copy = Path.Combine(Path.GetDirectoryName(path)!, "table-edited-rows-copy.docx");
         File.Delete(copy);
         DateTime written = File.GetLastWriteTimeUtc(path);
@@ -228,15 +238,51 @@ public static class DocxTableEditTest
         using (var zip = System.IO.Compression.ZipFile.OpenRead(copy))
         using (Stream part = zip.GetEntry("word/document.xml")!.Open())
             saved = string.Join("|", XDocument.Load(part).Descendants(W + "p").Select(paragraph => string.Concat(paragraph.Descendants(W + "t").Select(text => text.Value))));
-        const string expected = "אב typed 700|aaaa|אב 900|aaover|901|aaaa|אב 1999|last aaaa|after";
-        TestReport.Check(saved == expected, $"the file changed outside: the rows typed in and the paragraph edited are saved whole ({saved})");
-        TestReport.Check(held is > 0 and < 2000, $"{held} bytes of the table are held for it");
+        const string expected = "bef|אב typed 700|aaaa|אב |aaaa|אב 80|aaaa|אב 860||אב 900|aaover|901|aaaa|אב 1999|last aaaa|after";
+        TestReport.Check(saved == expected, $"the file changed outside: the rows changed and the paragraphs edited are saved whole ({saved})");
+        TestReport.Check(held is > 0 and < 4000, $"{held} bytes of the table are held for it");
     }
 
-    /// <summary>A table with all that rows may hold: saved page breaks before all text, merged and deleted cells, a table in a cell, rows in a content control, a bookmark, a counted field.</summary>
+    /// <summary>
+    /// A document read from its file and saved by the ranges of it that changed: in a table of 60 rows, a cell typed in, one with its end deleted, rows put in, rows deleted, cells
+    /// merged and one split. Read back it is what was edited; the file is the one Word opens (docx-package-save.yml).
+    /// </summary>
+    private static void RunRowsSavedForWord()
+    {
+        static string Cell(string text) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{P(text)}</w:tc>";
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                       + string.Concat(Enumerable.Range(1, 60).Select(row => $"<w:tr>{Cell($"a{row}")}{Cell($"b{row}")}{Cell($"c{row}")}</w:tr>")) + "</w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("table-rows-saved-v1.docx", RtlDefaults, P("before") + table + P("after")), expected;
+        var bySidecar = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar };
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, bySidecar))
+        {
+            document.ScanAhead(int.MaxValue);
+            int At(string cell) => document.ParagraphText(1).IndexOf(cell + "\a", StringComparison.Ordinal);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(At("b5"), 0, "typed "));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(At("c52") + 1, 2, ""));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(At("b10"), At("b10"), DocxTableCommand.InsertRowsBelow));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(At("c10") + 4, 0, "new"));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(At("a20"), At("a22"), DocxTableCommand.DeleteRows));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(At("a30"), At("b30"), DocxTableCommand.MergeCells));
+            document.ApplyParagraphEdit(1, new DocxTableEdit(At("c40"), At("c41"), DocxTableCommand.MergeCells));
+            document.ApplyParagraphEdit(1, new DocxSplitCell(At("a45"), At("a45"), 2, 1));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(document.ParagraphText(1).Length, 0, " last"));
+            TestReport.Check(document.HeldOfFileBytesForTest > 0, "the body is read from the file: saved by ranges of it");
+            expected = Body(document);
+            document.SaveEdits();
+        }
+        using DocxWindowedDocument saved = DocxWindowedDocument.Open(path, bySidecar);
+        saved.ScanAhead(int.MaxValue);
+        TestReport.Check(Body(saved) == expected, "a table's rows typed in, put in, deleted, merged and split, saved by ranges of the file: read back as edited");
+        XElement[] rows = Table(saved, 1).Elements(W + "tr").ToArray();
+        TestReport.Check(rows.Length == 59 && rows.Any(row => string.Concat(row.Descendants(W + "t").Select(text => text.Value)) == "new"), $"60 rows, one put in, three deleted, one more by the split: {rows.Length}");
+    }
+
+    /// <summary>A table with all that rows may hold: saved page breaks before all text, merged and deleted cells, a table in a cell, rows in a content control, a bookmark in a cell and one over rows, a counted field, tracked insertions.</summary>
     private static string MixedTable(bool hasWrappedRows = true)
     {
         static string Cell(string content, string properties = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{properties}</w:tcPr>{content}</w:tc>";
+        static string Inserted(int id, string text) => $"<w:ins w:id=\"{id}\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:ins>";
         string Row(int row) => row switch
         {
             30 when !hasWrappedRows => $"<w:tr>{Cell(P("not wrapped"))}{Cell(P("aaaa"))}</w:tr>",
@@ -248,6 +294,9 @@ public static class DocxTableEditTest
             11 => $"<w:tr>{Cell(P("hidden"), "<w:vMerge/>")}{Cell(P("right"))}</w:tr>",
             20 => $"<w:tr><w:trPr><w:del w:id=\"9\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"/></w:trPr>{Cell(P("deleted"))}{Cell(P("deleted"))}</w:tr>",
             30 => $"<w:sdt><w:sdtContent><w:tr>{Cell(P("wrapped"))}</w:tr></w:sdtContent></w:sdt><w:bookmarkStart w:id=\"2\" w:name=\"between\"/><w:bookmarkEnd w:id=\"2\"/>\n",
+            40 => $"<w:tr>{Cell("<w:p>" + Inserted(11, "all of it") + "</w:p>")}{Cell("<w:p><w:r><w:t>before </w:t></w:r>" + Inserted(12, "put in") + "<w:r><w:t> after</w:t></w:r></w:p>")}</w:tr>",
+            45 => $"<w:tr>{Cell("<w:p><w:bookmarkStart w:id=\"3\" w:name=\"overRows\"/><w:r><w:t>from here</w:t></w:r></w:p>")}{Cell(P("aaaa"))}</w:tr>",
+            47 => $"<w:tr>{Cell("<w:p><w:r><w:t>to here</w:t></w:r><w:bookmarkEnd w:id=\"3\"/></w:p>")}{Cell(P("aaaa"))}</w:tr>",
             90 => $"<w:tr>{Cell("<w:p><w:r><w:lastRenderedPageBreak/><w:t>on the next page</w:t></w:r></w:p>")}{Cell(P("גדול &amp; קטן"))}</w:tr>",
             _ => $"<w:tr>{Cell(P("cell " + row))}{Cell(P("aaaa"))}</w:tr>",
         };

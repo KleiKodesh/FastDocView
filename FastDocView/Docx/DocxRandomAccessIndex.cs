@@ -621,7 +621,7 @@ public sealed class DocxRandomAccessIndex
     internal bool IsHeading(int block)
     {
         if (block < 0 || block >= BlockCount) return false;
-        if (_records is not null) return FreshRecords!.HeadingAndPagesAt(block).Heading is not null;
+        if (_records is not null) return FreshRecords!.HeadingAt(block) is not null;
         WordDocumentHeading[] headings = Headings;
         int low = 0, high = headings.Length;
         while (low < high)

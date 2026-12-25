@@ -311,8 +311,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>What a change of rows does to the table's record and to the index of its rows: <paramref name="Count"/> rows from <paramref name="First"/> on become <paramref name="Rows"/>.</summary>
-    /// <param name="PagesAtStart">How many of the table's saved page breaks stand before all its text now; null: as many as before.</param>
-    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int? PagesAtStart);
+    /// <param name="PagesAtStart">How many more (or fewer) of the table's saved page breaks stand before all its text now.</param>
+    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int PagesAtStart);
 
     /// <summary>
     /// What <paramref name="after"/> in the place of rows <paramref name="first"/>..<paramref name="last"/> changes, before it is made. Null: more than the lengths of the
@@ -337,13 +337,12 @@ public sealed partial class DocxWindowedDocument
         if (!ReadElsewhereAlike(old, now) || old.PageAnchors.Count != now.PageAnchors.Count || !SameFieldMarkup(before, after)) return null;
         int textDelta = now.BlockTextLengths[0] - old.BlockTextLengths[0];
         bool hadText = old.BlockTextLengths[0] > 0, hasText = now.BlockTextLengths[0] > 0;
-        int? pagesAtStart = null;
+        int pagesAtStart = 0;
         // a page break after text of the table stays after it: only the first text typed, or the last one before a break deleted, moves one
-        bool[] pages = _index!.RecordsForEdit()!.HeadingAndPagesAt(rows.Block).Pages;
-        if (pages.Length > 0 && !rows.HasTextBefore(first))
+        if ((hadText != hasText || old.PageAnchors.Count > 0) && !rows.HasTextBefore(first))
         {
             int beyond = hadText == hasText ? 0 : PagesFromRowLocked(live, blockStart, rows, last + 1);
-            pagesAtStart = pages.Count(isAtStart => isAtStart) + now.PageAnchors.Count(page => page.IsAtBlockStart) - old.PageAnchors.Count(page => page.IsAtBlockStart) + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
+            pagesAtStart = now.PageAnchors.Count(page => page.IsAtBlockStart) - old.PageAnchors.Count(page => page.IsAtBlockStart) + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
         }
         return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart);
     }
@@ -596,7 +595,8 @@ public sealed partial class DocxWindowedDocument
             && (made is { } some && !KeepsHead(read, some.Xml) || usesColumns && !DocxTableEditor.HoldsColumns(table) || DocxTableCellConditions.HasMarks(read.Table, table, _styles)))
             return CommandInTableLocked(live, blockIndex, offset, endOffset, all: true, usesColumns, command, isDeletedWhenNull);
         if (made is not { } done) return isDeletedWhenNull ? DeleteTableLocked(live, blockIndex, read, table) : new DocxEditOutcome(false);
-        PutRowsLocked(live, blockIndex, read, DocxTableCellConditions.WithMarks(read.Table, table, done.Xml, _styles));
+        // (a cell split into as many as it covers already: the same rows)
+        if (!PutRowsLocked(live, blockIndex, read, DocxTableCellConditions.WithMarks(read.Table, table, done.Xml, _styles))) return new DocxEditOutcome(false);
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + done.CaretOffset };
     }
 
