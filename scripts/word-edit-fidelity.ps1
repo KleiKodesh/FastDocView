@@ -95,7 +95,7 @@ function Invoke-Op($word, $doc, $op) {
     # the document as it was
     'paste'  {
       Set-Clipboard -Value ($op.lines -join "`r`n")
-      try { $s.PasteSpecial($false, $false, 0, $false, 2) } catch { if (($op.lines -join '') -ne '' -or $op.lines.Count -ne 2) { throw }; "     Word pastes nothing of one line end: $($_.Exception.Message)" }
+      try { $s.PasteSpecial($false, $false, 0, $false, 2) } catch { if (($op.lines -join '') -ne '' -or $op.lines.Count -ne 2 -or $_.Exception.Message -notmatch 'Command failed') { throw }; "     Word pastes nothing of one line end: $($_.Exception.Message)" }
     }
     'format' {
       $f = $op.format; $font = $s.Font

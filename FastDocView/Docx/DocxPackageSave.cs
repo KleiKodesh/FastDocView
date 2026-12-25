@@ -26,9 +26,11 @@ public static class DocxPackageSave
     /// <paramref name="expectedLastWriteTicksUtc"/> are the file's stamp when it was opened.
     /// Returns the saved file's new stamp.
     /// </summary>
+    /// <param name="madeAgain">The new version of a save cut short before (<see cref="PutBackUnfinished"/>), when it is the caller's: this one has its edits too.</param>
     public static (long Length, long LastWriteTicksUtc) Save(string documentPath, IReadOnlyDictionary<string, Stream> replacedParts,
                                                               long expectedLength, long expectedLastWriteTicksUtc,
-                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, Action<(long Length, long LastWriteTicksUtc)>? written = null)
+                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, Action<(long Length, long LastWriteTicksUtc)>? written = null,
+                                                              (long Length, long LastWriteTicksUtc)? madeAgain = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
         DocxSetAside.DeleteLeftoverCopies(Path.GetDirectoryName(fullPath)!);
@@ -46,7 +48,7 @@ public static class DocxPackageSave
             var made = new FileInfo(tempPath);
             written?.Invoke((made.Length, made.LastWriteTimeUtc.Ticks));
             // The check again right before the swap (in it): Word may have saved while the package was written.
-            Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), ref isSwapBegun);
+            Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), madeAgain, ref isSwapBegun);
         }
         finally { DocxSetAside.DropOrKeep(tempPath, fullPath, isSwapBegun); }
         var saved = new FileInfo(fullPath);
@@ -54,14 +56,14 @@ public static class DocxPackageSave
     }
 
     /// <summary>
-    /// Before a save: one before it lost its disk halfway (a network drive gone, back since), the document is missing. Its original is put back; the
-    /// edits the new version held are those the caller still has, when it is the caller's (<paramref name="ownNewVersion"/>): another program's is kept.
+    /// Before a save: one before it lost its disk halfway (a network drive gone, back since), the document is missing. Its original is put back (true); the
+    /// new version stays beside it until the next one stands (<see cref="DocxSetAside.Swap"/>).
     /// </summary>
-    internal static void PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc, (long Length, long LastWriteTicksUtc)? ownNewVersion)
+    internal static bool PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc)
     {
-        if (!DocxSetAside.PutBack(fullPath)) return;
+        if (!DocxSetAside.PutBack(fullPath)) return false;
         ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
-        DocxSetAside.EndDue(fullPath, ownNewVersion);
+        return true;
     }
 
     /// <summary>
@@ -105,8 +107,8 @@ public static class DocxPackageSave
     /// fails (UseBackupToRestore_Impl) - within that same save only. Renames here: a program ending while it writes over the original leaves
     /// half a document under its name, and nobody after it knows; between two renames the name is empty, which the next opening sees and mends.
     /// </summary>
-    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, ref bool isBegun) => 
-        DocxSetAside.Swap(tempPath, fullPath, original, () => ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, original.Length, original.Ticks), ReplaceForTest ?? File.Replace, SwapStepForTest, ref isBegun);
+    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, (long Length, long Ticks)? madeAgain, ref bool isBegun) => 
+        DocxSetAside.Swap(tempPath, fullPath, original, () => ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, original.Length, original.Ticks), ReplaceForTest ?? File.Replace, SwapStepForTest, madeAgain, ref isBegun);
 
     internal static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
     {

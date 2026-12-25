@@ -250,10 +250,13 @@ public sealed partial class DocxEditJournal : IDisposable
     internal static long FailWriteAfterBytesForTest = -1;
 
     /// <summary>
-    /// After a write failed and the file could not be cut back to its last whole record: every later append is refused,
-    /// so no edit is held that the journal does not have.
+    /// A flush failed, or a write did and the file could not be cut back to its last whole record: every later append is refused until it is opened again
+    /// (<see cref="OpenAgainIfLost"/>), so no edit is held that the journal does not have.
     /// </summary>
-    private bool _broken;
+    private volatile bool _isLost;
+    internal bool IsLost => _isLost;
+    /// <summary>Where the last whole record ends in the file.</summary>
+    private long _wholeLength;
 
     public string JournalPath => _journalPath;
 
@@ -309,8 +312,9 @@ public sealed partial class DocxEditJournal : IDisposable
     {
         if (State == DocxEditJournalState.ChangedOutside)
             throw new InvalidOperationException("The journal holds edits of another version of the document: discard it first.");
-        if (_broken)
-            throw new IOException("A journal write failed and the journal could not be cut back: edits are refused until the document is reopened.");
+        OpenAgainIfLost();
+        if (_isLost)
+            throw new IOException("The journal cannot be written (its disk is away, or records of it were lost): edits are refused until it can be, or the document is saved.");
         EnsureOpenForAppend();
         long start = _file!.Position;
         uint sequence = _nextSequence;
@@ -323,6 +327,7 @@ public sealed partial class DocxEditJournal : IDisposable
             }
             _file.Flush(flushToDisk: false);
             _nextSequence = sequence;
+            _wholeLength = _file.Position;
             Interlocked.Increment(ref _changesWritten);
         }
         catch
@@ -333,7 +338,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 _file.SetLength(start);
                 _file.Position = start;
             }
-            catch { _broken = true; }
+            catch { _isLost = true; }
             Interlocked.Increment(ref _changesWritten);
             throw;
         }
@@ -356,14 +361,52 @@ public sealed partial class DocxEditJournal : IDisposable
             long written = Interlocked.Read(ref _changesWritten);
             if (written == Interlocked.Read(ref _changesOnDisk)) return;
             if (_isDisposed) throw new ObjectDisposedException(nameof(DocxEditJournal));
-            BeforeDiskFlushForTest?.Invoke();
+            try
+            {
+                BeforeDiskFlushForTest?.Invoke();
 #if NETFRAMEWORK
-            _file?.Flush(flushToDisk: true);
+                _file?.Flush(flushToDisk: true);
 #else
-            // on the handle, not the stream, which is the appending thread's
-            if (_handle is not null) RandomAccess.FlushToDisk(_handle);
+                // on the handle, not the stream, which is the appending thread's
+                if (_handle is not null) RandomAccess.FlushToDisk(_handle);
 #endif
+                if (_isLost) throw new IOException("The journal's file is not open: its disk was away.");
+            }
+            catch { _isLost = true; throw; }      // a handle of a disk that went away works no more, also when the disk is back
             Interlocked.Exchange(ref _changesOnDisk, written);
+        }
+    }
+
+    /// <summary>
+    /// After a write or a flush failed: the file is opened again, and goes on when all its records are in it still (read through: the disk may have lost some). Asked under the
+    /// document's lock, before an append, a flush or a save; costs one read of the journal, after a failure alone. Not there yet, or records gone: it stays lost.
+    /// </summary>
+    internal void OpenAgainIfLost()
+    {
+        if (!_isLost) return;
+        lock (_diskFlushGate)
+        {
+            if (_isDisposed) return;
+            CloseHandle();
+            BeforeOpenAgainForTest?.Invoke();
+            if (_nextSequence == 0) { _isLost = false; return; }      // no record: made anew with the next one
+            try
+            {
+                FileStream file = OpenJournalFile(FileMode.Open);
+                try
+                {
+                    bool isWhole = TryReadHeader(file, out _, out uint salt, out _, out _, out _) && salt == _salt;
+                    for (uint i = 0; isWhole && i < _nextSequence; i++) isWhole = SkipRecord(file, _salt, i);
+                    if (isWhole && file.Position == _wholeLength)
+                    {
+                        file.SetLength(_wholeLength);
+                        Interlocked.Increment(ref _changesWritten);
+                        (_file, _isLost) = (file, false);
+                    }
+                }
+                finally { if (_isLost) { file.Dispose(); ForgetHandle(); } }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // away still
         }
     }
 
@@ -382,6 +425,9 @@ public sealed partial class DocxEditJournal : IDisposable
 
     /// <summary>Test hook: runs inside a disk flush, before the disk is asked (holds it open, or fails it).</summary>
     internal Action? BeforeDiskFlushForTest;
+
+    /// <summary>Test hook: runs before a lost file is opened again, nothing holding it.</summary>
+    internal Action? BeforeOpenAgainForTest;
 
     private readonly object _diskFlushGate = new();
 #if NETFRAMEWORK
@@ -416,8 +462,8 @@ public sealed partial class DocxEditJournal : IDisposable
         _nextSequence = 0;
         State = DocxEditJournalState.Empty;
         _foundCount = 0;
-        _broken = false;
         CloseFile();
+        _isLost = false;
         Interlocked.Exchange(ref _changesOnDisk, Interlocked.Read(ref _changesWritten));     // no records left to flush
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
         DeleteOriginals(_journalPath);
@@ -479,7 +525,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// <summary>Closes the file; an empty journal (no edits since the last save) is deleted.</summary>
     public void Dispose()
     {
-        bool empty = _file is not null && _file.Length <= HeaderLength();
+        bool empty = _file is not null && _nextSequence == 0;
         CloseFile(isLast: true);
         lock (OpenJournals) OpenJournals.Remove(_journalPath);
         if (empty && File.Exists(_journalPath)) File.Delete(_journalPath);
@@ -490,12 +536,23 @@ public sealed partial class DocxEditJournal : IDisposable
         lock (_diskFlushGate)
         {
             _isDisposed |= isLast;
-            _file?.Dispose();
-            _file = null;
-#if !NETFRAMEWORK
-            _handle = null;
-#endif
+            CloseHandle();
         }
+    }
+
+    private void CloseHandle()
+    {
+        try { _file?.Dispose(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // what a disk that went away did not take; the records are read again before the file goes on
+        _file = null;
+        ForgetHandle();
+    }
+
+    private void ForgetHandle()
+    {
+#if !NETFRAMEWORK
+        _handle = null;
+#endif
     }
 
     private void EnsureOpenForAppend()
@@ -575,6 +632,7 @@ public sealed partial class DocxEditJournal : IDisposable
         _file.Position = end;
         Interlocked.Increment(ref _changesWritten);
         _nextSequence = (uint)count;
+        _wholeLength = end;
         _foundCount = count;
     }
 
@@ -701,7 +759,7 @@ public sealed partial class DocxEditJournal : IDisposable
         _nextSequence = (uint)count;
         _file = OpenJournalFile(FileMode.Open);
         _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
-        _file.Position = end;
+        _file.Position = _wholeLength = end;
         Interlocked.Increment(ref _changesWritten);      // the session that wrote the records found may not have flushed them
     }
 
