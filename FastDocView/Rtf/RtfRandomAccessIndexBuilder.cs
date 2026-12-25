@@ -163,6 +163,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private bool _hasFacingPages;                               // \facingp (document)
     private bool _hasMirrorMargins;                             // \margmirror (document)
     private bool _usesLargerParagraphSpacing;                   // \htmautsp (document)
+    private bool _hasMarkLineAfterPageBreak = true;             // no \spltpgpar (document)
 
     // notes
     private bool _hasAutoMark;
@@ -392,6 +393,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             HeadersFooters = HeaderFooterTableFor(isPartial, known),
             HasMirrorMargins = _hasMirrorMargins,
             UsesLargerParagraphSpacing = _usesLargerParagraphSpacing,
+            HasMarkLineAfterPageBreak = _hasMarkLineAfterPageBreak,
             // a bookmark after the last block's end (nothing followed it) marks the last block
             Bookmarks = isPartial
                 ? new WordDocumentBookmarkTable(_bookmarkNames.Where((_, i) => _bookmarkBlocks[i] < known).ToArray(), _bookmarkBlocks.Where(block => block < known).ToArray())
@@ -853,6 +855,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             case RtfWord.FacingPages: _hasFacingPages = value != 0; break;
             case RtfWord.MirrorMargins: _hasMirrorMargins = value != 0; break;
             case RtfWord.HtmlAutoSpacing: _usesLargerParagraphSpacing = value != 0; break;
+            case RtfWord.PageBreakKeepsParagraphMark: _hasMarkLineAfterPageBreak = value == 0; break;
             case RtfWord.SectionPageNumberDecimal: _sectionPageNumberFormat = 0; break;
             case RtfWord.SectionPageNumberUpperRoman: _sectionPageNumberFormat = 1; break;
             case RtfWord.SectionPageNumberLowerRoman: _sectionPageNumberFormat = 2; break;

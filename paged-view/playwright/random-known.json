@@ -1,0 +1,32 @@
+{
+ "mixed": {
+  "7000": {
+   "problem": "page 56 shows a part of w3056 (-3..14 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): worse, not done after 60 s, at 1896 pages and going on; 62 pages in all here (the reduced document). Reduced: random-reduced/mixed-7000.json"
+  },
+  "7005": {
+   "problem": "page 7 shows a part of w594 (-11..6 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): worse, not done after 60 s, at 651 pages and going on; 57 pages in all here (the reduced document). Reduced: random-reduced/mixed-7005.json"
+  },
+  "7008": {
+   "problem": "page 5 shows a part of w567 (-6..11 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): wrong too, a page starts where the one before it did, 278 words on no page (21 here). Reduced: random-reduced/mixed-7008.json"
+  },
+  "7014": {
+   "problem": "page 9 shows a part of w572 (-3..14 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): wrong too, a page starts above the one before it, 1390 words on no page (465 here). Reduced: random-reduced/mixed-7014.json"
+  },
+  "7023": {
+   "problem": "18 words on no page: w141 w142 w143 w144 w301",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): worse, not done after 60 s, at 204 pages and going on; 80 pages in all here (the reduced document). Reduced: random-reduced/mixed-7023.json"
+  },
+  "7026": {
+   "problem": "272 words on no page: w5864 w5865 w5869 w5870 w6037",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): worse, not done after 60 s, at 1247 pages and going on; 16 pages in all here (the reduced document). Reduced: random-reduced/mixed-7026.json"
+  },
+  "7033": {
+   "problem": "page 67 shows a part of w3479 (-2..15 of 864)",
+   "cause": "Not found: page breaks and rows cut in tables three deep. On master (913182ed): worse, not done after 60 s, at 610 pages and going on; 116 pages in all here (the reduced document). Reduced: random-reduced/mixed-7033.json"
+  }
+ }
+}

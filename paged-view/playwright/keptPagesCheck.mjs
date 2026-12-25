@@ -623,14 +623,24 @@ try {
       // (pages with nothing but a picture of the cut row, its next text on a later page still)
       const framed = ['q', 'r', 's'].map(name => cell(name, 5, 24).slice(cell(name, 0, 24).length - 5, -5))
       cases['a cell with pictures alone on their pages'] = [table([`<tr>${cell('p', 60, 24).replace('</td>', `${pictures(4)}${framed[0]}${pictures(3)}${framed[1]}${pictures(1)}</td>`)}</tr>`, ...texts('t', 40)])]
+      // (a picture that goes whole to the next page beside a cell whose text goes on: nothing after it, text after it, text a page later)
+      const beside = (name, after) => table([`<tr>${cell(name, 10, 24).replace('</td>', `${after}</td>`)}${cell(`${name}b`, 120, 24)}</tr>`, ...texts(`${name}c`, 5)])
+      const more = name => Array.from({ length: 5 }, (_, i) => `${name}${i}x`).join('<br>')
+      cases['a picture beside text, nothing after it'] = [beside('u', pictures(1))]
+      cases['a picture beside text, text after it'] = [beside('v', pictures(1) + more('va'))]
+      cases['two pictures beside text, text a page later'] = [beside('w', pictures(2) + more('wa'))]
       const wrong = []
-      for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12]) {
+      for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12, 17, 22]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
-        const starts = await settled(doc.view), seen = new Map()
+        const starts = await settled(doc.view), seen = new Map(), whole = new Map()
         for (let row = 0; row < doc.view.rowCount; row++) {
           await doc.viewport.showRow(row, 0); await new Promise(resolve => setTimeout(resolve, 60))
           const body = doc.viewport.rows.get(row)?.querySelector('.paged-page-body'), box = body?.getBoundingClientRect(), range = document.createRange()
           if (!body) { wrong.push(`${name}, ${before} before: page ${row + 1} is not drawn`); break }
+          for (const [picture, image] of body.querySelectorAll('img').entries()) {
+            const at = image.getBoundingClientRect()
+            if (at.left >= box.left && at.right <= box.right + 1 && at.top >= box.top - 1 && at.bottom <= box.bottom + 1) whole.set(picture, [...whole.get(picture) ?? [], row + 1])
+          }
           const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             if (!node.data.endsWith('x') || node.parentElement.closest('.paged-repeated-header')) continue
@@ -640,8 +650,9 @@ try {
           }
         }
         const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)
-        // (a cut row is drawn from one place for all its cells: with other line heights a line at the cut can be on both pages or on none)
-        if (off.length > 0 && !/other line heights|merged cell|pictures/.test(name)) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        if (off.length > 0) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        // (each picture of the table shown whole, on one page)
+        for (let picture = 0; picture < blocks[0].html.split('<img').length - 1; picture++) if (whole.get(picture)?.length !== 1) wrong.push(`${name}, ${before} before: picture ${picture + 1} is whole on pages [${whole.get(picture) ?? ''}]`)
         const place = start => start.split(':').map(Number)
         if (starts.some((start, i) => i > 0 && (place(start)[0] < place(starts[i - 1])[0] || (place(start)[0] === place(starts[i - 1])[0] && place(start)[1] <= place(starts[i - 1])[1])))) wrong.push(`${name}, ${before} before: the starts are out of order: ${starts}`)
         await doc.edit(0, 0, [{ words: 90 }, doc.blocks[0]])
@@ -650,7 +661,7 @@ try {
       }
       return wrong
     })
-    tell('table page starts: rows without text, cells of other line heights, a merged cell: the lines on one page each, the starts in order', told.length === 0 ? null : { count: told.length, first: told.slice(0, 6) })
+    tell('table page starts: rows without text, cells of other line heights, a merged cell: every line on one page, every picture whole on one, the starts in order', told.length === 0 ? null : { count: told.length, first: told.slice(0, 6) })
   }
 
   if (only.test('bookmarks beside a picture')) {

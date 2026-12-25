@@ -65,7 +65,7 @@ class Document {
       }
       if (order === 0) {
         const blanksBefore = this.next(3) === 0 ? 1 : 0
-        after.run.pages.setBlanksBefore(0, blanksBefore)
+        after.run.pages.replaceStart(0, { ...after.run.pages.startAt(0), blanksBefore })
         after.plain[0] = { ...after.plain[0], blanksBefore }
         region.run.pages.pushAll(after.run.pages)
         region.plain.push(...after.plain)

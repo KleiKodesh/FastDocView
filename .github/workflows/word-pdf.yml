@@ -13,10 +13,13 @@ on:
         description: Also print the first N pages' start positions (character position and text) of each document
         default: '0'
       saveAs:
-        description: Also save each document in Word's own format of this kind (rtf / doc / docx), into the artifact
+        description: Also save each document in Word's own formats of these kinds (space-separated; rtf / doc / docx / odt), into the artifact; with textPages, open them again and print theirs
         default: ''
       paragraphInfo:
         description: Also print Word's own facts for paragraphs N-M of each document (e.g. "1-20"), from Word's object model
+        default: ''
+      textPages:
+        description: Also print the page of each paragraph whose text matches this regular expression (faster than paragraphInfo)
         default: ''
       footnoteInfo:
         description: Also print Word's own facts for footnotes N-M of each document (page, first / last line top, spacing)
@@ -93,22 +96,36 @@ jobs:
           SAVE_AS: ${{ inputs.saveAs }}
           PARAGRAPH_INFO: ${{ inputs.paragraphInfo }}
           FOOTNOTE_INFO: ${{ inputs.footnoteInfo }}
+          TEXT_PAGES: ${{ inputs.textPages }}
         run: |
           $out = Join-Path $PWD 'word-pdf'; New-Item -ItemType Directory -Force $out | Out-Null
           $word = New-Object -ComObject Word.Application
           try {
             $word.Visible = $false; $word.DisplayAlerts = 0
-            foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) {
+            $queue = [Collections.Generic.Queue[string]]::new()
+            foreach ($relative in ($env:FILES -split '\s+' | Where-Object { $_ })) { $queue.Enqueue($relative) }
+            while ($queue.Count -gt 0) {
+              $relative = $queue.Dequeue()
               $file = (Resolve-Path $relative).Path
               $doc = $word.Documents.Open($file, $false, $true)
               try {
                 $doc.Repaginate()
                 $name = [IO.Path]::GetFileName($file) + '.pdf'
                 $doc.ExportAsFixedFormat((Join-Path $out $name), 17)
-                # wdFormatRTF 6, wdFormatDocument97 0, wdFormatXMLDocument 12
-                $kinds = @{ 'rtf' = 6; 'doc' = 0; 'docx' = 12 }
-                if ($env:SAVE_AS -and $kinds.ContainsKey($env:SAVE_AS)) { $doc.SaveAs2((Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $env:SAVE_AS)), $kinds[$env:SAVE_AS]) }
-                "{0}: {1} pages" -f $relative, $doc.ComputeStatistics(2)
+                # wdFormatRTF 6, wdFormatDocument97 0, wdFormatXMLDocument 12, wdFormatOpenDocumentText 23
+                $kinds = @{ 'rtf' = 6; 'doc' = 0; 'docx' = 12; 'odt' = 23 }
+                "{0}: {1} pages, compatibility mode {2}" -f $relative, $doc.ComputeStatistics(2), $doc.CompatibilityMode
+                if ($env:TEXT_PAGES) {
+                  $columns = $doc.PageSetup.TextColumns.Count
+                  foreach ($p in $doc.Paragraphs) {
+                    $r = $p.Range; $text = ($r.Text -replace '[\r\n\a\f\v\t]+', '').Trim()
+                    if ($text -cmatch $env:TEXT_PAGES) {
+                      $at = $doc.Range($r.Start, $r.Start)
+                      # in columns also how far from the page's left edge: which column (wdHorizontalPositionRelativeToPage 5)
+                      "  text {0} page {1}{2}" -f $text, $at.Information(3), $(if ($columns -gt 1) { " left " + $at.Information(5) } else { '' })
+                    }
+                  }
+                }
                 if ($env:PARAGRAPH_INFO -match '^(\d+)-(\d+)$') {
                   # wdVerticalPositionRelativeToPage 6, wdActiveEndPageNumber 3; LineSpacingRule: 0 single, 1 1.5, 2 double, 3 at least, 4 exactly, 5 multiple
                   for ($n = [int]$Matches[1]; $n -le [Math]::Min([int]$Matches[2], $doc.Paragraphs.Count); $n++) {
@@ -116,9 +133,9 @@ jobs:
                     $first = $doc.Range($r.Start, $r.Start); $last = $doc.Range([Math]::Max($r.Start, $r.End - 1), [Math]::Max($r.Start, $r.End - 1))
                     $b = $f.Borders
                     $text = ($r.Text -replace '[\r\n\a\f\v\t]+', ' '); $text = $text.Substring(0, [Math]::Min(30, $text.Length))
-                    "  para {0} page {1} top {2} lastLineTop {3} | before {4} after {5} rule {6} spacing {7} | font {8} {9} | border bottom {10}/{11}/{12} top {13} dist {14} | keepNext {15} widow {16} | {17}" -f $n, $first.Information(3), $first.Information(6), $last.Information(6),
+                    "  para {0} page {1} top {2} lastLineTop {3} | before {4} after {5} rule {6} spacing {7} | font {8} {9} | border bottom {10}/{11}/{12} top {13} dist {14} | indent {18}/{19} align {20} | keepNext {15} widow {16} | {17}" -f $n, $first.Information(3), $first.Information(6), $last.Information(6),
                       $f.SpaceBefore, $f.SpaceAfter, $f.LineSpacingRule, $f.LineSpacing, $r.Font.Name, $r.Font.Size,
-                      $b.Item(-3).LineStyle, $b.Item(-3).LineWidth, $b.DistanceFromBottom, $b.Item(-1).LineStyle, $b.DistanceFromTop, $f.KeepWithNext, $f.WidowControl, $text
+                      $b.Item(-3).LineStyle, $b.Item(-3).LineWidth, $b.DistanceFromBottom, $b.Item(-1).LineStyle, $b.DistanceFromTop, $f.KeepWithNext, $f.WidowControl, $text, $f.LeftIndent, $f.FirstLineIndent, $f.Alignment
                   }
                 }
                 if ($env:FOOTNOTE_INFO -match '^(\d+)-(\d+)$') {
@@ -140,6 +157,14 @@ jobs:
                   # control characters shown by their code (shape anchors, paragraph marks, page breaks)
                   $shown = -join ($text.ToCharArray() | ForEach-Object { if ([int]$_ -lt 32) { '<' + [int]$_ + '>' } else { $_ } })
                   "  page {0} starts at cp {1}: {2}" -f $n, $start, $shown
+                }
+                # last: a save in another format changes the open document. With textPages each saved file is opened again too
+                if ($file -notmatch '\.word\.\w+$') {
+                  foreach ($kind in ($env:SAVE_AS -split '\s+' | Where-Object { $kinds.ContainsKey($_) })) {
+                    $saved = Join-Path $out ([IO.Path]::GetFileName($file) + '.word.' + $kind)
+                    $doc.SaveAs2($saved, $kinds[$kind])
+                    if ($env:TEXT_PAGES) { $queue.Enqueue($saved) }
+                  }
                 }
               } finally { $doc.Close(0) }
             }

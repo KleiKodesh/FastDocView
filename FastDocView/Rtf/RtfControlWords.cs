@@ -30,7 +30,7 @@ internal enum RtfWord : ushort
     SectionPageNumberStart, SectionPageNumberRestart, SectionPageNumberContinue, WidowControlDocument, NoColumnBalance,
     // headers / footers: the facing-pages setting and the section's page number format (RTF 1.5 spec "Document Formatting Properties",
     // "Section Formatting Properties" > Page Numbers), \chpgn (the current page number, "Special Characters")
-    FacingPages, MirrorMargins, HtmlAutoSpacing, SectionPageNumberDecimal, SectionPageNumberUpperRoman, SectionPageNumberLowerRoman, SectionPageNumberUpperLetter, SectionPageNumberLowerLetter,
+    FacingPages, MirrorMargins, HtmlAutoSpacing, PageBreakKeepsParagraphMark, SectionPageNumberDecimal, SectionPageNumberUpperRoman, SectionPageNumberLowerRoman, SectionPageNumberUpperLetter, SectionPageNumberLowerLetter,
     PageNumberSymbol,
     // ── destinations rendered ──
     Footnote, FootnoteIsEndnote, Field, FieldResult, FieldInstruction, FieldLock, FieldPrivate, FormField, FormFieldType, FormFieldResult,
@@ -165,6 +165,9 @@ internal static class RtfControlWords
         // \htmautsp: two paragraphs the larger of their spacings apart; Word writes it unless the .docx has w:doNotUseHTMLParagraphAutoSpacing
         // (word-pdf.yml saveAs rtf of test-data/paged-spacing/*.docx; LibreOffice rtfexport.cxx:1081, rtfdispatchflag.cxx:1354)
         ("htmautsp", RtfWord.HtmlAutoSpacing),
+        // \spltpgpar: the mark of a paragraph that ends with a page break has no line after it (Word's reading, break-mark-no-split-v2.patched.rtf;
+        // LibreOffice too: "opposite to what spec says", rtfdispatchflag.cxx RTFKeyword::SPLTPGPAR)
+        ("spltpgpar", RtfWord.PageBreakKeepsParagraphMark),
         ("facingp", RtfWord.FacingPages), ("pgndec", RtfWord.SectionPageNumberDecimal), ("pgnucrm", RtfWord.SectionPageNumberUpperRoman),
         ("pgnlcrm", RtfWord.SectionPageNumberLowerRoman), ("pgnucltr", RtfWord.SectionPageNumberUpperLetter), ("pgnlcltr", RtfWord.SectionPageNumberLowerLetter),
         ("chpgn", RtfWord.PageNumberSymbol),

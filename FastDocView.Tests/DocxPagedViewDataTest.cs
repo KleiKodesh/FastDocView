@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FastDocView.Tests;
 
@@ -24,8 +25,12 @@ public static class DocxPagedViewDataTest
         PageAnchors();
         Attributes();
         AfterEnter();
+        CellKeeps();
+        TableKeepDataTest.Run();
+        UnknownStyleFormat();
         MirrorMargins();
         ParagraphSpacing();
+        MarkLineAfterPageBreak();
         VerticalAlignment();
         PagePlacedShapes();
         PageBorders();
@@ -108,6 +113,29 @@ public static class DocxPagedViewDataTest
             }
     }
 
+    // the line of the mark after a page break (IWordDocumentWithCompatibilityMode.HasMarkLineAfterPageBreak), from the file and, for .rtf, from the saved index;
+    // the .word.* files are Word's own saves, the .patched.* ones those with bytes changed by make-table-keep-fixtures.py
+    // (test-data/paged-tables, Word's pages in word-pages.txt)
+    private static void MarkLineAfterPageBreak()
+    {
+        foreach ((string name, bool expected) in new[] { ("break-mark-v2.docx", false), ("break-mark-split-v2.docx", true), ("break-runs-mode-12-split-v1.docx", true),
+                                                         ("break-runs-mode-14-split-v1.docx", true), ("break-runs-mode-11-split-v1.docx", true), ("break-runs-no-mode-split-v1.docx", true),
+                                                         ("break-runs-mode-14-split-off-v1.docx", false), ("break-runs-split-v1.docx", true), ("break-runs-no-mode-v1.docx", false), ("break-mark-v2.word.doc", true),
+                                                         ("break-mark-v2.word.rtf", true), ("break-mark-no-split-v2.patched.rtf", false), ("break-mark-v2.word.odt", false) })
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", name));
+            if (!File.Exists(path)) { TestReport.Check(false, $"test-data/paged-tables/{name} present"); continue; }
+            var sidecar = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-mark-line"), ForcedMode = WordIndexMode.Sidecar };
+            for (int pass = 0; pass < 2; pass++)
+            {
+                using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, sidecar);
+                while (!document.IsIndexComplete) document.ScanAhead(1000);
+                bool got = ((IWordDocumentWithCompatibilityMode)document).HasMarkLineAfterPageBreak;
+                TestReport.Check(got == expected, $"{name} ({(pass == 0 ? "first open" : "reopen")}): the mark after a page break has {(expected ? "a" : "no")} line (got {got})");
+            }
+        }
+    }
+
     // settings.xml w:mirrorMargins: even pages swap the left and right margins (test-data/paged-sides/mirror-margins-v1.docx,
     // LibreOffice's PDF: text at 72 pt on pages 1 and 3, 180 pt on page 2)
     private static void MirrorMargins()
@@ -173,14 +201,14 @@ public static class DocxPagedViewDataTest
                          && first.FooterDistanceTwips == 700 && first.HasTitlePage && first.PageNumberStart == 5 && first.ColumnCount == 1 && !first.IsRightToLeft,
                          $"docx section 1: Letter, header 720 / footer 700, w:titlePg, w:pgNumType start 5 ({first})");
         TestReport.Check(columns.FirstBlockIndex == 1 && columns.Start == WordDocumentSectionStart.Continuous && columns.ColumnCount == 2 && columns.ColumnSpacingTwips == 360
-                         && columns.HasColumnSeparator && !columns.IsColumnBalanceOff && !columns.HasTitlePage && columns.PageNumberStart == -1,
-                         $"docx section 2: continuous, 2 columns 360 apart with a separator, balanced ({columns})");
+                         && columns.HasColumnSeparator && columns.IsColumnBalanceOff && !columns.HasTitlePage && columns.PageNumberStart == -1,
+                         $"docx section 2: continuous, 2 columns 360 apart with a separator, not balanced: the next section starts a page (PropertyMap.cxx:1936-1938) ({columns})");
         TestReport.Check(landscape.FirstBlockIndex == 2 && landscape.Start == WordDocumentSectionStart.EvenPage && landscape.PageWidthTwips == 15840 && landscape.PageHeightTwips == 12240
                          && landscape.IsRightToLeft && landscape.ColumnCount == 1 && landscape.TextWidthTwips == 15840 - 2880,
                          $"docx section 3: even page, landscape as stored (15840 x 12240), w:bidi ({landscape})");
         TestReport.Check(back.FirstBlockIndex == 3 && back.Start == WordDocumentSectionStart.NextPage && back.PageWidthTwips == 12240,
                          $"docx section 4: continuous after a landscape section turns to next page (LibreOffice PropertyMap.cxx:1679-1696) ({back.Start})");
-        TestReport.Check(unequal.FirstBlockIndex == 4 && unequal.Start == WordDocumentSectionStart.OddPage && unequal.ColumnCount == 2 && unequal.ColumnSpacingTwips == 500 && !unequal.HasColumnSeparator,
+        TestReport.Check(unequal.FirstBlockIndex == 4 && unequal.Start == WordDocumentSectionStart.OddPage && unequal.ColumnCount == 2 && unequal.ColumnSpacingTwips == 500 && !unequal.HasColumnSeparator && !unequal.IsColumnBalanceOff,
                          $"docx section 5: odd page, unequal columns: one per w:col, their spacing ({unequal})");
         TestReport.Check(last.FirstBlockIndex == 5 && last.Start == WordDocumentSectionStart.NextColumn && last.ColumnCount == 2 && last.IsColumnBalanceOff,
                          $"docx last section (body w:sectPr): next column after a 2-column section, columns not balanced at the end (PropertyMap.cxx:903) ({last})");
@@ -288,6 +316,79 @@ public static class DocxPagedViewDataTest
         // the second of two is drawn as the first says its second half would be
         TestReport.Check(OpenTag(2).Contains("data-enter-space=\"-8pt\"") && OpenTag(3).Contains("margin-top:-8pt") && !OpenTag(3).Contains("data-enter-"),
                          $"docx data-enter-space: contextual spacing between the halves ({OpenTag(2)} {OpenTag(3)})");
+    }
+
+    // keep-with-next of a table cell's paragraph (what a row, and the whole table, keeps by: pagedFlow.ts keepsWithNext) from every
+    // place Word takes it (word-pdf.yml paragraphInfo of test-data/paged-tables/table-keep-sources-v2.docx, unknown-style-keep-v1.docx)
+    private static void CellKeeps()
+    {
+        const string styles =
+            "<w:style w:type=\"paragraph\" w:styleId=\"Kept\"><w:name w:val=\"Kept\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"BasedOnKept\"><w:name w:val=\"BasedOnKept\"/><w:basedOn w:val=\"Kept\"/></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"NotKept\"><w:name w:val=\"NotKept\"/><w:basedOn w:val=\"Kept\"/><w:pPr><w:keepNext w:val=\"0\"/></w:pPr></w:style>"
+          + "<w:style w:type=\"character\" w:styleId=\"Letters\"><w:name w:val=\"Letters\"/></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"KeepTable\"><w:name w:val=\"KeepTable\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"BasedOnKeepTable\"><w:name w:val=\"BasedOnKeepTable\"/><w:basedOn w:val=\"KeepTable\"/></w:style>"
+          + "<w:style w:type=\"table\" w:styleId=\"KeepFirstRow\"><w:name w:val=\"KeepFirstRow\"/><w:tblStylePr w:type=\"firstRow\"><w:pPr><w:keepNext/></w:pPr></w:tblStylePr></w:style>";
+        const string keptDefault = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr><w:keepNext/></w:pPr></w:style>";
+        string Row(string pPr) => "<w:tr><w:tc>" + P("cell", pPr) + "</w:tc></w:tr>";
+        string Table(string rows, string style = "") => "<w:tbl><w:tblPr>" + (style.Length > 0 ? "<w:tblStyle w:val=\"" + style + "\"/>" : "")
+                                                      + "<w:tblLook w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"1\" w:noVBand=\"1\"/></w:tblPr>" + rows + "</w:tbl>";
+        string Style(string id) => "<w:pStyle w:val=\"" + id + "\"/>";
+        // the rows' keeps, a K or - per row
+        string Keeps(string html) => string.Concat(Regex.Matches(html, "<p[ >][^>]*>").Cast<Match>().Select(tag => tag.Value.Contains("data-keep-next") ? "K" : "-"));
+        void Check(string name, string documentStyles, params (string what, string table, string expected)[] cases)
+        {
+            List<string> html = Render(name, string.Concat(cases.Select(one => one.table + P("between"))), documentStyles, "");
+            for (int i = 0; i < cases.Length; i++)
+            {
+                string got = html.Count > 2 * i ? Keeps(html[2 * i]) : "no block";
+                TestReport.Check(got == cases[i].expected, $"docx cell keepNext: {cases[i].what} → {cases[i].expected} (got {got})");
+            }
+        }
+        Check("cell-keeps", styles,
+            ("set on the paragraph", Table(Row("<w:keepNext/>")), "K"),
+            ("w:val 0 on the paragraph", Table(Row("<w:keepNext w:val=\"0\"/>")), "-"),
+            ("from the paragraph style", Table(Row(Style("Kept"))), "K"),
+            ("from the style its style is based on", Table(Row(Style("BasedOnKept"))), "K"),
+            ("off in the style, on in its base", Table(Row(Style("NotKept"))), "-"),
+            ("from the table style", Table(Row("") + Row(""), "KeepTable"), "KK"),
+            ("from the style the table style is based on", Table(Row(""), "BasedOnKeepTable"), "K"),
+            ("from the table style's firstRow part, that row only", Table(Row("") + Row(""), "KeepFirstRow"), "K-"),
+            ("off in the paragraph style, on in the table style", Table(Row(Style("NotKept")), "KeepTable"), "-"),
+            ("off on the paragraph, on in the firstRow part", Table(Row("<w:keepNext w:val=\"0\"/>"), "KeepFirstRow"), "-"),
+            ("a style that does not exist, the default style without it", Table(Row(Style("Missing"))), "-"),
+            ("a style that does not exist, on in the table style", Table(Row(Style("Missing")), "KeepTable"), "K"));
+        Check("cell-keeps-default", styles + keptDefault,
+            ("no style, the default style keeps", Table(Row("")), "K"),
+            ("a style that does not exist, the default style keeps", Table(Row(Style("Missing"))), "K"),
+            ("a character style's id, the default style keeps", Table(Row(Style("Letters"))), "K"),
+            ("a style that turns it off, the default style keeps", Table(Row(Style("NotKept"))), "-"));
+    }
+
+    // the same paragraph style for formatting: a w:pStyle naming no paragraph style gives the default one's font, size, spacing, line
+    // height, indents and alignment, in a cell too (Word: word-pdf.yml paragraphInfo, run 50972111652: Courier New 14, 6 / 12 pt,
+    // 1.5 lines, 36 / 18 pt, right for every line but the style not based on Normal)
+    private static void UnknownStyleFormat()
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", "unknown-style-format-v1.docx"));
+        if (!File.Exists(path)) { TestReport.Check(false, "test-data/paged-tables/unknown-style-format-v1.docx present"); return; }
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx"), ForcedMode = WordIndexMode.InMemory });
+        string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
+        // a paragraph's own look: its tag's style and its first run's
+        string Look(string text)
+        {
+            Match match = Regex.Match(html, "<p([^>]*)>((?:(?!</p>).)*)" + Regex.Escape(text) + "<");
+            return match.Success ? match.Groups[1].Value + "|" + match.Groups[2].Value : "not found";
+        }
+        foreach (string place in new[] { "text ", "cell " })
+        {
+            string byDefault = Look(place + "no style");
+            TestReport.Check(byDefault.Contains("text-indent") && byDefault.Contains("Courier New"), $"docx {place}without w:pStyle: the default style's look ({byDefault})");
+            foreach (string named in new[] { "unknown style", "character style id", "table style id" })
+                TestReport.Check(Look(place + named) == byDefault, $"docx {place}{named}: as without w:pStyle ({Look(place + named)})");
+            TestReport.Check(Look(place + "style not based on Normal") != byDefault, $"docx {place}style not based on Normal: its own look");
+        }
     }
 
     private static void RealDocument(string path)

@@ -10,7 +10,7 @@ on:
 jobs:
   checks:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -30,3 +30,22 @@ jobs:
       # blocks changed while the layout reads them: the pass is made again
       - name: A layout pass overtaken by a change
         run: node playwright/overtakenPassCheck.mjs
+      # long tables laid out page by page: every line on one page, the same columns on every page
+      - name: Long tables
+        if: ${{ !cancelled() }}
+        run: node playwright/tableWindowCheck.mjs
+      # and as fast as master, in the same browser in turn
+      - uses: actions/checkout@v4
+        if: ${{ !cancelled() }}
+        with:
+          ref: master
+          path: other
+      - if: ${{ !cancelled() }}
+        run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
+        working-directory: other/paged-view
+      - name: Long tables, time beside master
+        if: ${{ !cancelled() }}
+        run: node playwright/tableWindowCheck.mjs --time ../other/paged-view
+      - name: Long tables, where the time goes
+        if: ${{ !cancelled() }}
+        run: node playwright/tableWindowCheck.mjs --profile

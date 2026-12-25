@@ -17,6 +17,8 @@ export interface PagedSection {
   columnCount: number
   columnSpacingTwips: number
   hasColumnSeparator: boolean
+  /** The columns are the page style's own (.odt): their line runs down the whole page body. */
+  areColumnsOfPage?: boolean
   start: PagedSectionStart
   isRightToLeft: boolean
   hasTitlePage: boolean
@@ -41,6 +43,16 @@ export interface PagedSection {
    * paragraphInfo of test-data/paged-spacing; LibreOffice PARA_SPACE_MAX, flowfrm.cxx:1652-1670).
    */
   usesLargerParagraphSpacing?: boolean
+  /**
+   * The Word version the document is laid out for (a document setting repeated on every section: 11, 12, 14, 15). The layout asks
+   * nothing of it: LibreOffice lays tables out alike in every mode (pagedFlow.ts markRowKeeps, tablesApartFromTitles).
+   */
+  wordCompatibilityMode?: number | null
+  /**
+   * The mark of a paragraph that ends with a page break has a line of its own after it (a document setting repeated on every section:
+   * .doc, .rtf without \spltpgpar, and .docx with w:splitPgBreakAndParaMark). Absent: what follows starts at the page's top, as Word has it.
+   */
+  hasMarkLineAfterPageBreak?: boolean
   /** Where the text sits between the margins (.docx w:vAlign): 'Top' (absent), 'Center', 'Bottom', 'Justified' (drawn at the top). */
   verticalAlignment?: string
   /**

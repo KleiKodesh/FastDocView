@@ -942,6 +942,8 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome MakeParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
+        if (edit is DocxSetPageSetup pageSetup) return SetPageSetupLocked(pageSetup);
+        if (edit is DocxSetColumns columns) return SetColumnsLocked(columns);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
         else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
         {
@@ -1184,6 +1186,129 @@ public sealed partial class DocxWindowedDocument
         }
         if (changed) { _notePropertiesEdited = true; NoteContentChangedLocked(); }
         return new DocxEditOutcome(changed);
+    }
+
+    /// <summary>
+    /// Word's Margins / Orientation / Size (Layout tab): the section's w:sectPr spliced with the new w:pgSz and w:pgMar, one undo step.
+    /// The index follows locally: the section's record is carried with the layout the scan of its new block reads
+    /// (<see cref="TryIndexSpliceLocked"/>); no block's text changes.
+    /// </summary>
+    private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
+    {
+        setup = setup with { IsGutterAtTop = _parts.Compatibility.IsGutterAtTop };
+        setup.ThrowIfInvalid();
+        setup = setup.Fitted();
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        int[] sectionEnds = _index!.SectionLastBlocks;
+        // a body without any w:sectPr (one section, every property its default): Word writes the body's w:sectPr when the page
+        // setup changes; here it goes after the last block in the same splice, so the change is one undo step
+        bool addsBodySection = sectionEnds.Length == 0 && setup.Section == 0 && BlockCount > 0;
+        if (setup.Section >= sectionEnds.Length && !addsBodySection) throw new DocxEditRefusedException("The document has no such section.");
+        int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
+        string current = CurrentBlockXmlLocked(block);
+        // the new element takes the prefix of the block's own element - a body child, so in the main namespace (its first tag)
+        string prefix = BodyChildPrefix(current);
+        string edited = DocxSectionEditor.WithPageSetup(addsBodySection ? current + $"<{prefix}sectPr/>" : current, setup)
+                        ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+        if (edited == current) return new DocxEditOutcome(false);
+        SpliceBlocksLocked(live, block, block, edited, joinable: false);
+        return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
+    }
+
+    /// <summary>
+    /// Word's Columns (Layout tab): the section's w:sectPr spliced with the new w:cols, one undo step - as <see cref="SetPageSetupLocked"/>
+    /// (a body without a w:sectPr gets one in the same splice; the index follows locally, the section's record carried with the layout
+    /// the scan of its new block reads). LibreOffice does the same for a page style's columns: SwPageFrame::UpdateAttr_ RES_COL
+    /// (sw/source/core/layout/pagechg.cxx) calls SwLayoutFrame::ChgColumns (colfrm.cxx) on that page's body only.
+    /// </summary>
+    private DocxEditOutcome SetColumnsLocked(DocxSetColumns columns)
+    {
+        DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
+            : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        int[] sectionEnds = _index!.SectionLastBlocks;
+        bool addsBodySection = sectionEnds.Length == 0 && columns.Section == 0 && BlockCount > 0;
+        if (columns.Section < 0 || (columns.Section >= sectionEnds.Length && !addsBodySection)) throw new DocxEditRefusedException("The document has no such section.");
+        int block = addsBodySection ? BlockCount - 1 : sectionEnds[columns.Section];
+        string current = CurrentBlockXmlLocked(block);
+        DocxPageSetup page = (addsBodySection ? null : DocxSectionEditor.PageSetupOf(current)) ?? DocxPageSetup.Default;
+        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - WordDocumentPageSetup.GutterPlacement(page.Gutter, false, _parts.Compatibility.IsGutterAtTop).WidthGutter);
+        string prefix = BodyChildPrefix(current);
+        string edited = DocxSectionEditor.WithColumns(addsBodySection ? current + $"<{prefix}sectPr/>" : current, columns)
+                        ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
+        if (edited == current) return new DocxEditOutcome(false);
+        if (!addsBodySection && DocxSectionEditor.ColumnsOf(edited) == DocxSectionEditor.ColumnsOf(current)) return new DocxEditOutcome(false);
+        SpliceBlocksLocked(live, block, block, edited, joinable: false);
+        return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
+    }
+
+    /// <summary>The columns of section <paramref name="section"/> (index order) as its w:sectPr has them (Word's Columns dialog).</summary>
+    public DocxColumns Columns(int section)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] sectionEnds = _index.SectionLastBlocks;
+                if (sectionEnds.Length == 0) return DocxColumns.Default;
+                if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+                return DocxSectionEditor.ColumnsOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxColumns.Default;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>settings.xml w:gutterAtTop: every section's gutter is at the top of the page and takes nothing from the text width.</summary>
+    public bool IsGutterAtTop => _parts.Compatibility.IsGutterAtTop;
+
+    /// <summary>The page setup of section <paramref name="section"/> (index order) as its w:sectPr has it (Word's Page Setup dialog).</summary>
+    public DocxPageSetup PageSetup(int section)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] sectionEnds = _index.SectionLastBlocks;
+                if (sectionEnds.Length == 0) return DocxPageSetup.Default;
+                if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
+                return DocxSectionEditor.PageSetupOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxPageSetup.Default;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>The namespace prefix (with its ':') of the first element tag in a body child's XML; "" when it has none.</summary>
+    internal static string BodyChildPrefix(string blockXml)
+    {
+        int open = blockXml.IndexOf('<');
+        while (open >= 0 && open + 1 < blockXml.Length && blockXml[open + 1] is '?' or '!') open = blockXml.IndexOf('<', open + 1);
+        if (open < 0) return "";
+        int end = open + 1;
+        while (end < blockXml.Length && blockXml[end] is not (' ' or '\t' or '\n' or '\r' or '>' or '/')) end++;
+        int colon = blockXml.IndexOf(':', open + 1, end - open - 1);
+        return colon < 0 ? "" : blockXml.Substring(open + 1, colon - open);
+    }
+
+    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
+    public int SectionOfBlock(int blockIndex)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                int[] ends = _index.SectionLastBlocks;
+                int at = Array.BinarySearch(ends, blockIndex);
+                if (at < 0) at = ~at;
+                return Math.Max(0, Math.Min(at, ends.Length - 1));
+            }
+            finally { _releasableFile?.Release(); }
+        }
     }
 
     /// <summary>A note kind's properties as the document's last section has them (Word's "Footnote and Endnote" dialog shows them).</summary>
@@ -1792,6 +1917,8 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
+            for (int i = 0; i < scanned.SectionLayouts.Length; i++)
+                if (_index.SectionLayouts[i].At(0) != scanned.SectionLayouts[i].At(0)) { problem = $"section {i}: {_index.SectionLayouts[i]}, a fresh scan {scanned.SectionLayouts[i]}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
@@ -2769,27 +2896,40 @@ public sealed partial class DocxWindowedDocument
         CarriedSection[] old = oldSections ?? [];
         if (SectionPropertiesOf(inserted) is not { } newSectPr || newSectPr.Count != old.Length || scanner.SectionLastBlocks.Count != old.Length) return null;
         var carried = new DocxBlockRecordTree.SectionRecord[old.Length];
-        bool sectionMoved = false;
+        bool sectionMoved = false, isBeforeChanged = false;
+        (int Block, WordDocumentSectionStart Start)? following = null;
         for (int i = 0; i < old.Length; i++)
         {
             // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
             // carried with the rules the scan of the new blocks read from it
             bool same = newSectPr[i].AsSpan().SequenceEqual(old[i].Bytes);
-            if (!same && !SameExceptNoteProperties(old[i].Bytes, newSectPr[i])) return null;
+            if (!same && !SameExceptCarriedProperties(old[i].Bytes, newSectPr[i])) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[i];
             if (i > 0 && lastBlock <= scanner.SectionLastBlocks[i - 1]) return null;
             carried[i] = old[i].Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            if (!same) carried[i] = carried[i] with { FootnoteRule = scanner.SectionFootnoteRules[i], EndnoteRule = scanner.SectionEndnoteRules[i] };
+            // the page setup (w:pgSz / w:pgMar) as the new block's scan reads it; its header / footer stories (linked to the previous
+            // section's, resolved by the whole scan) and its first block stay the record's
+            if (!same) carried[i] = carried[i] with { FootnoteRule = scanner.SectionFootnoteRules[i], EndnoteRule = scanner.SectionEndnoteRules[i],
+                                                      Layout = scanner.SectionLayouts[i] with { FirstBlockIndex = old[i].Record.Layout.FirstBlockIndex, Headers = old[i].Record.Layout.Headers } };
             // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
             sectionMoved |= first + lastBlock != old[i].Block || !same;
+            // how it starts goes by the section before: the scan of these blocks knows the ones in them, not the one before the first
+            if (!same || isBeforeChanged)
+            {
+                WordDocumentSection layout = carried[i].Layout with { Start = i > 0 ? scanner.SectionLayouts[i].Start : StartOfSectionLocked(live, scanner, 0, SectionIndexOf(old[0].Block) - 1) };
+                carried[i] = carried[i] with { Layout = layout };
+            }
+            isBeforeChanged = !same;
+            if (!same && i == old.Length - 1)
+                following = FollowingSectionLocked(live, old[i].Block, inserted.Length - (oldEnd - start), (carried[i].Layout.ColumnCount, scanner.SectionsAsDeclared[i].IsLandscape));
         }
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
         DocxBlockRecordTree.TakenOut? taken = null;
         DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
             : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried,
-                                         removed >= KeepsTakenFrom && openFields is null && oldSections is null ? given => taken = given : null);
+                                         removed >= KeepsTakenFrom && openFields is null && oldSections is null ? given => taken = given : null, following);
         RefuseNextIndexSpliceForTest = false;
         if (index is null) return null;
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
@@ -2799,12 +2939,48 @@ public sealed partial class DocxWindowedDocument
         return scanner.BlockStartOffsets.Count;
     }
 
+    /// <summary>The section (index order) that ends on <paramref name="lastBlock"/>.</summary>
+    private int SectionIndexOf(int lastBlock) => Array.BinarySearch(_index!.SectionLastBlocks, lastBlock);
+
+    /// <summary>
+    /// How section <paramref name="section"/> of <paramref name="scanned"/> starts after section <paramref name="previous"/> (-1: it is the first), which the scan of its own
+    /// block could not know. Reads that section's last block only where the rule asks for its orientation.
+    /// </summary>
+    private WordDocumentSectionStart StartOfSectionLocked(DocxLiveBody live, DocxBodyBlockScanner scanned, int section, int previous)
+    {
+        var (declared, isLandscape) = scanned.SectionsAsDeclared[section];
+        (int, bool)? before = null;
+        if (previous >= 0)
+        {
+            int block = _index!.SectionLastBlocks[previous];
+            bool isTurned = declared == WordDocumentSectionStart.Continuous
+                            && ScanRunAlone(live.Slice(_blocks.BlockStartOffset(block), _blocks.BlockEndOffset(block)), 0) is { SectionsAsDeclared.Count: > 0 } scan && scan.SectionsAsDeclared[scan.SectionsAsDeclared.Count - 1].IsLandscape;
+            before = (_index.SectionLayouts[previous].ColumnCount, isTurned);
+        }
+        return scanned.StartAfter(declared, scanned.SectionLayouts[section].ColumnCount, isLandscape, before);
+    }
+
+    /// <summary>
+    /// The last block (before the edit) of the section after the one ending on <paramref name="lastBlock"/>, and how it starts after that one's
+    /// <paramref name="now"/>; null when none follows. Reads that one block, <paramref name="byteDelta"/> bytes further in the edited body.
+    /// </summary>
+    private (int Block, WordDocumentSectionStart Start)? FollowingSectionLocked(DocxLiveBody live, int lastBlock, long byteDelta, (int Columns, bool IsLandscape) now)
+    {
+        int section = SectionIndexOf(lastBlock) + 1;
+        if (section <= 0 || section >= _index!.SectionLastBlocks.Length) return null;
+        int block = _index.SectionLastBlocks[section];
+        if (ScanRunAlone(live.Slice(_blocks.BlockStartOffset(block) + byteDelta, _blocks.BlockEndOffset(block) + byteDelta), 0) is not { SectionLayouts.Count: > 0 } scan) return null;
+        var (declared, isLandscape) = scan.SectionsAsDeclared[0];
+        return (block, scan.StartAfter(declared, _index.SectionLayouts[section].ColumnCount, isLandscape, now));
+    }
+
     /// <summary>
     /// An undo or redo of <paramref name="splice"/> (applied by <paramref name="apply"/>): a run-texts-only change whose block
     /// still spans exactly the bytes it put in shifts the index (as typing does); anything else scans the body again.
     /// </summary>
     private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
+        _undoRedoKind = splice?.Step.Kind ?? DocxEditStepKind.Other;
         if (splice is { Styles: { } named, Removed.Length: 0, Inserted.Length: 0 } && named.All(style => style.Before is not null && style.After is not null) && !ChangesOthers(named))
         {
             int? namedBlock = apply();      // renamed: no block changed
@@ -2880,11 +3056,12 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: undos and redos that put the index's own records back.</summary>
     internal static int BlocksPutBackForTest;
 
-    /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
-    private static bool SameExceptNoteProperties(byte[] before, byte[] after)
+    /// <summary>Two w:sectPr that differ only in what a section's record carries from a new scan: note properties, page size, margins and columns.</summary>
+    private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        return DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(before)) == DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(after));
+        static string Kept(byte[] sectPr) => DocxSectionEditor.WithoutPageSetup(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
+        return Kept(before) == Kept(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>
@@ -3035,6 +3212,9 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
     private int[]? _undoRedoChangedBlocks;
 
+    /// <summary>The kind of the step being undone / redone: read when the body holds it, a history carried over a save too (set and read as the blocks above).</summary>
+    private DocxEditStepKind _undoRedoKind;
+
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
     public int? Undo() => Undo(out _);
 
@@ -3053,7 +3233,10 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                _undoRedoKind = DocxEditStepKind.Other;
                 int? block = UndoLocked();
+                // the kind of the step really taken (none taken: Other)
+                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
                 change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
@@ -3068,6 +3251,12 @@ public sealed partial class DocxWindowedDocument
             }
         }
     }
+
+    /// <summary>
+    /// What the last <see cref="Undo"/> / <see cref="Redo"/> took back or made again (its step's kind). A <see cref="DocxEditStepKind.PageSetup"/>
+    /// or <see cref="DocxEditStepKind.Columns"/> step changed only the block it returns (its section's w:sectPr): the host lays out only that section's pages again.
+    /// </summary>
+    public DocxEditStepKind LastUndoRedoKind { get; private set; }
 
     /// <summary>Makes the last undone edit again; returns the block to draw again, or null.</summary>
     public int? Redo() => Redo(out _);
@@ -3084,7 +3273,10 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                _undoRedoKind = DocxEditStepKind.Other;
                 int? block = RedoLocked();
+                // the kind of the step really taken (none taken: Other)
+                LastUndoRedoKind = block is null ? DocxEditStepKind.Other : _undoRedoKind;
                 change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());

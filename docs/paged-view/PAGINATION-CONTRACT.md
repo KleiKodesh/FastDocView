@@ -40,7 +40,9 @@ Block-level elements (`p`, heading elements, `table`, `tr`) may carry these attr
 | `data-widow-control="0"` | widow control off: `w:widowControl w:val=0`, sprmPFWidowControl 0, no `\widctlpar` (RTF's default is off), `fo:widows`/`fo:orphans` = 0 | `orphans: 1; widows: 1` (on is the CSS default, 2) |
 | `data-page-break-before` | `w:pageBreakBefore`, sprmPFPageBreakBefore, `\pagebb`, `fo:break-before="page"` | `break-before: column` |
 | `data-enter-pagination`, `data-enter-space`, `data-enter-read` | .docx: what the second half of the paragraph has otherwise after an Enter (`DocxBlockHtmlRenderer.AfterEnterAttributes`) | none: for a host that draws the Enter before the file has it |
-| `data-cant-split` (on `tr`) | `w:cantSplit`, sprmTFCantSplit, `\trkeep`, `style:may-break-between-rows`/`fo:keep-together` on rows | `break-inside: avoid` |
+| `data-cant-split` (on `tr`) | `w:cantSplit`, sprmTFCantSplit, `\trkeep`, `style:may-break-between-rows`/`fo:keep-together` on rows; a row of a fixed height (`w:hRule="exact"`, a negative sprmTDyaRowHeight or `\trrh`, `style:row-height`) | `break-inside: avoid` |
+| `data-row-keep` (on `tr`) | the first paragraph of the row's first cell keeps with the next (an empty one and a merged cell's hidden one count, a nested table's does not); tables of the body text only. Value `style`: the keep comes from the paragraph's style, not from itself (.docx, .doc). .odt: only where settings.xml has TableRowKeep true | `break-after: avoid` and `break-inside: avoid` on the row; a table of at most 64 rows every one of which below the header rows keeps by itself: as `data-keep-next` on the table, its rows without. The same in every compatibility mode: NOTES.md, keep-with-next chains and tables |
+| `data-section-end` (on `table`) | .odt: a text:section opens or closes after the table; where one opens, no `data-keep-next` on the block before it (OdtBodyBlockScanner.SectionEdges) | the table's last row does not keep with the next text |
 | `data-header-row` (on `tr`) | `w:tblHeader`, sprmTTableHeader, `\trhdr`, `table:table-header-rows` | repeated by the paginator |
 
 Inline markers inside a block:

@@ -8,7 +8,7 @@ namespace FastDocView.DocBinary;
 /// small files and saved as a sidecar for big ones (policy). Everything else — PAPX, CHPX, styles,
 /// fonts, note bodies — is looked up on demand. <see cref="OpenFromStream"/> is the host-agnostic (WASM) entry.
 /// </summary>
-public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator, IWordDocumentWithSectionReach
+public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithNoteNumbering, IWordDocumentWithParagraphSpacing, IWordDocumentWithCompatibilityMode, IWordDocumentWithNoteSeparator, IWordDocumentWithSectionReach
 {
     private readonly CompoundFileReader? _compoundFile;       // null for a Word 1.x / 2.0 file (no compound file)
     private readonly Stream? _word2File;
@@ -109,7 +109,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     /// <summary>The page layout per section: the layouts the index pass read from the Sepx records, at the blocks the sections start in.</summary>
     public IReadOnlyList<WordDocumentSection> Sections
     {
-        get { lock (_readLock) return _sections ??= DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules); }
+        get { lock (_readLock) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(DocBinarySectionTable.Sections(_index.SectionFirstBlocks, _index.SectionLayouts, _notes.Numbering.FootnoteRules)); }
     }
     private IReadOnlyList<WordDocumentSection>? _sections;
 
@@ -650,6 +650,12 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
     /// <inheritdoc/>
     /// <remarks>Dop fMirrorMargins (<see cref="DocBinarySectionTable.IsMirrorMargins"/>), read at open.</remarks>
     public bool HasMirrorMargins { get; }
+
+    /// <summary>Word opens .doc in mode 11 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
+    public int WordCompatibilityMode => 11;
+
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => true;
 
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get; }

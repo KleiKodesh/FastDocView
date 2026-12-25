@@ -1,0 +1,12 @@
+samples/dor-hamelaktim-shabbat.docx
+test-data/apache-poi/Bug66988.docx
+test-data/apache-poi/bug65649.docx
+test-data/apache-poi/headerPic.docx
+test-data/apache-poi/table-indent.docx
+test-data/libreoffice/sw/qa/core/data/ooxml/pass/tdf93284.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/FDO77715.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/FigureAsLabelPicture.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/fdo78420.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf102466.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf158349_SDTstreamStateStack.docx
+test-data/libreoffice/sw/qa/extras/ooxmlexport/data/tdf168017.docx

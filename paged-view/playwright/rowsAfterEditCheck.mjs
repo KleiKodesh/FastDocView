@@ -71,7 +71,7 @@ try {
       }
       if (known >= blocks.length) await doc.settled()
       // the rows the scroller is told are others: `replaced` counts them
-      const rowsChanged = viewport.rowsChanged
+      const rowsChanged = viewport.rowsChanged.bind(viewport)
       viewport.rowsChanged = change => { doc.replaced += change.removed; rowsChanged(change) }
       const apply = view.apply
       view.apply = function (change) {

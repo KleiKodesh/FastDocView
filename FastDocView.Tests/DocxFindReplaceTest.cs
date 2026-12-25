@@ -128,7 +128,7 @@ public static class DocxFindReplaceTest
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
         Directory.CreateDirectory(folder);
         string copy = Path.Combine(folder, "replace-each-corpus.docx");
-        int files = 0, replaced = 0, refused = 0, scans = 0, different = 0;
+        int files = 0, copies = 0, replaced = 0, refused = 0, scans = 0, different = 0;
         string firstDifference = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
         {

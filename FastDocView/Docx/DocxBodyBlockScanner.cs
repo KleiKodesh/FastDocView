@@ -104,7 +104,6 @@ internal sealed class DocxBodyBlockScanner
     private int _sectionColumnNumber, _sectionColumnSpacing, _sectionColumnChildren, _sectionColumnChildSpacing;
     private bool _sectionHasColumnSeparator, _sectionHasEqualColumns;
     private WordDocumentSectionStart _sectionStart;
-    private readonly List<bool> _sectionLandscapes = new();   // per section in SectionLayouts: w:orient landscape (a continuous break turning it is a new page)
     private readonly int _compatibilityMode;
     private readonly bool _isColumnBalanceOff;
     private int _textBoxContentDepth;                 // open w:txbxContent elements: a saved page break inside a text box is not the body's
@@ -134,6 +133,8 @@ internal sealed class DocxBodyBlockScanner
     public List<WordDocumentNoteNumberRule> SectionEndnoteRules { get; } = new();
     /// <summary>Per section: its whole page layout (<see cref="WordDocumentSection"/>; FirstBlockIndex unused - see <see cref="SectionLastBlocks"/>).</summary>
     public List<WordDocumentSection> SectionLayouts { get; } = new();
+    /// <summary>Per section in <see cref="SectionLayouts"/>, its w:type and orientation as its w:sectPr says them (<see cref="StartAfter"/>: a continuous break that turns the page is a new page).</summary>
+    internal List<(WordDocumentSectionStart Declared, bool IsLandscape)> SectionsAsDeclared { get; } = new();
     /// <summary>Every w:lastRenderedPageBreak of the body, in body order (inside tables and content controls too, not in text boxes).</summary>
     public List<WordDocumentPageAnchor> PageAnchors { get; } = new();
 
@@ -1135,14 +1136,14 @@ internal sealed class DocxBodyBlockScanner
         if (replacesLast && isBodyLevel) return;
         int previousIndex = SectionLayouts.Count - (replacesLast ? 2 : 1);
         WordDocumentSection? previous = previousIndex >= 0 ? SectionLayouts[previousIndex] : null;
-        WordDocumentSection layout = SectionLayout(width, columnLeft, topMargin, bottomMargin, previous, previousIndex >= 0 && _sectionLandscapes[previousIndex], isBodyLevel);
+        WordDocumentSection layout = SectionLayout(width, columnLeft, topMargin, bottomMargin, previous, previousIndex >= 0 && SectionsAsDeclared[previousIndex].IsLandscape, isBodyLevel);
         if (replacesLast)
         {
             SectionTextWidths[SectionTextWidths.Count - 1] = width; SectionColumnLefts[SectionColumnLefts.Count - 1] = columnLeft;
             SectionTopMargins[SectionTopMargins.Count - 1] = topMargin; SectionBottomMargins[SectionBottomMargins.Count - 1] = bottomMargin;
             SectionFootnoteRules[SectionFootnoteRules.Count - 1] = _sectionNoteRules[0]; SectionEndnoteRules[SectionEndnoteRules.Count - 1] = _sectionNoteRules[1];
             SectionLayouts[SectionLayouts.Count - 1] = layout;
-            _sectionLandscapes[_sectionLandscapes.Count - 1] = _sectionIsLandscape;
+            SectionsAsDeclared[SectionsAsDeclared.Count - 1] = (_sectionStart, _sectionIsLandscape);
         }
         else
         {
@@ -1154,7 +1155,7 @@ internal sealed class DocxBodyBlockScanner
             SectionFootnoteRules.Add(_sectionNoteRules[0]);
             SectionEndnoteRules.Add(_sectionNoteRules[1]);
             SectionLayouts.Add(layout);
-            _sectionLandscapes.Add(_sectionIsLandscape);
+            SectionsAsDeclared.Add((_sectionStart, _sectionIsLandscape));
         }
     }
 
@@ -1177,11 +1178,7 @@ internal sealed class DocxBodyBlockScanner
             columns = _sectionColumnChildren;
             if (columns > 1 && _sectionColumnChildSpacing > 0) spacing = _sectionColumnChildSpacing / (columns - 1);
         }
-        WordDocumentSectionStart start = _sectionStart;
-        if (start == WordDocumentSectionStart.NextColumn && (_compatibilityMode > 14 || previous is null || columns < 2 || columns != previous.Value.ColumnCount))
-            start = WordDocumentSectionStart.NextPage;
-        else if (start == WordDocumentSectionStart.Continuous && previous is not null && _sectionIsLandscape != isPreviousLandscape)
-            start = WordDocumentSectionStart.NextPage;
+        WordDocumentSectionStart start = StartAfter(_sectionStart, columns, _sectionIsLandscape, previous is null ? null : (previous.Value.ColumnCount, isPreviousLandscape));
         static int Distance(int? twips) => twips is >= 0 and <= 31680 ? twips.Value : -1;
         return new WordDocumentSection(0, width, columnLeft, topMargin, bottomMargin,
             PageWidthTwips: _sectionPageWidth is > 0 and <= 31680 * 2 ? _sectionPageWidth.Value : WordDocumentPageSetup.LetterPageWidthTwips,
@@ -1194,6 +1191,17 @@ internal sealed class DocxBodyBlockScanner
             PageNumberStart: _sectionPageNumberStart ?? -1, PageNumberFormat: _sectionPageNumberFormat,
             Headers: SectionStories(previous?.Headers ?? default));
     }
+
+    /// <summary>
+    /// How a section starts, given its w:type and the section before it (<see cref="SectionLayout"/>'s rules). Asked again for the section after one
+    /// whose columns or orientation an edit changed (<see cref="DocxWindowedDocument"/>'s local index update).
+    /// </summary>
+    internal WordDocumentSectionStart StartAfter(WordDocumentSectionStart declared, int columns, bool isLandscape, (int Columns, bool IsLandscape)? previous) => declared switch
+    {
+        WordDocumentSectionStart.NextColumn when _compatibilityMode > 14 || previous is null || columns < 2 || columns != previous.Value.Columns => WordDocumentSectionStart.NextPage,
+        WordDocumentSectionStart.Continuous when previous is not null && isLandscape != previous.Value.IsLandscape => WordDocumentSectionStart.NextPage,
+        _ => declared,
+    };
 
     /// <summary>ST_OnOff: on unless false / 0 / off; an absent attribute is on for an element's w:val (CT_OnOff), off for an optional flag attribute.</summary>
     private static bool IsOnAttribute(string? value, bool absentIsOn) => value is null ? absentIsOn : value is not ("0" or "false" or "off");

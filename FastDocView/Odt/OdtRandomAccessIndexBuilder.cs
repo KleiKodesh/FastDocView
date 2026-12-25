@@ -81,6 +81,7 @@ public static class OdtRandomAccessIndexBuilder
         {
             SectionStarts = scanner.SectionStarts.ToArray(),
             PageAnchors = scanner.PageAnchors.ToArray(),
+            SectionEdges = scanner.SectionEdges.ToArray(),
             Bookmarks = new WordDocumentBookmarkTable(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray()),
             ConnectedShapeBlocks = scanner.ConnectedShapeBlocks.ToArray(),
             ConnectedShapes = scanner.ConnectedShapeBlocks.Count == 0 ? OdtConnectedShapeTable.Empty : null,

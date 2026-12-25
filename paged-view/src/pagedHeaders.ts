@@ -1,5 +1,5 @@
 import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
-import { pageGeometry, PIXELS_PER_TWIP, type PageGeometry } from './pagedGeometry'
+import { MIN_BODY_TWIPS, pageGeometry, PIXELS_PER_TWIP, type PageGeometry } from './pagedGeometry'
 import type { PagedMeasurer } from './pagedMeasurer'
 
 /** Which header / footer a page uses (ECMA-376 17.10.5 headerReference, 17.10.6 titlePg, 17.15.1.35 evenAndOddHeaders). */
@@ -133,7 +133,7 @@ export class PagedHeaderFooters {
     const bottomMargin = base.pageHeight - base.bodyTop - base.bodyHeight
     const top = header > 0 ? Math.max(base.bodyTop, headerDistance + header) : base.bodyTop
     const bottom = footer > 0 ? Math.max(bottomMargin, footerDistance + footer) : bottomMargin
-    const bodyHeight = Math.max(48, base.pageHeight - top - bottom)
+    const bodyHeight = Math.max(MIN_BODY_TWIPS * PIXELS_PER_TWIP, base.pageHeight - top - bottom)
     if (top === base.bodyTop && bodyHeight === base.bodyHeight) return base
     return { ...base, key: `${base.key}|${Math.round(top * 100)}/${Math.round(bodyHeight * 100)}`, bodyTop: top, bodyHeight }
   }

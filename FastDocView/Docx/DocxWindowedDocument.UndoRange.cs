@@ -122,6 +122,7 @@ public sealed partial class DocxWindowedDocument
         if (before.IsTextsOnly) change = change with { ChangedBlocks = changedBlocks };
         // texts alone: from the first block that counts otherwise on, the ones between it and the last changed too
         if (before.Recounted is { } recounted && recounted + 1 < count) return change with { Renumbered = [new DocxListRenumbered(null, DocxHtml.DocxListRun.AllLevels, recounted + 1, count)] };
+        if (before.Reach.IsSectionOnly) return change with { ChangedBlocks = changedBlocks ?? [before.First, newLast] };
         if (next >= count) return change;
         change = change with
         {
@@ -233,7 +234,8 @@ public sealed partial class DocxWindowedDocument
     /// <param name="Notes">Another number of numbered notes in them.</param>
     /// <param name="ReadElsewhere">What a field elsewhere may read of them differs (<see cref="DocxBlocksChange.IsReadElsewhere"/>).</param>
     /// <param name="Before">The block before the range draws otherwise too (<see cref="BesideFactsOf"/>), <paramref name="After"/>: the one after it.</param>
-    private readonly record struct Reach(bool IsWhole = false, List<DocxHtml.DocxListRun.Difference>? Lists = null, bool AnyList = false, bool Notes = false, bool Before = false, bool After = false, bool ReadElsewhere = false);
+    /// <param name="IsSectionOnly">A page setup or columns step: the blocks draw as before, their section's pages do not.</param>
+    private readonly record struct Reach(bool IsWhole = false, List<DocxHtml.DocxListRun.Difference>? Lists = null, bool AnyList = false, bool Notes = false, bool Before = false, bool After = false, bool ReadElsewhere = false, bool IsSectionOnly = false);
 
     /// <summary>
     /// What changing the blocks <paramref name="now"/> to <paramref name="then"/> does outside them. Fields counted (SEQ) are compared by their state after the
@@ -244,6 +246,8 @@ public sealed partial class DocxWindowedDocument
         if (step.Styles is { } styles && ChangesOthers(styles)) return new Reach(IsWhole: true);
         if (step.Texts is { } texts) return new Reach(After: DrawsInNextLocked(last), ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
         if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return default;
+        // a page setup or columns: only the pages of the section, which the host lays out again from its sections
+        if (step.Step.Kind is DocxEditStepKind.PageSetup or DocxEditStepKind.Columns) return new Reach(IsSectionOnly: true);
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
         if (!SameSections(now, then)) return new Reach(IsWhole: true);
         if (now.Length + then.Length > ReachScanBytes || ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after)

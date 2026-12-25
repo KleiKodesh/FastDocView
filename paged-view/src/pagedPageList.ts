@@ -1,5 +1,6 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { NoteCarry, PageStart } from './pagedFlow'
+import type { CutCell, NoteCarry, PageStart } from './pagedFlow'
+import { sameColumns, type TableColumns } from './tableWindow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -19,6 +20,11 @@ const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 /** What few pages have. */
 interface PageExtras {
   repeatsHeader?: true
+  endsPageBefore?: true
+  breaksAnywhere?: true
+  /** The cells of a cut row (PageStart.cells), and the columns of its table under repeated header rows: one object for the pages of a table. */
+  cells?: CutCell[]
+  columns?: TableColumns
   /** The footnotes going on from the page before. */
   carry?: NoteCarry[]
   /** Empty pages before the page. */
@@ -26,6 +32,8 @@ interface PageExtras {
   notes?: readonly PagedPageNote[]
   /** The text's height where it is not its geometry's body height. */
   bodyHeight?: number
+  /** How far the box of its last line reaches below its text height. */
+  lastLineGap?: number
 }
 
 /** Up to PIECE pages, as columns (no object per page; extras for the few that have any). Pages are only ever added after the last. */
@@ -44,7 +52,8 @@ class PagePiece {
     this.y0s[at] = y0
     const before = this.geometries[at - 1]
     this.geometries.push(before && isSameGeometry(before, geometry) ? before : geometry)
-    this.extras.push(extras)
+    const columns = this.extras[at - 1]?.columns
+    this.extras.push(extras?.columns && columns !== extras.columns && sameColumns(columns, extras.columns) ? { ...extras, columns } : extras)
     PagedPageList.written++
   }
 }
@@ -93,22 +102,31 @@ export class PagedPageList {
   offsetAt(i: number): number { const k = this.locate(i); return this.placed[this.at]!.slice.offsetAt(k) }
   y0At(i: number): number { const k = this.locate(i), { slice } = this.placed[this.at]!; return slice.piece.y0s[slice.from + k]! }
   repeatsHeaderAt(i: number): boolean { return this.extrasAt(i)?.repeatsHeader === true }
+  endsPageBeforeAt(i: number): boolean { return this.extrasAt(i)?.endsPageBefore === true }
+  breaksAnywhereAt(i: number): boolean { return this.extrasAt(i)?.breaksAnywhere === true }
   carryAt(i: number): NoteCarry[] | undefined { return shifted(this.extrasAt(i)?.carry, this.placed[this.at]!.shift) }
+  cellsAt(i: number): CutCell[] | undefined { return this.extrasAt(i)?.cells }
   blanksBeforeAt(i: number): number { return this.extrasAt(i)?.blanksBefore ?? 0 }
   geometryAt(i: number): PageGeometry { const k = this.locate(i); return this.placed[this.at]!.slice.geometryAt(k) }
   /** The text's height on page i: the page body less its footnotes (CSS px). */
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
+  /** How far the box of page i's last line reaches below its text height: the line's gap, over the notes' area (PagedLayout.withLastLineGap). */
+  lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
   /** The footnotes at page i's foot, in reference order. */
   notesAt(i: number): readonly PagedPageNote[] { return shifted(this.extrasAt(i)?.notes, this.placed[this.at]!.shift) ?? NO_NOTES }
 
   /** Page i's start as a fresh object (only the optional fields the page has). */
   startAt(i: number): PageStart {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
-    if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
-    const carry = this.carryAt(i)
-    if (carry) start.carry = carry
-    const blanks = this.blanksBeforeAt(i)
-    if (blanks) start.blanksBefore = blanks
+    const extras = this.extrasAt(i)
+    if (!extras) return start
+    if (extras.repeatsHeader) start.repeatsHeader = true
+    if (extras.endsPageBefore) start.endsPageBefore = true
+    if (extras.breaksAnywhere) start.breaksAnywhere = true
+    if (extras.carry) start.carry = this.carryAt(i)
+    if (extras.cells) start.cells = extras.cells
+    if (extras.columns) start.columns = extras.columns
+    if (extras.blanksBefore) start.blanksBefore = extras.blanksBefore
     return start
   }
 
@@ -118,9 +136,9 @@ export class PagedPageList {
     return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
   }
 
-  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[]): void {
+  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0): void {
     if (!this.open || this.open.length === PIECE) this.openPiece()
-    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes))
+    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes, lastLineGap))
     this.replaceLast({ slice: new PageSlice(this.open!, 0, this.open!.length), shift: 0 })
     this.count++
   }
@@ -181,7 +199,7 @@ export class PagedPageList {
       const start = this.startAt(i)
       start.block += delta
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry) }))
-      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })))
+      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i))
     }
     if (i < this.count) {
       const k = this.locate(i), rest = this.placed.slice(this.at).map(({ slice, shift }) => ({ slice, shift: shift + delta }))
@@ -197,12 +215,30 @@ export class PagedPageList {
     return this.carryAt(i)?.some(({ block }) => block >= first && block <= last) === true
   }
 
-  /** Gives page i `blanks` empty pages before it. */
-  setBlanksBefore(i: number, blanks: number): void {
-    if (this.blanksBeforeAt(i) === blanks) return
+  /** Gives page i another start (its paper, notes and text height stay). */
+  replaceStart(i: number, start: PageStart): void {
+    this.change(i, (piece, k) => {
+      const own = piece.extras[k]
+      piece.blocks[k] = start.block
+      piece.offsets[k] = start.offset
+      piece.y0s[k] = start.y0
+      piece.extras[k] = extrasOf(start, own?.bodyHeight, own?.notes ?? NO_NOTES, own?.lastLineGap ?? 0)
+    })
+  }
+
+  /** Gives page i another paper (its start and notes stay; its text height becomes the new body's). */
+  replaceGeometry(i: number, geometry: PageGeometry): void {
+    this.change(i, (piece, k) => {
+      piece.geometries[k] = geometry
+      if (piece.extras[k]) piece.extras[k] = { ...piece.extras[k], bodyHeight: undefined, lastLineGap: undefined }
+    })
+  }
+
+  /** Changes page i in a piece of its own: the slices other lists hold stay as they are. */
+  private change(i: number, make: (piece: PagePiece, k: number) => void): void {
     const k = this.locate(i), piece = new PagePiece()
     copyPages(this.placed[this.at]!, piece)
-    piece.extras[k] = { ...piece.extras[k], blanksBefore: blanks || undefined }
+    make(piece, k)
     this.placed[this.at] = { slice: new PageSlice(piece, 0, piece.length), shift: 0 }
     if (this.at === this.placed.length - 1) this.open = piece
   }
@@ -271,10 +307,15 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
   return notes && shift !== 0 ? notes.map(note => ({ ...note, block: note.block + shift })) as unknown as L : notes
 }
 
-function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[]): PageExtras | undefined {
-  if (!start.repeatsHeader && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number): PageExtras | undefined {
+  if (!start.repeatsHeader && !start.endsPageBefore && !start.breaksAnywhere && !start.cells?.length && !start.columns && lastLineGap <= 0 && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
+  if (start.endsPageBefore) extras.endsPageBefore = true
+  if (start.breaksAnywhere) extras.breaksAnywhere = true
+  if (start.cells?.length) extras.cells = start.cells
+  if (start.columns) extras.columns = start.columns
+  if (lastLineGap > 0) extras.lastLineGap = lastLineGap
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight

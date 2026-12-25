@@ -327,7 +327,7 @@ public sealed class DocxDocumentParts
             stream.CopyTo(buffer);
             bytes = buffer.ToArray();
         }
-        return new DocxNumberingDefinitions(bytes, styleId => Styles.NumberingOf(styleId).numId);
+        return new DocxNumberingDefinitions(bytes, styleId => Styles.NumberingStyleNumId(styleId));
     }
 
     /// <summary>The list numbering of one pass: it counts the list paragraphs, makes their labels, and exports its counter state (stored per checkpoint by the compact index).</summary>

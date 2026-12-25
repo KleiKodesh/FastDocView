@@ -200,7 +200,7 @@ public sealed class DocxStyleCascade
     /// <summary>The paragraph style resolved through its chain (cached), without direct formatting.</summary>
     public WordParagraphFormatting ResolveParagraphStyle(string? styleId)
     {
-        string key = styleId ?? _defaultParagraphStyleId ?? "";
+        string key = ParagraphStyleOrDefault(styleId);
         if (_resolvedParagraphStyles.TryGetValue(key, out WordParagraphFormatting? cached)) return cached;
 
         WordParagraphFormatting formatting = DocumentDefaults.Clone();
@@ -225,7 +225,7 @@ public sealed class DocxStyleCascade
     public WordParagraphFormatting ResolveParagraphStyleInTable(string? tableStyleId, string? styleId, DocxTableConditions conditions = DocxTableConditions.None)
     {
         if (tableStyleId is null) return ResolveParagraphStyle(styleId);
-        string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
+        string paragraphStyle = ParagraphStyleOrDefault(styleId);
         string key = tableStyleId + "\u0001" + ((int)conditions).ToString(CultureInfo.InvariantCulture) + "\u0001" + paragraphStyle;
         if (_resolvedParagraphStyles.TryGetValue(key, out WordParagraphFormatting? cached)) return cached;
         WordParagraphFormatting formatting = DocumentDefaults.Clone();
@@ -235,7 +235,7 @@ public sealed class DocxStyleCascade
             ApplyRunProperties(formatting.RunFormatting, rPr, _theme, WordStyleLayer.TableStyle);
         }
         WordParagraphFormatting tableOnly = formatting.Clone();
-        foreach (XElement style in StyleChain(styleId ?? _defaultParagraphStyleId))
+        foreach (XElement style in StyleChain(paragraphStyle))
         {
             ApplyParagraphProperties(formatting, style.Element(W + "pPr"), _theme);
             ApplyRunProperties(formatting.RunFormatting, style.Element(W + "rPr"), _theme, WordStyleLayer.ParagraphStyle);
@@ -311,7 +311,7 @@ public sealed class DocxStyleCascade
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
-        formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
+        formatting.StyleKey = ParagraphStyleOrDefault(styleId);
         return formatting;
     }
 
@@ -328,7 +328,7 @@ public sealed class DocxStyleCascade
     public DocxParagraphPagination ResolvePagination(string? styleId, XElement? directParagraphProperties, string? tableStyleId = null,
                                                      DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null, bool isAfterEnter = false)
     {
-        string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
+        string paragraphStyle = ParagraphStyleOrDefault(styleId);
         string key = tableStyleId is null ? paragraphStyle
                    : tableStyleId + "\u0001" + ((int)tableConditions).ToString(CultureInfo.InvariantCulture) + "\u0001" + paragraphStyle;
         if (!_resolvedPaginations.TryGetValue(key, out DocxParagraphPagination flags))
@@ -336,11 +336,35 @@ public sealed class DocxStyleCascade
             flags = _defaultPagination;
             if (tableStyleId is not null)
                 foreach ((XElement? pPr, _) in TableStyleTextLayers(tableStyleId, tableConditions)) flags = ApplyPagination(flags, pPr);
-            foreach (XElement style in StyleChain(paragraphStyle.Length > 0 ? paragraphStyle : null)) flags = ApplyPagination(flags, style.Element(W + "pPr"));
+            foreach (XElement style in StyleChain(paragraphStyle)) flags = ApplyPagination(flags, style.Element(W + "pPr"));
             _resolvedPaginations[key] = flags;
         }
         return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties, isAfterEnter);
     }
+
+    /// <summary>
+    /// Whether a paragraph that keeps with the next one (<see cref="ResolvePagination"/>) does so by its style or the document defaults, not by itself:
+    /// LibreOffice's GetKeep(bInParents=false). What a table style says is set on the paragraph itself by the import
+    /// (DomainMapperTableHandler.cxx ApplyParagraphPropertiesFromTableStyle), unless the paragraph's own style says something. A paragraph
+    /// with nothing of its own but the style has the style's own set for its own (SwContentNode::GetSwAttrSet), so what that style itself
+    /// says, not one it is based on, counts as the paragraph's; seen in soffice 24.2 (TitleByStyle, TitleByStyleOnly of table-row-rules-v1.docx).
+    /// </summary>
+    public bool IsKeepOfStyle(string? styleId, XElement? directParagraphProperties, string? tableStyleId, DocxTableConditions tableConditions)
+    {
+        if (directParagraphProperties?.Element(W + "keepNext") is not null) return false;
+        List<XElement> chain = [.. StyleChain(ParagraphStyleOrDefault(styleId))];
+        if (chain.Any(style => style.Element(W + "pPr")?.Element(W + "keepNext") is not null))
+            return directParagraphProperties?.Elements().Any(property => property.Name != W + "pStyle") == true || chain[chain.Count - 1].Element(W + "pPr")?.Element(W + "keepNext") is null;
+        return tableStyleId is null || !TableStyleTextLayers(tableStyleId, tableConditions).Any(layer => layer.Item1?.Element(W + "keepNext") is not null);
+    }
+
+    /// <summary>
+    /// The paragraph style a w:pStyle value names, else the default one ("" = none): Word gives a paragraph naming a style that does
+    /// not exist, or of another type, the default paragraph style, in a table's cell too (word-pdf.yml paragraphInfo, run 50972111652:
+    /// test-data/paged-tables/unknown-style-format-v1.docx's font, size, spacing, indents and alignment, unknown-style-keep-v1.docx's
+    /// keep with next). Every layer that starts from the paragraph's style asks here.
+    /// </summary>
+    internal string ParagraphStyleOrDefault(string? styleId) => styleId is not null && StyleTypeOf(styleId) == "paragraph" ? styleId : _defaultParagraphStyleId ?? "";
 
     private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr, bool isAfterEnter = false)
     {
@@ -401,7 +425,7 @@ public sealed class DocxStyleCascade
         int left = formatting.LeftIndentTwips, firstLine = formatting.FirstLineIndentTwips;
         ApplyParagraphProperties(formatting, levelProperties, _theme);
         if (!isFromStyle) return;
-        foreach (XElement style in StyleChain(styleId ?? _defaultParagraphStyleId))
+        foreach (XElement style in StyleChain(ParagraphStyleOrDefault(styleId)))
         {
             if (style.Element(W + "pPr")?.Element(W + "ind") is not { } ind) continue;
             if (ind.Attribute(W + "start") is not null || ind.Attribute(W + "left") is not null) formatting.LeftIndentTwips = left;
@@ -501,6 +525,15 @@ public sealed class DocxStyleCascade
     {
         WordParagraphFormatting formatting = ResolveParagraphStyle(styleId);
         return (formatting.NumberingId, formatting.NumberingLevel);
+    }
+
+    /// <summary>The numId a numbering style (w:type numbering, what w:numStyleLink names) gives, its own or its base's; -1 when none.</summary>
+    public int NumberingStyleNumId(string styleId)
+    {
+        int numId = -1;
+        foreach (XElement style in StyleChain(styleId))
+            if (int.TryParse((string?)style.Element(W + "pPr")?.Element(W + "numPr")?.Element(W + "numId")?.Attribute(W + "val"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) numId = id;
+        return numId;
     }
 
     public bool IsDocumentRightToLeft => ResolveParagraphStyle(null).IsRightToLeft || DocumentDefaults.RunFormatting.IsRightToLeft;

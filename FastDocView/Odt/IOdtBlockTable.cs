@@ -19,6 +19,8 @@ internal interface IOdtBlockTable
     int ListLevelOf(int blockIndex);
     /// <summary>The sequence / variable / user-field values at the block start (OdtFieldState), as the index pass found them.</summary>
     OdtFieldState FieldStateOf(int blockIndex);
+    /// <summary>What <see cref="OdtBodyBlockScanner.SectionEdges"/> says of the block; null: the next block is not known yet.</summary>
+    OdtSectionEdge? SectionEdgeAfter(int blockIndex);
     ReadOnlySpan<OdtNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex);
     /// <summary>
     /// The body's bytes [start, end) - from the table's own recently scanned bytes when it has them (the compact table reads a

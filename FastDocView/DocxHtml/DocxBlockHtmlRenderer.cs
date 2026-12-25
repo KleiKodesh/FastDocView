@@ -31,6 +31,9 @@ public sealed class DocxBlockHtmlRenderer
     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
     private WordDocumentNoteKind _currentNoteKind;
     private string? _tableStyleId;        // inside a table: its style, layered under paragraph styles
+    /// <summary>ByStyle: the paragraph's style keeps it, not the paragraph itself (the table does not keep as one then: pagedFlow.ts keepsAsOne).</summary>
+    private enum RowKeep : byte { No, Yes, ByStyle }
+    private RowKeep? _rowKeeps;                      // the outermost table's row being drawn: whether its first paragraph keeps with the next (null: none yet)
     private DocxTableConditions _tableConditions;   // inside a table cell: the table style's conditional parts that apply to it
     private int _textBoxDepth;
 
@@ -328,8 +331,12 @@ public sealed class DocxBlockHtmlRenderer
         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
         // §3); a text box paragraph is not in the page flow
         string? attributes = formatting.ParagraphAttributes;
-        if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
-            attributes = attributes is null ? pagination : attributes + " " + pagination;
+        if (_textBoxDepth == 0)
+        {
+            DocxParagraphPagination flags = _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
+            _rowKeeps ??= (flags & DocxParagraphPagination.KeepNext) == 0 ? RowKeep.No : _styles.IsKeepOfStyle(styleId, pPr, _tableStyleId, _tableConditions) ? RowKeep.ByStyle : RowKeep.Yes;
+            if (DocxStyleCascade.PaginationAttributes(flags) is { } pagination) attributes = attributes is null ? pagination : attributes + " " + pagination;
+        }
         if (_textBoxDepth == 0 && AfterEnterAttributes(formatting, styleId, pPr, levelProperties, dropCapParagraph is not null) is { } afterEnter)
             attributes = attributes is null ? afterEnter : attributes + " " + afterEnter;
         int tagStart = html.Length;
@@ -1656,6 +1663,8 @@ public sealed class DocxBlockHtmlRenderer
         string? outerTableStyle = _tableStyleId;
         DocxTableConditions outerConditions = _tableConditions;
         _tableStyleId = tableStyleId;
+        // a table first in the cell: no text frame there, the row does not keep (tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext)
+        if (_cellDepth > 0 && _textBoxDepth == 0) _rowKeeps ??= RowKeep.No;
         int look = DocxTableConditionOrder.LookBits(Last("tblLook"));
         // LibreOffice (DomainMapperTableHandler): a look bit whose conditional part the style lacks is dropped (it changes band counting)
         foreach ((int bit, DocxTableConditions condition) in new[] { (0x020, DocxTableConditions.FirstRow), (0x040, DocxTableConditions.LastRow),
@@ -1676,11 +1685,16 @@ public sealed class DocxBlockHtmlRenderer
             // absent or "auto"/"atLeast" is a minimum). A table row's CSS height is already a minimum.
             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
+            // a row of a table in the text keeps with the next one when its first paragraph does (data-row-keep, PAGINATION-CONTRACT.md §3)
+            bool isPagedRow = _textBoxDepth == 0 && _cellDepth == 0, isFirstCell = isPagedRow;
+            RowKeep keep = RowKeep.No;
             html.Append("<tr");
+            int rowAttributesAt = html.Length;
             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
             // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit) and the repeated header rows
-            if (_textBoxDepth == 0 && trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))) html.Append(" data-cant-split");
+            // a row of a fixed height is not split either (tabfrm.cxx SwRowFrame::IsRowSplitAllowed)
+            if (_textBoxDepth == 0 && (isExactHeight || (trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))))) html.Append(" data-cant-split");
             if (rowIndex < headerRowEnd) html.Append(" data-header-row");
             html.Append('>');
             // w:gridBefore / w:gridAfter: grid columns the row leaves empty before its first / after its last cell.
@@ -1699,8 +1713,22 @@ public sealed class DocxBlockHtmlRenderer
                 string? verticalMerge = tcPr?.Element(W + "vMerge") is { } merge ? ((string?)merge.Attribute(W + "val") ?? "continue") : null;
                 DocxTableConditions conditions = CellConditions(rowConditions, cellIndex++, cellCount, look, columnBandSize);
                 if (tcPr?.Element(W + "cellDel") is not null) continue;      // a deleted cell (AcceptDeletedCellsTransform removes it)
-                if (verticalMerge == "continue") { column += span; continue; }
                 _tableConditions = conditions;
+                if (verticalMerge == "continue")
+                {
+                    // not drawn, but its own paragraph is the row's first one in Word (the MergedKeeps / MergedPlain cases of word-pages.txt)
+                    if (isFirstCell && cell.Descendants(W + "p").FirstOrDefault() is { } hidden)
+                    {
+                        XElement? hiddenProperties = hidden.Element(W + "pPr");
+                        string? hiddenStyle = (string?)hiddenProperties?.Element(W + "pStyle")?.Attribute(W + "val");
+                        keep = (_styles.ResolvePagination(hiddenStyle, hiddenProperties, tableStyleId, conditions) & DocxParagraphPagination.KeepNext) == 0 ? RowKeep.No
+                             : _styles.IsKeepOfStyle(hiddenStyle, hiddenProperties, tableStyleId, conditions) ? RowKeep.ByStyle : RowKeep.Yes;
+                    }
+                    isFirstCell = false;
+                    column += span;
+                    continue;
+                }
+                if (isFirstCell) _rowKeeps = null;
 
                 int rowSpan = verticalMerge == "restart" ? CountVerticalMergeSpan(rows, rowIndex, column) : 1;
                 html.Append("<td");
@@ -1723,6 +1751,7 @@ public sealed class DocxBlockHtmlRenderer
                 _cellDepth++;
                 yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true));
                 _cellDepth--;
+                if (isFirstCell) { keep = _rowKeeps ?? RowKeep.No; isFirstCell = false; }
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
                 _previousStyleKey = previous;
@@ -1731,6 +1760,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             int gridAfter = GridSkip(trPr, "gridAfter");
             if (gridAfter > 0) AppendGridGap(html, gridAfter, trPr?.Element(W + "wAfter"));
+            if (keep != RowKeep.No) html.Insert(rowAttributesAt, keep == RowKeep.ByStyle ? " data-row-keep=\"style\"" : " data-row-keep");
             html.Append("</tr>");
         }
         html.Append("</table>");

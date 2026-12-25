@@ -13,6 +13,7 @@ public static class DocxUndoAcrossSaveTest
     {
         TestReport.Step("Undo across a save: big documents");
         RunBigPaste();
+        RunPageSetup();
         RunTypingGoesOn();
         RunIsHeadingBlock();
         RunDeletedText();
@@ -215,6 +216,36 @@ public static class DocxUndoAcrossSaveTest
         TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.BlockCount == count + 1, "the undo past the save replays from the journal after a crash");
         recovered.SaveEdits();
         TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(original), "saved again: the document.xml it was before the paste, byte for byte");
+    }
+
+    /// <summary>A page setup and columns, saved, then undone: the first undo and redo past the save tell the step's kind, or the pages keep the paper undone.</summary>
+    private static void RunPageSetup()
+    {
+        string path = DocxFormatEditTest.WritePackage("undo-across-save-page-setup-v1.docx", "", Paragraphs(12000));
+        string journals = Fresh("undo-across-save-page-setup-journals");
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("undo-across-save-page-setup-index") };
+        DocxEditHistory history;
+        using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+        {
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 15840, 12240, true, 720, 720, 720, 720, 720, 720, 0));
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+        {
+            document.Undo();
+            TestReport.Check(document.LastUndoRedoKind == DocxEditStepKind.PageSetup && document.PageSetup(0) == DocxPageSetup.Default, $"the first undo after the save tells a page setup ({document.LastUndoRedoKind})");
+            document.Redo();
+            TestReport.Check(document.LastUndoRedoKind == DocxEditStepKind.PageSetup && document.PageSetup(0).IsLandscape, $"and its redo ({document.LastUndoRedoKind})");
+            document.Undo();
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+        {
+            document.Redo();
+            TestReport.Check(document.LastUndoRedoKind == DocxEditStepKind.PageSetup && document.PageSetup(0).IsLandscape, $"a redo that comes first after a save too ({document.LastUndoRedoKind})");
+        }
     }
 
     private static string Paragraphs(int count) => string.Concat(Enumerable.Range(0, count).Select(i => $"<w:p><w:r><w:t>paragraph {i} of the text</w:t></w:r></w:p>"));

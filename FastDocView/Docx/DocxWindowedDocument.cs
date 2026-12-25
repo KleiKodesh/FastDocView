@@ -15,7 +15,7 @@ namespace FastDocView.Docx;
 /// (<see cref="DocxIncrementalIndexBuilder"/>), and when the scan reaches the end the finished index
 /// replaces the builder (and is saved as the sidecar by <see cref="Open"/>).
 /// </summary>
-public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentListsTextLengths, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
+public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordDocumentWithCompatibilityMode, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentListsTextLengths, IWordDocumentNoteTextScan, IWordDocumentWithPageAnchors, IWordDocumentWithSectionReach, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator,
                                            IWordDocumentWithNoteNumbering
 {
     /// <summary>Blocks scanned before an on-demand open returns — more than a first screen.</summary>
@@ -824,11 +824,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         get
         {
-            if (_index is { } index) return _sections ??= WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules);
+            if (_index is { } index) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(index.SectionLastBlocks, index.SectionLayouts, index.SectionFootnoteRules));
             lock (_readLock)
             {
-                if (_builder is not { } builder) return _sections ??= WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules);
-                return WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray());
+                if (_builder is not { } builder) return _sections ??= WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(_index!.SectionLastBlocks, _index.SectionLayouts, _index.SectionFootnoteRules));
+                return WordDocumentSection.WithColumnsFilledBeforePages(WordDocumentPageSetup.FromSectionEnds(builder.KnownSectionLastBlocks.ToArray(), builder.KnownSectionLayouts.ToArray(), builder.KnownSectionFootnoteRules.ToArray()));
             }
         }
     }
@@ -885,6 +885,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             finally { _releasableFile?.Release(); }
         }
     }
+
+    /// <summary>settings.xml compatibilityMode, 12 without one (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
+    public int WordCompatibilityMode => _parts.Compatibility.CompatibilityMode;
+
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => _parts.Compatibility.SplitsPageBreakAndParagraphMark;
 
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;

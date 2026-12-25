@@ -4,8 +4,8 @@ Audited 2026-11-10 against the code (readers, cascades and renderers under `Fast
 Cells: **yes** = read and rendered; **partial** = rendered with a limit (numbered note under the table);
 **no** = not rendered (see [UNSUPPORTED-FEATURES.md](UNSUPPORTED-FEATURES.md)); **n.a.** = the format has no such thing.
 
-The view is a **flow view** (Word's draft / continuous view): no pages. Anything page-bound waits for the
-separate paged view, which is not built yet.
+The tables are about the **flow view** (Word's draft / continuous view): no pages. Anything page-bound is drawn by the
+separate Pages view (`paged-view/`).
 
 - MHTML = Word web archives: the HTML Word saved is passed through block by block; the `<style>` sheet is parsed and
   checked, and its rules are resolved into each element's inline style (it never reaches the page as written). Pictures are read from their archive part on request (the `<img>` Word writes; its VML copy is skipped).
@@ -166,18 +166,22 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Editing (small .docx): insert a footnote, edit its text (plain lines), delete it with its reference; numbers counted again locally; saved into footnotes.xml (NOTES.md "Editing footnotes") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): the text of a note that holds fields - PAGE, REF, NOTEREF and the like as one character, HYPERLINK and unknown fields (ADDIN) as text, each kept with its code (NOTES.md "Fields in an edited note"; harness `--note-edit`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): insert an endnote; the Footnote and Endnote dialog (location, number format incl. hebrew1 / hebrew2, start at, numbering) saved to every w:sectPr and settings.xml (NOTES.md "Editing endnotes and note properties") | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): Layout > Page Setup - Margins, Orientation, Size of the caret's section (w:pgSz / w:pgMar in schema order, one undo step, the index kept locally; NOTES.md "Layout and Insert tabs in the Pages view") | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): Layout > Columns - One, Two, Three, More Columns (count, spacing, line between; widths of their own where the section has them) for the caret's section (w:cols in schema order, one undo step, the index kept locally; uneven widths are kept in the file but the Pages view draws equal columns; NOTES.md "Columns (Layout > Columns)") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Paragraph - alignment, direction, indents (+ Increase / Decrease; character units such as w:leftChars, which would win in Word, taken or turned off), line and paragraph spacing, shading, borders, bullets / numbering (incl. hebrew1 / hebrew2) / multilevel lists (also from a marker typed as text: `DeleteTextStart`, "new=N:"), sort (NOTES.md "Editing paragraph properties") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Styles - the Quick Style gallery (w:qFormat paragraph styles, not hidden, by w:uiPriority, each in its look), the paragraph's style, apply over the selection (NOTES.md "Home > Styles") | yes | - | - | - | n.a. | n.a. |
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
 | Auto (multiple) line heights written to 4 decimals of an em, so lines keep Word's pitch down a page (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
 | Pages view: a footnote page's last line needs only its text above the notes, its multiple-spacing gap below them, as in Word (NOTES.md 2026-12-04) | yes | yes | yes | yes | n.a. | n.a. |
+| Pages view: a table of up to 64 rows that all keep with the next moves whole to the next page, rows that keep stay together and are not split while they fit on a page, rows of a fixed height are not split, and header rows give way on a page they leave no room on, by LibreOffice's rules in every compatibility mode; page starts compared with soffice 24.2 and with Word in all four, .doc / .rtf / .odt rows a little taller than Word's (NOTES.md 2026-12-21) | yes | yes | yes | yes | n.a. | n.a. |
+| Pages view: what follows a paragraph that ends with a page break starts at the page's top, or one line down where Word gives the paragraph's mark a line there: .doc, .rtf without `\spltpgpar`, .docx before compatibility mode 15 with w:splitPgBreakAndParaMark (NOTES.md 2026-12-22) | yes | yes | yes | yes | n.a. | n.a. |
 | Pages view: a cut note's reference line that would stand alone keeps its paragraph's next line, the note cut shorter, as in Word (NOTES.md 2026-12-05) | yes | yes | yes | yes | n.a. | n.a. |
 | Paged-view attributes: keep with next, keep lines, widow control off, page break before; rows can't split / header row; column-break marker | - | - | yes (P1) | - | n.a. | n.a. |
 | Paged-view headers / footers: each section's header / footer stories (default, first, even; linked to previous), even-and-odd setting, page number format; a story rendered alone with PAGE / NUMPAGES / `\chpgn` as placeholders | - | - | yes (P1) | - | n.a. | n.a. |
 
 14. Letter with 1 inch margins (LibreOffice's Word-import default).
 15. ODT shows the saved text of page fields (page number, page count, references by page) until there are pages.
-16. Data only, for the paged view being built on branch paged-view (docs/paged-view/PAGINATION-CONTRACT.md); the flow view
+16. Data only, for the Pages view (docs/paged-view/PAGINATION-CONTRACT.md); the flow view
     does not use it. .docx: w:sectPr read in the index pass, w:lastRenderedPageBreak kept as page anchors in the index, the
     attributes on the block HTML (`--paged-docx`).
 
@@ -199,7 +203,7 @@ P1. Data for the paged view only (docs/paged-view/PAGINATION-CONTRACT.md); the f
     `\facingp`, `\pgndec` / `\pgnucrm` / `\pgnlcrm` / `\pgnucltr` / `\pgnlcltr` as the section's page number format; `\chpgn` is a
     PAGE placeholder in the body too (`--headers-rtf`). Other formats: their own commits.
 
-Paged-view data (read now, for the paged view in progress on branch paged-view; docs/paged-view/PAGINATION-CONTRACT.md).
+Paged-view data (read now, for the Pages view; docs/paged-view/PAGINATION-CONTRACT.md).
 The flow view does not use it, except that a page break draws its dashed rule:
 
 | Data | docx | doc | rtf | odt/fodt |
@@ -222,7 +226,7 @@ P4. Plcfhdd stories ([MS-DOC] 2.3.3: six per section in Word 97+, only the ones 
 
 Headers / footers, columns and page layout are not shown (flow view): see UNSUPPORTED-FEATURES.md.
 
-### Paged view data, .odt / .fodt (docs/paged-view/PAGINATION-CONTRACT.md; the paged view itself is not built yet)
+### Paged view data, .odt / .fodt (docs/paged-view/PAGINATION-CONTRACT.md; drawn by the Pages view)
 
 | Data | odt/fodt |
 |---|---|

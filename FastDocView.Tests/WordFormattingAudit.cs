@@ -232,7 +232,7 @@ public static class WordFormattingAudit
 
     // settings.xml w:compat options (children and compatSetting names) the renderer follows (DocxCompatibilitySettings).
     private static readonly HashSet<string> HandledCompatibilityOptions =
-        ["compatibilityMode", "overrideTableStyleFontSizeAndJustification", "doNotExpandShiftReturn", "doNotUseHTMLParagraphAutoSpacing", "ulTrailSpace"];
+        ["compatibilityMode", "overrideTableStyleFontSizeAndJustification", "doNotExpandShiftReturn", "doNotUseHTMLParagraphAutoSpacing", "ulTrailSpace", "splitPgBreakAndParaMark"];
     // Ignored on purpose, with the reason:
     private static readonly HashSet<string> IgnoredCompatibilityOptions =
         [// hyphenation: a flow view does not hyphenate
@@ -243,8 +243,8 @@ public static class WordFormattingAudit
          "doNotFlipMirrorIndents",
          // East Asian line breaking and layout: the browser breaks lines
          "useFELayout", "doNotLeaveBackslashAlone", "doNotWrapTextWithPunct", "doNotUseEastAsianBreakRules", "doNotSnapToGridInCell", "useWord97LineBreakRules",
-         // pagination, columns, floating objects: there are no pages
-         "splitPgBreakAndParaMark", "doNotBreakWrappedTables", "noColumnBalance", "cachedColBalance", "allowTextAfterFloatingTableBreak", "doNotVertAlignInTxbx",
+         // pagination, columns, floating objects: the flow view has no pages, and the Pages view does not read these
+         "doNotBreakWrappedTables", "noColumnBalance", "cachedColBalance", "allowTextAfterFloatingTableBreak", "doNotVertAlignInTxbx",
          "doNotUseLongFileNames", "doNotBreakConstrainedForcedTable", "layoutRawTableWidth", "layoutTableRowsApart", "doNotLayoutInCell",
          "differentiateMultirowTableHeaders", "footnoteLayoutLikeWW8", "shapeLayoutLikeWW8", "useAltKinsokuLineBreakRules",
          // table autofit / cell metrics: the browser lays the table out

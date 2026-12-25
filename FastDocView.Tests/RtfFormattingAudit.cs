@@ -33,7 +33,7 @@ public static class RtfFormattingAudit
             "formshade", "horzdoc", "dgmargin", "dghspace", "dgvspace", "dghorigin", "dgvorigin", "dghshow", "dgvshow", "jcompress", "jexpand", "lytexcttp",
             "lytprtmet", "lytcalctblwd", "lnongrid", "allowfieldendsel", "nobrkwrptbl", "snaptogridincell", "wrppunct", "asianbrkrule", "newtblstyruls",
             "nogrowautofit", "usenormstyforlist", "noindnmbrts", "felnbrelev", "nocxsptable", "indrlsweleven", "noafcnsttbl", "afelev", "utinl", "hwelev",
-            "spltpgpar", "notcvasp", "notbrkcnstfrctbl", "notvatxbx", "krnprsnet", "cachedcolbal", "nouicompat", "nofeaturethrottle", "validatexml",
+            "notcvasp", "notbrkcnstfrctbl", "notvatxbx", "krnprsnet", "cachedcolbal", "nouicompat", "nofeaturethrottle", "validatexml",
             "showplaceholdtext", "ignoremixedcontent", "saveinvalidxml", "showxmlerrors", "sprstsp", "otblrul", "brkfrm", "sswrap", "truncex", "nolead",
             "msmcap", "lytexcttp", "alntblind", "nolnhtadjtbl", "rsidroot", "mnodirtyhfmrk", "fromtext", "fromhtml", "htmautsp", "htmlrtf", "htmlbase",
             "doctype", "docvar", "readprot", "annotprot", "formprot", "revprot", "readonlyrecommended", "protlevel", "enforceprot", "trackmoves",

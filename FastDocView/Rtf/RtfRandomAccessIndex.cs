@@ -18,7 +18,7 @@ public readonly record struct RtfNoteReference(int BlockIndex, WordDocumentNoteK
 public sealed class RtfRandomAccessIndex
 {
     private const string Magic = "KHRTFIDX";
-    internal const int FormatVersion = 36;    // 36: an empty list paragraph that ends a section has no label; 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
+    internal const int FormatVersion = 37;    // 37: \spltpgpar (HasMarkLineAfterPageBreak) after \htmautsp; 36: an empty list paragraph that ends a section has no label; 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
      // 4: compact block tables; 5: no per-block tables - span anchors + parser snapshot + list state, Elias-Fano lists; 6: row indent + alignment in the snapshot
     /// <summary>File bytes between span anchors: a random block rescans at most this much.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -63,6 +63,9 @@ public sealed class RtfRandomAccessIndex
 
     /// <summary>\htmautsp: two paragraphs the larger of their spacings apart (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     internal bool UsesLargerParagraphSpacing { get; init; }
+
+    /// <summary>No \spltpgpar: the mark after a page break at a paragraph's end has a line of its own (<see cref="IWordDocumentWithCompatibilityMode.HasMarkLineAfterPageBreak"/>).</summary>
+    internal bool HasMarkLineAfterPageBreak { get; init; } = true;
     public const int SectionColumnLineFlag = 1 << 3, SectionRightToLeftFlag = 1 << 4, SectionTitlePageFlag = 1 << 5, SectionColumnBalanceOffFlag = 1 << 6;
     /// <summary>The section's vertical alignment (<see cref="WordDocumentVerticalAlignment"/>) in flags bits 7-8.</summary>
     public const int SectionVerticalAlignmentShift = 7;
@@ -243,6 +246,7 @@ public sealed class RtfRandomAccessIndex
         HeadersFooters.Write(writer);
         writer.Write(HasMirrorMargins);
         writer.Write(UsesLargerParagraphSpacing);
+        writer.Write(HasMarkLineAfterPageBreak);
         Section($"headers / footers ({HeadersFooters.Count})");
         IndexBinaryArrays.WriteCompressedStrings(writer, Bookmarks.Names);
         new EliasFanoSequence(Bookmarks.Blocks).Write(writer);
@@ -315,6 +319,7 @@ public sealed class RtfRandomAccessIndex
         RtfHeaderFooterTable headersFooters = RtfHeaderFooterTable.Read(reader, sourceLength, sectionLastBlocks.Length);
         bool hasMirrorMargins = reader.ReadBoolean();
         bool usesLargerParagraphSpacing = reader.ReadBoolean();
+        bool hasMarkLineAfterPageBreak = reader.ReadBoolean();
         string[] bookmarkNames = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] bookmarkBlocks = EliasFanoSequence.Read(reader).ToArray();
         if (bookmarkBlocks.Length != bookmarkNames.Length || bookmarkBlocks.Any(block => block < 0 || block >= Math.Max(1, blockCount)))
@@ -343,6 +348,7 @@ public sealed class RtfRandomAccessIndex
             HeadersFooters = headersFooters,
             HasMirrorMargins = hasMirrorMargins,
             UsesLargerParagraphSpacing = usesLargerParagraphSpacing,
+            HasMarkLineAfterPageBreak = hasMarkLineAfterPageBreak,
         };
     }
 

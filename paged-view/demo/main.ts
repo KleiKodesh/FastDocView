@@ -1,4 +1,4 @@
-import { PagedView, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
+import { PagedView, decodePagedLayout, encodePagedLayout, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 import { createDemoViewport } from './demoViewport'
 
@@ -10,16 +10,22 @@ const status = document.getElementById('status') as HTMLElement
 let view: PagedView | null = null
 let close: (() => Promise<void>) | null = null
 let documentId = ''
+let opened: Awaited<ReturnType<typeof openDevServerSource>> | null = null
 let viewport: ReturnType<typeof createDemoViewport> | null = null
 
-async function open(path: string) {
+/** Blocks edited in place by the checks (block -> its HTML); empty again with the next document. */
+let edited = new Map<number, string>()
+
+async function open(path: string, edits: Record<number, string> = {}) {
   view?.dispose()
   viewport?.dispose()
   await close?.()
   const began = performance.now()
-  const source = await openDevServerSource(path)
+  edited = new Map(Object.entries(edits).map(([block, html]) => [Number(block), html]))
+  const source = await openDevServerSource(path, edited)
   close = () => source.close()
   documentId = source.id
+  opened = source
   host.scrollTop = 0
   viewport = createDemoViewport(host, () => view)
   // ?verifyY0: every y0 found without the probe is checked against it (playwright/layoutGolden.mjs --verify-y0)
@@ -27,6 +33,8 @@ async function open(path: string) {
   const parameters = new URLSearchParams(location.search)
   const pagesPerPass = Number(parameters.get('pagesPerPass')) || undefined
   view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass })
+  const shown = view
+  source.onProvisionalStale = blocks => { for (const block of blocks) void shown.blocksRefetched(block, block) }
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
@@ -77,6 +85,26 @@ setInterval(() => {
     for (let next: object | null = { block: from, offset: 0, y0: 0 }; next;) next = (await layout.measurePass(next))?.next ?? null
     return { compared: layout.keptChecks[0], different: layout.keptChecks[1], ...layout.keptCounts }
   },
+  // a block's HTML replaced (null: the file's own again) and the pages laid out again, as an edit in the app does
+  editBlock: (block: number, html: string | null) => { if (html === null) edited.delete(block); else edited.set(block, html); return view?.blocksChanged(block, block, block, {}) },
+  // every section's left and right margins, twips more or less, as Layout > Margins in the app does (PagedView.sectionsChanged)
+  widenText: (twips: number) => {
+    if (!view || !opened) return null
+    Object.assign(opened, { sections: opened.sections.map(section => ({ ...section, textWidthTwips: section.textWidthTwips + 2 * twips, columnLeftTwips: section.columnLeftTwips - twips })) })
+    return view.sectionsChanged([0, opened.knownBlockCount() - 1])
+  },
+  // every section's paper turned on its side and back, as Layout > Orientation in the app does; the side margins stay
+  turnPaper: () => {
+    if (!view || !opened) return null
+    Object.assign(opened, { sections: opened.sections.map(section => {
+      const width = section.pageWidthTwips ?? 12240, height = section.pageHeightTwips ?? 15840
+      return { ...section, pageWidthTwips: height, pageHeightTwips: width, textWidthTwips: section.textWidthTwips + height - width }
+    }) })
+    return view.sectionsChanged([0, opened.knownBlockCount() - 1])
+  },
+  // the page starts as the saved page index gives them back
+  savedPageStarts: () => view && decodePagedLayout(encodePagedLayout(view.snapshot().layout)).regions
+    .flatMap(region => region.kind === 'run' ? Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)) : []),
   documentId: () => documentId,
   scrollBy: (pixels: number) => { host.scrollTop += pixels },
   scrollToFraction: (fraction: number) => { host.scrollTop = fraction * (host.scrollHeight - host.clientHeight) },

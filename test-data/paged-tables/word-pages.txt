@@ -1,0 +1,675 @@
+# Word's page of each case's texts, counted from the case's first text, read by playwright/wordPagesCheck.mjs (format there).
+# From real Word (word-pdf.yml with textPages on the fixtures make-table-keep-fixtures.py writes); do not edit a page by hand.
+# "ours": where our page is LibreOffice's, not Word's, or a fault of ours is known; the reason says which. Word's own page is kept beside it.
+table-keep-columns-no-mode-v2.docx	SecondCell	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	AllButLast	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	PlainHeader	text0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TallAllButLast	text0:0 row0:0 row34:0 row35:1 after0:1	ours text0:0 row0:0 row34:0 row35:0 after0:1	Word breaks the text of rows 10 and on over two lines, ours keeps it on one (narrower cell margins without a table style, UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TitleShort	text0:0 title0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TitleFull	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-columns-no-mode-v2.docx	TitleTall	text0:0 title0:0 row0:0 row58:0 row59:1 after0:1
+table-keep-columns-no-mode-v2.docx	TwoTitlesTall	text0:0 title0:0 title1:0 row0:0 row33:0 row34:1 after0:1	ours text0:0 title0:0 title1:0 row0:0 row33:0 row34:0 after0:1	Word breaks the text of rows 10 and on over two lines, ours keeps it on one (narrower cell margins without a table style, UNSUPPORTED-FEATURES.md)
+table-keep-columns-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 after0:0
+table-keep-columns-no-mode-v2.docx	TopTall	row0:0 after0:0
+table-keep-columns-v2.docx	SecondCell	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	AllButLast	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	PlainHeader	text0:0 row0:0 after0:0
+table-keep-columns-v2.docx	TallAllButLast	text0:0 row0:1 row34:1 row35:2 row64:2 row65:3 after0:3	ours text0:0 row0:0 row34:0 row35:0 row64:1 row65:1 after0:1	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TitleShort	text0:0 title0:0 row0:0 after0:0
+table-keep-columns-v2.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3	ours text0:0 title0:0 row0:0 row59:1 after0:1	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3	ours text0:0 title0:0 row0:0 row59:1 row60:1 after0:1	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TwoTitlesTall	text0:0 title0:1 title1:1 row0:2 row34:2 row35:3 row64:3 row65:4 after0:4	ours text0:0 title0:0 title1:0 row0:0 row34:0 row35:0 row64:1 row65:1 after0:1	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TopTitleTall	title0:0 row0:1 row59:1 row60:2 after0:2	ours title0:0 row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-columns-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1	ours row0:0 row59:0 row60:0 after0:0	columns: compatibility mode 15 moves the kept rows that do not fit in a column to the next page, ours to the next column (UNSUPPORTED-FEATURES.md)
+table-keep-defaults-no-mode-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
+table-keep-defaults-no-mode-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-defaults-no-mode-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-defaults-v1.docx	DefaultShort	text0:0 text21:0 row0:1 after0:1
+table-keep-defaults-v1.docx	DefaultTall	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-defaults-v1.docx	DefaultOff	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-mode-15-v1.docx	Kept	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-mode-15-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-mode-15-v1.docx	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	PlainHeader	text0:0 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-mode-15-v1.docx	TitleFull	text0:0 title0:1 row0:2 row59:2 after0:3	ours text0:0 title0:1 row0:1 row59:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-mode-15-v1.docx	TitleTall	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3	ours text0:0 title0:1 row0:1 row59:2 row60:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-v1.docx	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-formats-no-mode-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-formats-no-mode-v1.docx	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-v1.docx	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-v1.docx	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-v1.docx	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-formats-no-mode-word-v1.doc	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3	ours text0:0 row0:1 row59:2 row60:2 row119:3 row120:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.doc	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.doc	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	Kept	text0:0 row0:1 after0:1	ours text0:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	KeptByStyle	text0:0 row0:1 after0:1	ours text0:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	Over64Rows	text0:0 row0:1 row58:1 row59:2 row117:2 row118:3 after0:3	ours text0:0 row0:0 row58:1 row59:1 row117:2 row118:2 after0:2	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	SecondCell	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	AllButLast	text0:0 row0:1 after0:1	ours text0:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	PlainHeader	text0:0 row0:1 after0:1	ours text0:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	TitleShort	text0:0 title0:1 row0:1 after0:1	ours text0:0 title0:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	TitleFull	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3	ours text0:0 title0:0 row0:0 row58:1 row59:1 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.odt	TitleTall	text0:0 title0:1 row0:2 row58:2 row59:3 after0:3	ours text0:0 title0:0 row0:0 row58:1 row59:1 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	Kept	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	KeptByStyle	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	Over64Rows	text0:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3	ours text0:0 row0:1 row59:2 row60:2 row119:3 row120:3 after0:3	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	AllButLast	text0:0 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (which loses the header row when it reads this .rtf) (NOTES.md, keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	TitleShort	text0:0 title0:1 row0:1 after0:1
+table-keep-formats-no-mode-word-v1.rtf	TitleFull	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-formats-no-mode-word-v1.rtf	TitleTall	text0:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 title0:1 row0:1 row58:2 row59:2 after0:2	our rows are taller than Word's in this format, a page holds fewer (NOTES.md, paged view: keep-with-next)
+table-keep-last-rows-no-mode-v1.docx	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	LastPlain	text0:0 row0:0 row37:0 after0:1
+table-keep-last-rows-no-mode-v1.docx	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-v1.docx	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-last-rows-no-mode-word-v1.doc	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.doc	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.doc	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.doc	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.doc	LastPlain	text0:0 row0:0 row37:0 after0:1	ours text0:0 row0:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.doc	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.doc	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.doc	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.odt	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
+table-keep-last-rows-no-mode-word-v1.odt	AllKeepFit	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-no-mode-word-v1.odt	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-no-mode-word-v1.odt	LastPlain	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-no-mode-word-v1.odt	OneRow	text0:0 text58:0 row0:1 after0:1	ours text0:0 text58:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-no-mode-word-v1.odt	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-no-mode-word-v1.odt	MergedFirstPlain	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.rtf	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.rtf	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.rtf	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.rtf	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.rtf	LastPlain	text0:0 row0:0 row37:0 after0:1	ours text0:0 row0:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-no-mode-word-v1.rtf	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.rtf	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-no-mode-word-v1.rtf	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-v1.docx	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1
+table-keep-last-rows-v1.docx	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
+table-keep-last-rows-v1.docx	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-v1.docx	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-v1.docx	LastPlain	text0:0 row0:0 row37:0 after0:1
+table-keep-last-rows-v1.docx	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-v1.docx	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-v1.docx	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-last-rows-word-v1.doc	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.doc	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.doc	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.doc	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.doc	LastPlain	text0:0 row0:0 row37:0 after0:1	ours text0:0 row0:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.doc	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-word-v1.doc	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.doc	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.odt	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
+table-keep-last-rows-word-v1.odt	AllKeepFit	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-word-v1.odt	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-word-v1.odt	LastPlain	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-word-v1.odt	OneRow	text0:0 text58:0 row0:1 after0:1	ours text0:0 text58:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-word-v1.odt	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1	ours text0:0 text21:0 row0:0 after0:1	Word differs: the rows of an .odt keep with the next only where the file says so (TableRowKeep), as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-last-rows-word-v1.odt	MergedFirstPlain	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.rtf	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1	ours text0:0 row0:0 row36:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.rtf	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1	ours text0:0 row0:0 row35:1 row36:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.rtf	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.rtf	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.rtf	LastPlain	text0:0 row0:0 row37:0 after0:1	ours text0:0 row0:1 row37:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-word-v1.rtf	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-word-v1.rtf	MergedFirstKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-word-v1.rtf	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1	ours text0:0 row0:0 row37:1 row38:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+table-keep-last-rows-libreoffice-v1.odt	LastKeeps	text0:0 row0:0 row36:0 row37:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	LastTwoKeep	text0:0 row0:0 row35:0 row36:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	AllKeepFit	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	AllKeepOneMore	text0:0 text21:0 row0:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	LastPlain	text0:0 row0:0 row37:0 after0:1
+table-keep-last-rows-libreoffice-v1.odt	OneRow	text0:0 text58:0 row0:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	MergedFirstKeeps	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	MergedFirstPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-last-rows-libreoffice-v1.odt	(document)	pages0:16
+table-keep-more-headers-no-mode-v1.docx	KeptRow	line0:0 line29:0 line30:1 after0:1
+table-keep-more-headers-no-mode-v1.docx	KeptRowInChain	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	Word differs: a chain of keeping rows higher than the page is cut above the rows that do not fit, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-headers-no-mode-v1.docx	KeptRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
+table-keep-more-headers-no-mode-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1
+table-keep-more-headers-no-mode-v1.docx	KeptRowAfterKept	line0:0 line24:0 line25:1 after0:1
+table-keep-more-headers-no-mode-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1
+table-keep-more-headers-no-mode-v1.docx	WholeRowTall	line0:0 line29:0 line30:1 line89:1 line90:2 after0:2	ours line0:0 line29:0 line30:1 line89:2 line90:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeaderKeptRow	line0:0 line34:0 line35:1 line47:1 line48:2 after0:2
+table-keep-more-headers-no-mode-v1.docx	HeaderKeptRowTall	line0:0 line34:0 line35:1 line47:1 line48:2 line60:2 line61:3 line73:3 line74:4 line86:4 line87:5 line99:5 after0:6
+table-keep-more-headers-no-mode-v1.docx	HeaderPageLong	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 line55:13 line56:14 line57:15 line58:16 line59:17 line60:18 line61:19 line62:20 line63:21 line64:22 line65:23 line66:24 line67:25 line68:26 line69:27 line70:28 line71:29 line72:30 line73:31 line74:32 line75:33 line76:34 line77:35 line78:36 line79:37 line80:38 line81:39 line82:40 line83:41 line84:42 line85:43 line86:44 line87:45 line88:46 line89:47 line90:48 line91:49 line92:50 line93:51 line94:52 line95:53 line96:54 line97:55 line98:56 line99:57 line100:58 line101:59 line102:60 after0:61	ours line0:0 line42:0 line43:1 line44:1 line45:1 line46:1 line47:1 line48:1 line49:1 line50:1 line51:1 line52:1 line53:1 line54:1 line55:1 line56:1 line57:1 line58:1 line59:1 line60:1 line61:1 line62:1 line63:1 line64:1 line65:1 line66:1 line67:1 line68:1 line69:1 line70:1 line71:1 line72:1 line73:1 line74:1 line75:1 line76:1 line77:1 line78:1 line79:1 line80:1 line81:1 line82:1 line83:1 line84:1 line85:1 line86:2 line87:2 line88:2 line89:2 line90:2 line91:2 line92:2 line93:2 line94:2 line95:2 line96:2 line97:2 line98:2 line99:2 line100:2 line101:2 line102:2 after0:2	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-more-headers-no-mode-v1.docx	HeaderKeepsLater	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 after0:8
+table-keep-more-headers-no-mode-v1.docx	HeaderWholeEnd	line0:0 line34:0 line35:1 line54:1 after0:2	ours line0:0 line34:0 line35:1 line54:1 after0:1	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeaderWholeFull	line0:0 line34:0 line35:1 line54:1 line55:2 line67:2 line68:3 after0:3	ours line0:0 line34:0 line35:1 line54:1 line55:1 line67:1 line68:1 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeaderWholeOver	line0:0 line34:0 line35:1 line54:1 line55:2 line67:2 line68:3 after0:3	ours line0:0 line34:0 line35:1 line54:1 line55:1 line67:1 line68:1 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeaderWholeTallEnd	line0:0 line9:0 line10:1 line69:1 after0:2	ours line0:0 line9:0 line10:1 line69:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeaderWholeTwice	line0:0 line34:0 line35:1 line54:1 line55:2 line84:2 line85:3 after0:3	ours line0:0 line34:0 line35:1 line54:1 line55:2 line84:2 line85:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-more-headers-no-mode-v1.docx	HeadersKept	line0:0 line37:0 line38:1 line47:1 line48:2 after0:2	ours line0:0 line37:0 line38:1 line47:1 line48:1 after0:1	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	KeptRow	line0:0 line29:0 line30:1 after0:1
+table-keep-more-headers-v1.docx	KeptRowInChain	line0:0 line29:0 line30:1 after0:1
+table-keep-more-headers-v1.docx	KeptRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
+table-keep-more-headers-v1.docx	PlainRow	line0:0 line42:0 line43:1 after0:1
+table-keep-more-headers-v1.docx	KeptRowAfterKept	line0:0 line24:0 line25:1 after0:1
+table-keep-more-headers-v1.docx	PlainRowAfterKept	line0:0 line42:0 line43:1 after0:1
+table-keep-more-headers-v1.docx	WholeRowTall	line0:0 line29:0 line30:1 line72:1 line73:2 after0:2
+table-keep-more-headers-v1.docx	HeaderKeptRow	line0:0 line34:0 line35:1 line59:1 after0:2	ours line0:0 line34:0 line35:1 line59:2 after0:2	Word differs: a row that may split keeps the repeated header rows above it, whatever its height, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	HeaderKeptRowTall	line0:0 line34:0 line35:1 line77:1 line78:2 line99:2 after0:3	ours line0:0 line34:0 line35:1 line77:4 line78:4 line99:5 after0:6	Word differs: a row that may split keeps the repeated header rows above it, whatever its height, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	HeaderPageLong	line0:0 line42:0 line43:1 line85:1 line86:2 line102:2 after0:3	ours line0:0 line42:0 line43:1 line85:1 line86:2 line102:2 after0:2	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	HeaderKeepsLater	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 after0:8
+table-keep-more-headers-v1.docx	HeaderWholeEnd	line0:0 line34:0 line35:1 line54:1 after0:2	ours line0:0 line34:0 line35:1 line54:1 after0:1	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	HeaderWholeFull	line0:0 line34:0 line35:1 line77:1 after0:2
+table-keep-more-headers-v1.docx	HeaderWholeOver	line0:0 line34:0 line35:1 line77:1 line78:2 after0:2
+table-keep-more-headers-v1.docx	HeaderWholeTallEnd	line0:0 line9:0 line10:1 line52:1 line53:2 after0:2
+table-keep-more-headers-v1.docx	HeaderWholeTwice	line0:0 line34:0 line35:1 line77:1 line78:2 after0:2	ours line0:0 line34:0 line35:1 line77:2 line78:2 after0:2	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-more-headers-v1.docx	HeadersKept	line0:0 line37:0 line38:1 line52:1 after0:2	ours line0:0 line37:0 line38:1 line52:1 after0:1	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	NestedLong	text0:0 inner0:1 after0:1	ours text0:0 inner0:0 after0:1	Word differs: a table nested first in the cell does not keep the row with the next, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	NestedAlone	text0:0 inner0:1 after0:1	ours text0:0 inner0:0 after0:1	Word differs: a table nested first in the cell does not keep the row with the next, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	HeaderFree	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	TwoHeadersFree	text0:0 row0:0 row1:0 row2:1 after0:1	ours text0:0 row0:1 row1:1 row2:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	KeptHeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	RowFree	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFree	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	HeaderFirstRows	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFirstRows	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderTallFirst	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 title0:1 row0:2 row1:2 row59:2 row60:3 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderFull	text0:0 title0:0 row0:0 row1:1 row59:1 after0:2	ours text0:0 title0:1 row0:1 row1:1 row59:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-no-mode-v1.docx	TitleHeaderExact	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:2	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-v1.docx	NestedLong	text0:0 inner0:1 after0:1	ours text0:0 inner0:0 after0:1	Word differs: a table nested first in the cell does not keep the row with the next, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-v1.docx	NestedAlone	text0:0 inner0:1 after0:1	ours text0:0 inner0:0 after0:1	Word differs: a table nested first in the cell does not keep the row with the next, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-v1.docx	HeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	TwoHeadersFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	KeptHeaderFree	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	RowFree	text0:0 row0:0 row1:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderFree	text0:0 title0:1 row0:1 after0:1
+table-keep-more-rules-v1.docx	HeaderFirstRows	text0:0 row0:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderFirstRows	text0:0 title0:1 row0:1 after0:1
+table-keep-more-rules-v1.docx	TitleHeaderTallFirst	text0:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-more-rules-v1.docx	TitleHeaderFull	text0:0 title0:1 row0:2 row59:2 after0:3	ours text0:0 title0:1 row0:1 row59:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-more-rules-v1.docx	TitleHeaderExact	text0:0 title0:1 row0:1 row58:1 after0:2
+table-keep-nested-v1.docx	NestedFree	text0:0 row18:0 inner19:1 after0:1
+table-keep-no-mode-v2.docx	One	text0:0 text1:0 title0:1 row0:1 row29:1 row30:2 after0:2
+table-keep-no-mode-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-part-rows-mode-14-v1.docx	FirstLineKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	FirstInChain	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	Word differs: a chain of keeping rows higher than the page is cut above the rows that do not fit, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-mode-14-v1.docx	WholeInChain	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	LastKept	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	LastFirstKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	LastWhole	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	WholeAfterKept	line0:0 line24:0 line25:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	HeaderFirstLine	line0:0 line34:0 line35:1 line47:1 line48:2 after0:2
+table-keep-part-rows-mode-14-v1.docx	HeaderWholeTwice	line0:0 line34:0 line35:1 line134:1 line135:2 after0:2	ours line0:0 line34:0 line35:1 line134:3 line135:3 after0:3	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-part-rows-mode-14-v1.docx	HeaderKeptTwice	line0:0 line34:0 line35:1 line47:1 line48:2 line60:2 line61:3 line73:3 line74:4 line86:4 line87:5 line99:5 line100:6 line112:6 line113:7 line125:7 line126:8 line138:8 line139:9 after0:9
+table-keep-part-rows-mode-14-v1.docx	HeaderWholeRest	line0:0 line34:0 line35:1 line84:1 line85:2 after0:2	ours line0:0 line34:0 line35:1 line84:2 line85:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-mode-14-v1.docx	HeaderWholeRestFits	line0:0 line34:0 line35:1 line90:1 after0:2	ours line0:0 line34:0 line35:1 line90:2 after0:3	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-mode-14-v1.docx	HeaderTallerLong	line0:0 line49:0 line50:1 line92:1 line93:2 after0:2	ours line0:0 line49:1 line50:1 line92:2 line93:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-mode-14-v1.docx	KeptPair	line0:0 line19:0 line20:1 after0:1
+table-keep-part-rows-mode-14-v1.docx	KeptPairTall	line0:0 line19:0 line20:1 line62:1 line63:2 after0:2	ours line0:0 line19:0 line20:1 line62:2 line63:2 after0:2	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-no-mode-v1.docx	FirstLineKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	OtherLinesKeep	line0:0 line42:0 line43:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	FirstInChain	line0:0 line42:0 line43:1 after0:1	ours line0:0 line42:1 line43:1 after0:1	Word differs: a chain of keeping rows higher than the page is cut above the rows that do not fit, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-no-mode-v1.docx	WholeInChain	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	LastKept	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	LastFirstKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	LastWhole	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	WholeAfterKept	line0:0 line24:0 line25:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	HeaderFirstLine	line0:0 line34:0 line35:1 line47:1 line48:2 after0:2
+table-keep-part-rows-no-mode-v1.docx	HeaderWholeTwice	line0:0 line34:0 line35:1 line134:1 line135:2 after0:2	ours line0:0 line34:0 line35:1 line134:3 line135:3 after0:3	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-part-rows-no-mode-v1.docx	HeaderKeptTwice	line0:0 line34:0 line35:1 line47:1 line48:2 line60:2 line61:3 line73:3 line74:4 line86:4 line87:5 line99:5 line100:6 line112:6 line113:7 line125:7 line126:8 line138:8 line139:9 after0:9
+table-keep-part-rows-no-mode-v1.docx	HeaderWholeRest	line0:0 line34:0 line35:1 line84:1 line85:2 after0:2	ours line0:0 line34:0 line35:1 line84:2 line85:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-no-mode-v1.docx	HeaderWholeRestFits	line0:0 line34:0 line35:1 line90:1 after0:2	ours line0:0 line34:0 line35:1 line90:2 after0:3	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-no-mode-v1.docx	HeaderTallerLong	line0:0 line49:0 line50:1 line92:1 line93:2 after0:2	ours line0:0 line49:1 line50:1 line92:2 line93:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-no-mode-v1.docx	KeptPair	line0:0 line19:0 line20:1 after0:1
+table-keep-part-rows-no-mode-v1.docx	KeptPairTall	line0:0 line19:0 line20:1 line62:1 line63:2 after0:2	ours line0:0 line19:0 line20:1 line62:2 line63:2 after0:2	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-v1.docx	FirstLineKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	OtherLinesKeep	line0:0 line30:0 line31:1 after0:1	ours line0:0 line30:0 line31:0 after0:1	Word keeps lines of a cell whose paragraphs keep with the next, ours only the row by its first paragraph (UNSUPPORTED-FEATURES.md)
+table-keep-part-rows-v1.docx	FirstInChain	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	WholeInChain	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	LastKept	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	LastFirstKeeps	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	LastWhole	line0:0 line29:0 line30:1 after0:1
+table-keep-part-rows-v1.docx	WholeAfterKept	line0:0 line24:0 line25:1 after0:1
+table-keep-part-rows-v1.docx	HeaderFirstLine	line0:0 line34:0 line35:1 line59:1 after0:2	ours line0:0 line34:0 line35:1 line59:2 after0:2	Word differs: a row that may split keeps the repeated header rows above it, whatever its height, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-v1.docx	HeaderWholeTwice	line0:0 line34:0 line35:1 line77:1 line78:2 line120:2 line121:3 line139:3 after0:4	ours line0:0 line34:0 line35:1 line77:1 line78:2 line120:2 line121:3 line139:3 after0:3	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-part-rows-v1.docx	HeaderKeptTwice	line0:0 line34:0 line35:1 line77:1 line78:2 line120:2 line121:3 line139:3 after0:4	ours line0:0 line34:0 line35:1 line77:4 line78:4 line120:7 line121:7 line139:9 after0:9	Word differs: a row that may split keeps the repeated header rows above it, whatever its height, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-part-rows-v1.docx	HeaderWholeRest	line0:0 line34:0 line35:1 line77:1 line78:2 after0:2
+table-keep-part-rows-v1.docx	HeaderWholeRestFits	line0:0 line34:0 line35:1 line77:1 line78:2 line90:2 after0:3
+table-keep-part-rows-v1.docx	HeaderTallerLong	line0:0 line42:0 line43:1 line85:1 line86:2 line109:2 after0:3	ours line0:0 line42:0 line43:1 line85:1 line86:2 line109:2 after0:2	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-part-rows-v1.docx	KeptPair	line0:0 line19:0 line20:1 after0:1
+table-keep-part-rows-v1.docx	KeptPairTall	line0:0 line19:0 line20:1 line44:1 line45:2 after0:2
+table-keep-rules-mode-11-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-11-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-11-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-11-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2	ours text0:0 text21:0 title0:1 title1:1 row0:2 row57:2 row58:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1	ours title0:0 row0:1 row58:1 row59:1 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-11-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-11-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-11-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-11-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-11-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-11-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-11-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1	ours text0:0 row0:1 row1:1 row2:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 row0:1 row1:1 row59:1 row60:2 after0:2	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 title0:1 row0:2 row1:2 row59:2 row60:3 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-11-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-11-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-11-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-11-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-12-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-12-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-12-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2	ours text0:0 text21:0 title0:1 title1:1 row0:2 row57:2 row58:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1	ours title0:0 row0:1 row58:1 row59:1 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-12-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-12-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-12-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-12-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-12-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-12-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-12-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1	ours text0:0 row0:1 row1:1 row2:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 row0:1 row1:1 row59:1 row60:2 after0:2	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 title0:1 row0:2 row1:2 row59:2 row60:3 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-12-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-12-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-12-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-12-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-14-v1.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-14-v1.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-mode-14-v1.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2	ours text0:0 text21:0 title0:1 title1:1 row0:2 row57:2 row58:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1	ours title0:0 row0:1 row58:1 row59:1 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-14-v1.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-14-v1.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-14-v1.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-14-v1.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-14-v1.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-14-v1.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-14-v1.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1	ours text0:0 row0:1 row1:1 row2:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 row0:1 row1:1 row59:1 row60:2 after0:2	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 title0:1 row0:2 row1:2 row59:2 row60:3 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-14-v1.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-14-v1.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-14-v1.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-14-v1.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-mode-15-v2.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-mode-15-v2.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	PlainHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:2 row59:2 after0:3	ours text0:0 text21:0 title0:1 row0:1 row59:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-15-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3	ours text0:0 text21:0 title0:1 row0:1 row59:2 row60:2 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-mode-15-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TopTitleTall	title0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-mode-15-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-15-v2.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-mode-15-v2.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-mode-15-v2.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-mode-15-v2.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:2 row59:2 after0:3
+table-keep-rules-mode-15-v2.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-mode-15-v2.docx	TwoHeaders	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TallHeader	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-mode-15-v2.docx	TitleHeader	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	TitleTallHeader	text0:0 text21:0 title0:1 row0:2 row59:2 row60:3 after0:3
+table-keep-rules-mode-15-v2.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-mode-15-v2.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-mode-15-v2.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-mode-15-v2.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	SecondCell	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	SecondLine	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-rules-no-mode-v2.docx	FirstLine	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	AllButLast	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	AllButMiddle	text0:0 row0:0 row24:0 row25:1 after0:1
+table-keep-rules-no-mode-v2.docx	FirstRows	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	PlainHeader	text0:0 row0:0 row1:1 after0:1	ours text0:0 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TallAllButLast	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleShort	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleFull	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TitleTall	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2
+table-keep-rules-no-mode-v2.docx	TwoTitlesTall	text0:0 text21:0 title0:1 title1:1 row0:1 row57:1 row58:2 after0:2	ours text0:0 text21:0 title0:1 title1:1 row0:2 row57:2 row58:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TopTitleTall	title0:0 row0:0 row58:0 row59:1 after0:1	ours title0:0 row0:1 row58:1 row59:1 after0:2	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TopTitleShort	title0:0 row0:0 after0:0
+table-keep-rules-no-mode-v2.docx	TopTall	row0:0 row59:0 row60:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleTallPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-no-mode-v2.docx	LineTall	text0:0 row0:1 row59:1 row60:2 after0:2
+table-keep-rules-no-mode-v2.docx	ManyPages	text0:0 text21:0 row0:1 row59:1 row60:2 row119:2 row120:3 after0:3
+table-keep-rules-no-mode-v2.docx	Exact	text0:0 text21:0 row0:1 row59:1 after0:2
+table-keep-rules-no-mode-v2.docx	TitleExact	text0:0 text21:0 title0:1 row0:1 row58:1 after0:2
+table-keep-rules-no-mode-v2.docx	TitleOneLess	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleAllButLast	text0:0 text21:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleFullLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TitleTallLast	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TitleFirstRows	text0:0 text44:0 title0:1 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	TitleTallFirst	text0:0 text21:0 title0:1 row0:1 row58:1 row59:2 after0:2	ours text0:0 text21:0 title0:1 row0:2 row58:2 row59:2 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TitleFirstRowPlain	text0:0 title0:0 row0:0 row1:1 row60:1 row61:2 after0:2
+table-keep-rules-no-mode-v2.docx	TwoHeaders	text0:0 row0:0 row1:0 row2:1 after0:1	ours text0:0 row0:1 row1:1 row2:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TallHeader	text0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 row0:1 row1:1 row59:1 row60:2 after0:2	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TitleHeader	text0:0 title0:0 row0:0 row1:1 after0:1	ours text0:0 title0:1 row0:1 row1:1 after0:1	Word differs: header rows go with the first row under them, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	TitleTallHeader	text0:0 title0:0 row0:0 row1:1 row59:1 row60:2 after0:2	ours text0:0 title0:1 row0:2 row1:2 row59:2 row60:3 after0:3	Word differs: a title whose table does not fit under it stands alone, unless every row keeps by its own paragraph in a table of up to 64 rows, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-rules-no-mode-v2.docx	KeptHeader	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	NestedFirst	text0:0 after0:0
+table-keep-rules-no-mode-v2.docx	EmptyKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	EmptyPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-rules-no-mode-v2.docx	GridBefore	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	MergedKeeps	text0:0 text21:0 row0:1 after0:1
+table-keep-rules-no-mode-v2.docx	MergedPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortDirect	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	ShortTableStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-no-mode-v1.docx	TallPlain	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-sources-no-mode-v1.docx	TallDirect	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	TallStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	TallTableStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-no-mode-v1.docx	ManyDirect	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-sources-v2.docx	ShortPlain	text0:0 row0:0 row37:0 row38:1 after0:1
+table-keep-sources-v2.docx	ShortDirect	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	ShortStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	ShortTableStyle	text0:0 text21:0 row0:1 after0:1
+table-keep-sources-v2.docx	TallPlain	text0:0 row0:0 row18:0 row19:1 after0:1
+table-keep-sources-v2.docx	TallDirect	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	TallStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	TallTableStyle	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+table-keep-sources-v2.docx	ManyDirect	text0:0 text21:0 row0:1 row59:1 row60:2 after0:2
+table-keep-tall-headers-no-mode-v1.docx	HeadersKeep	line0:0 line42:0 line43:1 line75:1 line76:2 after0:2
+table-keep-tall-headers-no-mode-v1.docx	HeadersKeepText	text0:0 line0:0 line9:0 line10:1 line42:1 line43:2 line75:2 line76:3 after0:3	ours text0:0 line0:1 line9:1 line10:1 line42:1 line43:2 line75:2 line76:3 after0:3	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderPage	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 after0:11	ours line0:0 line42:0 line43:1 line44:1 line45:1 line46:1 line47:1 line48:1 line49:1 line50:1 line51:1 line52:1 after0:1	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderPageText	text0:0 text4:0 line0:1 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 line52:11 after0:12	ours text0:0 text4:0 line0:1 line42:1 line43:2 line44:2 line45:2 line46:2 line47:2 line48:2 line49:2 line50:2 line51:2 line52:2 after0:2	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderTaller	line0:0 line49:0 line50:1 after0:1	ours line0:0 line49:1 line50:1 after0:1	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-tall-headers-no-mode-v1.docx	TwoHeadersPage	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 after0:11	ours line0:0 line42:0 line43:1 line44:1 line45:1 line46:1 line47:1 line48:1 line49:1 line50:1 line51:1 line52:1 after0:1	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderLineLeft	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 after0:10
+table-keep-tall-headers-no-mode-v1.docx	HeaderSplit	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13
+table-keep-tall-headers-no-mode-v1.docx	HeaderWhole	line0:0 line41:0 line42:1 line44:1 line45:2 line46:3 line47:4 line48:5 line49:6 line50:7 line51:8 line52:9 line53:10 line54:11 after0:12	ours line0:0 line41:0 line42:1 line44:1 line45:1 line46:1 line47:1 line48:1 line49:1 line50:1 line51:1 line52:1 line53:1 line54:1 after0:1	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderKeeps	line0:0 line41:0 line42:1 line43:2 line44:3 line45:4 line46:5 line47:6 line48:7 line49:8 line50:9 line51:10 line52:11 line53:12 line54:13 after0:14	ours line0:0 line41:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13	Word differs: a row that may split keeps the repeated header rows above it, whatever its height, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-tall-headers-no-mode-v1.docx	HeaderWholeLater	line0:0 line34:0 line35:1 line54:1 line55:2 line59:2 line60:3 line73:3 line74:4 line78:4 line79:5 line91:5 line92:6 after0:6	ours line0:0 line34:0 line35:1 line54:1 line55:1 line59:1 line60:1 line73:1 line74:1 line78:2 line79:3 line91:3 line92:4 after0:4	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-tall-headers-no-mode-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5
+table-keep-tall-headers-no-mode-v1.docx	HeaderWholeTall	line0:0 line9:0 line10:1 line69:1 line70:2 after0:2	ours line0:0 line9:0 line10:1 line69:2 line70:2 after0:2	Word draws the row past the bottom margin and off the paper, that text is lost; ours goes on on the next page, without header rows that leave it no room (UNSUPPORTED-FEATURES.md)
+table-keep-tall-headers-no-mode-v1.docx	HeaderKeepTall	line0:0 line14:0 line15:1 line47:1 line48:2 after0:2
+table-keep-tall-headers-no-mode-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13
+table-keep-tall-headers-v1.docx	HeadersKeep	line0:0 line40:0 line41:1 line73:1 line74:2 after0:2	ours line0:0 line40:0 line41:0 line73:1 line74:1 after0:2	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeadersKeepText	text0:0 text22:0 line0:1 line40:1 line41:2 line73:2 line74:3 after0:3	ours text0:0 text22:0 line0:1 line40:1 line41:1 line73:2 line74:2 after0:3	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeaderPage	line0:0 line42:0 line43:1 line52:1 after0:2	ours line0:0 line42:0 line43:1 line52:1 after0:1	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeaderPageText	text0:0 text4:0 line0:1 line42:1 line43:2 line52:2 after0:3	ours text0:0 text4:0 line0:1 line42:1 line43:2 line52:2 after0:2	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeaderTaller	line0:0 line42:0 line43:1 after0:1
+table-keep-tall-headers-v1.docx	TwoHeadersPage	line0:0 line42:0 line43:1 line52:1 after0:2	ours line0:0 line42:0 line43:1 line52:1 after0:1	Word differs: header rows that leave no room for a line are left out of the page, and the text after the table stays on its last page, as in LibreOffice's present code (24.2 puts one line on each page) (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeaderLineLeft	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 after0:10
+table-keep-tall-headers-v1.docx	HeaderSplit	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13
+table-keep-tall-headers-v1.docx	HeaderWhole	line0:0 line41:0 line42:1 line54:1 after0:2	ours line0:0 line41:0 line42:1 line54:1 after0:1	Word differs: header rows are left out of a page where a row that may not split does not fit under them, and what follows stays on that page, as in LibreOffice's present code (24.2 loses the text the page does not hold) (NOTES.md, keep-with-next)
+table-keep-tall-headers-v1.docx	HeaderKeeps	line0:0 line42:0 line43:1 line44:2 line45:3 line46:4 line47:5 line48:6 line49:7 line50:8 line51:9 line52:10 line53:11 line54:12 after0:13
+table-keep-tall-headers-v1.docx	HeaderWholeLater	line0:0 line34:0 line35:1 line77:1 line78:2 line79:3 line91:3 line92:4 after0:4
+table-keep-tall-headers-v1.docx	HeaderSplitTall	line0:0 line42:0 line43:1 line55:1 line56:2 line68:2 line69:3 line81:3 line82:4 line94:4 line95:5 after0:5
+table-keep-tall-headers-v1.docx	HeaderWholeTall	line0:0 line9:0 line10:1 line52:1 line53:2 after0:2
+table-keep-tall-headers-v1.docx	HeaderKeepTall	line0:0 line14:0 line15:1 line47:1 line48:2 after0:2
+table-keep-tall-headers-v1.docx	Mixed	text0:0 line0:0 line41:0 line42:1 line72:1 line73:2 line103:2 line104:3 line134:3 line135:4 line165:4 line166:5 line196:5 line197:6 line227:6 line228:7 line258:7 line259:8 line289:8 line290:9 line320:9 line321:10 line351:10 line352:11 line382:11 line383:12 line413:12 line414:13 after0:13
+table-keep-v2.docx	One	text0:0 text1:0 title0:1 row0:2 row29:2 row30:3 after0:3	ours text0:0 text1:0 title0:1 row0:1 row29:1 row30:2 after0:2	Word differs: rows that all keep and do not fit on a page are split at any line, as in LibreOffice (NOTES.md, keep-with-next)
+table-keep-v2.docx	Two	text0:0 text21:0 row0:1 row29:1 row30:2 after0:2
+break-mark-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.docx	(document)	pages0:20
+break-mark-v2.word.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.doc	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.word.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.doc	BreakTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.doc	AloneTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.doc	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1	ours row0:0 row41:1 row42:1 row43:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.doc	(document)	pages0:20
+break-mark-v2.word.rtf	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.rtf	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.rtf	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-v2.word.rtf	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.rtf	BreakTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.rtf	AloneTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.rtf	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1	ours row0:0 row41:1 row42:1 row43:1 after0:1	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.rtf	(document)	pages0:20
+break-mark-mode-14-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-mode-14-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-mode-14-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-mode-14-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-mode-14-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-mode-14-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-mode-14-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-mode-14-v2.docx	(document)	pages0:20
+break-mark-no-mode-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-no-mode-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-mode-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-mark-no-mode-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-mode-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-no-mode-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-no-mode-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-mode-v2.docx	(document)	pages0:20
+break-mark-split-v2.docx	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2	ours break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-mark-split-v2.docx	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:1 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-mark-split-v2.docx	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2	ours break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-mark-split-v2.docx	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:1 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-mark-split-v2.docx	ColumnTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-mark-split-v2.docx	ColumnText	line0:0 line41:0 line42:1 line43:1
+break-mark-split-v2.docx	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-split-v2.docx	(document)	pages0:20
+break-runs-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-runs-v1.docx	(document)	pages0:18
+break-runs-no-mode-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-no-mode-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-runs-no-mode-v1.docx	(document)	pages0:18
+break-runs-mode-12-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-12-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-12-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-mode-12-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-mode-12-split-v1.docx	(document)	pages0:18
+break-runs-mode-14-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-14-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-14-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-mode-14-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-mode-14-split-v1.docx	(document)	pages0:18
+break-runs-no-mode-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-no-mode-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-no-mode-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-no-mode-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-no-mode-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-no-mode-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-no-mode-split-v1.docx	(document)	pages0:18
+break-runs-mode-11-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-11-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:2 line43:2
+break-runs-mode-11-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-11-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:2 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	the line after the break is as high as the last text, Word: as the paragraph mark (its size is not in the HTML, UNSUPPORTED-FEATURES.md)
+break-runs-mode-11-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:2 line42:2 line43:2
+break-runs-mode-11-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2
+break-runs-mode-11-split-v1.docx	(document)	pages0:18
+break-runs-split-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:1 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-runs-split-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:1 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-runs-split-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark a line of its own, in mode 15 too, as in LibreOffice; that line is as high as the last text, not as the paragraph mark (UNSUPPORTED-FEATURES.md)
+break-runs-split-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark a line of its own, in mode 15 too, as in LibreOffice; that line is as high as the last text, not as the paragraph mark (UNSUPPORTED-FEATURES.md)
+break-runs-split-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2	ours break0:0 line0:1 line41:2 line42:2 line43:2	Word differs: splitPgBreakAndParaMark gives the mark a line of its own, in mode 15 too, as in LibreOffice; that line is as high as the last text, not as the paragraph mark (UNSUPPORTED-FEATURES.md)
+break-runs-split-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2	ours break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	Word differs: splitPgBreakAndParaMark gives the mark after the break a line of its own, in mode 15 too, as in LibreOffice (NOTES.md, the mark after a page break)
+break-runs-split-v1.docx	(document)	pages0:18
+break-runs-mode-14-split-off-v1.docx	SameRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-mode-14-split-off-v1.docx	OwnRun	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-mode-14-split-off-v1.docx	SameBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-mode-14-split-off-v1.docx	OwnBig	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-mode-14-split-off-v1.docx	OwnBigMark	break0:0 line0:1 line41:1 line42:1 line43:2
+break-runs-mode-14-split-off-v1.docx	OwnTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-runs-mode-14-split-off-v1.docx	(document)	pages0:18
+break-ends-v1.docx	ColumnBreak	line0:0 line41:0 line42:1 line43:1
+break-ends-v1.docx	ColumnBreakTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-ends-v1.docx	SectionEnd	break0:0 line0:1 line41:1 line42:1 line43:2 last0:3
+break-ends-v1.docx	Continuous	break0:0 line0:1 line41:1 line42:1 line43:2 after0:2
+break-ends-v1.docx	Twice	break0:0
+break-ends-v1.docx	TwiceNext	break0:0 line0:1 line41:1 line42:1 line43:2
+break-ends-v1.docx	DocumentEnd	break0:0
+break-ends-v1.docx	(document)	pages0:19
+break-ends-mode-14-split-v1.docx	ColumnBreak	line0:0 line41:0 line42:1 line43:1
+break-ends-mode-14-split-v1.docx	ColumnBreakTable	row0:0 row41:0 row42:1 row43:1 after0:1
+break-ends-mode-14-split-v1.docx	SectionEnd	break0:0 line0:2 line41:2 line42:2 line43:3 last0:4
+break-ends-mode-14-split-v1.docx	Continuous	break0:0 line0:1 line41:1 line42:2 line43:2 after0:2
+break-ends-mode-14-split-v1.docx	Twice	break0:0
+break-ends-mode-14-split-v1.docx	TwiceNext	break0:0 line0:1 line41:1 line42:2 line43:2
+break-ends-mode-14-split-v1.docx	DocumentEnd	break0:0
+break-ends-mode-14-split-v1.docx	(document)	pages0:20
+break-mark-no-split-v2.patched.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-no-split-v2.patched.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-no-split-v2.patched.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-split-v2.patched.doc	BreakTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-no-split-v2.patched.doc	AloneTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-no-split-v2.patched.doc	(document)	pages0:20
+break-mark-short-dop-v2.patched.doc	BreakText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-short-dop-v2.patched.doc	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-short-dop-v2.patched.doc	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-short-dop-v2.patched.doc	BreakTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-short-dop-v2.patched.doc	AloneTable	break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-short-dop-v2.patched.doc	(document)	pages0:20
+break-mark-no-split-v2.patched.rtf	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-split-v2.patched.rtf	AloneText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-no-split-v2.patched.rtf	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-no-split-v2.patched.rtf	BreakTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-no-split-v2.patched.rtf	AloneTable	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2	ours break0:0 row0:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-no-split-v2.patched.rtf	(document)	pages0:20
+break-mark-v2.word.odt	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
+break-mark-v2.word.odt	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
+break-mark-v2.word.odt	ColumnText	break0:0 line41:1 line42:1 line43:2
+break-mark-v2.word.odt	BreakBefore	line0:0 line41:0 line42:0 line43:1
+break-mark-v2.word.odt	BreakTable	break0:0 row0:0 row1:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row1:1 row41:2 row42:2 row43:2 after0:2	Word leaves the first row on the page before the break the table has (fo:break-before on the table's style), ours starts the table after it; and the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.odt	AloneTable	break0:0 row0:1 row1:1 row40:1 row41:2 row42:2 row43:2 after0:2	ours break0:0 row0:1 row1:1 row40:2 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.odt	ColumnTable	break0:0 row1:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row1:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.odt	(document)	pages0:20
+break-starts-v1.docx	TextThenBefore	break0:0 line0:1 line41:1 line42:1 line43:2
+break-starts-v1.docx	AloneThenBefore	text0:0 line0:1 line41:1 line42:1 line43:2
+break-starts-v1.docx	AloneSection	text0:0 line0:1 line41:1 line42:1 line43:2 last0:3
+break-starts-v1.docx	TextTableBefore	break0:0 row0:1 row41:1 row42:1 row43:2 after0:2
+break-starts-v1.docx	(document)	pages0:13
+break-starts-mode-14-split-v1.docx	TextThenBefore	break0:0 line0:2 line41:2 line42:2 line43:3
+break-starts-mode-14-split-v1.docx	AloneThenBefore	text0:0 line0:2 line41:2 line42:2 line43:3
+break-starts-mode-14-split-v1.docx	AloneSection	text0:0 line0:2 line41:2 line42:2 line43:3 last0:4
+break-starts-mode-14-split-v1.docx	TextTableBefore	break0:0 row0:2 row41:2 row42:2 row43:3 after0:3	ours break0:0 row0:1 row41:1 row42:2 row43:2 after0:2	a page break before in the first cell of a table does not start a page (UNSUPPORTED-FEATURES.md)
+break-starts-mode-14-split-v1.docx	(document)	pages0:17	ours pages0:16	a page break before in the first cell of a table does not start a page (UNSUPPORTED-FEATURES.md)
+table-row-rules-v1.docx	Widow	text0:0 row0:0 row40:0 row42:1 row82:2 row83:2 after0:2	ours text0:0 row0:0 row40:0 row42:1 row82:1 row83:2 after0:2	widow and orphan control in a row that may split: Word keeps it in mode 15, LibreOffice does not (widorp.cxx 365-377)
+table-row-rules-v1.docx	KeptLines	text0:0 row39:0 row41:1 row80:2 row81:2 row82:2 after0:2	ours text0:0 row39:0 row41:1 row80:1 row81:1 row82:2 after0:2	lines kept together in a row that may split: Word keeps them in mode 15, LibreOffice does not (widorp.cxx 365-377)
+table-row-rules-v1.docx	FixedHeight	text0:0 row29:0 row30:1 row31:1 after0:1
+table-row-rules-v1.docx	LeastHeight	text0:0 row29:0 row30:1 row31:1 after0:1
+table-row-rules-v1.docx	MergedDown	text0:0 row37:0 row38:1 after0:1	ours text0:0 row37:0 row38:0 after0:1	a keeping row with a merged cell that may split is not taken along (tabfrm.cxx bCellSpanCanSplit); Word takes it
+table-row-rules-v1.docx	NotMerged	text0:0 row37:0 row38:1 after0:1
+table-row-rules-v1.docx	TitleOver64	text0:0 title0:1 row0:2 row69:3 after0:3
+table-row-rules-v1.docx	TitleUpTo64	text0:0 title0:1 row0:2 row63:3 after0:3	ours text0:0 title0:1 row0:1 row63:2 after0:2	a table whose rows all keep starts under its title and splits (tabfrm.cxx bEmulateTableKeep); mode 15 puts them on two pages
+table-row-rules-v1.docx	TitleByStyle	text0:0 title0:1 row0:2 row59:3 after0:3
+table-row-rules-no-mode-v1.docx	Widow	text0:0 row0:0 row40:0 row42:1 row82:1 row83:2 after0:2
+table-row-rules-no-mode-v1.docx	KeptLines	text0:0 row39:0 row41:1 row80:1 row81:1 row82:2 after0:2
+table-row-rules-no-mode-v1.docx	FixedHeight	text0:0 row29:0 row30:1 row31:1 after0:1
+table-row-rules-no-mode-v1.docx	LeastHeight	text0:0 row29:0 row30:1 row31:1 after0:1
+table-row-rules-no-mode-v1.docx	MergedDown	text0:0 row37:0 row38:1 after0:1	ours text0:0 row37:0 row38:0 after0:1	a keeping row with a merged cell that may split is not taken along (tabfrm.cxx bCellSpanCanSplit); Word takes it
+table-row-rules-no-mode-v1.docx	NotMerged	text0:0 row37:0 row38:1 after0:1
+table-row-rules-no-mode-v1.docx	TitleOver64	text0:0 title0:1 row0:1 row69:2 after0:2	ours text0:0 title0:1 row0:2 row69:3 after0:3	a table of more than 64 rows does not keep as one, its title stands alone (tabfrm.cxx bLargeTable)
+table-row-rules-no-mode-v1.docx	TitleUpTo64	text0:0 title0:1 row0:1 row63:2 after0:2
+table-row-rules-no-mode-v1.docx	TitleByStyle	text0:0 title0:1 row0:1 row59:2 after0:2	ours text0:0 title0:1 row0:2 row59:3 after0:3	rows that keep by their style only do not make the table keep as one (tabfrm.cxx :2465, bCheckParents=false)
+table-header-rows-v1.docx	AllHeaders	text0:0 row0:1 row59:2 after0:2
+table-header-rows-v1.docx	TenHeaders	text0:0 row0:0 row9:0 row41:0 row42:1 row69:1 after0:1
+table-header-rows-v1.docx	ElevenHeaders	text0:0 row0:0 row10:0 row41:0 row42:1 row69:1 after0:1
+table-row-rules-v1.docx	TitleByStyleOnly	text0:0 title0:1 row0:2 row59:3 after0:3	ours text0:0 title0:1 row0:1 row59:2 after0:2	a table whose rows all keep starts under its title and splits (tabfrm.cxx bEmulateTableKeep); mode 15 puts them on two pages
+table-row-rules-no-mode-v1.docx	TitleByStyleOnly	text0:0 title0:1 row0:1 row59:2 after0:2

@@ -509,6 +509,143 @@ jobs:
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
+      - name: Page setup both ways with Word (our save read by Word; Word's save read by us)
+        shell: pwsh
+        run: |
+          # Word reports points (twips / 20). Our file: section 1 Letter, 720 all round; section 2 landscape, its own margins.
+          $tw = { param($points) [int][math]::Round($points * 20) }
+          $ours = (Resolve-Path 'TestOutput\package-save\page-setup-v1.docx').Path
+          $made = Join-Path $PWD 'TestOutput\package-save\page-setup-word-v1.docx'
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            $doc = $word.Documents.Open($ours, $false, $true, $false)
+            try {
+              $want = @(@(12240, 15840, 0, 720, 720, 720, 720, 708, 708, 0), @(15840, 12240, 1, 1000, 1100, 1200, 1300, 500, 600, 200))
+              if ($doc.Sections.Count -ne 2) { throw "Word: page-setup-v1.docx has $($doc.Sections.Count) sections, expected 2" }
+              for ($i = 1; $i -le 2; $i++) {
+                $p = $doc.Sections.Item($i).PageSetup
+                $got = @((& $tw $p.PageWidth), (& $tw $p.PageHeight), $p.Orientation, (& $tw $p.TopMargin), (& $tw $p.RightMargin), (& $tw $p.BottomMargin), (& $tw $p.LeftMargin), (& $tw $p.HeaderDistance), (& $tw $p.FooterDistance), (& $tw $p.Gutter))
+                "Word reads our section ${i}: $($got -join ' ')"
+                if (($got -join ' ') -ne ($want[$i - 1] -join ' ')) { throw "Word: section $i is $($got -join ' '), we wrote $($want[$i - 1] -join ' ')" }
+              }
+              'Word: PASS (page-setup-v1.docx opened without repair, both sections as we wrote them)'
+            } finally { $doc.Close(0) }
+            # a body that had no w:sectPr (one added before a body-level w:bookmarkEnd): Word opens it and reads A4 portrait
+            $bare = (Resolve-Path 'TestOutput\package-save\page-setup-bare-v1.docx').Path
+            $doc = $word.Documents.Open($bare, $false, $true, $false)
+            try {
+              $p = $doc.Sections.Item(1).PageSetup
+              $got = "$((& $tw $p.PageWidth)) $((& $tw $p.PageHeight)) $($p.Orientation) $((& $tw $p.TopMargin))"
+              "Word reads our bare body: $got"
+              if ($got -ne '11907 16839 0 720') { throw "Word: page-setup-bare-v1.docx is $got, we wrote 11907 16839 0 720" }
+              if ($doc.Bookmarks.Count -ne 1) { throw "Word: page-setup-bare-v1.docx lost its bookmark ($($doc.Bookmarks.Count))" }
+              'Word: PASS (page-setup-bare-v1.docx: the added w:sectPr read, the body-level bookmark kept)'
+            } finally { $doc.Close(0) }
+            # the Size gallery's papers as Word writes them (the app's PageSetupGroup SIZES): WdPaperSize Letter 2, Legal 4,
+            # Executive 5, A3 6, A4 7, A5 9, B5 11 -> saved, w:pgSz read back
+            $sizes = @(@(2, '12240 15840'), @(4, '12240 20160'), @(5, '10440 15120'), @(6, '16839 23814'), @(7, '11907 16839'), @(9, '8391 11907'), @(11, '10319 14571'))
+            foreach ($pair in $sizes) {
+              $paper = $pair[0]; $want = $pair[1]
+              $doc = $word.Documents.Add()
+              try {
+                try { $doc.PageSetup.PaperSize = $paper } catch { throw "Word: PaperSize $paper refused: $($_.Exception.Message)" }
+                $saved = Join-Path $PWD "TestOutput\package-save\word-paper-$paper.docx"
+                $doc.SaveAs2($saved, 16); $doc.Close(0); $doc = $null
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $zip = [IO.Compression.ZipFile]::OpenRead($saved)
+                try { $xml = [IO.StreamReader]::new($zip.GetEntry('word/document.xml').Open()).ReadToEnd() } finally { $zip.Dispose() }
+                $m = [regex]::Match($xml, '<w:pgSz w:w="(\d+)" w:h="(\d+)"')
+                $got = "$($m.Groups[1].Value) $($m.Groups[2].Value)"
+                "Word paper ${paper}: $got"
+                if ($got -ne $want) { throw "Word writes paper $paper as $got, the gallery has $want" }
+              } finally { if ($doc) { $doc.Close(0) } }
+            }
+            'Word: PASS (every Size gallery paper as Word writes it)'
+            # Word writes: three sections - mirrored margins with a gutter and a different first page, then landscape, then odd / even
+            $doc = $word.Documents.Add()
+            try {
+              $doc.Content.Text = "one`rtwo`rthree"
+              $doc.Range($doc.Paragraphs.Item(2).Range.Start, $doc.Paragraphs.Item(2).Range.Start).InsertBreak(2)
+              $doc.Range($doc.Paragraphs.Item(3).Range.Start, $doc.Paragraphs.Item(3).Range.Start).InsertBreak(2)
+              $p = $doc.Sections.Item(1).PageSetup
+              $p.TopMargin = 57.6; $p.BottomMargin = 43.2; $p.LeftMargin = 72; $p.RightMargin = 90; $p.Gutter = 21.6; $p.HeaderDistance = 28.8; $p.FooterDistance = 36
+              $p.MirrorMargins = -1; $p.DifferentFirstPageHeaderFooter = -1
+              $doc.Sections.Item(2).PageSetup.Orientation = 1
+              $doc.Sections.Item(3).PageSetup.PaperSize = 7
+              $doc.Sections.Item(3).PageSetup.OddAndEvenPagesHeaderFooter = -1
+              $wordSays = @()
+              for ($i = 1; $i -le $doc.Sections.Count; $i++) {
+                $s = $doc.Sections.Item($i).PageSetup
+                $wordSays += "PAGESETUP $i $(& $tw $s.PageWidth) $(& $tw $s.PageHeight) $($s.Orientation) $(& $tw $s.TopMargin) $(& $tw $s.RightMargin) $(& $tw $s.BottomMargin) $(& $tw $s.LeftMargin) $(& $tw $s.HeaderDistance) $(& $tw $s.FooterDistance) $(& $tw $s.Gutter) titlePg=$([int]($s.DifferentFirstPageHeaderFooter -ne 0))"
+              }
+              $doc.SaveAs2($made, 16)
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+          $ourRead = dotnet run -c Release --no-build --project FastDocView.Tests -- --page-setup-read $made | Where-Object { $_ -like 'PAGESETUP *' }
+          "Word says:"; $wordSays; "We read:"; $ourRead
+          if (($ourRead -join "`n") -ne ($wordSays -join "`n")) { throw 'page setup of the file Word saved: our reading differs from Word' }
+          'Word -> us: PASS (three sections: mirrored + gutter + first page, landscape, A4 with odd / even, as Word reports them)'
+          # what we do not read yet (said plainly, not checked): w:mirrorMargins and w:evenAndOddHeaders (settings.xml)
+
+      - name: Columns both ways with Word (our save read by Word; Word's save read by us)
+        shell: pwsh
+        run: |
+          # Word reports points (twips / 20). One COLUMNS line per section: count, spacing (Word's TextColumns.Spacing: the first
+          # column's SpaceAfter for columns of their own widths; 0 for one column), line between, evenly spaced, the widths.
+          $tw = { param($points) [int][math]::Round($points * 20) }
+          $line = {
+            param($i, $c)
+            $even = [int]($c.EvenlySpaced -ne 0)
+            $widths = if ($even -eq 1) { '' } else { ' ' + ((1..$c.Count | ForEach-Object { & $tw $c.Item($_).Width }) -join ' ') }
+            # uneven columns: TextColumns.Spacing is wdUndefined (9999999), so the first column's SpaceAfter
+            $spacing = if ($c.Count -le 1) { 0 } elseif ($even -eq 1) { & $tw $c.Spacing } else { & $tw $c.Item(1).SpaceAfter }
+            "COLUMNS $i $($c.Count) $spacing $([int]($c.LineBetween -ne 0)) $even$widths"
+          }
+          $ours = (Resolve-Path 'TestOutput\package-save\columns-v1.docx').Path
+          $made = Join-Path $PWD 'TestOutput\package-save\columns-word-v1.docx'
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            # Open throws for a package Word finds damaged (DisplayAlerts 0: no repair prompt)
+            $doc = $word.Documents.Open($ours, $false, $true, $false)
+            try {
+              $wordReads = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordReads += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+            } finally { $doc.Close(0) }
+            # our rewrite of a w:cols that held mc:AlternateContent with w:col (another prefix for WordprocessingML)
+            $alternate = (Resolve-Path 'TestOutput\package-save\columns-alternate-v1.docx').Path
+            $doc = $word.Documents.Open($alternate, $false, $true, $false)
+            try {
+              $wordReadsAlternate = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordReadsAlternate += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+            } finally { $doc.Close(0) }
+            $doc = $word.Documents.Add()
+            try {
+              $doc.Content.Text = "one`rtwo`rthree"
+              $doc.Range($doc.Paragraphs.Item(2).Range.Start, $doc.Paragraphs.Item(2).Range.Start).InsertBreak(2)
+              $doc.Range($doc.Paragraphs.Item(3).Range.Start, $doc.Paragraphs.Item(3).Range.Start).InsertBreak(2)
+              $c = $doc.Sections.Item(1).PageSetup.TextColumns; [void]$c.SetCount(3); $c.LineBetween = -1; $c.Spacing = 18
+              $c = $doc.Sections.Item(2).PageSetup.TextColumns; [void]$c.SetCount(2); $c.EvenlySpaced = 0; $c.Item(1).Width = 144
+              $wordSays = @(); for ($i = 1; $i -le $doc.Sections.Count; $i++) { $wordSays += & $line $i $doc.Sections.Item($i).PageSetup.TextColumns }
+              $doc.SaveAs2($made, 16)
+            } finally { $doc.Close(0) }
+          } finally { $word.Quit(0) }
+          $weRead = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $ours | Where-Object { $_ -like 'COLUMNS *' }
+          "We wrote:"; $weRead; "Word reads:"; $wordReads
+          if (($weRead -join "`n") -ne ($wordReads -join "`n")) { throw 'columns-v1.docx: Word reads other columns than we wrote' }
+          'Word: PASS (columns-v1.docx opened without repair, both sections'' columns as we wrote them)'
+          $weReadAlternate = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $alternate | Where-Object { $_ -like 'COLUMNS *' }
+          "We wrote (alternate content rewritten):"; $weReadAlternate; "Word reads:"; $wordReadsAlternate
+          if (($weReadAlternate -join "`n") -ne ($wordReadsAlternate -join "`n")) { throw 'columns-alternate-v1.docx: Word reads other columns than we wrote' }
+          'Word: PASS (columns-alternate-v1.docx opened without repair, three columns as we wrote them)'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($made)
+          try { $xml = [IO.StreamReader]::new($zip.GetEntry('word/document.xml').Open()).ReadToEnd() } finally { $zip.Dispose() }
+          [regex]::Matches($xml, '<w:cols.*?(/>|</w:cols>)') | ForEach-Object { "Word writes: $($_.Value)" }
+          $ourRead = dotnet run -c Release --no-build --project FastDocView.Tests -- --columns-read $made | Where-Object { $_ -like 'COLUMNS *' }
+          "Word says:"; $wordSays; "We read:"; $ourRead
+          if (($ourRead -join "`n") -ne ($wordSays -join "`n")) { throw 'columns of the file Word saved: our reading differs from Word' }
+          'Word -> us: PASS (three columns with a line, two of their own widths, one, as Word reports them)'
+
       - name: Install LibreOffice
         timeout-minutes: 20
         shell: pwsh
@@ -556,6 +693,32 @@ jobs:
           # (a space that starts a paragraph is a <text:s/>, no text)
           if (($texts -join '|') -ne 'the first link|the second link|the third link|inside|this link|cell link') { throw 'LibreOffice: the link texts of links-v1.docx differ' }
           'LibreOffice: PASS (links-v1.docx opened, every link whole)'
+
+      - name: LibreOffice reads our page setup (round trip through LibreOffice, read back)
+        shell: pwsh
+        env:
+          SAL_DISABLE_PRINTERLIST: '1'
+          SAL_DISABLE_DEFAULTPRINTER: '1'
+        run: |
+          $exe = 'C:\Program Files\LibreOffice\program\soffice.com'
+          $ours = (Resolve-Path 'TestOutput\package-save\page-setup-v1.docx').Path
+          $out = Join-Path $PWD 'lo-page-setup'; New-Item -ItemType Directory -Force $out | Out-Null
+          $loProfile = 'file:///' + ((Join-Path $PWD 'lo-profile') -replace '\\', '/')
+          & $exe "-env:UserInstallation=$loProfile" --headless --invisible --norestore --nologo --convert-to 'docx:MS Word 2007 XML' --outdir $out $ours | Out-Null
+          $back = Join-Path $out 'page-setup-v1.docx'
+          if (-not (Test-Path $back)) { throw 'LibreOffice: could not open page-setup-v1.docx' }
+          $mine = dotnet run -c Release --no-build --project FastDocView.Tests -- --page-setup-read $ours | Where-Object { $_ -like 'PAGESETUP *' }
+          $lo = dotnet run -c Release --no-build --project FastDocView.Tests -- --page-setup-read $back | Where-Object { $_ -like 'PAGESETUP *' }
+          "ours:"; $mine; "after LibreOffice:"; $lo
+          if ($mine.Count -ne $lo.Count) { throw "LibreOffice: $($lo.Count) sections, we wrote $($mine.Count)" }
+          # LibreOffice keeps lengths in 1/100 mm: a twip or two of rounding is allowed on sizes and margins (not on orientation)
+          for ($k = 0; $k -lt $mine.Count; $k++) {
+            $a = $mine[$k].Split(' '); $b = $lo[$k].Split(' ')
+            # header / footer distance (fields 9, 10) are skipped: LibreOffice's own docx export wrote 0 for both, and dropped
+            # w:titlePg, on sections without a header (run 50609292676) while Word read our values exactly - Word is the reference
+            for ($f = 2; $f -le 11; $f++) { if ($f -eq 9 -or $f -eq 10) { continue }; if ([math]::Abs([int]$a[$f] - [int]$b[$f]) -gt 2) { throw "LibreOffice: section $($k + 1) field $f is $($b[$f]), we wrote $($a[$f])" } }
+          }
+          'LibreOffice: PASS (page-setup-v1.docx: every section''s paper, orientation, margins and gutter read back as written; header / footer distance not compared)'
 
   # Every editing operation made twice, by the service and by real Word (COM), on the same files - hand-made ones and the same saved
   # by Word: schema valid, opened without repair, the same pages, and Word's file of ours equal to Word's own edit, part by part.

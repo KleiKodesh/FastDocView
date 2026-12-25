@@ -13,7 +13,7 @@ namespace FastDocView.Odt;
 /// <see cref="OnDemandFirstBlockCount"/> blocks and extends the index as blocks are asked for
 /// (<see cref="OdtIncrementalIndexBuilder"/>); the finished index is saved when the scan completes.
 /// </summary>
-public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing
+public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IOdtFieldLookups, IWordDocumentWithPageAnchors, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithCompatibilityMode
 {
     public const int OnDemandFirstBlockCount = 100;
 
@@ -254,6 +254,12 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         }
     }
 
+    /// <summary>Word opens .odt in mode 15 (<see cref="IWordDocumentWithCompatibilityMode"/>).</summary>
+    public int WordCompatibilityMode => 15;
+
+    /// <inheritdoc/>
+    public bool HasMarkLineAfterPageBreak => false;
+
     /// <summary>
     /// settings.xml AddParaTableSpacing false: two paragraphs the larger of their spacings apart, as LibreOffice lays them
     /// (<see cref="IWordDocumentWithParagraphSpacing"/>); absent or true: their sum.
@@ -285,6 +291,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             _renderer.Generator = _documentSettings.Meta.Generator;
             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
+            _renderer.DoTableRowsKeep = _documentSettings.DoTableRowsKeep;
             _isRendererSet = true;
         }
         return _documentSettings;
@@ -312,20 +319,23 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         public bool AreTabStopsRelativeToIndent { get; }
         /// <summary>settings.xml AddParaTableSpacing (<see cref="OdtPackage.ReadSettingFlags"/>); null when absent.</summary>
         public bool? AddsParagraphSpacing { get; }
+        /// <summary>settings.xml TableRowKeep; false when absent.</summary>
+        public bool DoTableRowsKeep { get; }
 
-        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing)
+        private OdtDocumentSettings(Stream? file, bool isFlat, bool isRead, OdtDocumentMeta meta, bool areTabStopsRelativeToIndent, bool? addsParagraphSpacing, bool doTableRowsKeep)
         {
             _file = file; _isFlat = isFlat; IsRead = isRead; Meta = meta; AreTabStopsRelativeToIndent = areTabStopsRelativeToIndent;
             AddsParagraphSpacing = addsParagraphSpacing;
+            DoTableRowsKeep = doTableRowsKeep;
         }
 
         public static OdtDocumentSettings Now(Stream file, bool isFlat)
         {
-            (bool tabs, bool? adds) = OdtPackage.ReadSettingFlags(file, isFlat);
-            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds);
+            (bool tabs, bool? adds, bool rowsKeep) = OdtPackage.ReadSettingFlags(file, isFlat);
+            return new(null, isFlat, true, OdtPackage.ReadMeta(file, isFlat), tabs, adds, rowsKeep);
         }
 
-        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null);
+        public static OdtDocumentSettings Later(Stream file, bool isFlat) => new(file, isFlat, false, OdtDocumentMeta.Empty, true, null, false);
 
         public OdtDocumentSettings Read() => IsRead ? this : Now(_file!, _isFlat);
     }
@@ -690,6 +700,8 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         foreach ((int blockIndex, XElement element) in _reader.ReadBlocks(firstBlockIndex, count))
         {
             _renderer.CurrentBlockIndex = blockIndex;
+            OdtSectionEdge? sectionEdge = _blocks.SectionEdgeAfter(blockIndex);
+            _renderer.SectionEdgeAfter = sectionEdge ?? OdtSectionEdge.None;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
             _renderer.RootOpenTag ??= _blocks.RootOpenTag;
@@ -704,7 +716,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
                                                                                        _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex || sectionEdge is null));
         }
         return result;
     }
@@ -1161,6 +1173,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.RootOpenTag ??= _blocks.RootOpenTag;
         renderer.Generator = settings.Meta.Generator;
         renderer.AreTabStopsRelativeToIndent = settings.AreTabStopsRelativeToIndent;
+        renderer.DoTableRowsKeep = settings.DoTableRowsKeep;
         // the story spans the text width of a page that shows it
         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;

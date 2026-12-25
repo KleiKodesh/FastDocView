@@ -2,8 +2,9 @@ import type { PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } fro
 
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
-/** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
-export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
+/** `edited`: blocks given with other HTML than the file's, for checks of an edit's relayout (tableKeepCheck.mjs).
+ * The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
+export async function openDevServerSource(path: string, edited: Map<number, string> = new Map()): Promise<PagedDocumentSource & { id: string; onProvisionalStale: ((blocks: number[]) => void) | null; close(): Promise<void> }> {
   const response = await fetch('/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })
   if (!response.ok) throw new Error(`open failed: ${response.status} ${await response.text()}`)
   const summary = await response.json() as DocumentSummary
@@ -16,8 +17,18 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     fetch(`${base}/page-sections`).then(r => r.json() as Promise<PagedSection[]>),
     readWeights(),
   ])
+  // blocks drawn from an index not complete yet (a link's or a field's text may still change): given again once it is, as the app's
+  // useFastDocViewDocument.refetchProvisionalBlocks does
+  const provisional = new Set<number>()
+  const tellStale = () => {
+    if (!isIndexComplete || provisional.size === 0 || !source.onProvisionalStale) return
+    const blocks = [...provisional].sort((a, b) => a - b)
+    provisional.clear()
+    source.onProvisionalStale(blocks)
+  }
   const source = {
     id: summary.id,
+    onProvisionalStale: null as ((blocks: number[]) => void) | null,
     stylesheet: summary.stylesheet,
     isRightToLeft: summary.isRightToLeft,
     // LibreOffice keeps 5 % of the body for the text under footnotes in .docx (TAB_OVER_SPACING), 20 % elsewhere
@@ -39,12 +50,17 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
       knownBlockCount = body.knownBlockCount
       isIndexComplete = body.isIndexComplete
       settledBlockCount = body.settledBlockCount
+      tellStale()
       return knownBlockCount
     },
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
       // the known count and completeness move only in scan, together with the sections they need (a render may index further)
-      return (await reply.json() as PagedBlock[]).map(({ index, html, notes, list, levels, readsOtherBlocks }) => ({ index, html, notes, list, levels, readsOtherBlocks }))
+      const blocks = await reply.json() as (PagedBlock & { provisional?: boolean })[]
+      for (const block of blocks) if (block.provisional) provisional.add(block.index)
+      // (a read begun before the index was complete can come back after it: once the view has these)
+      if (isIndexComplete && provisional.size > 0) setTimeout(tellStale)
+      return blocks.map(({ index, html, notes, list, levels, readsOtherBlocks }) => ({ index, html: edited.get(index) ?? html, notes, list, levels, readsOtherBlocks }))
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)

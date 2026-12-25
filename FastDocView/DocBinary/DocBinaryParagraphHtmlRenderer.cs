@@ -247,23 +247,33 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// <summary>The paragraph's pagination attributes (<see cref="DocBinaryParagraphPagination"/>): style chain, list level, PAPX, Prm -
     /// the order <see cref="ResolveParagraph"/> applies them in.</summary>
     private string? PaginationAttributes(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
+        => DocBinaryParagraphPaginationSprms.Attributes(PaginationOf(cpStart, cpEnd, styleIndex, formatting));
+
+    private DocBinaryParagraphPagination PaginationOf(int cpStart, int cpEnd, int styleIndex, WordParagraphFormatting formatting)
     {
         DocBinaryParagraphPagination flags = _styles.ResolveParagraphPagination(styleIndex);
         if (Lists.LevelOfParagraph(formatting.NumberingId, formatting.NumberingLevel) is { ParagraphGrpprl.Length: > 0 } level)
             flags = DocBinaryParagraphPaginationSprms.Apply(flags, level.ParagraphGrpprl, 0, level.ParagraphGrpprl.Length);
+        return OwnPaginationOf(flags, cpStart, cpEnd);
+    }
+
+    /// <summary>What the paragraph itself (PAPX, Prm) makes of <paramref name="flags"/>.</summary>
+    private DocBinaryParagraphPagination OwnPaginationOf(DocBinaryParagraphPagination flags, int cpStart, int cpEnd)
+    {
         if (ParagraphRunOf(cpStart, cpEnd) is { GrpprlLength: > 2 } papx)
         {
             (byte[] grpprl, int start, int length) = _pages.ExpandHugePapx(papx.Page, papx.GrpprlStart + 2, papx.GrpprlLength - 2);
             flags = DocBinaryParagraphPaginationSprms.Apply(flags, grpprl, start, length);
         }
         if (PrmGrpprlOfParagraph(cpStart, cpEnd) is { } prm) flags = DocBinaryParagraphPaginationSprms.Apply(flags, prm, 0, prm.Length);
-        return DocBinaryParagraphPaginationSprms.Attributes(flags);
+        return flags;
     }
 
     /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
-    /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run.</summary>
+    /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run. A row of a fixed
+    /// height is not split either (LibreOffice tabfrm.cxx SwRowFrame::IsRowSplitAllowed).</summary>
     private static string? RowPaginationAttributes(in TableParagraphInfo row)
-        => (row.IsCantSplit, row.IsHeaderRow) switch
+        => (row.IsCantSplit || row.RowHeightTwips < 0, row.IsHeaderRow) switch
         {
             (true, true) => "data-cant-split data-header-row",
             (true, false) => "data-cant-split",
@@ -641,6 +651,14 @@ public sealed class DocBinaryParagraphHtmlRenderer
         int rowOpenAt = html.Length;
         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
         if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
+        // the row keeps with the next one when its first paragraph does, in a cell merged into the one above too, not in a nested table (§3)
+        if (_textBoxDepth == 0 && contentCount > 0 && ReadTableInfo(paragraphs[0].Item1, paragraphs[0].Item2) is not { IsInTable: true, Depth: > 1 })
+        {
+            (int firstStart, int firstEnd, _) = paragraphs[0];
+            (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(firstStart, firstEnd);
+            if ((PaginationOf(firstStart, firstEnd, styleIndex, formatting) & DocBinaryParagraphPagination.KeepWithNext) != 0)
+                html.Insert(rowOpenAt + "<tr".Length, (OwnPaginationOf(DocBinaryParagraphPagination.None, firstStart, firstEnd) & DocBinaryParagraphPagination.KeepWithNext) != 0 ? " data-row-keep" : " data-row-keep=\"style\"");
+        }
         AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
         html.Append("</tr></table>");
         return html.ToString();

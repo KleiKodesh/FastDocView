@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, PAGED_FLOW_CSS, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, endPagesInColumns, isInlineBlock, isTextOffset, objectKept, PAGED_FLOW_CSS, type CutCell, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -63,6 +63,8 @@ export interface PagedViewport {
   showRow(row: number, offset: number): Promise<boolean>
   /** The row is one of those the scroller shows now or keeps drawn just beside the view; not one mounted away from it (the caret's, a selection's). */
   isRowShown(row: number): boolean
+  /** Moves the view by `px` along its axis at once (the last px of a jump: recoverStableView). None: a jump is as exact as its rows. */
+  nudge?(px: number): void
   /** Scrolls across the rows (a vertical arrangement's horizontal scroll: the column centred, the text column of a 'text' fit). */
   scrollAcross(left: number): void
   /**
@@ -77,6 +79,12 @@ export interface PagedViewport {
    * through those edits. None (or false): an edit moves what is after it, the caret shown is the host's.
    */
   holdsText?(): boolean
+  /**
+   * Resolves once the scroller has rendered the rows told so far (rowsChanged) and held its anchor after them - its own reads and
+   * writes for the change are over. A background relayout writes its pages only then, so the scroller's reads lay out none of
+   * them. None: a view without a scroller that updates on its own; resolved at once.
+   */
+  rowsSettled?(): Promise<void>
   /** The rows are a new list of these sizes (the arrangement changed: see arrangement()): the host shows them from `start`. */
   rowsReplaced(start: { row: number; offset: number }, sizes: number[]): void
 }
@@ -133,7 +141,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 44   // 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 46   // 46: the Layout branch's pages: a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; its 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word; 45: the fidelity branch's; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -156,15 +164,34 @@ const IDLE_QUIET_MS = 1500
 const PUMP_INPUT_CHECK_MS = 100
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
 const IDLE_STEP_MAX_BLOCKS = 200
+/** The blocks of an idle step over a paper change (it yields between its passes, so its size does not make a long frame). */
+const IDLE_REFLOW_STEP_BLOCKS = 5000
 /** The fewest blocks an idle step lays out (it always gets on). */
 const IDLE_STEP_MIN_BLOCKS = 8
 /** The first idle step's blocks (about the budget at the cost measured on GitHub: 80-116 ms for 200 blocks). */
 const IDLE_STEP_FIRST_BLOCKS = 40
+/** Rounds of layOutInPlace over the pages in the DOM before the rest is left to the idle steps (SwLayAction::IsShortCut). */
+const MAX_SHOWN_ROUNDS = 6
+
+/** The live test's trace of the layout steps (set by the test rig only, as __pagedViewTimings). */
+function trace(what: string, detail: Record<string, unknown> | (() => Record<string, unknown>)): void {
+  if (!(globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) return
+  console.info('[paged trace]', what, JSON.stringify({ t: Math.round(performance.now()), ...(typeof detail === 'function' ? detail() : detail) }))
+}
+
+/** Frames a page waits for at most before it goes on without one (a hidden window gets none). */
+const FRAME_WAIT_MAX_MS = 100
+
 /**
  * What one idle step may cost (ms): the next step's block count is fitted to it from the last step's time, so no idle step makes a
  * long frame (LibreOffice's SwLayIdle stops between frames when input waits; a step here cannot stop inside, so it is kept short).
  */
 const IDLE_STEP_BUDGET_MS = 25
+/**
+ * How long (ms) the pump measures passes before it lets a frame through and looks at the input: as long as an idle step may take. A frame after every
+ * short pass costs its own rendering each time (a long table's page is a pass of a few ms: about a fifth of the whole layout went to frames).
+ */
+const PUMP_FRAME_BUDGET_MS = 25
 /** Without requestIdleCallback: the delay before an idle step (ms). */
 const IDLE_STEP_FALLBACK_DELAY = 50
 /** A place in the view is the same within this (rows start at whole pixels). */
@@ -172,11 +199,13 @@ const PLACE_TOLERANCE_PX = 1.5
 
 const VIEW_CSS = `
 .paged-view { position: relative; direction: ltr; }
+/* a page is sized by its paper (style width / height) and clips its content: contain strict keeps a row change (the scroller
+   moving or resizing rows after a relayout) from laying out the pages' text again - 83 ms forced layout in one task, run 50688437678 */
 /* a row narrower than the window stands in its middle */
 .paged-row { position: relative; overflow: clip; margin-inline: auto; flex: none; }
 .paged-view-layer { position: absolute; top: 0; left: 0; transform-origin: 0 0; direction: ltr; }
 .paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
-  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; }
+  box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; contain: strict; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
 .paged-page-notes { position: absolute; overflow: clip; }
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
@@ -210,6 +239,17 @@ interface ReaderText { block: number; offset: number; top: number | null; place:
 /** A reading position by the numbering after an edit of blocks [first, oldLast] into [first, newLast]; one the edit took: the last block that replaced it. */
 const renumberedAnchor = (anchor: ReadingAnchor, first: number, oldLast: number, newLast: number): ReadingAnchor =>
   anchor.block < first ? anchor : anchor.block > oldLast ? { ...anchor, block: anchor.block + newLast - oldLast } : { block: Math.min(anchor.block, newLast), offset: 0, delta: 0 }
+/** The number row `row` has after `change` (a row the change replaced: the one in its place, at most the last inserted). */
+function rowAfter(row: number, change: PagedRowsChange): number {
+  if (!change || (change.removed === 0 && change.inserted === 0) || row < change.at) return row
+  if (row >= change.at + change.removed) return row + change.inserted - change.removed
+  return change.at + Math.min(row - change.at, Math.max(0, change.inserted - 1))
+}
+
+/** What the background relayouts keep in view (PagedView.stableView). */
+interface StableView { block: number; offset: number; y: number; part: number; at: { row: number; offset: number } | null; shown?: Promise<void> }
+/** A stable view read from the pages, and where its row will be when the row changes keep it (null: replaced). */
+type CapturedView = StableView & { keptAt: { row: number; offset: number } | null }
 
 /**
  * A paged view of a windowed document. The document is laid out whole in the background (page starts only); only the
@@ -316,6 +356,7 @@ export class PagedView {
     this.layout.inputCount = () => this.inputs
     this.stripBuilder = new PagedStripBuilder(this.layout, this.pageGap)
     this.strip = new PagedStrip([], this.pageGap)
+    this.layout.nextFrame = () => this.afterNextFrame()
     this.layout.isBackground = () => this.isBackgroundLayout()
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
@@ -328,7 +369,41 @@ export class PagedView {
     void this.document.fonts.ready.then(() => this.pump())
   }
 
+  /** Waits of afterNextFrame not over yet: each ends (resolves, its frame / timer / listener cancelled) on dispose. */
+  private readonly frameWaits = new Set<() => void>()
+
+  /**
+   * The next task after the window's next rendered frame (the layout is clean then). A hidden window renders no frames: when it is
+   * hidden, or turns hidden while waiting (visibilitychange on the view's own document), or no frame came in FRAME_WAIT_MAX_MS, the
+   * next task. The losing frame / timer / listener is cancelled. VS Code's scheduleAtNextAnimationFrame (dom.ts) has no such fallback:
+   * its view only renders when shown; here the relayout's promise (the edit's caller) must settle in a hidden window too.
+   * `inFrame`: resolved inside the frame's animation callback instead (the write phase: what the caller writes is laid out and
+   * painted in that very frame); the fallbacks are the same.
+   */
+  private afterNextFrame(inFrame = false): Promise<void> {
+    const view = this.document.defaultView
+    if (!view || this.isDisposed) return Promise.resolve()
+    return new Promise<void>(resolve => {
+      let frame = 0, timer = 0, next = 0
+      const cleanUp = () => {
+        if (frame) view.cancelAnimationFrame(frame)
+        if (timer) view.clearTimeout(timer)
+        this.document.removeEventListener('visibilitychange', onVisibility)
+        this.frameWaits.delete(end)
+      }
+      const end = () => { cleanUp(); if (next) view.clearTimeout(next); resolve() }
+      const go = () => { cleanUp(); next = view.setTimeout(() => { next = 0; this.frameWaits.delete(end); resolve() }); this.frameWaits.add(end) }
+      const onVisibility = () => { if (this.document.visibilityState === 'hidden') go() }
+      this.frameWaits.add(end)
+      if (this.document.visibilityState === 'hidden') { go(); return }
+      frame = view.requestAnimationFrame(() => { frame = 0; if (inFrame) end(); else go() })
+      timer = view.setTimeout(() => { timer = 0; go() }, FRAME_WAIT_MAX_MS)
+      this.document.addEventListener('visibilitychange', onVisibility)
+    })
+  }
+
   dispose(): void {
+    for (const end of [...this.frameWaits]) end()
     this.isDisposed = true
     this.stopInputWatch?.()
     this.stopInputWatch = null
@@ -458,7 +533,7 @@ export class PagedView {
       page += Math.floor(fraction * this.layout.estimatedPages(gap))
     }
     // blocks changed and not laid out again yet (dirty): the count is the one known, not final until the idle steps end
-    return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete && this.dirty.length === 0 }
+    return { page: Math.min(page, Math.max(1, total)), total: Math.max(1, total), isExact: this.layout.isComplete && this.dirty.length === 0 && this.cleaning === 0 }
   }
 
   /** Shows page `page` (1-based) at the top, once the layout has reached it. */
@@ -503,14 +578,16 @@ export class PagedView {
     for (const waiter of this.waiters.splice(0)) waiter.resolve()
   }
 
-  /**
-   * Reports the layout's progress to the host until the last page is the document's last (the passes after an edit are no wait: the
-   * pages it left stand), and releases the jumps that wait for the layout.
-   */
-  private reportLayout(): void {
+  /** Releases the jumps whose pages are laid out by now. */
+  private releaseReadyWaiters(): void {
     for (let i = this.waiters.length - 1; i >= 0; i--) {
       if (this.waiters[i]!.isReady()) this.waiters.splice(i, 1)[0]!.resolve()
     }
+  }
+
+  /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
+  private reportLayout(): void {
+    this.releaseReadyWaiters()
     let percent: number | null
     if (this.layout.isLaidOutToEnd) percent = null
     else {
@@ -564,6 +641,8 @@ export class PagedView {
 
   /** Edits being applied (blocksChanged): the layout's own passes wait for them. */
   private editsPending = 0
+  /** Those of them that changed the text, not a relayout of blocks marked dirty. */
+  private textEditsPending = 0
   /** How many edits changed the block count (a pass measured before one is numbered the old way), and those not laid out yet. */
   private renumberingCount = 0
   private renumberings: BlocksEdit[] = []
@@ -603,16 +682,19 @@ export class PagedView {
    * after it (its blocks marked dirty again, an idle step later takes them).
    */
   private layOutBlocks(first: number, oldLast: number, newLast: number, keep: HTMLElement | null, drawnHtml: string | undefined,
-                       kind: 'edit' | 'dirty' | 'idle', reach: PagedEditReach = {}): Promise<{ fromPage: number; toPage: number } | null> {
+                       kind: 'edit' | 'dirty' | 'idle', reach: PagedEditReach = {}, reflows = false): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
     if (kind === 'edit') this.realEditAnnounced()
     const realEditsAtStart = this.realEdits
-    const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
+    // an idle step gives way to a real edit, and to the shown pages' relayout (SwLayAction::InternalAction runs before SwLayIdle:
+    // an idle step from the first page ran 418 ms ahead of a Columns undo's shown pages, shown after 615 ms, run 50717592511)
+    const isGivenUp = () => kind === 'idle' && (this.realEdits !== realEditsAtStart || this.shownRuns > 0)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
+      this.reflowing = renumberedRanges(this.reflowing, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
       if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
@@ -634,17 +716,22 @@ export class PagedView {
     const own = { first, oldLast, newLast }
     // the layout's own passes wait from now on: they would measure the new blocks at the old page starts
     this.editsPending++
+    if (kind === 'edit') this.textEditsPending++
     this.layout.editStarted()
     let changed: { fromPage: number; toPage: number } | null = null
     let isOvertaken = false
     let readerAfter: ReaderText | null = null
+    const queuedAt = performance.now()
     const run = async () => {
+      const startedAt = performance.now()
+      trace('run start', () => ({ kind, first, oldLast, newLast, reflows, waitedMs: Math.round(startedAt - queuedAt) }))
       try {
         if (this.isDisposed) return
         this.renumberings = this.renumberings.slice(this.renumberings.length - (this.renumberingCount - numbering))
         // the edits before this one that it overtook (they changed nothing in the layout): measured with it, as one
         // an idle step a real edit came after: given up before measuring anything (its blocks dirty again)
-        if (isGivenUp()) { this.addDirty(own.first, own.oldLast); return }
+        // (by the numbering of the edits announced since)
+        if (isGivenUp()) { for (const range of this.renumberings.reduce(renumberedRanges, [{ first: own.first, last: own.oldLast }])) this.addDirty(range.first, range.last, reflows); return }
         const overtaken = this.overtaken
         this.overtaken = null
         const { first, oldLast, newLast } = overtaken ? composedEdit(overtaken, own) : own
@@ -667,12 +754,12 @@ export class PagedView {
         // an idle step: measured until its pages meet the kept ones (PagedLayout.isEditReplaced), stopped when a real edit comes
         const change = await this.layout.planBlocksChanged(first, oldLast, newLast, shownEnd,
                                                            () => this.renumberingCount === numbering && !this.isDisposed && !isGivenUp(),
-                                                           kind === 'idle' && overtaken === null)
+                                                           kind === 'idle' && overtaken === null && !reflows, reflows && overtaken === null ? block => this.reflowing.some(range => range.first <= block && block <= range.last) : null)
         if (this.isDisposed) return
         if (change === null && isGivenUp() && this.renumberingCount === numbering) {
           // given up for a real edit (no count change meanwhile, else the branch below lays it out with that edit): dirty again
           if (overtaken !== null) this.overtaken = overtaken
-          this.addDirty(own.first, own.oldLast)
+          this.addDirty(own.first, own.oldLast, reflows)
           return
         }
         if (change === null) {
@@ -684,10 +771,13 @@ export class PagedView {
             return blocks !== undefined && touches(blocks.from, blocks.end, blocks.notes)
           })
           if (overtaken !== null || delta !== 0 || isShown()) this.overtaken = { first, oldLast, newLast }
-          else for (const range of this.renumberings.reduce(renumberedRanges, [{ first, last: oldLast }])) this.addDirty(range.first, range.last)
+          else for (const range of this.renumberings.reduce(renumberedRanges, [{ first, last: oldLast }])) this.addDirty(range.first, range.last, reflows)
           isOvertaken = true
           return
         }
+        // the rows in view that still wait for their pages get them now, by the pages before this change: until the redraw below nothing
+        // is drawn, and they would stand empty (a jump to pages not laid out yet starts this very relayout)
+        if (kind === 'idle' || kind === 'dirty') this.drawOverscanInView()
         for (const [key, element] of [...this.mounted]) {
           const blocks = this.pageBlocks.get(element)
           if ((element === keep && overtaken === null) || (blocks && !touches(blocks.from, blocks.end, blocks.notes))) continue
@@ -696,12 +786,21 @@ export class PagedView {
         }
         const pagesBefore = this.strip.length
         // the reader's text stays where it is in a view without the focus, when what is above it changes in another view
-        const reader = !this.held && this.viewport?.holdsText?.() ? this.readerText() : null
+        // (what a background relayout moves is held by the stable view)
+        const reader = kind === 'edit' && !this.held && this.viewport?.holdsText?.() ? this.readerText() : null
         if (reader && reader.block > oldLast) readerAfter = { ...reader, block: reader.block + delta }
         else if (reader) this.places.delete(reader.place)
         this.renumberHeld(first, oldLast, newLast)
         this.rowList.renumber(oldLast, newLast)
+        // the rows the scroller draws again on this change (PagedViewRow onUpdated -> attachRow) are only sized now; their pages are
+        // drawn in the redraw task below - drawn in the scroller's update, in the same task as the pass and apply, they made a
+        // 145 ms task with 100 ms forced layout (run 50689982517)
+        if (kind === 'idle' || kind === 'dirty') this.deferRowDrawing = true
+        const applying = performance.now()
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) performance.measure(`paged before apply ${first}-${newLast} ${kind}`, { start: startedAt, end: applying })
         this.apply(change)
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+          performance.measure(`paged apply ${first}-${newLast} ${kind}`, { start: applying, end: performance.now() })
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
         changed = { fromPage, toPage: pages === null ? Number.MAX_SAFE_INTEGER : fromPage + pages }
@@ -710,18 +809,72 @@ export class PagedView {
         console.error('PagedView: laying out an edit failed', { first, oldLast, newLast, error })
       } finally {
         this.editsPending--
+        if (kind === 'edit') this.textEditsPending--
       }
-      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
+      if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
+        if (this.deferRowDrawing) { this.deferRowDrawing = false; if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) } }
+        return
+      }
+      // an idle step draws its pages in a task of its own, after the one that laid them out: each stays short (the step's last
+      // pass + apply, then the redraw), as SwLayIdle formats and paints in separate turns of the event loop
+      // a shown-page relayout too (kind 'dirty'): pass + apply + redraw + the host's page hooks in one task made 126-136 ms
+      // frames with 75-89 ms forced layout (run 50671836613) - the pass reads layout, the redraw writes it; in separate tasks
+      // each stays short, as VS Code splits reads and writes (dom.ts scheduleAtNextAnimationFrame, measure before render)
+      if (kind === 'idle' || kind === 'dirty') {
+        await new Promise(resolve => (this.document.defaultView ?? globalThis).setTimeout(resolve))
+        if (this.deferRowDrawing) {
+          // given up below: the rows are told and drawn now all the same (another edit lays out over them next)
+          if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) {
+            this.deferRowDrawing = false
+            if (!this.isDisposed) { this.tellRowChanges(); for (const [container, row] of this.attached) this.attachRow(row, container) }
+            return
+          }
+          await this.tellRowsThenWaitToWrite(`${first}-${newLast} ${kind}`)
+          this.deferRowDrawing = false
+          if (this.isDisposed) return
+          if (this.overtaken !== null || this.renumberingCount !== numbering) {
+            this.tellRowChanges()
+            for (const [container, row] of this.attached) this.attachRow(row, container)
+            return
+          }
+        }
+        if (this.isDisposed || this.overtaken !== null || this.renumberingCount !== numbering) return
+      }
       // a page drawn in one row may replace one of a row drawn after it (the rows got fewer): told again once all are drawn
+      // the scroller learns the new rows now, in the same task as they are drawn: size, place and pages in one write
+      this.tellRowChanges()
       const drawn: HTMLElement[] = this.drawnByEdit = []
-      try { for (const [container, row] of this.attached) this.attachRow(row, container) } finally { this.drawnByEdit = null }
+      const drawing = performance.now()
+      // a background relayout draws the rows in view now and the scroller's overscan rows in the next task (they keep their old
+      // size and pages until then, out of view) - as VS Code renders only the viewport's lines (viewLayer.ts renderLines over
+      // the visible range); an edit's own layout draws them all at once
+      const inView = kind === 'edit' ? null : this.rowsInView()
+      const later: [HTMLElement, number][] = []
+      if (inView) this.settleRows()
+      try {
+        for (const [container, row] of this.attached) {
+          if (inView && !inView.has(row)) later.push([container, row])
+          else { this.overscanToDraw?.delete(container); this.attachRow(row, container) }
+        }
+      } finally {
+        this.drawnByEdit = null
+      }
+      if (later.length > 0) this.waitForOverscan(later.map(([container]) => container))
+      if (kind === 'edit') this.stableView = null                // the text itself changed: the caret is what the host keeps in view
+      else this.recoverStableView()
       if (this.attached.size > 1 || this.rowsDetached) this.tellFilled(drawn)
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        performance.measure(`paged redraw ${first}-${newLast} ${kind} ${drawn.length} pages`, { start: drawing, end: performance.now() })
       this.rowsDetached = false
       this.isStalled = false
       if (readerAfter) await this.showReaderText(readerAfter)
       else if (this.held && (newLast !== oldLast || kind !== 'edit')) await this.keepHeld()
       if (this.isDisposed) return
+      const pumping = performance.now()
+      trace('run end', () => ({ kind, first, oldLast, newLast, reflows, ms: Math.round(performance.now() - startedAt), pages: drawn.length }))
       void this.pump()
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - pumping > 2)
+        performance.measure(`paged after redraw ${first}-${newLast} ${kind}`, { start: pumping, end: performance.now() })
     }
     this.edits = this.edits.then(run, run)
     return this.edits.then(async () => {
@@ -746,9 +899,8 @@ export class PagedView {
     // the old HTML out of the cache (a thumbnail or a page drawn later reads the new), the pages over the range told
     this.cache.dropRange(first, last)
     this.renumberDrawn(first, last, 0)
-    this.addDirty(first, last)
     // the pages not shown are laid out when idle too (SwLayIdle): the page count is exact again once none is dirty
-    this.scheduleIdleLayout()
+    this.addDirty(first, last)
     this.rebuildStrip()
     if (this.strip.length > 0) {
       const fromPage = Math.max(1, this.strip.ordinalAt(this.entryAt(this.anchorY({ block: first, offset: 0, delta: 0 }))))
@@ -766,8 +918,13 @@ export class PagedView {
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
-  private addDirty(first: number, last: number): void {
+  /**
+   * Marks blocks dirty and asks for the idle step that lays them out: whoever gives a relayout up leaves none behind (LibreOffice marks
+   * the frames themselves invalid, and SwViewShell::LayoutIdle, viewsh.cxx:835, starts a SwLayIdle at every idle time, which formats what is).
+   */
+  private addDirty(first: number, last: number, reflows = false): void {
     this.dirty = mergeDirtyRanges(this.dirty, [first, last])
+    if (reflows) this.reflowing = mergeDirtyRanges(this.reflowing, [first, last])
     this.scheduleIdleLayout()                                     // whoever left them: no page shown may come to them
   }
 
@@ -790,6 +947,120 @@ export class PagedView {
     const reached = this.cache.dropReached(reach)
     if (pairs.length === 0 && reached.length === 0) return Promise.resolve(null)
     this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(reached))
+    return this.layOutInPlace(pairs)
+  }
+
+  /**
+   * Sections' page setup changed (Layout > Margins / Orientation / Size, or its undo): the source's sections are the new ones, and
+   * `pairs` ([first, last] ascending) are the blocks of the sections whose pages changed. Their HTML is the same (the cache keeps
+   * it); as LibreOffice invalidates the pages of a changed page style and lays them out again - the visible ones first
+   * (SwLayAction::InternalAction / IsShortCut), the rest when idle (SwLayIdle) - they are marked dirty and laid out the same way as
+   * an edit in place (blocksChangedInPlace).
+   */
+  sectionsChanged(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
+    if (!isOrderedPairs(pairs)) throw new Error('PagedView.sectionsChanged: the ranges are not ascending [first, last] pairs.')
+    this.reflowing = mergeDirtyRanges(this.reflowing, pairs)
+    // the text in view is what stays from here on (stableView), not the page a jump showed on the old paper
+    this.letGo()
+    // every page over them on the new paper first (SwPageFrame::UpdateAttr_), their starts laid out again after it and when idle
+    this.repaperShown()
+    this.dirty = mergeDirtyRanges(this.dirty, pairs)
+    return this.layOutInPlace(pairs)
+  }
+
+  /**
+   * Blocks whose sections' paper changed and are not laid out again yet (a subset of `dirty`): their old pages were cut for the
+   * old paper, so a step over them never meets an old page start again - it lays out its blocks and joins the next old page where
+   * it ends (PagedLayout.planBlocksChanged `reflows`), as LibreOffice formats the pages of a changed page style one after the other
+   * (SwLayAction / SwLayIdle) while the pages not reached yet stay as they were.
+   */
+  private reflowing: DirtyRange[] = []
+
+  /** A background relayout applied its pages and draws them in a task of its own: attachRow meanwhile only sizes rows. */
+  private get deferRowDrawing(): boolean { return this.isDrawingHeld }
+  private set deferRowDrawing(isHeld: boolean) {
+    this.isDrawingHeld = isHeld
+    if (!isHeld) this.heldEmpty.clear()                          // the caller draws every row now
+    this.tellDrawingState()
+  }
+  private isDrawingHeld = false
+
+  /** Rows the scroller added while drawing is held back, without a page: drawn before the frame that shows them (drawHeldInView). */
+  private readonly heldEmpty = new Set<HTMLElement>()
+
+  /** For the live test only, which jumps in these states: a relayout holds drawing back, or its rows settle. */
+  private tellDrawingState(): void {
+    const rig = globalThis as { __pagedViewTimings?: boolean; __pagedDrawingState?: string }
+    if (rig.__pagedViewTimings) rig.__pagedDrawingState = this.isDrawingHeld ? 'holding' : this.settling ? 'settling' : ''
+  }
+
+  /** The scroller learns a background relayout's rows, then the caller writes the pages (deferRowDrawing is still on when it returns). */
+  private async tellRowsThenWaitToWrite(name: string): Promise<void> {
+    // read phase, then writes (VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners): the
+    // scroller is told the new rows while the pages are still the old ones - its patch and its anchor hold read the layout
+    // before any page is written (onBeforeUpdate / onUpdated), so those reads lay out nothing of ours; the rows it updates
+    // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
+    const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
+    if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
+    this.isReadPhase = true                                        // (the scroller gets the rows there are meanwhile: whenRows)
+    const reading = performance.now()
+    try { this.tellRowChanges(true); this.releaseReadyWaiters(); await this.stableView?.shown; await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
+    if (rig.__pagedViewTimings) performance.measure(`paged read phase ${name}`, { start: reading, end: performance.now() })
+    // the writes inside the next frame's animation callback (the write phase of VS Code's dom.ts scheduleAtNextAnimationFrame;
+    // resolved there, so they are laid out and painted in that frame, never a frame later): whatever the scroller still does
+    // for the told rows in this task's later microtasks (a window extension once the rows it asked for exist) runs before them,
+    // on the old pages - in the same task after the writes, its anchor hold laid out the new pages (167 ms update, run
+    // 50710714346). Rows it updates meanwhile still only record their row. A hidden window: the next task (afterNextFrame).
+    await this.afterNextFrame(true)
+  }
+
+  /**
+   * The shown pages on their sections' new paper, drawn in two phases like a background relayout. In line with the edits: a step
+   * laid out before it ends first. The ranges and the sections are the ones of this change, never read again when its turn comes: an
+   * edit announced meanwhile has renumbered `reflowing` and the sections already, and the pages only when its own turn comes.
+   * Drawn in the task of the service's answer, the scroller's update wrote the new pages and then read the layout for its anchor:
+   * 78 ms with 39 ms forced layout, a 107 ms frame together with an idle pass (notebook-live run 51041671126).
+   */
+  private isRepapering = false
+  private repaperShown(): void {
+    this.editsPending++
+    const ranges = this.reflowing.map(range => ({ ...range })), sections = this.layout.sections
+    const run = async () => {
+      try {
+        if (this.isDisposed) return
+        this.drawOverscanInView()                                    // (as layOutBlocks: they would stand empty until the redraw)
+        this.deferRowDrawing = true
+        // an edit before the change that a later one overtook: its count change is not in the pages yet
+        const edit = this.overtaken
+        this.layout.repaper(ranges, sections, edit ? block => block > edit.oldLast ? block + edit.newLast - edit.oldLast : Math.min(block, Math.max(edit.first, edit.newLast)) : undefined)
+        this.rebuildStrip()
+        this.isRepapering = true
+        try { await this.tellRowsThenWaitToWrite('paper') } finally { this.isRepapering = false }
+      } catch (error) {
+        this.lastError = error
+        console.error('PagedView: drawing the pages on their new paper failed', error)
+      } finally {
+        this.editsPending--
+        this.deferRowDrawing = false
+      }
+      if (this.isDisposed) return
+      this.tellRowChanges()
+      const inView = this.rowsInView()
+      this.settleRows()
+      const later: HTMLElement[] = []
+      for (const [container, row] of this.attached) {
+        if (inView.has(row)) { this.overscanToDraw?.delete(container); this.attachRow(row, container) } else later.push(container)
+      }
+      if (later.length > 0) this.waitForOverscan(later)
+      this.recoverStableView()
+    }
+    this.edits = this.edits.then(run, run)
+  }
+
+  /** What layOutBlocks does for blocks changed in place, marked dirty already: the pages shown now, the others when idle. */
+  private layOutInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
+    trace('in place', () => ({ pairs: pairs.slice(0, 6), editsPending: this.editsPending }))
     this.rebuildStrip()
     if (this.strip.length > 0 && pairs.length > 0) {
       const at = (block: number) => this.strip.ordinalAt(this.entryAt(this.anchorY({ block, offset: 0, delta: 0 })))
@@ -799,11 +1070,69 @@ export class PagedView {
     this.scheduleIdleLayout()
     // the shown pages' blocks are numbered as laid out: an edit still being laid out (a count change) renumbers them when it is
     // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
+    this.shownRuns++
     return this.edits.then(() => {
       if (this.isDisposed) return null
-      const shown = this.shownSpan()
-      return shown ? this.cleanDirty(shown.from, shown.end - 1) : null
-    })
+      return this.cleanShown(null, 0)
+    }).finally(() => { this.shownRuns-- })
+  }
+
+  /** Shown-page relayouts asked for and not finished (layOutInPlace -> cleanShown): idle steps wait for them and give way to them. */
+  private shownRuns = 0
+
+  /**
+   * Lays out the dirty blocks of the pages in the DOM, then reads the pages in the DOM again and goes on while they still cover
+   * dirty blocks: a step can make pages hold more (wider text, smaller margins), so the pages shown after it reach blocks the
+   * first span did not. LibreOffice formats synchronously until the visible area is complete: SwLayAction::InternalAction walks
+   * the pages and stops through SwLayAction::IsShortCut only at a page whose top is at or below the visible area's bottom
+   * (sw/source/core/layout/layact.cxx). Bounded by MAX_SHOWN_ROUNDS; what is left goes to the idle steps (SwLayIdle).
+   */
+  private async cleanShown(acc: { fromPage: number; toPage: number } | null, round: number): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed || round >= MAX_SHOWN_ROUNDS) return acc
+    // each run of pages in the DOM on its own, never their union: a page kept mounted far away (the scroller's anchor) made the
+    // union span 20,000 blocks, all laid out at once (run 50657067206: Columns redo shown after 2686 ms, one 2532 ms run)
+    // after the first round only the pages in view (SwLayAction::IsShortCut: formatting stops at the first page below the visible
+    // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
+    // (run 50662314269: six rounds each step, each one page higher)
+    const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
+    if (ranges.length === 0) return acc
+    let merged = acc
+    for (const range of ranges) {
+      // each run in a task of its own: two runs (or the edit's own block and then its section) in one task made a 109-161 ms
+      // frame (run 50658773035), as SwLayAction checks for input between pages
+      // after the frame's own rendering: the redraw before wrote the DOM, and the pass's first read paid its layout inside the
+      // task (69-76 ms forced layout, run 50686141042); after a frame the layout is clean and the pass reads only (read/write split,
+      // VS Code dom.ts scheduleAtNextAnimationFrame: measure runners before render runners, each in its frame)
+      await this.afterNextFrame()
+      if (this.isDisposed) return merged
+      const changed = await this.cleanDirty(range.from, range.end - 1)
+      if (changed) merged = merged ? { fromPage: Math.min(merged.fromPage, changed.fromPage), toPage: Math.max(merged.toPage, changed.toPage) } : changed
+    }
+    if (merged === acc) return acc
+    // the scroller mounts the pages of the new layout on its next frame: read the DOM after it, in a task of its own - the next
+    // round's passes inside the frame callback made that frame long (run 50657067206: 100-170 ms frames, FrameRequestCallback)
+    await this.afterNextFrame()
+    return this.cleanShown(merged, round + 1)
+  }
+
+  /** The blocks of the pages in the DOM (`inViewOnly`: of those in view) as runs of adjoining pages: [from, end) each, ascending. */
+  private shownRanges(inViewOnly = false): { from: number; end: number }[] {
+    const spans: { from: number; end: number }[] = []
+    const inView = inViewOnly ? new Set(this.visibleEntries().map(entry => this.pageKey(entry))) : null
+    for (const [key, element] of this.mounted) {
+      if (inView && !inView.has(key)) continue
+      const blocks = this.pageBlocks.get(element)
+      if (blocks && blocks.end > blocks.from) spans.push({ from: blocks.from, end: blocks.end })
+    }
+    spans.sort((a, b) => a.from - b.from)
+    const runs: { from: number; end: number }[] = []
+    for (const span of spans) {
+      const last = runs[runs.length - 1]
+      if (last && span.from <= last.end) last.end = Math.max(last.end, span.end)
+      else runs.push({ ...span })
+    }
+    return runs
   }
 
   /** The blocks of the pages in the DOM: [from, end), or null when none is. */
@@ -862,6 +1191,12 @@ export class PagedView {
     this.stopInputWatch = () => { for (const type of ['keydown', 'pointerdown', 'wheel'] as const) view.removeEventListener(type, onInput, options) }
   }
 
+  /** Input the browser holds for this window that its events have not told yet (Chromium's isInputPending; without it the frame budget alone counts). */
+  private isInputWaiting(): boolean {
+    const { scheduling } = (this.document.defaultView?.navigator ?? {}) as { scheduling?: { isInputPending?(options: { includeContinuous: boolean }): boolean } }
+    return scheduling?.isInputPending?.({ includeContinuous: true }) ?? false
+  }
+
   /** Ends the background layout's wait for quiet input at once (the view is disposed). */
   private endPumpWait: (() => void) | null = null
 
@@ -906,15 +1241,21 @@ export class PagedView {
       const view = this.document.defaultView
       if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, this.quietMs - quietFor); return }
     }
-    if (this.inputSince || this.editsPending > 0) {
+    if (this.inputSince || this.editsPending > 0 || this.shownRuns > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
       this.idleAsked = false
       this.scheduleIdleLayout()
       return
     }
-    const range = nextIdleRange(this.dirty, this.shownSpan()?.from ?? 0)
-    const last = range ? Math.min(range.last, range.first + this.idleStepBlocks - 1) : -1
+    // after a paper change from the first page on, as SwLayIdle's SwLayAction (SetIdle: no shortcut) starts at the first page;
+    // otherwise from the shown pages on
+    const range = nextIdleRange(this.dirty, this.reflowing.length > 0 ? 0 : this.shownSpan()?.from ?? 0)
+    // a paper change: its step yields after every pass (PagedLayout.planBlocksChanged reflows), so it is bounded in blocks, not
+    // fitted to one frame's budget - as SwLayIdle formats page after page until input comes (SwLayAction::IsInterrupt)
+    const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
+    const last = range ? Math.min(range.last, range.first + (reflows ? IDLE_REFLOW_STEP_BLOCKS : this.idleStepBlocks) - 1) : -1
     const began = performance.now()
+    trace('idle step', () => ({ range, last, reflows, quietFor: Math.round(quietFor) }))
     try {
       if (range) {
         this.idleSteps++
@@ -930,12 +1271,18 @@ export class PagedView {
         const took = performance.now() - began
         // the next step sized to the budget by this one's cost per block (a step over few blocks tells little: it only grows)
         const blocks = last - range.first + 1
-        const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
-        if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
-          this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
+        if (!reflows) {
+          const fitted = Math.floor(blocks * IDLE_STEP_BUDGET_MS / Math.max(took, 1))
+          if (blocks >= this.idleStepBlocks || fitted < this.idleStepBlocks)
+            this.idleStepBlocks = Math.max(IDLE_STEP_MIN_BLOCKS, Math.min(IDLE_STEP_MAX_BLOCKS, fitted))
+        }
         // the live test's frame log: what ran in a long frame (set by the test rig only)
-        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+        if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings) {
           performance.measure(`paged idle step ${range.first}-${last}`, { start: began, end: began + took })
+          // the live test's log: each step, whether it reflowed, what is left dirty and the layout's regions after it
+          console.info('[paged idle]', JSON.stringify({ first: range.first, last, reflows, ms: Math.round(took), dirty: this.dirty.slice(0, 4),
+            reflowing: this.reflowing.slice(0, 4), regions: this.regionsTrail().regions.slice(0, 4) }))
+        }
       }
     }
     if (this.dirty.length > 0) this.scheduleIdleLayout()
@@ -947,17 +1294,29 @@ export class PagedView {
     const { span, kept } = takeDirty(this.dirty, from, to)
     if (!span) return Promise.resolve(null)
     this.dirty = kept
-    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind)
+    const reflows = this.reflowing.some(range => range.last >= span.first && range.first <= span.last)
+    this.reflowing = this.dirty.length === 0 ? [] : takeDirty(this.reflowing, span.first, span.last).kept
+    // (taken out of `dirty` before their pages are measured: the page count is not exact until they are, pageInfo)
+    this.cleaning++
+    const changed = this.layOutBlocks(span.first, span.last, span.last, null, undefined, kind, {}, reflows).finally(() => { this.cleaning-- })
     this.onDirtyMeasured?.(changed)
     return changed
   }
+
+  /** Relayouts of dirty blocks under way (cleanDirty). */
+  private cleaning = 0
 
   /** Told when pages over dirty blocks were measured again on being shown (the host drops their thumbnails). */
   onDirtyMeasured: ((changed: Promise<{ fromPage: number; toPage: number } | null>) => void) | null = null
 
   /** A page over blocks [from, end) was shown: its dirty blocks are measured again (after this drawing pass). */
   private shownBlocks(from: number, end: number): void {
-    if (!this.dirty.some(range => range.last >= from && range.first < end)) return
+    // blocks under a paper change are left to the idle steps (they are on the new paper already, PagedLayout.repaper): laying a
+    // mounted page out again moved the rows, the scroller mounted the page above, and that one was laid out in turn - a walk up
+    // the document a page at a time (run 50604075338: 177 s after Margins). LibreOffice formats only the visible area at once
+    // (SwLayAction::IsShortCut); the shown pages were laid out when the change came (layOutInPlace)
+    if (!this.dirty.some(range => range.last >= from && range.first < end
+      && !this.reflowing.some(one => one.first <= range.first && one.last >= Math.min(range.last, end - 1)))) return
     // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
     const span = this.shownDirtySpan
     this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
@@ -991,9 +1350,9 @@ export class PagedView {
     do {
       await this.whenEdited()
       await this.whenLaidOut(jump.anchor.block)
-      await this.hostRows
+      await this.whenRowsTold()
       if (this.isDisposed || !this.viewport || this.jump !== jump) { if (place) this.places.delete(place); return }
-    } while (this.editsPending > 0)
+    } while (this.textEditsPending > 0)
     const isLeft = place !== null && !this.isWhereLeft(place)
     if (isLeft) { this.jump = null; return }
     if (this.viewport.isRowShown(this.rowPositionOf(jump.anchor).row)) this.jump = null
@@ -1114,37 +1473,52 @@ export class PagedView {
   }
 
   /**
-   * Checks the pages in the DOM show what was measured: on each, the next page's first character is cut off (past the first
-   * column, or below the body). Returns the pages that do not (empty = all consistent). For tests.
+   * Checks the pages in the DOM show what was measured: on each, the first character of the page and the last one before the next
+   * page's start are in its text area, the next page's first character is not. Returns the pages where one is wrong (empty = all
+   * consistent). For tests; the lines between them are checked by the harness (demo/randomPages.ts).
    */
   verifyMountedPages(): { block: number; offset: number; problem: string }[] {
     const problems: { block: number; offset: number; problem: string }[] = []
     const range = this.document.createRange()
+    /** The box of the nearest character with one from `offset` on, forward or back. */
+    const characterAt = (block: HTMLElement, offset: number, step: 1 | -1): DOMRect | null => {
+      const runs = textNodes(block)
+      let at = runs.findIndex(run => offset >= run.start && offset < run.end)
+      for (let seen = 0; at >= 0 && at < runs.length && seen < 64; at += step) {
+        const run = runs[at]!, isFirst = offset >= run.start && offset < run.end
+        for (let i = isFirst ? offset - run.start : step > 0 ? 0 : run.node.data.length - 1; i >= 0 && i < run.node.data.length && seen < 64; i += step, seen++) {
+          if (/[\s\p{M}\p{Cs}]/u.test(run.node.data[i]!)) continue
+          range.setStart(run.node, i); range.setEnd(run.node, i + 1)
+          const rect = range.getBoundingClientRect()
+          if (rect.width > 0 || rect.height > 0) return rect
+        }
+      }
+      return null
+    }
     for (let entry = 0; entry < this.strip.length; entry++) {
       const run = this.strip.run(entry)
       if (!run) continue
       const pageIndex = this.strip.pageIndexAt(entry)
       const element = this.mounted.get(this.pageKey(entry))
       if (!element || element.classList.contains('paged-page-loading')) continue
-      const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
+      const start = run.pages.startAt(pageIndex), next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
+      const body = element.querySelector<HTMLElement>('.paged-page-body')!, area = body.getBoundingClientRect()
+      const isOnPage = (rect: DOMRect) => rect.left + rect.width / 2 < area.right && rect.top < area.bottom - 1 && rect.bottom > area.top + 1
+      const blockOf = (index: number) => body.querySelector<HTMLElement>(`.paged-block[data-block="${index}"]`)
+      const report = (which: string, block: number, offset: number) => problems.push({ ...start, problem: `${which} (block ${block} offset ${offset})` })
+      // (a paragraph whose break comes first begins with no text: its mark's line is on the page after)
+      const first = isTextOffset(start.offset) && !(start.offset === 0 && blockOf(start.block)?.matches('.paged-starts-with-break')) ? blockOf(start.block) : null, firstBox = first && characterAt(first, start.offset, 1)
+      if (firstBox && !isOnPage(firstBox)) report("the page's first character is not on it", start.block, start.offset)
       if (!next || !isTextOffset(next.offset)) continue            // a place without text: nothing to check
-      const body = element.querySelector<HTMLElement>('.paged-page-body')!
-      const bodyRect = body.getBoundingClientRect()
-      const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
-      if (!block) continue
-      let first: DOMRect | null = null
-      for (const run of textNodes(block)) {
-        if (next.offset < run.start || next.offset >= run.end || first) continue
-        for (let i = next.offset - run.start; i < run.node.data.length && i < next.offset - run.start + 16; i++) {
-          if (/[\s\p{M}]/u.test(run.node.data[i]!)) continue
-          range.setStart(run.node, i); range.setEnd(run.node, i + 1)
-          const rect = range.getBoundingClientRect()
-          if (rect.width > 0 || rect.height > 0) { first = rect; break }
-        }
-      }
-      if (first && first.left + first.width / 2 < bodyRect.right && first.top < bodyRect.bottom - 1) {
-        problems.push({ ...run.pages.startAt(pageIndex), problem: `next page's first character (block ${next.block} offset ${next.offset}) is shown on this page` })
-      }
+      const block = blockOf(next.block), nextBox = block && characterAt(block, next.offset, 1)
+      if (nextBox && isOnPage(nextBox)) report("the next page's first character is shown on this page", next.block, next.offset)
+      // the text right before the next page's start (inside a table it can be another cell's)
+      const isInside = next.offset > 0
+      const last = isInside ? block : blockOf(next.block - 1)
+      if (!last || last.querySelector('table')) continue
+      const end = isInside ? next.offset : textNodes(last).at(-1)?.end ?? 0
+      const lastBox = end > (next.block === start.block ? start.offset : 0) ? characterAt(last, end - 1, -1) : null
+      if (lastBox && !isOnPage(lastBox)) report("the page's last character is not on it", isInside ? next.block : next.block - 1, end - 1)
     }
     return problems
   }
@@ -1155,6 +1529,7 @@ export class PagedView {
     if (this.isPumping || this.isDisposed) return
     this.isPumping = true
     this.watchInput()
+    let frameBegan = performance.now()
     try {
       for (;;) {
         // input just now: the next pass waits until input has been quiet IDLE_QUIET_MS, as the idle steps do (SwLayIdle stops at
@@ -1207,7 +1582,13 @@ export class PagedView {
         if (reader && from && reader.block >= from.block) await this.showReaderText(reader)
         else if (reader) this.places.delete(reader.place)
         await this.keepHeld()
-        await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
+        // the next pass in a task after the frame, never inside its animation callback: there the pass's reads and the frame's own
+        // layout of what apply wrote made one frame (46 ms pass in a FrameRequestCallback beside a 45 ms task, 96 ms frame, run
+        // 50722509684); a hidden window, which runs no animation callbacks, goes on too (afterNextFrame's fallback)
+        // (short passes, one page of a long table each: as many as fit before the frame, in one task - a timer between them would wait 4 ms each time.
+        // LibreOffice's SwLayIdle goes on from page to page until input waits, layact.cxx SwLayAction::InternalAction / CheckInput)
+        // Input that waits ends the task at once (CheckInput: Application::AnyInput): its event comes, and the quiet time above begins
+        if (performance.now() - frameBegan >= PUMP_FRAME_BUDGET_MS || this.isInputWaiting()) { await this.afterNextFrame(); frameBegan = performance.now() }
         if (this.isDisposed) return
       }
     } finally {
@@ -1352,6 +1733,14 @@ export class PagedView {
 
   /** Builds the strip again when the layout or the arrangement changed, and publishes the rows (publishRows). */
   private rebuildStrip(): void {
+    const began = performance.now()
+    try { this.rebuildStripNow() } finally {
+      if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - began > 2)
+        performance.measure('paged rebuildStrip', { start: began, end: performance.now() })
+    }
+  }
+
+  private rebuildStripNow(): void {
     this.layout.refreshBlockCount()
     const signature = this.arrangementSignature()
     const isNewArrangement = this.stripSignature !== signature
@@ -1574,31 +1963,339 @@ export class PagedView {
    */
   private publishRows(isNewArrangement: boolean, anchor: ReadingAnchor | null): void {
     const change = this.rowList.publish(this.strip, this.zoom)
+    if (isNewArrangement || this.rowsZoom !== this.zoom) this.stableView = null
     this.rowsZoom = this.zoom
     if (!this.viewport) return
-    if (isNewArrangement) this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 }, this.rowList.sizes(0, this.rowList.count))
-    else {
-      // the host keeps the elements of the rows after the change and moves only their numbers (rowsChanged): so do the ones drawn here
-      const delta = change.inserted - change.removed, changeEnd = change.at + change.removed
-      if (change.removed > 0 || change.inserted > 0) for (const [container, row] of [...this.attached]) {
-        if (row >= changeEnd) this.attached.set(container, row + delta)
-        else if (row >= change.at) this.attached.delete(container)
+    if (isNewArrangement) {
+      this.pendingRowChanges = []                              // a new list: the changes before it mean nothing to the new scroller
+      this.viewport.rowsReplaced(anchor ? this.rowPositionOf(anchor) : { row: 0, offset: 0 }, this.rowList.sizes(0, this.rowList.count))
+    } else if (this.deferRowDrawing) this.pendingRowChanges.push(change)   // told with the redraw (tellRowChanges)
+    else this.tellRowChange(change)
+  }
+
+  /** Overscan rows a background relayout draws in the task after the rows in view (null: none waiting, no task scheduled). */
+  private overscanToDraw: Set<HTMLElement> | null = null
+
+  /**
+   * Rows for the overscan task, merged into the rows already waiting (one set, one task draws them all): a second relayout before
+   * that task must not drop the first one's rows, which would then keep their old drawing.
+   */
+  private waitForOverscan(containers: Iterable<HTMLElement>): void {
+    const isScheduled = this.overscanToDraw !== null
+    const waiting = this.overscanToDraw ??= new Set()
+    for (const container of containers) waiting.add(container)
+    if (!isScheduled) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
+    void this.drawWaitingInView()
+  }
+
+  /**
+   * The two frames after a background relayout's redraw, in which the scroller extends its window over rows that became shorter. The
+   * rows it adds then out of view (as the view is when it adds them: the reader may have scrolled or jumped meanwhile) go to the
+   * overscan task too (attachRow): drawn where they were mounted, in the scroller's one update, they made an 80 ms update in a
+   * 106 ms frame (portrait to landscape, live run 50954457322).
+   */
+  private settling: object | null = null
+
+  private settleRows(): void {
+    const settling = this.settling = {}
+    this.tellDrawingState()
+    void this.afterNextFrame().then(() => this.afterNextFrame()).then(() => {
+      if (this.settling !== settling) return
+      this.settling = null
+      this.tellDrawingState()
+    })
+  }
+
+  /** For the live test only: what a row element just added waits for before it holds a page (it reads it where it finds none). */
+  private tellWaiting(container: HTMLElement, reason: 'relayout' | 'settling'): void {
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && (!this.attached.has(container) || container.dataset.pagedWaits === 'settling'))
+      container.dataset.pagedWaits = this.attached.has(container) ? 'settling, then relayout' : reason
+  }
+
+  /** A background relayout's read phase (the scroller updating for the told rows): no page may be drawn now. */
+  private isReadPhase = false
+
+  /**
+   * The overscan rows' own tasks: one row a task (each drawn row's pages are laid out in the frame after it; four in one task made
+   * a 45 ms task with 30 ms of forced layout in a 96 ms frame, run 50722509684). The rows left wait in the set, held back from
+   * attachRow, for the next task.
+   */
+  private drawOverscan(): void {
+    const waiting = this.overscanToDraw
+    if (this.isDisposed || !waiting) { this.overscanToDraw = null; return }
+    let next: [HTMLElement, number] | null = null
+    for (const entry of this.attached) if (waiting.has(entry[0])) { next = entry; break }
+    if (!next) { this.overscanToDraw = null; return }
+    waiting.delete(next[0])
+    if (waiting.size > 0) (this.document.defaultView ?? globalThis).setTimeout(() => this.drawOverscan())
+    else this.overscanToDraw = null
+    const began = performance.now()
+    this.attachRow(next[1], next[0])
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
+      performance.measure('paged overscan row drawn', { start: began, end: performance.now() })
+  }
+
+  /**
+   * While overscan rows wait for their tasks, every frame draws the ones in view before it is painted: the reader scrolled, a jump
+   * landed (its rows are added before the scroll position is set, so out of view then) or the rows moved. Only the frame knows what it
+   * shows, so VS Code reads its viewport there and renders it in the same frame (view.ts View._scheduleRender, prepareRenderText:
+   * getLinesViewportData). A check in the task after the frame came one painted frame late.
+   */
+  private async drawWaitingInView(): Promise<void> {
+    if (this.isWatchingWaiting) return
+    this.isWatchingWaiting = true
+    try {
+      while ((this.overscanToDraw || this.heldEmpty.size > 0) && !this.isDisposed) {
+        await this.afterNextFrame(true)
+        if (this.deferRowDrawing) this.drawHeldInView()
+        else this.drawOverscanInView()
       }
-      // a place whose row goes: looked at before the host moves, and taken again where the host held the view instead
-      const lost: ViewPlace[] = []
-      for (const place of this.places) if (place.row !== null && place.row >= change.at) {
-        if (place.row < changeEnd) {
-          const shown = this.viewport.firstVisible()
-          if (!shown || shown.row !== place.row || Math.abs(shown.offset - place.offset) > PLACE_TOLERANCE_PX) place.isScrolled = true
-          lost.push(place)
-        }
-        place.row = place.row >= changeEnd ? place.row + delta : null
-      }
-      this.hostRows = this.viewport.rowsChanged(change)
-      if (lost.length > 0) void Promise.resolve(this.hostRows).then(() => {
-        for (const place of lost) if (place.row === null && this.places.has(place)) Object.assign(place, this.viewport!.firstVisible())
-      })
+    } finally {
+      this.isWatchingWaiting = false
     }
+  }
+  private isWatchingWaiting = false
+
+  /**
+   * While a relayout holds drawing back, the rows in view that hold no page at all (a jump or a scroll added them) are drawn all the
+   * same: VS Code's renderer inserts and fills every line of the viewport in the frame that shows it (viewLayer.ts
+   * ViewLayerRenderer.render, _finishRendering). The rows with their old pages wait for the redraw. The scroller may count by the rows
+   * before the relayout still (pendingRowChanges), so what is in view is told by its own numbers and sizes.
+   */
+  private drawHeldInView(): void {
+    const at = this.viewport?.firstVisible()
+    if (this.isDisposed || !at || this.heldEmpty.size === 0) return
+    const size = this.viewport!.size(), isSideways = this.isSideways(), length = isSideways ? size.width : size.height
+    const shown = [...this.attached].filter(([, row]) => row >= at.row).sort((a, b) => a[1] - b[1])
+    let end = -at.offset
+    for (const [container, row] of shown) {
+      if (end >= length) break
+      end += isSideways ? container.offsetWidth : container.offsetHeight
+      if (!this.heldEmpty.delete(container)) continue
+      const now = this.pendingRowChanges.reduce(rowAfter, row)
+      if (now >= this.rowList.count) continue
+      this.drawRow(now, container)
+      this.attached.set(container, row)                          // by the scroller's numbers until it is told
+    }
+  }
+
+  private drawOverscanInView(): void {
+    const waiting = this.overscanToDraw
+    if (this.isDisposed || !waiting || waiting.size === 0) return
+    const inView = this.rowsInView()
+    for (const [container, row] of this.attached) {
+      if (!waiting.has(container) || !inView.has(row)) continue
+      waiting.delete(container)
+      this.attachRow(row, container)
+    }
+  }
+
+  /** The rows in view (by the rows as published), read before the redraw writes anything. */
+  private rowsInView(): Set<number> {
+    const [top, bottom] = this.viewRange(), { strip } = this
+    const result = new Set<number>()
+    if (strip.length > 0) for (let row = strip.rowAt(top); row < strip.rowCount && strip.rowTop(row) <= bottom; row++) result.add(row)
+    return result
+  }
+
+  /** Row changes published while a background relayout defers its drawing: told to the scroller, in order, by its redraw task. */
+  private pendingRowChanges: PagedRowsChange[] = []
+
+  /** Tells the scroller of the row changes held back while drawing was deferred (in order, as published). */
+  private tellRowChanges(keepsView = false): void {
+    const changes = this.pendingRowChanges
+    this.pendingRowChanges = []
+    const stable = keepsView ? this.captureStableView(changes) : null
+    for (const change of changes) this.tellRowChange(change)
+    if (stable) this.showStableView(stable)
+  }
+
+  /**
+   * What the background relayouts keep in view: the block, and how far (CSS px at the zoom) its top lies past the view's; sideways, how
+   * far its page's leading edge does (before the view's edge: as a part of the page's width, `part`). As VS Code's ViewportStart
+   * (viewModelImpl.ts: the model position of the first line in view and its delta, held until a scroll invalidates it - onDidScroll -
+   * and put back by StableViewport.recoverViewportStart when the lines are wrapped again): one place through all the steps of a
+   * relayout and every relayout after it, so that nothing adds up over turns and undos. LibreOffice keeps the document position of the
+   * visible area only (SwView::DocSzChgd, viewport.cxx) and brings the cursor back into it (SwCursorShell::UpdateCursor, crsrsh.cxx).
+   * The scroller alone can hold a kept row only: a step that laid out the 50 pages around the reader again left them up to 50 pages
+   * away (notebook-live 51113293107).
+   * `offset`: 0 where the block begins, else the text the page starts with inside it (a block running on from the page before).
+   * `at`: where the view was left; the reader scrolled when it is elsewhere. null: on its way there.
+   */
+  private stableView: StableView | null = null
+
+  /** The view is where the relayouts left it (nobody scrolled since). */
+  private isViewAt(place: { row: number; offset: number } | null | undefined): boolean {
+    const at = this.viewport?.firstVisible()
+    return !!at && !!place && at.row === place.row && Math.abs(at.offset - place.offset) <= 1
+  }
+
+  /** The stable view, read from the pages still drawn, when the first row in view is replaced by `changes` or drawn again; null: it stays as it is. */
+  private captureStableView(changes: readonly PagedRowsChange[]): CapturedView | null {
+    const at = this.viewport?.firstVisible()
+    // (the position a jump showed is brought back as it was shown: keepHeld)
+    if (this.held || !at || (at.row === 0 && at.offset <= 0)) { this.stableView = null; return null }       // (the document's top stays the top)
+    let row = at.row
+    const isReplaced = changes.some(change => {
+      if (row >= change.at && row < change.at + change.removed) return true
+      row = rowAfter(row, change)
+      return false
+    })
+    const rows = [...this.attached].filter(([, shown]) => shown >= at.row).sort((a, b) => a[1] - b[1])
+    if (rows.length === 0 || rows[0]![1] !== at.row) return null
+    // (a page to be drawn again lost its key: layOutBlocks; on new paper every page is: repaperShown)
+    if (!isReplaced && !this.isRepapering && !rows[0]![0].querySelector('.paged-page:not([data-page-key])')) return null
+    const known = this.stableView
+    const keptAt = isReplaced ? null : { row, offset: at.offset }
+    if (known && this.isViewAt(known.at)) return { ...known, keptAt }
+    const isSideways = this.isSideways(), size = this.viewport!.size(), viewLength = isSideways ? size.width : size.height
+    const edge = this.viewEdge(rows[0]![0], at.offset)
+    let crossing: CapturedView | null = null
+    for (const [container] of rows) {
+      for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) {
+        const sheet = page.getBoundingClientRect(), along = this.pastEdge(sheet, edge), length = sheet.width / edge.scale
+        if (isSideways && along + length <= 0) continue
+        if (isSideways && along >= viewLength) return crossing
+        for (const element of page.querySelectorAll<HTMLElement>('.paged-page-body .paged-block[data-block]')) {
+          const block = Number(element.dataset.block), offset = block === Number(page.dataset.block) ? Number(page.dataset.offset) : 0
+          const place = this.placeOnDrawnPage(page, block, offset)
+          if (!place || (!isSideways && (place.bottom - edge.at) / edge.scale <= 0)) continue
+          const y = isSideways ? along : this.pastEdge(place, edge)
+          if (y >= viewLength) return crossing
+          const found = { block, offset, y, part: isSideways && y < 0 ? y / length : 0, at: null, keptAt }
+          if (y >= 0 && (offset === 0 || isSideways)) return found   // the first block that begins in view, else the one running through it
+          crossing ??= found
+          if (isSideways) break                                     // the page's first
+        }
+      }
+    }
+    return crossing
+  }
+
+  /** The view's leading edge on the screen, and the scale the pages are drawn at, by the first row in view and the px into it. */
+  private viewEdge(first: HTMLElement, offset: number): { at: number; scale: number } {
+    const box = first.getBoundingClientRect(), scale = box.height / Math.max(1, first.offsetHeight) || 1
+    const { axis, isRightToLeft } = this.arrangement()
+    return { at: axis === 'vertical' ? box.top + offset * scale : isRightToLeft ? box.right - offset * scale : box.left + offset * scale, scale }
+  }
+
+  /** How far a rectangle's leading edge lies past the view's, along the rows (CSS px at the zoom). */
+  private pastEdge(rect: DOMRect, edge: { at: number; scale: number }): number {
+    const { axis, isRightToLeft } = this.arrangement()
+    return (axis === 'vertical' ? rect.top - edge.at : isRightToLeft ? edge.at - rect.right : rect.left - edge.at) / edge.scale
+  }
+
+  /**
+   * Where a block's beginning (`offset` 0), or the text at `offset` inside it, is drawn on `page`; null: not on this page. A page holds the
+   * first blocks of the next one too, cut off past its column or below its body (buildPage, verifyMountedPages): those are not on it.
+   */
+  private placeOnDrawnPage(page: HTMLElement, block: number, offset: number): DOMRect | null {
+    const body = page.querySelector<HTMLElement>('.paged-page-body'), element = body?.querySelector<HTMLElement>(`.paged-block[data-block="${block}"]`)
+    if (!body || !element) return null
+    const startsHere = Number(page.dataset.block) === block, startOffset = startsHere ? Number(page.dataset.offset) : 0
+    if (offset < startOffset) return null                          // on the page before
+    let rects: Iterable<DOMRect> = element.getClientRects()
+    if (offset > startOffset) {
+      if (!isTextOffset(offset)) return null                 // no text offset
+      const run = textNodes(element).find(run => offset >= run.start && offset < run.end)
+      if (!run) return null
+      const range = this.document.createRange()
+      range.setStart(run.node, offset - run.start); range.setEnd(run.node, offset - run.start + 1)
+      rects = range.getClientRects()
+    }
+    const box = body.getBoundingClientRect()
+    for (const rect of rects) {
+      const middle = rect.left + rect.width / 2
+      if (rect.height > 0 && middle > box.left && middle < box.right && rect.top < box.bottom - 1 && rect.bottom > box.top) return rect
+    }
+    return null
+  }
+
+  /** Shows the rows where `stable` is now, by the pages' starts and the blocks' weights: exact once they are drawn (recoverStableView). */
+  private showStableView({ keptAt, ...stable }: CapturedView): void {
+    if (!this.viewport || this.isDisposed) return
+    const kept: StableView = this.stableView = { ...stable, at: null }
+    const shown = (isShown: boolean) => {
+      if (this.stableView !== kept) return
+      if (isShown) kept.at = this.viewport?.firstVisible() ?? null
+      else this.stableView = null                                // a jump or the reader's scroll came meanwhile
+    }
+    // the scroller holds the row: is the view elsewhere once it has, the reader scrolled meanwhile (a key, the wheel) and is not brought back
+    if (keptAt) { kept.shown = Promise.resolve(this.viewport.rowsSettled?.()).then(() => shown(this.isViewAt(keptAt))); return }
+    this.rebuildStrip()
+    const top = this.anchorY({ block: stable.block, offset: stable.offset, delta: 0 }), entry = this.entryAt(top)
+    const first = this.entryBlock(entry), end = entry + 1 < this.strip.length ? this.entryBlock(entry + 1) : this.layout.blockCount
+    const part = end > first && !this.isSideways() ? this.layout.weight(first, Math.min(stable.block, end)) / Math.max(1, this.layout.weight(first, end)) : 0
+    const { row, offset } = this.rowPositionAt(top + part * this.entryHeight(entry) - stable.y / this.zoom)
+    kept.shown = this.viewport.showRow(row, offset).then(shown)
+  }
+
+  /**
+   * The pages are drawn: the kept block goes back to its very place in the view, before the frame is painted. Read from the rows drawn
+   * by the new layout only: a row still waiting for the overscan task shows the pages from before. Is the block on one of those by
+   * now, that row is drawn first.
+   */
+  private recoverStableView(): void {
+    const stable = this.stableView
+    if (!stable) return
+    const at = this.viewport?.firstVisible()
+    if (!at || !this.viewport?.nudge || !this.isViewAt(stable.at)) { this.stableView = null; return }     // the reader scrolled
+    const first = [...this.attached].find(([, row]) => row === at.row)?.[0]
+    if (!first) return
+    const waiting = this.overscanToDraw, edge = this.viewEdge(first, at.offset)
+    let place = this.placeOfStable(stable)
+    if (!place && waiting) {
+      const { row } = this.rowPositionOf({ block: stable.block, offset: stable.offset, delta: 0 })
+      const holder = [...this.attached].find(([container, shown]) => shown === row && waiting.has(container))?.[0]
+      if (holder) { waiting.delete(holder); this.attachRow(row, holder); place = this.placeOfStable(stable) }
+    }
+    if (!place) return
+    const sheet = place.page.getBoundingClientRect()
+    const move = Math.round(this.isSideways() ? this.pastEdge(sheet, edge) - (stable.part < 0 ? stable.part * sheet.width / edge.scale : stable.y)
+      : this.pastEdge(place.rect, edge) - stable.y)
+    if (move !== 0) { this.viewport.nudge(move); this.drawOverscanInView() }
+    stable.at = this.viewport.firstVisible()
+  }
+
+  /** Where the kept text is on the pages drawn by the layout as it is now, and on which. */
+  private placeOfStable(stable: StableView): { page: HTMLElement; rect: DOMRect } | null {
+    for (const [container] of [...this.attached].sort((a, b) => a[1] - b[1])) {
+      if (this.overscanToDraw?.has(container)) continue
+      for (const page of container.querySelectorAll<HTMLElement>('.paged-page')) {
+        const rect = this.placeOnDrawnPage(page, stable.block, stable.offset)
+        if (rect) return { page, rect }
+      }
+    }
+    return null
+  }
+
+  /** The host learns a change of the rows: what is kept by a row's number moves with it first. */
+  private tellRowChange(change: PagedRowsChange): void {
+    if (!this.viewport) return
+    // the host keeps the elements of the rows after the change and moves only their numbers (rowsChanged): so do the ones drawn here
+    const delta = change.inserted - change.removed, changeEnd = change.at + change.removed
+    if (change.removed > 0 || change.inserted > 0) for (const [container, row] of [...this.attached]) {
+      if (row >= changeEnd) this.attached.set(container, row + delta)
+      else if (row >= change.at) this.attached.delete(container)
+    }
+    // a place whose row goes: looked at before the host moves, and taken again where the host held the view instead
+    const lost: ViewPlace[] = []
+    for (const place of this.places) if (place.row !== null && place.row >= change.at) {
+      if (place.row < changeEnd) {
+        const shown = this.viewport.firstVisible()
+        if (!shown || shown.row !== place.row || Math.abs(shown.offset - place.offset) > PLACE_TOLERANCE_PX) place.isScrolled = true
+        lost.push(place)
+      }
+      place.row = place.row >= changeEnd ? place.row + delta : null
+    }
+    if (change.removed > 0 || change.inserted > 0) {
+      this.rowChangesTold++
+      if (this.stableView?.at) this.stableView.at.row = rowAfter(this.stableView.at.row, change)
+    }
+    this.hostRows = this.viewport.rowsChanged(change)
+    if (lost.length > 0) void Promise.resolve(this.hostRows).then(() => {
+      for (const place of lost) if (place.row === null && this.places.has(place)) Object.assign(place, this.viewport!.firstVisible())
+    })
   }
 
   /** Where strip y `y` (zoom 1) is in the rows: the row holding it and the CSS px into it (the strip's top: row 0, 0). */
@@ -1617,22 +2314,46 @@ export class PagedView {
     return this.rowPositionAt(this.anchorY(anchor))
   }
 
+  /**
+   * The scroller counts by the rows as they are now: a relayout that holds its row changes back until its redraw tells them at once, for
+   * a row's number is no place to land on otherwise. As VS Code flushes what it holds before it answers about a position (view.ts
+   * _flushAccumulatedAndRenderNow, from visibleRangeForPosition and the like).
+   */
+  private async whenRowsTold(): Promise<void> {
+    if (this.pendingRowChanges.length > 0 || this.isReadPhase) {
+      this.tellRowChanges()
+      await this.viewport?.rowsSettled?.()
+    }
+    await this.hostRows
+  }
+
   /** Shows strip y `y` (zoom 1) at the top of the view. */
   private async showY(y: number): Promise<void> {
-    if (!this.viewport || this.isDisposed) return
-    const { row, offset } = this.rowPositionAt(y)
     this.jump = null
-    this.letGo()
-    await this.viewport.showRow(row, offset)
+    const landing = this.landing = {}
+    // rows told while it was under way moved the row it went to: once more
+    for (let told = -1; told !== this.rowChangesTold;) {
+      await this.whenRowsTold()
+      if (!this.viewport || this.isDisposed || this.jump || this.landing !== landing) return
+      this.letGo()
+      this.stableView = null                                     // the reader leaves what a relayout keeps in view
+      told = this.rowChangesTold
+      const { row, offset } = this.rowPositionAt(y)
+      await this.viewport.showRow(row, offset)
+      if (this.isDisposed || this.jump || this.landing !== landing) return
+    }
+    this.layOutLandedOn()
   }
 
   /** The edits announced are in the layout: until then its pages carry the numbers from before them. */
   private async whenEdited(): Promise<void> {
-    while (this.editsPending > 0 && !this.isDisposed) await this.edits
+    while (this.textEditsPending > 0 && !this.isDisposed) await this.edits
   }
 
   /** The jump under way: a place in the text (its block moves with the numbering), not a row. The newest one counts. */
   private jump: { anchor: ReadingAnchor } | null = null
+  /** The newest showY. */
+  private landing: object | null = null
 
   /**
    * Shows a reading position at the top of the view, once it is on a page (whenLaidOut: after an edit pages before it may still be laid out). The rows can change while the host brings the
@@ -1646,18 +2367,21 @@ export class PagedView {
     for (;;) {
       await this.whenEdited()
       await this.whenLaidOut(jump.anchor.block)
+      await this.whenRowsTold()
       if (this.isDisposed || !this.viewport || this.jump !== jump) return
       const { row, offset } = this.rowPositionOf(jump.anchor), inputs = this.inputs
       this.letGo()
+      this.stableView = null                                     // the reader leaves what a relayout keeps in view
       await this.viewport.showRow(row, offset)
-      await this.hostRows
+      await this.whenRowsTold()
       if (this.isDisposed || this.jump !== jump) return
-      if (this.editsPending > 0) continue
+      if (this.textEditsPending > 0) continue
       const now = this.rowPositionOf(jump.anchor)
       // where it was asked for (shown there, or a later landing of the host's took its place), or the reader moved on
       if ((now.row === row && now.offset === offset) || this.inputs !== inputs) break
     }
     this.jump = null
+    this.layOutLandedOn()
     this.holdShown(jump.anchor)
   }
 
@@ -1728,7 +2452,7 @@ export class PagedView {
    */
   private async showReaderText(reader: ReaderText): Promise<void> {
     const viewport = this.viewport
-    await this.hostRows
+    await this.whenRowsTold()
     if (this.isDisposed || !viewport || !this.isWhereLeft(reader.place)) return
     const anchor = { block: reader.block, offset: reader.offset, delta: 0 }
     if (reader.top === null) {
@@ -1760,7 +2484,8 @@ export class PagedView {
   private held: { anchor: ReadingAnchor; place: ViewPlace } | null = null
   private holdShown(anchor: ReadingAnchor | null): void {
     this.letGo()
-    const place = !anchor || this.isDisposed || (this.layout.isComplete && this.dirty.length === 0) ? null : this.viewPlace()
+    // (on new paper the text in view stays instead, through all the steps that lay the pages out again: stableView)
+    const place = !anchor || this.isDisposed || this.reflowing.length > 0 || (this.layout.isComplete && this.dirty.length === 0) ? null : this.viewPlace()
     this.held = anchor && place ? { anchor, place } : null
   }
 
@@ -1780,7 +2505,7 @@ export class PagedView {
   private async keepHeld(): Promise<void> {
     const viewport = this.viewport
     if (!this.held || !viewport) return
-    await this.hostRows
+    await this.whenRowsTold()
     const held = this.held
     if (!held || this.isDisposed) return
     if (!this.isWhereLeft(held.place)) { this.letGo(); return }
@@ -1790,9 +2515,29 @@ export class PagedView {
     if (this.held === held) this.holdShown(held.anchor)
   }
 
-  /** Resolves once there are `end` rows, or no more are to come (the host's scroller asks for rows past the last). */
+  /**
+   * A jump into pages a paper change has not reached: the pages in view are laid out now, not when the idle steps come to them - until then
+   * each holds what the old pages held (text drawn twice, or cut off at its foot). LibreOffice: SwLayAction::InternalAction formats the
+   * visible area first wherever it is (layact.cxx, IsShortCut), SwLayIdle the rest. In view only (cleanShown past its first round): laid out
+   * with the scroller's overscan pages it walked up the document (shownBlocks).
+   */
+  private layOutLandedOn(): void {
+    if (!this.shownRanges(true).some(shown => this.reflowing.some(range => range.last >= shown.from && range.first < shown.end))) return
+    this.shownRuns++
+    void this.edits.then(() => this.cleanShown(null, 1)).catch(error => { this.lastError = error; console.error('PagedView: laying out the pages jumped to failed', error) })
+      .finally(() => { this.shownRuns-- })
+  }
+  /** How many row changes that moved rows the scroller was told of. */
+  private rowChangesTold = 0
+
+  /**
+   * Resolves once there are `end` rows, or no more are to come (the host's scroller asks for rows past the last). While a relayout
+   * waits for the scroller (tellRowsThenWaitToWrite) it resolves with the rows there are: rows only that relayout or one after it can lay out would
+   * never come, each waiting for the other. As in VS Code, where a view's scroll position is set at once within the height known then and
+   * never waits for lines (viewLayout.ts setScrollPosition, scrollable.ts setScrollPositionNow, ScrollState), the scroller lands on the last row then.
+   */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isLaidOutToEnd })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isLaidOutToEnd || this.isReadPhase })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
@@ -1803,7 +2548,11 @@ export class PagedView {
     // with its other header (its blocks stand where they still fit: pagesDrawnAgain)
     const section = this.layout.sections[this.entrySection(entry)]
     const side = section?.hasMirrorMargins || section?.hasEvenAndOddHeaders ? `:${this.strip.numberAt(entry) % 2}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
+    // where the next page starts: the page is drawn up to there (buildFlow endPageAt), and again when that changes
+    const isLast = pageIndex + 1 >= pages.length, end = isLast ? this.strip.run(entry)?.next : null
+    const cellsKey = (cells: readonly CutCell[] | undefined) => cells ? `(${cells.map(({ cell, up }) => `${cell}-${Math.round(up)}`).join()})` : ''
+    const next = !isLast ? `:to${pages.blockAt(pageIndex + 1)}.${pages.offsetAt(pageIndex + 1)}${cellsKey(pages.cellsAt(pageIndex + 1))}` : end ? `:to${end.block}.${end.offset}${cellsKey(end.cells)}` : ''
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}${cellsKey(pages.cellsAt(pageIndex))}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${next}`
   }
 
   /**
@@ -1825,6 +2574,39 @@ export class PagedView {
    */
   attachRow(row: number, container: HTMLElement): void {
     if (this.isDisposed) return
+    // a background relayout is between its apply and its redraw: the element keeps its old size, transform and pages untouched - the
+    // scroller was not told of the new rows yet (pendingRowChanges), so `row` is by the old numbering - and the redraw task writes the
+    // new size, place and pages together (VS Code's view layer keeps a line's old DOM until it renders it again, never a blank one)
+    // (one that holds no page yet has nothing to keep: drawn in the frame that shows it)
+    if (this.deferRowDrawing) {
+      this.tellWaiting(container, 'relayout')
+      this.attached.set(container, row)
+      if (!container.querySelector('.paged-page')) { this.heldEmpty.add(container); void this.drawWaitingInView() }
+      return
+    }
+    // an overscan row waiting for its own task (a background relayout drew the rows in view first): drawn then
+    if (this.overscanToDraw?.has(container)) { this.attached.set(container, row); return }
+    // a row the scroller adds out of view while it settles after a background relayout (settling)
+    if (this.settling && !this.attached.has(container)) {
+      // (one that comes into view before the next frame is drawn in it: drawWaitingInView)
+      if (!this.rowsInView().has(row)) {
+        this.tellWaiting(container, 'settling')
+        this.attached.set(container, row)
+        this.waitForOverscan([container])
+        return
+      }
+    }
+    if (this.isReadPhase) {
+      // never reached while the read phase defers drawing (above); counted for the live test, which checks it stays 0
+      const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhaseDraws?: number }
+      if (rig.__pagedViewTimings) rig.__pagedReadPhaseDraws = (rig.__pagedReadPhaseDraws ?? 0) + 1
+    }
+    this.drawRow(row, container)
+  }
+
+  private drawRow(row: number, container: HTMLElement): void {
+    delete container.dataset.pagedWaits
+    const drawing = performance.now()
     this.rebuildStrip()
     const { strip } = this
     if (row < 0 || row >= strip.rowCount) { this.detachRow(container); return }
@@ -1915,6 +2697,9 @@ export class PagedView {
     const batch = (this.retireBatches.get(layer) ?? 0) + 1
     this.retireBatches.set(layer, batch)
     this.drawnByEdit?.push(...placed)
+    // the live test's frame log (set by the test rig only): which rows a long frame drew, and whether a scroller update drew them
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - drawing > 2)
+      performance.measure(`paged row drawn ${row} ${placed.length} pages${this.drawnByEdit ? '' : ' by the host'}`, { start: drawing, end: performance.now() })
     // a page filled from the cache was told of while the page it replaces was still there, holding the caret and the keys
     // typed into it: told again now that one is gone. A moved page: the DOM dropped the caret in it
     if (isRemoved || isMoved) this.tellFilled(placed)
@@ -1934,6 +2719,8 @@ export class PagedView {
   /** The host's scroller no longer shows `container`: its pages are taken out. */
   detachRow(container: HTMLElement): void {
     this.attached.delete(container)
+    this.heldEmpty.delete(container)
+    this.overscanToDraw?.delete(container)                     // a row no longer shown is not drawn by the overscan task
     if (this.drawnByEdit) this.rowsDetached = true
     const layer = container.firstElementChild as HTMLElement | null
     if (!layer?.classList.contains('paged-view-layer')) return
@@ -1950,7 +2737,10 @@ export class PagedView {
 
   /** Tells the host of pages whose text is in (again, where what they replace went after they were filled). */
   private tellFilled(pages: HTMLElement[]): void {
+    const began = performance.now()
     for (const page of pages) if (page.isConnected && !page.classList.contains('paged-page-loading') && !this.isDisposed) this.onPageFilled(page)
+    if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings && performance.now() - began > 2)
+      performance.measure(`paged host page hooks ${pages.length} pages`, { start: began, end: performance.now() })
   }
 
   /** The attachRow calls of each row's layer, by number: the last one takes the replaced pages out. */
@@ -2048,7 +2838,7 @@ export class PagedView {
     const body = again?.querySelector<HTMLElement>(':scope > .paged-page-body') ?? this.document.createElement('div')
     body.className = 'paged-page-body'
     Object.assign(body.style, {
-      left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight}px`,
+      left: `${geometry.bodyLeft}px`, top: `${geometry.bodyTop}px`, width: `${geometry.bodyWidth}px`, height: `${page.bodyHeight + page.lastLineGap}px`,
       // the next page's column sits far off the page (the page box hides it); vertically the body is cut where the page
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
@@ -2062,12 +2852,17 @@ export class PagedView {
       if (!isWanted()) return
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
-      for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
+      // nothing of the next page is drawn but the rest of a block cut there (a paragraph of inline blocks runs on over the two blocks read past it)
+      let drawnEnd = next === null ? end : Math.max(next.offset > 0 ? next.block + 1 : next.block, first + 1)
+      while (drawnEnd < end && isInlineBlock(this.cache.peek(drawnEnd)?.html ?? '')) drawnEnd++
+      for (let i = first; i < drawnEnd; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       const before = this.drawnPages.get(element), stood = new Set(before?.blocks)
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
       const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
-      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
+      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, next,
+        page.start.columns ?? this.measurer.columnsUnderHeader(page.start, this.cache.peek(first)?.html ?? '', this.layout.sections, page.geometry),
+        isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
@@ -2117,16 +2912,13 @@ export class PagedView {
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
   private pageContent(entry: number) {
     const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndexAt(entry)
-    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
-    // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    // the blocks from the page's start to the next page's start, and two more: a paragraph of inline blocks runs on (buildPage)
     const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
     const count = this.layout.blockCount
     const lastNeeded = next === null ? count : next.offset > 0 ? next.block + 1 : next.block
     const first = page.start.block
-    // a page that ends where a continuous section starts (the layout started it on the next page: footnotes from before it on
-    // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
-    const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
-    const end = endsAtContinuousSection ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
+    const end = Math.min(count, Math.max(lastNeeded, first + 1) + 2)
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
     const isHere = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
@@ -2752,6 +3544,7 @@ export class PagedView {
         const clip = this.document.createElement('div')
         clip.className = 'paged-note-part'
         clip.style.overflow = 'clip'
+        clip.style.display = 'flow-root'                             // the note's margin stays inside: it moved the box up with the lines it hides
         if (note.to !== undefined) clip.style.height = `${note.to - (note.from ?? 0)}px`
         element.style.marginTop = `${-(note.from ?? 0)}px`
         clip.appendChild(element)

@@ -213,6 +213,8 @@ internal sealed partial class OdtCompactBlockTable : IOdtBlockTable
         return level == 255 ? -1 : level;
     }
 
+    public OdtSectionEdge? SectionEdgeAfter(int blockIndex) => OdtSectionEdges.After(_index.SectionEdges, blockIndex);
+
     public OdtFieldState FieldStateOf(int blockIndex)
     {
         if (NoteBlockAt(blockIndex) is >= 0 and var note) return _index.NoteBlocks.FieldStateOf(note);
