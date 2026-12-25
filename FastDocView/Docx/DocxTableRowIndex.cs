@@ -19,9 +19,9 @@ internal sealed class DocxTableRowIndex
     /// <param name="Text">Characters of its drawn paragraphs, one more for each (the mark after it; after the table's last paragraph there is none).</param>
     internal readonly record struct Row(int Bytes, int Text, RowFlags Flags);
 
-    private readonly int[] _bytes, _text;
-    private readonly RowFlags[] _flags;
-    private readonly long[] _groupBytes, _groupText;
+    private int[] _bytes, _text;
+    private RowFlags[] _flags;
+    private long[] _groupBytes, _groupText;
 
     public int Block { get; }
     /// <summary>The prefix of the table's tags ("w:").</summary>
@@ -41,12 +41,8 @@ internal sealed class DocxTableRowIndex
         Prefix = table.Prefix;
         Row[] rows = RowsOf(table);
         HeadBytes = Encoding.UTF8.GetByteCount(rows.Length == 0 ? table.Xml : table.Xml.Substring(0, table.Root.Rows[0].Start));
-        _bytes = new int[rows.Length];
-        _text = new int[rows.Length];
-        _flags = new RowFlags[rows.Length];
-        _groupBytes = new long[(rows.Length + GroupSize - 1) / GroupSize];
-        _groupText = new long[_groupBytes.Length];
-        Replace(0, rows);
+        (_bytes, _text, _flags, _groupBytes, _groupText) = ([], [], [], [], []);
+        Replace(0, 0, rows);
     }
 
     /// <summary>The entries of a read table's rows.</summary>
@@ -94,25 +90,32 @@ internal sealed class DocxTableRowIndex
     /// <summary>The row holding <paramref name="offset"/> of the table's text (a place before a mark is the end of the row before it), and where the row's text starts.</summary>
     public (int Row, int TextStart) AtText(int offset)
     {
-        long total = 0;
-        foreach (long group in _groupText) total += group;
+        long total = TextTotal;
         if (total == 0) throw new DocxEditRefusedException("The table has no text to edit.");
         if (offset < 0 || offset >= total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the table's {total - 1} characters.");
         (int row, long start) = Find(offset, _groupText, _text);
         return (row, (int)start);
     }
 
+    /// <summary>The characters of its drawn paragraphs with a mark after each: 0 for a table that draws none, else one more than the table's text has.</summary>
+    public long TextTotal { get { long sum = 0; foreach (long group in _groupText) sum += group; return sum; } }
+
+    /// <summary>Where a row's text starts in the table's.</summary>
+    public int TextStartOf(int row) => (int)SumBefore(row, _groupText, _text);
+
     /// <summary>The row holding byte <paramref name="at"/> of the block; -1: before the first row, or past the block.</summary>
     public int AtByte(long at) => at < HeadBytes || at >= Bytes ? -1 : Find(at - HeadBytes, _groupBytes, _bytes).Row;
 
     /// <summary>Where a row's bytes start in the block (the row count: the block's end).</summary>
-    public long StartOf(int row)
+    public long StartOf(int row) => HeadBytes + SumBefore(row, _groupBytes, _bytes);
+
+    private static long SumBefore(int row, long[] groups, int[] rows)
     {
-        long start = HeadBytes;
+        long sum = 0;
         int group = row / GroupSize;
-        for (int i = 0; i < group; i++) start += _groupBytes[i];
-        for (int i = group * GroupSize; i < row; i++) start += _bytes[i];
-        return start;
+        for (int i = 0; i < group; i++) sum += groups[i];
+        for (int i = group * GroupSize; i < row; i++) sum += rows[i];
+        return sum;
     }
 
     private static (int Row, long Start) Find(long at, long[] groups, int[] rows)
@@ -125,15 +128,44 @@ internal sealed class DocxTableRowIndex
         return (row, start);
     }
 
-    /// <summary>The entries of the rows from <paramref name="first"/> on, as they are now.</summary>
-    public void Replace(int first, Row[] rows)
+    /// <summary>
+    /// <paramref name="count"/> rows from <paramref name="first"/> on become <paramref name="rows"/>. As many as before: their entries and their groups' sums. Else the numbers of
+    /// the rows after them move too (four and four bytes and a flag a row, no row read) and the sums from their group on are made again.
+    /// </summary>
+    public void Replace(int first, int count, Row[] rows)
     {
-        for (int i = 0; i < rows.Length; i++)
+        if (count == rows.Length)
         {
-            int row = first + i, group = row / GroupSize;
-            _groupBytes[group] += rows[i].Bytes - _bytes[row];
-            _groupText[group] += rows[i].Text - _text[row];
-            (_bytes[row], _text[row], _flags[row]) = (rows[i].Bytes, rows[i].Text, rows[i].Flags);
+            for (int i = 0; i < rows.Length; i++)
+            {
+                int row = first + i, group = row / GroupSize;
+                _groupBytes[group] += rows[i].Bytes - _bytes[row];
+                _groupText[group] += rows[i].Text - _text[row];
+                (_bytes[row], _text[row], _flags[row]) = (rows[i].Bytes, rows[i].Text, rows[i].Flags);
+            }
+            return;
+        }
+        _bytes = Moved(_bytes, row => row.Bytes);
+        _text = Moved(_text, row => row.Text);
+        _flags = Moved(_flags, row => row.Flags);
+        int from = first / GroupSize;
+        Array.Resize(ref _groupBytes, (_bytes.Length + GroupSize - 1) / GroupSize);
+        Array.Resize(ref _groupText, _groupBytes.Length);
+        Array.Clear(_groupBytes, from, _groupBytes.Length - from);
+        Array.Clear(_groupText, from, _groupText.Length - from);
+        for (int row = from * GroupSize; row < _bytes.Length; row++)
+        {
+            _groupBytes[row / GroupSize] += _bytes[row];
+            _groupText[row / GroupSize] += _text[row];
+        }
+
+        T[] Moved<T>(T[] held, Func<Row, T> of)
+        {
+            var moved = new T[held.Length - count + rows.Length];
+            Array.Copy(held, 0, moved, 0, first);
+            for (int i = 0; i < rows.Length; i++) moved[first + i] = of(rows[i]);
+            Array.Copy(held, first + count, moved, first + rows.Length, held.Length - first - count);
+            return moved;
         }
     }
 

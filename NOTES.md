@@ -6070,13 +6070,25 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   | undo | the change's own range | the step's range: the rows it touches |
   What still grows: the read when the caret comes in, with the table (`--table-edit` prints it for 10, 2,000 and 20,000 rows); a key, with its row, so a row holding a big nested table
   costs that table; the first key after an edit elsewhere copies the block's notes, bookmarks and saved page breaks; typing joined over two far places of the table is undone as one
-  range from the first to the last. A key that takes a note reference, a field or a bookmark with it, Enter, a paste and the commands still read the table (`KeptEnds`).
-  Measured (`--table-edit`, in memory, one LOCAL run, 2026-12-25; not a GitHub run, not beside Monaco), 10 / 2,000 / 20,000 rows: the read when the caret comes in 0.0 / 5.5 / 116.2 ms,
+  range from the first to the last.
+- The other edits in cells read and write their rows too (2026-12-25, `RowsOfRangeLocked`, `RowsForCommandLocked`, `PutRowsLocked`): the rows are read as a table of their own,
+  with the table's head before them, edited by the same code as a whole table, and the bytes that differ are put in. Of two versions only the rows are compared; the block is not.
+  | Edit | Rows read |
+  |---|---|
+  | Enter, a paste, a delete, a replace, formatting, a style, a table put in a cell, a table in a cell deleted | those of the range (a replace: from its first change to its last) |
+  | rows put in or deleted, cells merged or split | those of the range, one above and one below, further while a merged cell goes on (LibreOffice looks at a merged cell's lines the same way, swnewtable.cxx) |
+  | columns put in or deleted; a split that adds a column; a merge in a table whose w:tblGrid does not name all columns; a table style with row or cell marks to renew | all: each row has the column, or may have the mark |
+  | undo and redo of any of them | the rows the step changed |
+  A range over more than the table reads the tables it touches whole: its cost is the range's. Rows that came or went move the numbers of the rows after them (9 bytes a row,
+  nothing read of them). A note reference, a field, a bookmark or a saved page break that came or went: only the changed bytes are written, but the index reads the block again and the
+  next key its rows. Differences from an edit made from the whole table: rows in a content control, and field codes, refuse a command only when they are among the rows read.
+  Checks (`--table-edit`): random edits of every kind made from their rows and from the whole table give the same bytes and caret; the rows read are as many in 10, 2,000 and 20,000 rows.
+- Measured (`--table-edit`, in memory, one LOCAL run, 2026-12-25; not a GitHub run, not beside Monaco), 10 / 2,000 / 20,000 rows: the read when the caret comes in 0.0 / 5.5 / 116.2 ms,
   a key's, undo's or redo's median 0.11 / 0.34 / 0.11 ms (longest 0.4 / 0.8 / 0.3), one row read each time, 10.6 / 9.3 / 9.3 bytes held a row.
   OPEN: the page draws the whole table again after a key.
 - A step names only the bytes it changed, so a big document's edited paragraph is mostly in the file. For the text saved when another program changed that file
   (`DocxWindowedDocument.SaveEditedTextAsCopy`), what the file has of an edited block is held from its first edit on, once (`DocxLiveBody.EditedText.cs`): the paragraph; of a table
-  the rows typed in; all of a table a command changed (it reads it all: ends with `KeptEnds`). Before (from 2adfa64c on) the copy had the typed letters without their paragraph, so none.
+  the rows an edit was about. Before (from 2adfa64c on) the copy had the typed letters without their paragraph, so none.
   VS Code has no such case: it holds the whole file's text.
 
 ## Paged view: page backgrounds and watermarks in headers / footers (2026-12-15; PAGED_LAYOUT_VERSION 27)

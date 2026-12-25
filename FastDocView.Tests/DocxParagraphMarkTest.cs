@@ -52,7 +52,7 @@ public static class DocxParagraphMarkTest
             TestReport.Check(DocxParagraphMark.IsTakenBy(P(content), 0, DocxParagraphEditor.Text(P(content)).Length, bold) && !DocxParagraphMark.IsTakenBy(P(content), 1, DocxParagraphEditor.Text(P(content)).Length, bold),
                              "all of a text with a link takes the mark: " + content);
         string cell = $"<w:tbl {W}><w:tr><w:tc>{P(R("ab"))}</w:tc><w:tc>{P(R("cd") + link)}</w:tc></w:tr></w:tbl>";
-        int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(cell, from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
+        int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(DocxTableText.Read(cell, keepsCodes: true), from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
         TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 1 && Taken(bold, 3, DocxTableText.Read(cell).Text.Length) == 1 && Taken(bold, 0, DocxTableText.Read(cell).Text.Length) == 2, "a cell's mark: all its text alone, not Grow Font, not up to a link; whole cells");
 
         const string Changed = "<w:pPrChange w:id=\"3\"><w:pPr/></w:pPrChange>";

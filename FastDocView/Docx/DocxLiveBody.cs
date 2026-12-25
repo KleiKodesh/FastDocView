@@ -364,21 +364,19 @@ internal sealed partial class DocxLiveBody
         // their first byte, so the block before keeps its end where the bytes begin, as the index has it
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
-        (long First, long Last) kept = starts.Length == 1 ? KeptEnds(start, end, bytes) : (0, 0);
-        if (kept.First > 0) HoldOfFile(start, end);
-        Put(start, end, kept, kept.First == 0 ? bytes : bytes.AsSpan((int)kept.First, bytes.Length - (int)kept.First - (int)kept.Last).ToArray(), starts, caretBlock, continuesStep, keepRedo, joinable, note);
+        Put(start, end, default, bytes, starts, caretBlock, continuesStep, keepRedo, joinable, note);
     }
 
     /// <summary>
     /// Bytes [<paramref name="from"/>, <paramref name="to"/>) inside the block [<paramref name="start"/>, <paramref name="end"/>) become <paramref name="bytes"/>, in which no
-    /// block starts or ends (typing in a table's row): as <see cref="Replace(long, long, string, int, bool, bool)"/> of the whole block, which is not read.
+    /// block starts or ends (typing in a paragraph, a change of a table's rows): as <see cref="Replace(long, long, string, int, bool, bool)"/> of the whole block, which is not read.
     /// </summary>
-    public void ReplaceInside(long start, long end, long from, long to, byte[] bytes, int caretBlock, bool continuesStep)
+    public void ReplaceInside(long start, long end, long from, long to, byte[] bytes, int caretBlock, bool continuesStep, bool joinable = true)
     {
         if (from <= start || to < from || to >= end) throw new ArgumentOutOfRangeException(nameof(from), "The change reaches the block's start or end.");
         ThrowIfTooLong(_tree.Length - (to - from) + bytes.LongLength);
         HoldAround(start, end, from, to);
-        Put(start, end, (from - start, end - to), bytes, [], caretBlock, continuesStep, keepRedo: false, joinable: true, null);
+        Put(start, end, (from - start, end - to), bytes, [], caretBlock, continuesStep, keepRedo: false, joinable, null);
     }
 
     /// <summary>
@@ -420,20 +418,6 @@ internal sealed partial class DocxLiveBody
         Pushed(splice, keepRedo);
         _joinedStep = joined;
         if (changes) SpliceObserver?.Invoke(from, (int)(to - from), changed);
-    }
-
-    /// <summary>
-    /// How many bytes at the start and at the end of a block its new version has as they are: what lies between is the change (none when it is
-    /// put in just as it was). (0, 0): whole blocks go in, not one for one.
-    /// </summary>
-    private (long First, long Last) KeptEnds(long start, long end, byte[] bytes)
-    {
-        // one block for one block: its start and its end stay in the bytes kept
-        if (end - start > int.MaxValue || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return (0, 0);
-        byte[] old = _tree.Read(start, end - start);
-        // a byte at the end is always left to the end kept
-        (int first, int last) = SameEnds(old, bytes, leaves: 1);
-        return first == 0 || last == 0 ? (0, 0) : (first, last);
     }
 
     /// <summary>How many bytes at the start and at the end of two versions are the same, whole characters; <paramref name="leaves"/> bytes at least are not counted at the start.</summary>

@@ -81,12 +81,10 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ReplaceTextInTableLocked(DocxLiveBody live, int blockIndex, DocxParagraphReplaceText replace)
     {
         DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
-        long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
-        CheckTreeBounds(live, blockIndex, blockIndex, start, end, "typing in a table");
+        long start = _blocks.BlockStartOffset(blockIndex);
         if (replace.Length < 0) throw new DocxPlaceOutsideParagraphException(nameof(replace), $"A length of {replace.Length}.");
         (int first, int textStart) = rows.AtText(replace.Offset);
         int last = replace.Length == 0 ? first : rows.AtText(replace.Offset + replace.Length).Row;
-        long rowStart = start + rows.StartOf(first);
         byte[] before = TableRowsReadLocked(live, start, rows, first, last - first + 1);
         string current = AsTable(rows, last, Encoding.UTF8.GetString(before));
         DocxTableText table = DocxTableText.Read(current);
@@ -108,21 +106,109 @@ public sealed partial class DocxWindowedDocument
             });
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         bool continuesStep = replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat);
-        byte[] after = Encoding.UTF8.GetBytes(OutOfTable(rows, last, edited));
-        if (ChangeOfRowsLocked(live, start, rows, first, last, before, after) is not { } change)
-        {
-            // a note reference, a field or a bookmark went with the text: what counts them after the table is found as for any block
-            string whole = live.ReadString(start, rowStart - start) + Encoding.UTF8.GetString(after) + live.ReadString(rowStart + before.Length, end - rowStart - before.Length);
-            SpliceBlocksLocked(live, blockIndex, blockIndex, whole, continuesStep);
-            return new DocxEditOutcome(true);
-        }
+        PutRowsLocked(live, blockIndex, rows, first, last, before, Encoding.UTF8.GetBytes(OutOfTable(rows, last, edited)), continuesStep, joinable: true);
+        return new DocxEditOutcome(true);
+    }
+
+    /// <summary>
+    /// Rows <paramref name="first"/>..<paramref name="last"/> (<paramref name="before"/>) become <paramref name="after"/>, as many rows or not: the bytes that differ are written, the
+    /// index follows by those rows. A note reference, a field or a bookmark that came or went with them: the index reads the block again, as for any block.
+    /// </summary>
+    private void PutRowsLocked(DocxLiveBody live, int blockIndex, DocxTableRowIndex rows, int first, int last, byte[] before, byte[] after, bool continuesStep, bool joinable)
+    {
+        long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex), rowStart = start + rows.StartOf(first);
+        CheckTreeBounds(live, blockIndex, blockIndex, start, end, "rows of a table");
         HoldRowsLocked(live, blockIndex, start, rows, first, last, before);
         (int same, int sameEnd) = DocxLiveBody.SameEnds(before, after);
-        live.ReplaceInside(start, end, rowStart + same, rowStart + before.Length - sameEnd, after.AsSpan(same, after.Length - same - sameEnd).ToArray(), blockIndex, continuesStep);
+        byte[] changed = after.AsSpan(same, after.Length - same - sameEnd).ToArray();
+        if (ChangeOfRowsLocked(live, start, rows, first, last, before, after) is not { } change)
+        {
+            SpliceInsideLocked(live, blockIndex, rowStart + same, rowStart + before.Length - sameEnd, changed, continuesStep, joinable);
+            return;
+        }
+        live.ReplaceInside(start, end, rowStart + same, rowStart + before.Length - sameEnd, changed, blockIndex, continuesStep, joinable);
         live.MarkLastBlocks(1, 1);
         IndexAfterRowsLocked(live, blockIndex, start, rows, change);
         TellLettersLocked(blockIndex);
-        return new DocxEditOutcome(true);
+    }
+
+    /// <summary>Rows of a table read for an edit, as a table of their own.</summary>
+    /// <param name="Head">The table's own tag, properties and grid, before its first row.</param>
+    /// <param name="Table">The head and those rows: what the table editor edits. Its places start at <paramref name="TextStart"/> of the table's text.</param>
+    private sealed record TableRowsRead(DocxTableRowIndex Rows, int First, int Last, int TextStart, string Head, byte[] Bytes, DocxTableText Table)
+    {
+        public bool IsWhole => First == 0 && Last == Rows.RowCount - 1;
+    }
+
+    /// <summary>For tests: an edit reads all rows, whatever it is about; what it makes must be the same.</summary>
+    internal static bool ReadsAllRowsForTest;
+
+    private TableRowsRead ReadRowsLocked(DocxLiveBody live, int blockIndex, DocxTableRowIndex rows, int first, int last, bool keepsCodes)
+    {
+        long start = _blocks.BlockStartOffset(blockIndex);
+        string head = live.ReadString(start, rows.HeadBytes);
+        byte[] bytes = TableRowsReadLocked(live, start, rows, first, last - first + 1);
+        DocxTableText table = DocxTableText.Read(head + Encoding.UTF8.GetString(bytes) + EndOfRows(rows, last), keepsCodes);
+        (table.Root.RowsBefore, table.Root.RowsAfter) = (first, rows.RowCount - 1 - last);
+        return new TableRowsRead(rows, first, last, rows.TextStartOf(first), head, bytes, table);
+    }
+
+    /// <summary>The rows from place <paramref name="from"/> to place <paramref name="to"/> of a table's text (int.MaxValue: to its last row); null when it draws no text, or the range ends before it starts.</summary>
+    private TableRowsRead? RowsOfRangeLocked(DocxLiveBody live, int blockIndex, int from, int to, bool keepsCodes)
+    {
+        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
+        if (rows.TextTotal == 0) return null;
+        int first = rows.AtText(from).Row, last = to == int.MaxValue ? rows.RowCount - 1 : rows.AtText(to).Row;
+        if (last < first) return null;
+        return ReadsAllRowsForTest ? ReadRowsLocked(live, blockIndex, rows, 0, rows.RowCount - 1, keepsCodes) : ReadRowsLocked(live, blockIndex, rows, first, last, keepsCodes);
+    }
+
+    /// <summary>A place of the table's text in the rows read from <paramref name="textStart"/> on (int.MaxValue: their end).</summary>
+    private static int PlaceFrom(int textStart, int place) => place == int.MaxValue ? place : place - textStart;
+
+    /// <summary>
+    /// The rows a command from <paramref name="offset"/> to <paramref name="endOffset"/> needs: theirs, up to the nearest one above with all its cells drawn (a merged cell starts
+    /// there at the latest; the caret goes there when the last rows are deleted) and down to the nearest one below that no merged cell reaches. LibreOffice: swnewtable.cxx
+    /// <c>lcl_LineIndex</c> and <c>PrepareDelBoxes</c> look at the lines a merged cell spans.
+    /// </summary>
+    private TableRowsRead RowsForCommandLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, bool all)
+    {
+        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
+        int first = rows.AtText(Math.Min(offset, endOffset)).Row, last = rows.AtText(Math.Max(offset, endOffset)).Row, end = rows.RowCount - 1;
+        if (all || ReadsAllRowsForTest) return ReadRowsLocked(live, blockIndex, rows, 0, end, keepsCodes: false);
+        DocxTableText.Row Read(int row) => ReadRowsLocked(live, blockIndex, rows, row, row, keepsCodes: true).Table.Root.Rows[0];
+        if (first > 0) first--;
+        while (first > 0 && !(Read(first) is { Cells: { Count: > 0 } cells } && cells.TrueForAll(cell => cell.IsDrawn))) first--;
+        if (last < end) last++;
+        while (last < end && Read(last).Cells.Exists(cell => cell.VerticalMerge == "continue")) last++;
+        return ReadRowsLocked(live, blockIndex, rows, first, last, keepsCodes: false);
+    }
+
+    /// <summary>The rows read as an edit of them made them (<paramref name="edited"/>: with the head). False, and nothing done, when they are as they were.</summary>
+    private bool PutRowsLocked(DocxLiveBody live, int blockIndex, TableRowsRead read, string edited, bool joinable = true)
+    {
+        if (string.Equals(read.Table.Xml, edited, StringComparison.Ordinal)) return false;
+        string rows = edited.Substring(0, edited.Length - EndOfRows(read.Rows, read.Last).Length);
+        if (KeepsHead(read, edited))
+        {
+            PutRowsLocked(live, blockIndex, read.Rows, read.First, read.Last, read.Bytes, Encoding.UTF8.GetBytes(rows.Substring(read.Head.Length)), continuesStep: false, joinable);
+            return true;
+        }
+        // the table's grid or width: its columns changed, in every row
+        if (!read.IsWhole) throw new InvalidOperationException("A table's columns are not changed by some of its rows.");
+        long start = _blocks.BlockStartOffset(blockIndex), end = _blocks.BlockEndOffset(blockIndex);
+        byte[] before = live.Read(start, end - start), after = Encoding.UTF8.GetBytes(rows);
+        live.HoldOfFile(start, end);
+        (int same, int sameEnd) = DocxLiveBody.SameEnds(before, after);
+        SpliceInsideLocked(live, blockIndex, start + same, end - sameEnd, after.AsSpan(same, after.Length - same - sameEnd).ToArray(), continuesStep: false, joinable);
+        return true;
+    }
+
+    /// <summary>Whether an edit of rows read left what stands before the table's first row.</summary>
+    private static bool KeepsHead(TableRowsRead read, string edited)
+    {
+        string row = $"<{read.Rows.Prefix}tr";
+        return edited.StartsWith(read.Head, StringComparison.Ordinal) && string.CompareOrdinal(edited, read.Head.Length, row, 0, row.Length) == 0;
     }
 
     // The rows of one table, the one the caret is in: made when its text is read there (ParagraphText) or by its first edit, kept true by typing and its undo, dropped by any
@@ -177,7 +263,7 @@ public sealed partial class DocxWindowedDocument
         long start = _blocks.BlockStartOffset(blockIndex), length = _blocks.BlockEndOffset(blockIndex) - start;
         if (_tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, live) && _tableRowsVersion == live.Tree.Version && held.Bytes == length) return held;
         TablesReadForTest++;
-        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(live.ReadString(start, length)));
+        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(live.ReadString(start, length), keepsCodes: true));
         if (rows.Bytes != length) throw new DocxEditRefusedException("The table's bytes are not UTF-8 text.");
         HoldTableRowsLocked(rows);
         return rows;
@@ -224,54 +310,42 @@ public sealed partial class DocxWindowedDocument
         live.HoldOfFile(blockStart + rows.StartOf(first), blockStart + rows.StartOf(first) + length);
     }
 
-    /// <summary>What a change of rows does to the table's record and to the index of its rows.</summary>
+    /// <summary>What a change of rows does to the table's record and to the index of its rows: <paramref name="Count"/> rows from <paramref name="First"/> on become <paramref name="Rows"/>.</summary>
     /// <param name="PagesAtStart">How many of the table's saved page breaks stand before all its text now; null: as many as before.</param>
-    private readonly record struct RowsChange(int First, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int? PagesAtStart);
+    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int? PagesAtStart);
 
     /// <summary>
     /// What <paramref name="after"/> in the place of rows <paramref name="first"/>..<paramref name="last"/> changes, before it is made. Null: more than the lengths of the
-    /// table - rows came or went, or something counted after the table or read elsewhere (note references, bookmarks, index entries, fields), or text not modelled.
-    /// LibreOffice does: a letter in a cell is told to its paragraph's own frame alone (ndtxt.cxx <c>SwTextNode::InsertText</c>, txtfrm.cxx <c>SwClientNotify</c>).
+    /// table - something counted after the table or read elsewhere (note references, bookmarks, index entries, fields), or text not modelled.
+    /// (Rows that come or go are not that: their text and bytes are counted as any.) LibreOffice does: a letter in a cell is told to its paragraph's own frame alone (ndtxt.cxx <c>SwTextNode::InsertText</c>, txtfrm.cxx <c>SwClientNotify</c>).
     /// </summary>
     private RowsChange? ChangeOfRowsLocked(DocxLiveBody live, long blockStart, DocxTableRowIndex rows, int first, int last, byte[] before, byte[] after)
     {
-        DocxTableText table;
+        if (_stylesChanging) return null;       // the index is made again whatever changed
         DocxTableRowIndex.Row[] made;
         try
         {
-            table = DocxTableText.Read(AsTable(rows, last, Encoding.UTF8.GetString(after)));
-            if (table.Root.Rows.Count != last - first + 1 || table.Root.Rows[0].Start != rows.Prefix.Length + 5) return null;
+            DocxTableText table = DocxTableText.Read(AsTable(rows, last, Encoding.UTF8.GetString(after)), keepsCodes: true);
+            if (table.Root.Rows.Count == 0 || table.Root.Rows[0].Start != rows.Prefix.Length + 5) return null;
             made = DocxTableRowIndex.RowsOf(table);
         }
         catch (DocxEditRefusedException) { return null; }
         // the end tag put after rows inside the table is not theirs
         if (EndOfRows(rows, last).Length is var end and > 0) made[made.Length - 1] = made[made.Length - 1] with { Bytes = made[made.Length - 1].Bytes - end };
         if (made.Sum(row => (long)row.Bytes) != after.LongLength) return null;
-        int textDelta = 0, startsBefore = 0, startsAfter = 0, at = 0, atAfter = 0;
-        bool hadText = false, hasText = false;
-        for (int i = 0; i < made.Length; i++)
-        {
-            int length = rows.BytesOf(first + i);
-            DocxBodyBlockScanner old = ScanRowLocked(rows, first + i, before.AsSpan(at, length)), now = ScanRowLocked(rows, first + i, after.AsSpan(atAfter, made[i].Bytes));
-            if (!ReadElsewhereAlike(old, now) || old.PageAnchors.Count != now.PageAnchors.Count
-                || !SameFieldMarkup(before.AsSpan(at, length), after.AsSpan(atAfter, made[i].Bytes))) return null;
-            textDelta += now.BlockTextLengths[0] - old.BlockTextLengths[0];
-            if (!hadText) startsBefore += old.PageAnchors.Count(page => page.IsAtBlockStart);
-            if (!hasText) startsAfter += now.PageAnchors.Count(page => page.IsAtBlockStart);
-            hadText |= old.BlockTextLengths[0] > 0;
-            hasText |= now.BlockTextLengths[0] > 0;
-            at += length;
-            atAfter += made[i].Bytes;
-        }
+        DocxBodyBlockScanner old = ScanRowsLocked(rows, last, before), now = ScanRowsLocked(rows, last, after);
+        if (!ReadElsewhereAlike(old, now) || old.PageAnchors.Count != now.PageAnchors.Count || !SameFieldMarkup(before, after)) return null;
+        int textDelta = now.BlockTextLengths[0] - old.BlockTextLengths[0];
+        bool hadText = old.BlockTextLengths[0] > 0, hasText = now.BlockTextLengths[0] > 0;
         int? pagesAtStart = null;
         // a page break after text of the table stays after it: only the first text typed, or the last one before a break deleted, moves one
         bool[] pages = _index!.RecordsForEdit()!.HeadingAndPagesAt(rows.Block).Pages;
         if (pages.Length > 0 && !rows.HasTextBefore(first))
         {
             int beyond = hadText == hasText ? 0 : PagesFromRowLocked(live, blockStart, rows, last + 1);
-            pagesAtStart = pages.Count(isAtStart => isAtStart) + startsAfter - startsBefore + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
+            pagesAtStart = pages.Count(isAtStart => isAtStart) + now.PageAnchors.Count(page => page.IsAtBlockStart) - old.PageAnchors.Count(page => page.IsAtBlockStart) + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
         }
-        return new RowsChange(first, made, textDelta, after.LongLength - before.LongLength, pagesAtStart);
+        return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart);
     }
 
     /// <summary>The saved page breaks from a row on that stand before all text from there on: the rows that hold one are read, up to the first with text.</summary>
@@ -282,23 +356,23 @@ public sealed partial class DocxWindowedDocument
         {
             DocxTableRowIndex.RowFlags flags = rows.FlagsOf(row);
             if ((flags & DocxTableRowIndex.RowFlags.HasPageBreak) != 0)
-                pages += ScanRowLocked(rows, row, TableRowsReadLocked(live, blockStart, rows, row, 1)).PageAnchors.Count(page => page.IsAtBlockStart);
+                pages += ScanRowsLocked(rows, row, TableRowsReadLocked(live, blockStart, rows, row, 1)).PageAnchors.Count(page => page.IsAtBlockStart);
             if ((flags & DocxTableRowIndex.RowFlags.HasText) != 0) break;
         }
         return pages;
     }
 
-    /// <summary>A row scanned as a table of its own: what the index pass finds in it.</summary>
-    private DocxBodyBlockScanner ScanRowLocked(DocxTableRowIndex rows, int row, ReadOnlySpan<byte> bytes)
+    /// <summary>Rows, <paramref name="last"/> the last of them, scanned as a table of their own: what the index pass finds in them.</summary>
+    private DocxBodyBlockScanner ScanRowsLocked(DocxTableRowIndex rows, int last, ReadOnlySpan<byte> bytes)
     {
-        byte[] open = Encoding.UTF8.GetBytes($"<{rows.Prefix}tbl>"), close = Encoding.UTF8.GetBytes(EndOfRows(rows, row)), table = new byte[open.Length + bytes.Length + close.Length];
+        byte[] open = Encoding.UTF8.GetBytes($"<{rows.Prefix}tbl>"), close = Encoding.UTF8.GetBytes(EndOfRows(rows, last)), table = new byte[open.Length + bytes.Length + close.Length];
         open.CopyTo(table, 0);
         bytes.CopyTo(table.AsSpan(open.Length));
         close.CopyTo(table, open.Length + bytes.Length);
         return ScanBlocksAlone(table, 0, table.Length)!;
     }
 
-    /// <summary>Whether two versions of a row hold the same field markup and field codes, in the same order.</summary>
+    /// <summary>Whether two versions of rows hold the same field markup and field codes, in the same order.</summary>
     private static bool SameFieldMarkup(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
     {
         bool holds = HoldsFieldMarkup(before);
@@ -330,13 +404,13 @@ public sealed partial class DocxWindowedDocument
         records.ChangeBlock(blockIndex, change.TextDelta, change.ByteDelta, change.PagesAtStart);
         shifted = shifted.WithRecords(records);
         UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));      // (lets go of the held rows)
-        rows.Replace(change.First, change.Rows);
+        rows.Replace(change.First, change.Count, change.Rows);
         HoldTableRowsLocked(rows);
     }
 
     /// <summary>
     /// An undo or a redo of a change inside a table's rows: those rows are read and the index follows as after typing there. False, and nothing done: the step is
-    /// something else (whole blocks, a note's text, styles, rows that came or went), <see cref="UndoOrRedoToldLocked"/> takes it.
+    /// something else (whole blocks, a note's text, styles, the table's columns), <see cref="UndoOrRedoToldLocked"/> takes it.
     /// </summary>
     private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block)
     {
@@ -344,12 +418,12 @@ public sealed partial class DocxWindowedDocument
         if (next is not { KeptFirst: > 0, Note: null, Styles: null, Texts: null } step) return false;
         int blockIndex = live.Tree.BlocksBefore(step.BlockStart + 1) - 1;
         if (!IsTableLocked(blockIndex)) return false;
-        DocxTableRowIndex rows;
-        try { rows = TableRowsLocked(live, blockIndex); }
-        catch (DocxEditRefusedException) { return false; }        // a table typing is refused in: a command changed it
+        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
         DocxPieceRun now = undo ? step.Inserted : step.Removed, then = undo ? step.Removed : step.Inserted;
         int first = rows.AtByte(step.KeptFirst), last = now.Length == 0 ? first : rows.AtByte(step.KeptFirst + now.Length - 1);
         if (first < 0 || last < 0 || then.Length > int.MaxValue) return false;
+        // the last rows go, from the start tag of the first of them on: the row before them is then the last, and holds the table's end tag
+        if (first > 0 && last == rows.RowCount - 1 && step.KeptFirst - rows.StartOf(first) <= 1) first--;
         byte[] before = TableRowsReadLocked(live, step.BlockStart, rows, first, last - first + 1);
         int from = (int)(step.KeptFirst - rows.StartOf(first)), to = from + (int)now.Length;
         var after = new byte[before.Length - (to - from) + (int)then.Length];
@@ -373,7 +447,7 @@ public sealed partial class DocxWindowedDocument
         {
             bytesPerRow = _tableRows?.BytesPerRowForTest ?? 0;
             return _tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, _live) && _tableRowsVersion == (_live?.Tree.Version ?? 0)
-                   && held.IsSameAs(new DocxTableRowIndex(blockIndex, DocxTableText.Read(CurrentBlockXmlLocked(blockIndex))));
+                   && held.IsSameAs(new DocxTableRowIndex(blockIndex, DocxTableText.Read(CurrentBlockXmlLocked(blockIndex), keepsCodes: true)));
         }
     }
 
@@ -384,11 +458,21 @@ public sealed partial class DocxWindowedDocument
     private string ReplacedInTableLocked(string table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut) =>
         DocxTableEditor.ReplaceRange(table, offset, endOffset, lines, pasted is null ? null : (made, at) => FormatPastedLocked(made, at, pasted), runsIn, runsOut, pasted is null ? WithNextStyleLocked : null);
 
+    /// <summary>The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing.</summary>
+    private (TableRowsRead Read, string Edited) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted)
+    {
+        bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
+        if (fromStart) offset = 0;
+        if (toEnd) endOffset = Math.Max(0, (int)TableRowsLocked(live, blockIndex).TextTotal - 1);
+        if (endOffset < offset) throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"The range ends at {endOffset}, before it starts at {offset}.");
+        TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, endOffset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+        return (read, ReplacedInTableLocked(read.Table.Xml, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd));
+    }
+
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
     {
         if (insert.Rows < 1 || insert.Rows > DocxInsertTable.MaxRows || insert.Columns < 1 || insert.Columns > DocxInsertTable.MaxColumns)
             throw new ArgumentException($"A table of {insert.Rows} x {insert.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
-        string current = CurrentBlockXmlLocked(blockIndex);
         (string? styleId, XElement? added) = ResolveGridStyleLocked();
         if (added is not null) _styles.AddStyle(added);        // known while the table is drawn and indexed
         try
@@ -401,11 +485,14 @@ public sealed partial class DocxWindowedDocument
             int caretBlock = blockIndex, caretOffset = 0;
             if (IsTableLocked(blockIndex))
             {
-                (string edited, caretOffset) = DocxTableEditor.InsertNested(current, insert.Offset, NewTable);
-                SpliceBlocksLocked(live, blockIndex, blockIndex, edited);
+                TableRowsRead read = RowsOfRangeLocked(live, blockIndex, insert.Offset, insert.Offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                (string edited, caretOffset) = DocxTableEditor.InsertNested(read.Table.Xml, insert.Offset - read.TextStart, NewTable);
+                caretOffset += read.TextStart;
+                PutRowsLocked(live, blockIndex, read, edited);
             }
             else
             {
+                string current = CurrentBlockXmlLocked(blockIndex);
                 if (DocxParagraphPropertyXml.PrefixOf(current) != "w:") throw new DocxEditRefusedException("The paragraph's markup does not use the w: prefix.");
                 bool followsTable = insert.Offset == 0 && FollowsTableLocked(blockIndex);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableEditor.AtPlace(current, insert.Offset, NewTable(0, current), followsTable, out _));
@@ -466,32 +553,51 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome EditTableLocked(DocxLiveBody live, int blockIndex, DocxTableEdit edit)
     {
         if (!IsTableLocked(blockIndex)) throw new DocxEditRefusedException($"Block {blockIndex} is not a table.");
-        DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(blockIndex));
-        DocxTableText.Table inner = DocxTableEditor.TableOf(table, edit.Offset);
-        switch (edit.Command)
+        if (edit.Command == DocxTableCommand.DeleteTable)
         {
-            case DocxTableCommand.DeleteTable:
-                return DeleteTableLocked(live, blockIndex, table, inner);
-            case DocxTableCommand.InsertRowBelow:
-                (string edited, int caret) = DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, edit.EndOffset));
-                SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, inner, edited, _styles));
-                return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = caret };
+            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, edit.Offset, edit.Offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            return DeleteTableLocked(live, blockIndex, read, DocxTableEditor.TableOf(read.Table, edit.Offset - read.TextStart));
         }
-        DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, edit.Offset, edit.EndOffset);
-        (string Xml, int CaretOffset)? made = edit.Command switch
+        // a table's columns are in every row
+        bool isOfColumns = edit.Command is DocxTableCommand.InsertColumnsBefore or DocxTableCommand.InsertColumnsAfter or DocxTableCommand.DeleteColumns;
+        return CommandInTableLocked(live, blockIndex, edit.Offset, edit.EndOffset, isOfColumns, edit.Command == DocxTableCommand.MergeCells, (table, from, to) =>
         {
-            DocxTableCommand.InsertRowsAbove => DocxTableEditor.InsertRowsBeside(table, range, above: true),
-            DocxTableCommand.InsertRowsBelow => DocxTableEditor.InsertRowsBeside(table, range, above: false),
-            DocxTableCommand.InsertColumnsBefore => DocxTableEditor.InsertColumns(table, range, before: true),
-            DocxTableCommand.InsertColumnsAfter => DocxTableEditor.InsertColumns(table, range, before: false),
-            DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range),
-            DocxTableCommand.DeleteColumns => DocxTableEditor.DeleteColumns(table, range),
-            DocxTableCommand.MergeCells => DocxTableEditor.MergeCells(table, range) ?? throw new DocxEditRefusedException("One cell alone is not merged."),
-            _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
-        };
-        if (made is null) return DeleteTableLocked(live, blockIndex, table, range.Table);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
-        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
+            if (edit.Command == DocxTableCommand.InsertRowBelow)
+            {
+                DocxTableText.Table inner = DocxTableEditor.TableOf(table, from);
+                return (inner, DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, to)));
+            }
+            DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, from, to);
+            return (range.Table, edit.Command switch
+            {
+                DocxTableCommand.InsertRowsAbove => DocxTableEditor.InsertRowsBeside(table, range, above: true),
+                DocxTableCommand.InsertRowsBelow => DocxTableEditor.InsertRowsBeside(table, range, above: false),
+                DocxTableCommand.InsertColumnsBefore => DocxTableEditor.InsertColumns(table, range, before: true),
+                DocxTableCommand.InsertColumnsAfter => DocxTableEditor.InsertColumns(table, range, before: false),
+                DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range),
+                DocxTableCommand.DeleteColumns => DocxTableEditor.DeleteColumns(table, range),
+                DocxTableCommand.MergeCells => DocxTableEditor.MergeCells(table, range) ?? throw new DocxEditRefusedException("One cell alone is not merged."),
+                _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
+            });
+        }, isDeletedWhenNull: true);
+    }
+
+    /// <summary>
+    /// A command on rows, columns or cells: <paramref name="command"/> gets the rows read and the places in their text, and gives the table (this one or one in a cell) it is about
+    /// and what it made of them. The rows it is about are read (<see cref="RowsForCommandLocked"/>); all of them when it is about columns, and when it shows to be: a split that adds
+    /// one, a merge (<paramref name="usesColumns"/>) in a table whose grid does not name them all, or a style whose marks the rows after it may need too.
+    /// </summary>
+    private DocxEditOutcome CommandInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, bool all, bool usesColumns,
+        Func<DocxTableText, int, int, (DocxTableText.Table Table, (string Xml, int CaretOffset)? Made)> command, bool isDeletedWhenNull)
+    {
+        TableRowsRead read = RowsForCommandLocked(live, blockIndex, offset, endOffset, all);
+        (DocxTableText.Table table, (string Xml, int CaretOffset)? made) = command(read.Table, offset - read.TextStart, endOffset - read.TextStart);
+        if (!read.IsWhole && ReferenceEquals(table, read.Table.Root)
+            && (made is { } some && !KeepsHead(read, some.Xml) || usesColumns && !DocxTableEditor.HoldsColumns(table) || DocxTableCellConditions.HasMarks(read.Table, table, _styles)))
+            return CommandInTableLocked(live, blockIndex, offset, endOffset, all: true, usesColumns, command, isDeletedWhenNull);
+        if (made is not { } done) return isDeletedWhenNull ? DeleteTableLocked(live, blockIndex, read, table) : new DocxEditOutcome(false);
+        PutRowsLocked(live, blockIndex, read, DocxTableCellConditions.WithMarks(read.Table, table, done.Xml, _styles));
+        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + done.CaretOffset };
     }
 
     private DocxEditOutcome SplitCellLocked(DocxLiveBody live, int blockIndex, DocxSplitCell split)
@@ -499,24 +605,23 @@ public sealed partial class DocxWindowedDocument
         if (!IsTableLocked(blockIndex)) throw new DocxEditRefusedException($"Block {blockIndex} is not a table.");
         if (split.Rows < 1 || split.Rows > DocxInsertTable.MaxRows || split.Columns < 1 || split.Columns > DocxInsertTable.MaxColumns)
             throw new ArgumentException($"A split into {split.Rows} x {split.Columns} cells is outside 1..{DocxInsertTable.MaxRows} rows, 1..{DocxInsertTable.MaxColumns} columns.");
-        DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(blockIndex));
-        DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, split.Offset, split.EndOffset);
-        (string Xml, int CaretOffset)? made = DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns);
-        if (made is null) return new DocxEditOutcome(false);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, DocxTableCellConditions.WithMarks(table, range.Table, made.Value.Xml, _styles));
-        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = made.Value.CaretOffset };
+        return CommandInTableLocked(live, blockIndex, split.Offset, split.EndOffset, all: false, usesColumns: true, (table, from, to) =>
+        {
+            DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, from, to);
+            return (range.Table, DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns));
+        }, isDeletedWhenNull: false);
     }
 
-    private DocxEditOutcome DeleteTableLocked(DocxLiveBody live, int blockIndex, DocxTableText table, DocxTableText.Table inner)
+    private DocxEditOutcome DeleteTableLocked(DocxLiveBody live, int blockIndex, TableRowsRead read, DocxTableText.Table inner)
     {
-        if (inner.Parent is null) return DeleteTableBlockLocked(live, blockIndex, table);
-        (string without, int after) = DocxTableEditor.DeleteNested(table, inner);
-        SpliceBlocksLocked(live, blockIndex, blockIndex, without);
-        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = after };
+        if (inner.Parent is null) return DeleteTableBlockLocked(live, blockIndex);
+        (string without, int after) = DocxTableEditor.DeleteNested(read.Table, inner);
+        PutRowsLocked(live, blockIndex, read, without);
+        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + after };
     }
 
     /// <summary>The table's block gone: the paragraph after it takes its place (a splice puts at least one block in), else an empty one.</summary>
-    private DocxEditOutcome DeleteTableBlockLocked(DocxLiveBody live, int blockIndex, DocxTableText table)
+    private DocxEditOutcome DeleteTableBlockLocked(DocxLiveBody live, int blockIndex)
     {
         int next = blockIndex + 1;
         if (next < _blocks.BlockCount && _blocks.BlockKindOf(next) == WordDocumentBlockKind.Paragraph)
@@ -526,7 +631,7 @@ public sealed partial class DocxWindowedDocument
         }
         else
         {
-            string properties = table.Paragraphs.Count > 0 ? CellParagraphOf(table.XmlOf(table.Paragraphs[0])).Properties : "";
+            string properties = RowsOfRangeLocked(live, blockIndex, 0, 0, keepsCodes: false) is { } first ? CellParagraphOf(first.Table.XmlOf(first.Table.Paragraphs[0])).Properties : "";
             SpliceBlocksLocked(live, blockIndex, blockIndex, $"<w:p>{properties}<w:r></w:r></w:p>");
         }
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = 0 };

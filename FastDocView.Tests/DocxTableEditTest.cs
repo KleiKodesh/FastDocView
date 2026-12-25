@@ -32,7 +32,9 @@ public static class DocxTableEditTest
         RunBigTable();
         RunTableOver4MB();
         RunRowsReadPerKey();
+        RunRowsReadPerCommand();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed);
+        foreach (int seed in new[] { 1, 2, 3, 4, 5, 6 }) RunRowsAsWhole(seed, hasWrappedRows: seed % 3 == 0);
         RunEditedRowsSaved();
     }
 
@@ -229,15 +231,13 @@ public static class DocxTableEditTest
         TestReport.Check(held is > 0 and < 2000, $"{held} bytes of the table are held for it");
     }
 
-    /// <summary>
-    /// Random typing, deletes over cells and rows, undo and redo in a table with all that rows may hold (saved page breaks before all text, merged and deleted cells, a table in a
-    /// cell, rows in a content control, a bookmark, a counted field): the text is a model's, the rows held what a fresh read gives, the index what a fresh scan gives.
-    /// </summary>
-    private static void RunRandomInRows(int seed)
+    /// <summary>A table with all that rows may hold: saved page breaks before all text, merged and deleted cells, a table in a cell, rows in a content control, a bookmark, a counted field.</summary>
+    private static string MixedTable(bool hasWrappedRows = true)
     {
         static string Cell(string content, string properties = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{properties}</w:tcPr>{content}</w:tc>";
-        static string Row(int row) => row switch
+        string Row(int row) => row switch
         {
+            30 when !hasWrappedRows => $"<w:tr>{Cell(P("not wrapped"))}{Cell(P("aaaa"))}</w:tr>",
             0 or 1 or 2 => $"<w:tr>{Cell("<w:p><w:r><w:lastRenderedPageBreak/><w:t></w:t></w:r></w:p>")}{Cell("<w:p><w:r></w:r></w:p>")}</w:tr>",
             4 => $"<w:tr>{Cell(P("one") + P("two"))}{Cell("<w:p><w:bookmarkStart w:id=\"1\" w:name=\"mark\"/><w:r><w:t>marked</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>")}</w:tr>",
             6 => $"<w:tr>{Cell("<w:p><w:r><w:t>Table </w:t></w:r><w:fldSimple w:instr=\" SEQ Table \"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>")}{Cell(P("caption"))}</w:tr>",
@@ -249,9 +249,17 @@ public static class DocxTableEditTest
             90 => $"<w:tr>{Cell("<w:p><w:r><w:lastRenderedPageBreak/><w:t>on the next page</w:t></w:r></w:p>")}{Cell(P("גדול &amp; קטן"))}</w:tr>",
             _ => $"<w:tr>{Cell(P("cell " + row))}{Cell(P("aaaa"))}</w:tr>",
         };
-        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
-                       + string.Concat(Enumerable.Range(0, 140).Select(Row)) + "</w:tbl>";
-        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-random-rows-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
+        return "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+               + string.Concat(Enumerable.Range(0, 140).Select(Row)) + "</w:tbl>";
+    }
+
+    /// <summary>
+    /// Random typing, deletes over cells and rows, undo and redo in a table with all that rows may hold (<see cref="MixedTable"/>): the text is a model's, the rows held what a
+    /// fresh read gives, the index what a fresh scan gives.
+    /// </summary>
+    private static void RunRandomInRows(int seed)
+    {
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-random-rows-v1.docx", RtlDefaults, P("before") + MixedTable() + P("after")), InMemory);
         document.ScanAhead(int.MaxValue);
         var random = new Random(seed);
         string original = document.BlockXml(1), problem = "";
@@ -288,6 +296,138 @@ public static class DocxTableEditTest
         TestReport.Check(wrong is null && inRows > steps / 4, $"seed {seed}: random edits in rows match a model, a fresh read and a fresh scan ({inRows} of {steps} without the table read) {wrong}");
         while (document.CanUndo) document.Undo();
         TestReport.Check(document.BlockXml(1) == original && document.LiveIndexMatchesFreshScan(out problem), $"seed {seed}: all undone, the table's bytes as they were {problem}");
+    }
+
+    /// <summary>
+    /// Random edits of every kind in <see cref="MixedTable"/>, made in one document from the rows they are about and in another from the whole table: the same bytes, the same
+    /// caret, refused alike; and the rows held and the index are what a fresh read and a fresh scan give, after undo and redo too.
+    /// </summary>
+    private static void RunRowsAsWhole(int seed, bool hasWrappedRows)
+    {
+        DocxWindowedDocument Opened(string name)
+        {
+            DocxWindowedDocument opened = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage(name, RtlDefaults, P("before") + MixedTable(hasWrappedRows) + P("after")), InMemory);
+            opened.ScanAhead(int.MaxValue);
+            return opened;
+        }
+        using DocxWindowedDocument byRows = Opened("table-by-rows-v1.docx"), byWhole = Opened("table-by-whole-v1.docx");
+        var random = new Random(seed);
+        string original = byRows.BlockXml(1), problem = "";
+        string? wrong = null;
+        int made = 0, refused = 0, wrapped = 0, inRows = 0;
+
+        static (DocxEditOutcome? Outcome, Exception? Refused) Applied(DocxWindowedDocument document, DocxParagraphEdit edit, bool whole)
+        {
+            DocxWindowedDocument.ReadsAllRowsForTest = whole;
+            try { return (document.ApplyParagraphEdit(1, edit), null); }
+            catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { return (null, exception); }
+            finally { DocxWindowedDocument.ReadsAllRowsForTest = false; }
+        }
+        DocxParagraphEdit Edit(int length)
+        {
+            int from = random.Next(random.Next(3) == 0 ? Math.Min(length, 40) : length + 1), to = Math.Min(length, from + random.Next(4) switch { 0 or 1 => 0, 2 => random.Next(8), _ => random.Next(40) });
+            return random.Next(22) switch
+            {
+                0 or 1 => new DocxParagraphReplaceRange(from, 1, to, ["", ""]),
+                2 => new DocxParagraphReplaceRange(from, 1, to, ["one", "two", "three"]),
+                3 => new DocxParagraphReplaceRange(from, 1, to, [""]),
+                4 => new DocxParagraphReplaceRangeFormatted(from, 1, to, [new DocxPastedParagraph([new DocxPastedRun("rich", new DocxRunFormat(Bold: true))]), new DocxPastedParagraph([new DocxPastedRun("paste", new DocxRunFormat())])]),
+                5 or 6 => new DocxParagraphFormatRange(from, 1, to, new DocxRunFormat(Bold: random.Next(2) == 0)),
+                7 => new DocxParagraphFormatRange(from, 1, random.Next(3) == 0 ? int.MaxValue : to, new DocxRunFormat { GrowSteps = 1 }),
+                8 => new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = random.Next(2) == 0 ? "center" : "right" }, from, random.Next(5) == 0 ? int.MaxValue : to),
+                9 => new DocxParagraphSetStyle(1, random.Next(2) == 0 ? "heading 1" : null, null, from, to),
+                10 => new DocxInsertTable(from, 2, 2),
+                11 => new DocxSplitCell(from, to, 2, 1),
+                12 => new DocxSplitCell(from, to, 1, 2),
+                13 => new DocxTableEdit(from, to, DocxTableCommand.MergeCells),
+                14 => new DocxTableEdit(from, to, DocxTableCommand.DeleteRows),
+                15 => new DocxTableEdit(from, to, DocxTableCommand.InsertRowsAbove),
+                16 => new DocxTableEdit(from, to, DocxTableCommand.InsertRowsBelow),
+                17 => new DocxTableEdit(from, to, DocxTableCommand.InsertRowBelow),
+                18 => new DocxTableEdit(from, to, random.Next(2) == 0 ? DocxTableCommand.InsertColumnsAfter : DocxTableCommand.DeleteColumns),
+                19 => new DocxParagraphReplaceEach(1, to > from ? [new DocxTextChange(1, from, 1, from, "x"), new DocxTextChange(1, to, 1, to, "y\nz")] : [new DocxTextChange(1, from, 1, from, "w")]),
+                _ => new DocxParagraphReplaceText(from, to - from, "k"),
+            };
+        }
+        for (int step = 0; step < 400 && wrong is null; step++)
+        {
+            string what;
+            int tables = byRows.TablesReadForTest;
+            if (random.Next(4) == 0 && byRows.CanUndo) { what = "undo"; byRows.Undo(); byWhole.Undo(); }
+            else if (random.Next(8) == 0 && byRows.CanRedo) { what = "redo"; byRows.Redo(); byWhole.Redo(); }
+            else
+            {
+                DocxParagraphEdit edit = Edit(byRows.ParagraphText(1, keepsCodes: true).Length);
+                what = edit.ToString()!;
+                (DocxEditOutcome? outcome, Exception? no) = Applied(byRows, edit, whole: false);
+                (DocxEditOutcome? expected, Exception? noWhole) = Applied(byWhole, edit, whole: true);
+                // a command is refused for rows in a content control only when it reads them
+                if (hasWrappedRows && outcome is not null && noWhole is DocxEditRefusedException && noWhole.Message.Contains("content control")) { wrapped++; if (outcome.Value.Changed) byRows.Undo(); continue; }
+                if (outcome is null || expected is null) { refused++; if (no?.GetType() != noWhole?.GetType()) wrong = $"step {step} ({what}): refused by rows '{no?.Message}', whole '{noWhole?.Message}'"; }
+                else
+                {
+                    made++;
+                    if ((outcome.Value.Changed, outcome.Value.CaretBlock, outcome.Value.CaretOffset) != (expected.Value.Changed, expected.Value.CaretBlock, expected.Value.CaretOffset))
+                        wrong = $"step {step} ({what}): the caret or what is told differs: {outcome} / {expected}";
+                }
+            }
+            if (byRows.TablesReadForTest == tables) inRows++;
+            if (wrong is not null) break;
+            if (byRows.BlockXml(1) != byWhole.BlockXml(1)) wrong = $"step {step} ({what}): other bytes than from the whole table";
+            else if (byRows.HoldsTableRowsForTest && !byRows.TableRowsMatchFreshRead(1, out _)) wrong = $"step {step} ({what}): the rows held are not a fresh read's";
+            else if (!byRows.LiveIndexMatchesFreshScan(out problem) || !byRows.LiveTreeMatchesIndex(out problem)) wrong = $"step {step} ({what}): {problem}";
+        }
+        TestReport.Check(wrong is null && made > 100 && inRows > 100, $"seed {seed}: edits made from their rows are those made from the whole table ({made} made, {refused} refused, {wrapped} only from the whole, {inRows} without the table read) {wrong}");
+        while (byRows.CanUndo) byRows.Undo();
+        TestReport.Check(byRows.BlockXml(1) == original && byRows.LiveIndexMatchesFreshScan(out problem), $"seed {seed}: all undone, the table's bytes as they were {problem}");
+    }
+
+    /// <summary>Enter, a paste, formatting and the commands on rows, their undo and redo: as many rows read in a table of 10 rows as in one of 20,000, and never the table.</summary>
+    private static void RunRowsReadPerCommand()
+    {
+        var read = new List<string>();
+        foreach (int rows in new[] { 10, 2000, 20000 })
+        {
+            using DocxWindowedDocument document = OpenTable(rows, out _);
+            string text = document.ParagraphText(1), original = document.BlockXml(1);
+            int at = text.IndexOf("aaaa", text.Length / 2, StringComparison.Ordinal), next = text.IndexOf("aaaa", at + 1, StringComparison.Ordinal), tables = document.TablesReadForTest;
+            var counts = new List<string>();
+            var times = new List<string>();
+            foreach ((string name, DocxParagraphEdit edit) in new (string, DocxParagraphEdit)[]
+            {
+                ("Enter", new DocxParagraphReplaceRange(at + 2, 1, at + 2, ["", ""])),
+                ("paste", new DocxParagraphReplaceRange(at + 2, 1, at + 3, ["one", "two", "three"])),
+                ("delete", new DocxParagraphReplaceRange(at + 1, 1, next + 1, [""])),
+                ("replace", new DocxParagraphReplaceEach(1, [new DocxTextChange(1, at, 1, at + 2, "b")])),
+                ("bold", new DocxParagraphFormatRange(at, 1, at + 2, new DocxRunFormat(Bold: true))),
+                ("align", new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, at, at + 2)),
+                ("style", new DocxParagraphSetStyle(1, "heading 1", null, at, at + 2)),
+                ("table in a cell", new DocxInsertTable(at, 2, 2)),
+                ("row above", new DocxTableEdit(at, at, DocxTableCommand.InsertRowsAbove)),
+                ("row below", new DocxTableEdit(at, at, DocxTableCommand.InsertRowsBelow)),
+                ("delete rows", new DocxTableEdit(at, next, DocxTableCommand.DeleteRows)),
+                ("delete the last row", new DocxTableEdit(text.Length - 1, text.Length - 1, DocxTableCommand.DeleteRows)),
+                ("merge", new DocxTableEdit(at, next, DocxTableCommand.MergeCells)),
+                ("split", new DocxSplitCell(at, at, 2, 1)),
+            })
+            {
+                int before = document.TableRowsReadForTest;
+                var watch = Stopwatch.StartNew();
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(1, edit);
+                double time = watch.Elapsed.TotalMilliseconds;
+                int done = document.TableRowsReadForTest - before;
+                document.Undo();
+                document.Redo();
+                document.Undo();
+                counts.Add($"{name} {done}+{document.TableRowsReadForTest - before - done}{(outcome.Changed ? "" : " nothing done")}");
+                times.Add(FormattableString.Invariant($"{name} {time:0.0}"));
+            }
+            read.Add(string.Join(", ", counts));
+            TestReport.Check(document.TablesReadForTest == tables && document.TableRowsMatchFreshRead(1, out _) && document.BlockXml(1) == original, $"{rows} rows: no command, undo or redo reads the table ({document.TablesReadForTest - tables} times), and undone it is as it was");
+            CheckIndex(document, $"{rows} rows, every command undone");
+            TestReport.Step($"{rows} rows, ms: {string.Join(", ", times)}");
+        }
+        TestReport.Check(read[0] == read[1] && read[1] == read[2] && !read[0].Contains("nothing done"), $"rows read by each command + its undo, redo and undo: the same in 10 rows ({read[0]}), 2,000 ({read[1]}) and 20,000 ({read[2]})");
     }
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
@@ -841,6 +981,12 @@ public static class DocxTableEditTest
                         if (wrong.Length == 0 && command is not DocxTableEdit { Command: DocxTableCommand.DeleteRows or DocxTableCommand.DeleteColumns } && letters != lettersBefore) wrong = "text was lost: " + letters;
                     }
                     if (wrong.Length > 0) { failure = $"{command} {from}..{to}: {wrong}: {document.BlockXml(0)}"; break; }
+                    // made from the whole table: the same
+                    (string byRows, int caret) = (Body(document), outcome.CaretOffset);
+                    document.Undo();
+                    DocxWindowedDocument.ReadsAllRowsForTest = true;
+                    try { outcome = document.ApplyParagraphEdit(0, command); } finally { DocxWindowedDocument.ReadsAllRowsForTest = false; }
+                    if (Body(document) != byRows || outcome.CaretOffset != caret) { failure = $"{command} {from}..{to}: the rows alone gave another table than the whole: {byRows} (caret {caret}) / {Body(document)} ({outcome.CaretOffset})"; break; }
                     document.Undo();
                     if (Body(document) != original) { failure = $"{command} {from}..{to}: not undone"; break; }
                     done++;

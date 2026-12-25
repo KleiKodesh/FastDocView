@@ -45,7 +45,7 @@ internal sealed class DocxTableCellConditions
         if (_rows is null)
         {
             _rows = new Dictionary<DocxTableText.Row, DocxTableConditions>(_table.Rows.Count);
-            for (int i = 0; i < _table.Rows.Count; i++) _rows[_table.Rows[i]] = DocxTableConditionOrder.OfRow(i, _table.Rows.Count, IsHeader(_table.Rows[i]), _look, _rowBand);
+            for (int i = 0; i < _table.Rows.Count; i++) _rows[_table.Rows[i]] = DocxTableConditionOrder.OfRow(_table.RowsBefore + i, _table.RowsBefore + _table.Rows.Count + _table.RowsAfter, IsHeader(_table.Rows[i]), _look, _rowBand);
         }
         return _rows[row];
     }
@@ -123,6 +123,9 @@ internal sealed class DocxTableCellConditions
         }
         return changes;
     }
+
+    /// <summary>Whether a row or a cell of the table may need a mark: a command that moves rows then looks at all those after it (<see cref="WithMarks"/>).</summary>
+    public static bool HasMarks(DocxTableText text, DocxTableText.Table table, DocxStyleCascade styles) => PartsInUnits(StyleOf(text, table), styles) != DocxTableConditions.None;
 
     /// <summary>
     /// <paramref name="edited"/> - the block after a command on <paramref name="table"/>'s rows, columns or cells - with the marks of the rows

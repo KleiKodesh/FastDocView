@@ -132,8 +132,8 @@ public sealed partial class DocxWindowedDocument
         int tables = 0;
         string Put(string paragraph, bool inTable) => DocxParagraphFormatter.SetStyle(DocxStyleFromText.WithoutWhatTheStyleGives(paragraph, given, inTable), styleId);
         bool changed = ChangeStylesLocked(live, blockIndex, changes, () =>
-            ReplaceParagraphsLocked(live, blockIndex, update.EndBlock, (_, paragraph) => Put(paragraph, false), countTable: () => tables++,
-                editTable: (block, table) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? update.Offset : 0, block == update.EndBlock ? update.EndOffset : int.MaxValue,
+            ReplaceParagraphsLocked(live, blockIndex, update.EndBlock, (_, paragraph) => Put(paragraph, false), countTable: () => tables++, inTable: (update.Offset, update.EndOffset),
+                editTable: (block, table, textStart) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? update.Offset - textStart : 0, PlaceFrom(textStart, block == update.EndBlock ? update.EndOffset : int.MaxValue),
                     (paragraph, _, _, _) => Put(paragraph, true))));
         return new DocxEditOutcome(changed, SkippedTables: tables);
     }
@@ -180,13 +180,8 @@ public sealed partial class DocxWindowedDocument
             DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(paragraph, "pStyle"), DocxParagraphPropertyXml.PrefixOf(paragraph) + "val") is { } held
             && DocxEditXmlText.Unescape(held) == id ? DocxParagraphFormatter.SetStyle(paragraph, null) : paragraph;
         // a table the editor does not model keeps the name: a paragraph naming no style is drawn as the default style's
-        string PlainTable(string table)
-        {
-            try { return DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (paragraph, _, _, _) => Plain(paragraph)); }
-            catch (DocxEditRefusedException) { return table; }
-        }
         return new DocxEditOutcome(ChangeStylesLocked(live, first < 0 ? blockIndex : first, changes, () =>
-            first >= 0 && ReplaceParagraphsLocked(live, first, last, (_, paragraph) => Plain(paragraph), countTable: () => { }, editTable: (_, table) => PlainTable(table))));
+            first >= 0 && ReplaceParagraphsLocked(live, first, last, (_, paragraph) => Plain(paragraph), countTable: () => { }, editTable: (_, table, _) => DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (paragraph, _, _, _) => Plain(paragraph)))));
     }
 
     private (string Before, XElement Style) CustomStyleLocked(string id)

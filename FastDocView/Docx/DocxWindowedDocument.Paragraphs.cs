@@ -186,15 +186,14 @@ public sealed partial class DocxWindowedDocument
             return string.Concat(lead, split.Head.Substring(0, split.TagEnd), made, split.Tail);
         }
         // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
-            editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) =>
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset),
+            editTable: format.List is not null || format.ListItemsOnly ? null : (block, text, textStart) =>
             {
-                DocxTableText text = DocxTableText.Read(xml, keepsCodes: true);
                 var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
                 try
                 {
-                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset : 0, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (at, paragraph) =>
+                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), (at, paragraph) =>
                     {
                         if (!setsIndents) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
@@ -332,6 +331,13 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowUnlessParagraphOrTable(blockIndex);
+                // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
+                if (_live is { } live && IsTableLocked(blockIndex))
+                {
+                    int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
+                    TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                    return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
+                }
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
                 if (IsTableLocked(blockIndex))
                 {

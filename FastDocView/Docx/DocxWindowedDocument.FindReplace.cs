@@ -445,6 +445,17 @@ public sealed partial class DocxWindowedDocument
                 || (change.EndBlock, change.EndOffset).CompareTo((change.Block, change.Offset)) < 0 || change.EndBlock > edit.EndBlock)
                 throw new ArgumentException("The changes are not in order, or overlap.", nameof(edit));
         }
+        if (changes[0].Block == firstBlock && edit.EndBlock == firstBlock && IsTableLocked(firstBlock))
+        {
+            // in one table: its rows from the first change to the last
+            try
+            {
+                TableRowsRead read = RowsOfRangeLocked(live, firstBlock, changes[0].Offset, changes[changes.Length - 1].EndOffset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                string edited = ReplaceInTable(read.Table.Xml, Array.ConvertAll(changes, change => change with { Offset = change.Offset - read.TextStart, EndOffset = change.EndOffset - read.TextStart }));
+                return new DocxEditOutcome(PutRowsLocked(live, firstBlock, read, edited, joinable: false), Replaced: changes.Length);
+            }
+            catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
+        }
         var run = new ReplaceRun(this, live, firstBlock);
         for (int at = 0; at < changes.Length;)
         {
@@ -848,7 +859,7 @@ public sealed partial class DocxWindowedDocument
             {
                 foreach (List<DocxTextChange> list in byParagraph.Values) list.Reverse();
                 int index = 0;
-                tableXml = DocxTableEditor.EditParagraphs(tableXml, 0, int.MaxValue, (xml, _, _, _) =>
+                tableXml = DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (xml, _, _, _) =>
                 {
                     int paragraph = index++;
                     return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart)) : xml;

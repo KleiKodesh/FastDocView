@@ -229,14 +229,15 @@ List numbers from what each span does (2026-12-25; replaces the list states kept
 told by `FoldListNumbering`, all deleted): every anchor keeps the function its span's paragraphs apply to their lists (`DocxListFunction`), so an edit
 changes one or two of them and every number after it is right when asked for. NOTES.md, "List numbers from what each span does to its lists".
 
-A change inside one block writes, and its undo step names, only the bytes that changed (2026-12-25, `DocxLiveBody.Put`, `KeptEnds`): a table is one block, and a letter in a
+A change inside one block writes, and its undo step names, only the bytes that changed (2026-12-25, `DocxLiveBody.ReplaceInside`): a table is one block, and a letter in a
 cell used to put the table into the append-only buffer, or every piece of it into the undo step. VS Code: pieceTreeTextBuffer.ts `_doApplyEdits` deletes and inserts the
 operation's own range, `applyEdits` keeps that range's old and new text (`TextChange`), and typing that goes on is joined into one step (editStack.ts `append`,
 textChange.ts `compressConsecutiveTextChanges`). Ours: `Splice.Start` / `Removed` / `Inserted` are the changed range, `KeptFirst` / `KeptLast` the block's bytes before and
 after it; typing joins the last step when that changed the same block alone, and the step then spans both places (VS Code keeps two changes in one step: ours has one
 range, the bytes between by reference). The index reads whole blocks: `OfWholeBlocks` gives it the step so, by piece references. A journal's body change may lie inside a
 block (an undo of a step from before the save). The buffer now grows by what was typed or changed; as VS Code's `_buffers`, it is not given back while the document is open.
-Typing in a table hands over its row's range (`ReplaceInside`; NOTES.md, "Editing tables"); any other edit's string is compared with the old block to find it. Checks: `--table-edit`
+Typing in a paragraph and every edit of rows of a table hand over that range (NOTES.md, "Editing tables"), found by comparing the paragraph's or the rows' two versions; any
+other edit writes its paragraphs whole. Checks: `--table-edit`
 (bytes a key writes and its step names, in 10 and 2,000 rows), `--undo-across-save` (random edits inside a table and a paragraph, joined steps, saves, journal).
 A formatting command over a range of blocks still writes its blocks whole (`DocxPieceRunBuilder`).
 

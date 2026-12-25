@@ -589,15 +589,15 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
     {
+        if (blockIndex == endBlock && IsTableLocked(blockIndex))
+        {
+            (TableRowsRead read, string edited) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs);
+            Stage("range");
+            return new DocxEditOutcome(PutRowsLocked(live, blockIndex, read, edited));
+        }
         bool deletes = pastedParagraphs is null && lines.Length == 1 && lines[0].Length == 0;
         List<(string Xml, bool IsBlock)> parts = _checkedDelete is { } made && deletes && made.Range == (live, live.Tree.Version, blockIndex, offset, endBlock, endOffset)
             ? made.Parts : RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs);
-        if (blockIndex == endBlock && IsTableLocked(blockIndex))
-        {
-            if (string.Equals(CurrentBlockXmlLocked(blockIndex), parts[0].Xml, StringComparison.Ordinal)) return new DocxEditOutcome(false);
-            SpliceBlocksLocked(live, blockIndex, blockIndex, parts[0].Xml);
-            return new DocxEditOutcome(true);
-        }
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();
@@ -624,7 +624,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: whether what a check made is still held.</summary>
     internal bool HoldsCheckedDeleteForTest => _checkedDelete is not null;
 
-    /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the range's place, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
+    /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the place of a range not inside one table, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
     private List<(string Xml, bool IsBlock)> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
@@ -632,12 +632,6 @@ public sealed partial class DocxWindowedDocument
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
         if (toEnd) endOffset = TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
-        if (blockIndex == endBlock && IsTableLocked(blockIndex))
-        {
-            string edited = ReplacedInTableLocked(CurrentBlockXmlLocked(blockIndex), offset, endOffset, lines, pastedParagraphs, fromStart, toEnd);
-            Stage("range");
-            return [(edited, true)];
-        }
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         string? startTable = null, endTable = null;
@@ -769,6 +763,12 @@ public sealed partial class DocxWindowedDocument
                 ThrowIfJournalWaiting();
                 ThrowUnlessParagraphOrTable(blockIndex);
                 DocxLiveBody live = LiveForEditLocked();
+                if (blockIndex == endBlock && IsTableLocked(blockIndex))
+                {
+                    RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, [""], null);
+                    _checkedDelete = null;
+                    return;
+                }
                 List<(string Xml, bool IsBlock)> parts = RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, [""], null);
                 // (a range in one block is deleted as text: nothing would take it)
                 _checkedDelete = endBlock > blockIndex ? ((live, live.Tree.Version, blockIndex, offset, endBlock, endOffset), parts) : null;
@@ -1067,13 +1067,13 @@ public sealed partial class DocxWindowedDocument
                     int to = block == format.EndBlock ? lastTo : int.MaxValue;
                     // nested runs (links, content controls) count up to the range's end; in a paragraph the range runs past, to its end
                     return FormatPart(xml, from, blockIndex == format.EndBlock && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format) ? int.MaxValue : to, to, looks, isUntaken: to == 0 && block != blockIndex);
-                }, countTable: () => tables++, editTable: (block, xml) =>
+                }, countTable: () => tables++, inTable: (format.Offset, lastTo), editTable: (block, table, textStart) =>
                 {
                     // a size step starts from the table style's size too: another table's paragraph of the same shape may grow otherwise
-                    DocxParagraphFormatter.RunLooks tableLooks = format.Format.GrowSteps is null ? looks : LooksLocked(format.Format, xml);
+                    DocxParagraphFormatter.RunLooks tableLooks = format.Format.GrowSteps is null ? looks : LooksLocked(format.Format, table.Xml);
                     DocxParagraphShapeMemo tableWhole = format.Format.GrowSteps is null ? whole : DocxParagraphShapeMemo.Formatting(tableLooks, format.ResetParagraphs);
                     bool isFirst = true;
-                    return DocxTableEditor.EditParagraphs(xml, block == blockIndex ? format.Offset : 0, block == format.EndBlock ? lastTo : int.MaxValue, (paragraph, from, to, _) =>
+                    return DocxTableEditor.EditParagraphs(table, block == blockIndex ? format.Offset - textStart : 0, PlaceFrom(textStart, block == format.EndBlock ? lastTo : int.MaxValue), (paragraph, from, to, _) =>
                     {
                         // one paragraph's text alone takes its mark; the last of several leaves it (the first of several has to == int.MaxValue)
                         bool isAlone = isFirst || blockIndex != format.EndBlock;
@@ -1400,8 +1400,8 @@ public sealed partial class DocxWindowedDocument
         int tables = 0;
         try
         {
-            changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++,
-                editTable: (block, xml) => DocxTableEditor.EditParagraphs(xml, block == blockIndex ? offset : 0, block == lastBlock ? endOffset : int.MaxValue,
+            changed = ReplaceParagraphsLocked(live, blockIndex, lastBlock, (_, xml) => edit(xml, false), countTable: () => tables++, inTable: (offset, endOffset),
+                editTable: (block, table, textStart) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? offset - textStart : 0, PlaceFrom(textStart, block == lastBlock ? endOffset : int.MaxValue),
                     (paragraph, _, _, _) => edit(paragraph, true)));
         }
         catch
@@ -1437,16 +1437,21 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The paragraphs whose look a range has (not one it only comes to the start of), those in its tables too, each with where the range starts in it; read as they are asked for.</summary>
     private IEnumerable<(string Xml, int From)> ParagraphsFromLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
+        DocxLiveBody live = LiveForEditLocked();
         for (int block = blockIndex; block <= Math.Min(endBlock, _blocks.BlockCount - 1); block++)
         {
             if (block > blockIndex && block == endBlock && endOffset == 0) yield break;
             int from = block == blockIndex ? offset : 0;
             if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) yield return (CurrentBlockXmlLocked(block).TrimStart(), from);
             if (!IsTableLocked(block)) continue;
-            DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart());
-            if (table.Paragraphs.Count == 0 && block != blockIndex) continue;
-            int first = table.ParagraphAt(from), last = block == endBlock && endOffset != int.MaxValue ? table.ParagraphAt(Math.Min(endOffset, table.Text.Length)) : table.Paragraphs.Count - 1;
-            if (last > first && block == endBlock && endOffset == table.Paragraphs[last].TextStart) last--;
+            bool isEnd = block == endBlock && endOffset != int.MaxValue;
+            int length = (int)TableRowsLocked(live, block).TextTotal - 1;
+            if (length < 0 && block != blockIndex) continue;
+            TableRowsRead read = RowsOfRangeLocked(live, block, from, isEnd ? Math.Min(endOffset, length) : int.MaxValue, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            DocxTableText table = read.Table;
+            from -= read.TextStart;
+            int first = table.ParagraphAt(from), last = isEnd ? table.ParagraphAt(Math.Min(endOffset, length) - read.TextStart) : table.Paragraphs.Count - 1;
+            if (last > first && isEnd && endOffset - read.TextStart == table.Paragraphs[last].TextStart) last--;
             for (int i = first; i <= last; i++) yield return (table.XmlOf(table.Paragraphs[i]), i == first ? from - table.Paragraphs[i].TextStart : 0);
         }
     }
@@ -1592,14 +1597,24 @@ public sealed partial class DocxWindowedDocument
     /// <paramref name="edit"/>'s XML, every other byte (blocks that are not paragraphs, markup between blocks) kept. An undo
     /// step of its own (typing never joins it). False, and no splice, when no paragraph changed. A table goes through
     /// <paramref name="editTable"/>; without one, or when it holds text the editor does not model, it is kept and counted
-    /// (<paramref name="countTable"/>) - but a range inside that one table is refused, so the user is told.
+    /// (<paramref name="countTable"/>) - but a range inside that one table is refused, so the user is told. <paramref name="editTable"/> gets the rows of
+    /// <paramref name="inTable"/> alone (its places in the table's text) when the range is inside one table, and where their text starts in the table's.
+    /// Without <paramref name="inTable"/> (a style deleted, not a range the user chose) one table alone is kept and counted too.
     /// </summary>
-    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, string, string>? editTable = null,
-                                         TextOnlyChangesFound? texts = null)
+    private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, DocxTableText, int, string>? editTable = null,
+                                         TextOnlyChangesFound? texts = null, (int From, int To)? inTable = null)
     {
         if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
         if (countTable is null) ThrowUnlessParagraph(lastBlock);
         else ThrowUnlessParagraphOrTable(lastBlock);
+        if (inTable is { } places && firstBlock == lastBlock && editTable is not null && IsTableLocked(firstBlock))
+        {
+            try
+            {
+                return RowsOfRangeLocked(live, firstBlock, places.From, places.To, keepsCodes: true) is { } read && PutRowsLocked(live, firstBlock, read, editTable(firstBlock, read.Table, read.TextStart), joinable: false);
+            }
+            catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
+        }
         // the new blocks are written into buffers a chunk at a time as they are made (DocxPieceRunBuilder), never held as
         // one string; a block not changed is not copied twice (read, then appended)
         DocxPieceRunBuilder builder = live.NewRunBuilder();
@@ -1625,8 +1640,8 @@ public sealed partial class DocxWindowedDocument
             if (paragraph || table)
             {
                 string current = Encoding.UTF8.GetString(bytes), edited;
-                try { edited = table ? editTable!(block, current) : edit(block, current); }
-                catch (DocxEditRefusedException) when (table && firstBlock != lastBlock) { countTable!(); edited = current; }
+                try { edited = table ? editTable!(block, DocxTableText.Read(current, keepsCodes: true), 0) : edit(block, current); }
+                catch (DocxEditRefusedException) when (table && (firstBlock != lastBlock || inTable is null)) { countTable!(); edited = current; }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
                 if (!string.Equals(current, edited, StringComparison.Ordinal))
                 {
@@ -2219,7 +2234,11 @@ public sealed partial class DocxWindowedDocument
             SpliceBlocksLocked(live, blockIndex, blockIndex, edited, continuesStep: continuesUndoStep);
             return;
         }
-        live.Replace(start, end, edited, blockIndex, continuesUndoStep);
+        // only what changed is written and named by the undo step (VS Code: the operation's own range, pieceTreeTextBuffer.ts _doApplyEdits)
+        byte[] held = live.Read(start, end - start), made = Encoding.UTF8.GetBytes(edited);
+        (int same, int sameEnd) = DocxLiveBody.SameEnds(held, made, leaves: 1);
+        if (same == 0 || sameEnd == 0) live.Replace(start, end, edited, blockIndex, continuesUndoStep);
+        else live.ReplaceInside(start, end, start + same, end - sameEnd, made.AsSpan(same, made.Length - same - sameEnd).ToArray(), blockIndex, continuesUndoStep);
         live.MarkLastBlocks(1, 1);
         ShiftLiveIndexLocked(live, blockIndex, start, end, Encoding.UTF8.GetBytes(edited), oldTextLength);
         TellLettersLocked(blockIndex, edited);
@@ -2332,6 +2351,23 @@ public sealed partial class DocxWindowedDocument
         if (note is { } made) live.Replace(start, end, xml, first, made.kind, made.id, made.xml);
         else live.Replace(start, end, xml, first, continuesStep, joinable);
         IndexAfterSpliceOrTakeBackLocked(live, first, last, start, end, insertedLength, local, oldLists, openFields, oldSections, versionBefore: versionBefore);
+        TellAfterLocked(live, telling);
+    }
+
+    /// <summary>
+    /// <see cref="SpliceBlocksLocked"/> for bytes [<paramref name="from"/>, <paramref name="to"/>) inside one block, a table: only they are written and named by the undo step;
+    /// the index reads the block again.
+    /// </summary>
+    private void SpliceInsideLocked(DocxLiveBody live, int block, long from, long to, byte[] bytes, bool continuesStep, bool joinable)
+    {
+        long start = _blocks.BlockStartOffset(block), end = _blocks.BlockEndOffset(block), insertedLength = end - start - (to - from) + bytes.LongLength;
+        CheckTreeBounds(live, block, block, start, end, "splice inside");
+        bool local = IsLocalLocked(live, block, block, end - start, insertedLength, out bool oldLists, out string? openFields, out CarriedSection[]? oldSections);
+        Telling? telling = _told is null ? null
+            : TellBeforeLocked(live, block, block, start, end, null, live.ReadString(start, from - start) + Encoding.UTF8.GetString(bytes) + live.ReadString(to, end - to));
+        long versionBefore = live.Tree.Version;
+        live.ReplaceInside(start, end, from, to, bytes, block, continuesStep, joinable);
+        IndexAfterSpliceOrTakeBackLocked(live, block, block, start, end, insertedLength, local, oldLists, openFields, oldSections, versionBefore: versionBefore);
         TellAfterLocked(live, telling);
     }
 

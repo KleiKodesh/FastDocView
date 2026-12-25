@@ -3,7 +3,7 @@ namespace FastDocView.Docx;
 /// <summary>
 /// The edited blocks readable without the file, for <see cref="DocxWindowedDocument.SaveEditedTextAsCopy"/>: a big document's edit writes only the changed bytes, the rest
 /// of its paragraph (or table row) stays in the file, which another program may change. What the file has of a block is held here from the block's first edit on, once: a
-/// paragraph's few hundred bytes, of a table typed in the rows typed in, of a table a command changed all of it (the command reads it all).
+/// paragraph's few hundred bytes, of a table the rows an edit was about.
 /// </summary>
 internal sealed partial class DocxLiveBody
 {

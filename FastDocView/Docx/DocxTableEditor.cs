@@ -96,12 +96,12 @@ internal static partial class DocxTableEditor
     /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected) - an empty one only on to the
     /// table's end (int.MaxValue): a range that merely comes to its start, as a triple click in the cell before gives, leaves it.
     /// </summary>
-    public static string EditParagraphs(string tableXml, int offset, int endOffset, Func<string, int, int, bool, string> edit)
+    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
-        DocxTableText table = DocxTableText.Read(tableXml, keepsCodes: true);
+        string tableXml = table.Xml;
         if (table.Paragraphs.Count == 0) return tableXml;
         var replacements = new List<(int start, int end, string xml)>();
-        if (offset == 0 && endOffset == int.MaxValue)
+        if (IsWhole(table, offset, endOffset))
         {
             foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
             {
@@ -133,7 +133,7 @@ internal static partial class DocxTableEditor
     public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
     {
         if (table.Paragraphs.Count == 0) return table.Xml;
-        bool isWhole = offset == 0 && endOffset == int.MaxValue;
+        bool isWhole = IsWhole(table, offset, endOffset);
         int first = isWhole ? 0 : table.ParagraphAt(offset);
         int last = isWhole || endOffset == int.MaxValue ? table.Paragraphs.Count - 1 : table.ParagraphAt(endOffset);
         var replacements = new List<(int start, int end, string xml)>();
@@ -151,6 +151,15 @@ internal static partial class DocxTableEditor
         }
         return Splice(table.Xml, replacements);
     }
+
+    /// <summary>The range takes the whole table (not only the last rows of one: <see cref="DocxTableText.Table.RowsBefore"/>).</summary>
+    private static bool IsWhole(DocxTableText table, int offset, int endOffset) => offset == 0 && endOffset == int.MaxValue && table.Root.RowsBefore == 0;
+
+    /// <summary>
+    /// The columns <see cref="GridOf"/> gives are those of w:tblGrid, whatever the rows not read here hold: a merge or a split of some rows needs no others. (A column without a
+    /// width there takes one from a cell anywhere in the table.)
+    /// </summary>
+    public static bool HoldsColumns(DocxTableText.Table table) => table.Grid.TrueForAll(width => width > 0) && GridOf(table).Count == table.Grid.Count;
 
     /// <summary>Replacements in order, not overlapping; the same string for none.</summary>
     internal static string Splice(string xml, List<(int start, int end, string xml)> replacements)
