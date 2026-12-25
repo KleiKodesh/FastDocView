@@ -45,6 +45,9 @@ export const SPLIT_OFFSET_BASE = LEAF_OFFSET_BASE - 500_000_000
 const LETTER = /[^\s\p{M}]/u
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
+/** Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. */
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+  && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 

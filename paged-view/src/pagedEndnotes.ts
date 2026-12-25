@@ -25,7 +25,6 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
     get stylesheet() { return source.stylesheet },
     get isRightToLeft() { return source.isRightToLeft },
     get sections() { return source.sections },
-    get anchors() { return source.anchors },
     get footnoteBodyMinimum() { return source.footnoteBodyMinimum },
     get weights() {
       const notes = noteCount()

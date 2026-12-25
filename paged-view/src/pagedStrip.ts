@@ -1,3 +1,4 @@
+import { compareStarts, type PageStart } from './pagedFlow'
 import type { PagedGap, PagedRegion, PagedRun } from './pagedLayout'
 
 /** What a strip entry is: a measured page, a gap of estimated pages, or a blank page. */
@@ -8,17 +9,31 @@ export const STRIP_NONE = -1
 const INITIAL_CAPACITY = 64
 
 /**
+ * Where an edit's pages have not met the pages after them: the blocks [from, to) are on no page yet, and count as `pages` estimated
+ * pages (0 when they are less than half a page) in the ordinals and numbers after them. No entry and no row stands for them.
+ */
+export interface PagedSeam {
+  /** The strip entry after it: the first page of the next run. */
+  entry: number
+  from: PageStart
+  to: PageStart
+  pages: number
+  /** The printed number the first page of it would have. */
+  number: number
+}
+
+/**
  * The page strip of a paged view as columns of typed arrays (no object per entry), one entry per measured page, blank
  * page or gap of estimated pages, in document order. 25 bytes an entry:
  * - kind (Uint8): page, gap or blank.
  * - y (Float64): the entry's position along the scrolling axis (zoom 1); pages of one row share it.
- * - ordinal (Int32): pages above the entry (estimated where a gap is above).
+ * - ordinal (Int32): pages above the entry, those of the blocks on no page yet above it estimated (`seams`, the gap).
  * - number (Int32): the printed page number (a gap's first), section restarts applied.
  * - region (Int32): the entry's run or gap, an index into `regions` (the layout's regions when the strip was built).
  * - pageIndex (Int32): the page in its run (a blank: the page it stands before; a gap: STRIP_NONE).
  * Everything else is derived by the view from these and the layout (start, section, height, x, a blank's paper). Few
- * entries need more: which of the empty pages before a page a blank is sits in a side table; an entry is exact up to and
- * including the first gap. Multi-page rows keep where each row starts (4 bytes a row). The buffers are kept between
+ * entries need more: which of the empty pages before a page a blank is sits in a side table; the first run's entries are exact,
+ * and the one after them. Multi-page rows keep where each row starts (4 bytes a row). The buffers are kept between
  * rebuilds and grow by doubling; `length` entries are valid.
  */
 export class PagedStrip {
@@ -30,11 +45,13 @@ export class PagedStrip {
   number = new Int32Array(INITIAL_CAPACITY)
   region = new Int32Array(INITIAL_CAPACITY)
   pageIndex = new Int32Array(INITIAL_CAPACITY)
-  /** The first gap entry (-1: none): entries up to it are exact. */
+  /** The gap entry (-1: none): the pages not laid out yet, after all that are. */
   firstGap = -1
   /** Where each row of a multi-page arrangement starts (rowCount valid); empty for one page a row. */
   rowStarts = new Int32Array(INITIAL_CAPACITY)
   rowCount = 0
+  /** Where runs have not met (none but after an edit), in order. */
+  readonly seams: PagedSeam[] = []
   private readonly blankIndexes = new Map<number, number>()
 
   /** Empties the strip for a rebuild over `regions` (their references are kept, the buffers reused). */
@@ -42,6 +59,7 @@ export class PagedStrip {
     this.length = 0
     this.rowCount = 0
     this.firstGap = -1
+    this.seams.length = 0
     this.blankIndexes.clear()
     this.regions.length = 0
     for (const region of regions) this.regions.push(region)
@@ -83,8 +101,16 @@ export class PagedStrip {
   isPage(i: number): boolean { return this.kinds[i] === STRIP_PAGE }
   isGap(i: number): boolean { return this.kinds[i] === STRIP_GAP }
   isBlank(i: number): boolean { return this.kinds[i] === STRIP_BLANK }
-  /** True when no gap (estimated pages) is above the entry. */
-  isExact(i: number): boolean { return this.firstGap < 0 || i <= this.firstGap }
+  /** True when every page above the entry is laid out, with nothing between them: a page after an edit's is not, until they have met. */
+  isExact(i: number): boolean { return this.region[i] === 0 || (i === this.firstGap && this.region[i] === 1) }
+  /** The first page of a run after another run: the blocks between the two are on no page yet. */
+  isSeam(i: number): boolean { return this.seams.some(seam => seam.entry === i) }
+  /** The entries [0, exactEnd) are laid out with nothing missing before them: the pages from the first on, to the first seam or the gap. */
+  get exactEnd(): number { return this.seams.length > 0 ? this.seams[0]!.entry : this.laidOutEnd }
+  /** The entries [0, laidOutEnd) are laid out: all but the gap, which is the last. */
+  get laidOutEnd(): number { return this.firstGap < 0 ? this.length : this.firstGap }
+  /** The place between two runs that holds `start` (on no page yet), if any. */
+  seamAt(start: PageStart): PagedSeam | undefined { return this.seams.find(({ from, to }) => compareStarts(from, start) <= 0 && compareStarts(start, to) < 0) }
   /** Which of the empty pages before a page a blank entry is; STRIP_NONE for the parity blank and other entries. */
   blankIndex(i: number): number { return this.blankIndexes.get(i) ?? STRIP_NONE }
   /** The run of a page or blank entry (a blank's: the run of the page it stands before). */

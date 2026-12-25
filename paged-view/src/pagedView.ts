@@ -430,18 +430,17 @@ export class PagedView {
   async goToPage(page: number): Promise<void> {
     this.rebuildStrip()
     const wanted = Math.max(1, Math.floor(page)) - 1
-    const shownEntries = () => this.strip.firstGap < 0 ? this.strip.length : this.strip.firstGap
     const isLaidOut = () => {
       this.rebuildStrip()
-      const end = shownEntries()
+      const end = this.strip.exactEnd
       return (end > 0 && this.strip.ordinal[end - 1]! >= wanted) || this.layout.isComplete
     }
-    // an estimate is not a page: wait until the page exists (the layout must reach it)
+    // an estimate is not a page: wait until the page exists (the layout must reach it, and the pages an edit left get their numbers)
     await this.waitUntil(isLaidOut)
     if (this.isDisposed) return
     this.rebuildStrip()
     let entry = -1
-    for (let i = 0; i < shownEntries(); i++) {
+    for (let i = 0; i < this.strip.laidOutEnd; i++) {
       entry = i
       if (this.strip.ordinal[i]! >= wanted) break
     }
@@ -449,9 +448,9 @@ export class PagedView {
     if (entry >= 0) await this.showY(this.strip.y[entry]!)
   }
 
-  /** Resolves once the layout reaches `block` (the page holding it and the one after are laid out) or the whole document is. */
+  /** Resolves once `block` is on a page and so is the one after it, or the whole document is laid out. */
   private whenLaidOut(block: number): Promise<void> {
-    return this.waitUntil(() => this.isLaidOutTo(block))
+    return this.waitUntil(() => this.layout.isComplete || this.layout.isLaidOutTo(block))
   }
 
   /** Resolves when `isReady` holds (checked after every layout pass); at once if it does now; also when the view ends or stalls. */
@@ -466,12 +465,6 @@ export class PagedView {
   /** Lets every waiting jump go on (the view ended, or the layout stalled and will not advance on its own). */
   private releaseWaiters(): void {
     for (const waiter of this.waiters.splice(0)) waiter.resolve()
-  }
-
-  private isLaidOutTo(block: number): boolean {
-    if (this.layout.isComplete) return true
-    const first = this.layout.regions[0]
-    return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
 
   /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
@@ -503,7 +496,7 @@ export class PagedView {
   /** True when a snapshot was given, so its position, not the host's block, is where to open. */
   get hasSnapshotPosition(): boolean { return this.startAnchor !== null }
 
-  /** Shows block `block` at the top, once the pages up to it are laid out (else they would change after the jump). */
+  /** Shows block `block` at the top, once it is on a page (after an edit that may be a page from before it: the reader stays at it as those above change). */
   async jumpToBlock(block: number): Promise<void> {
     await this.showAnchor({ block, offset: 0, delta: 0 })
   }
@@ -544,17 +537,20 @@ export class PagedView {
    * the pages from the edited one on are measured again (PagedLayout.planBlocksChanged), and only the mounted pages that
    * show an edited or renumbered block are drawn again - except `keep`, the page the reader typed into, while its start
    * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
-   * Edits run one after another, in their order.
+   * Edits run one after another, in their order. Several blocks changed in place keep their pages until they are laid out
+   * again (blocksChangedInPlace); `keep` and `drawnHtml` are for the one block typed into.
    */
   blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    if (newLast === oldLast && newLast > first) return this.blocksChangedInPlace([first, newLast])
     return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
   }
 
   /**
-   * Real edits announced (blocksChanged): an idle step running when one comes gives way to it - LibreOffice's SwLayIdle stops
+   * Real edits announced (blocksChanged, blocksChangedInPlace): an idle step running when one comes gives way to it - LibreOffice's SwLayIdle stops
    * at input and every real action comes first (layact.cxx SwLayAction::IsInterrupt, SwLayIdle's SetInputType).
    */
   private realEdits = 0
+  private realEditAnnounced(): void { this.realEdits++; this.lastRealEditAt = performance.now() }
   /** When the last real edit was announced (performance.now()): idle steps wait IDLE_QUIET_MS after it. */
   private lastRealEditAt = -Infinity
   /** When input last came in the view's window while idle steps were wanted: they wait IDLE_QUIET_MS after it too. */
@@ -570,7 +566,7 @@ export class PagedView {
                        kind: 'edit' | 'dirty' | 'idle'): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
-    if (kind === 'edit') { this.realEdits++; this.lastRealEditAt = performance.now() }
+    if (kind === 'edit') this.realEditAnnounced()
     const realEditsAtStart = this.realEdits
     const isGivenUp = () => kind === 'idle' && this.realEdits !== realEditsAtStart
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
@@ -646,6 +642,7 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        this.rowList.renumber(oldLast, newLast)
         this.apply(change)
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
@@ -717,6 +714,7 @@ export class PagedView {
   blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
     if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
+    this.realEditAnnounced()
     for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(this.dirty, pairs)
     this.rebuildStrip()
@@ -795,20 +793,26 @@ export class PagedView {
   private endPumpWait: (() => void) | null = null
 
   /**
-   * The layout is nobody's wait: no jump waits for pages and every page in view is laid out. Only then does it give way to
-   * input - scrolling past the laid-out end (a gap in view) or a jump keeps it going, so the pages scrolled to lay out at once.
+   * The layout is nobody's wait: no jump waits for pages and every block in view is on a page. Only then does it give way to
+   * input - scrolling past the laid-out end or to blocks on no page yet (isGapShown), or a jump, keeps it going, so they are laid out at once.
    */
   private isBackgroundLayout(): boolean {
     return this.waiters.length === 0 && !this.isGapShown()
   }
 
-  /** A gap (pages not laid out yet) is in view, or nothing is laid out. */
+  /** A gap (pages not laid out yet) is in view, or the place where an edit's pages have not met those after them, or nothing is laid out. */
   private isGapShown(): boolean {
     this.rebuildStrip()
-    if (this.strip.length === 0) return true
-    const [top, bottom] = this.viewRange()
-    for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isGap(entry)) return true
-    return false
+    if (this.strip.length === 0 || this.shownSeam() >= 0) return true
+    return this.entriesInView().some(entry => this.strip.isGap(entry))
+  }
+
+  /** The first page in view that follows another run (PagedStrip.seams): blocks before it are on no page yet; -1: none. */
+  private shownSeam(): number {
+    if (this.layout.regions.length < 2) return -1
+    this.rebuildStrip()
+    if (this.strip.seams.length === 0) return -1
+    return this.entriesInView().find(entry => this.strip.isSeam(entry)) ?? -1
   }
 
   /** The watch ends once no idle step is wanted and the background layout is done. */
@@ -906,7 +910,7 @@ export class PagedView {
   /** The exact reading position: the page start at the top and the distance below it. The host saves it; `jumpToPosition` returns to it. */
   position(): ReadingAnchor | null { return this.captureAnchor() }
 
-  /** Returns to a saved reading position exactly (waits until the pages up to it are laid out). */
+  /** Returns to a saved reading position exactly (waits until it is on a page). */
   async jumpToPosition(anchor: ReadingAnchor): Promise<void> {
     await this.showAnchor(anchor)
   }
@@ -1057,11 +1061,17 @@ export class PagedView {
           this.apply(() => { this.layout.refreshBlockCount(); return true })
           continue
         }
-        let change: PagedChange | null = null
-        try { change = await task() } catch (error) { this.lastError = error }
+        let change: PagedChange | null = null, isOvertaken = false
+        const { realEdits } = this
+        try { change = await task() } catch (error) {
+          // the pass's blocks changed while they were read (the host's staleFetch, or a real edit's splice): no failure, the pass is
+          // made again (as planBlocksChanged does; layact.cxx SwLayIdle::SwLayIdle goes on until no page is invalid)
+          isOvertaken = (error as { staleFetch?: unknown } | null)?.staleFetch === true || (isSupersededFetchError(error) && realEdits !== this.realEdits)
+          if (!isOvertaken) this.lastError = error
+        }
         if (this.isDisposed) return
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
-        if (!change || !this.apply(change)) this.isStalled = true
+        if (!isOvertaken && (!change || !this.apply(change))) this.isStalled = true
         await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
       }
     } finally {
@@ -1071,8 +1081,8 @@ export class PagedView {
   }
 
   /**
-   * Applies a measured change in one synchronous step. The pages already laid out never move (only pages after them are
-   * added): the rows are published again and the host's scroller keeps the reader where they were.
+   * Applies a measured change in one synchronous step. The pages before it never move (pages after them are added, or replace
+   * those an edit left): the rows are published again and the host's scroller keeps the reader where they were.
    */
   private apply(change: PagedChange): boolean {
     const changed = change()
@@ -1080,12 +1090,18 @@ export class PagedView {
     return changed
   }
 
-  /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
+  /**
+   * The next pass of the run that starts at block 0 (the canonical page cuts) - or, while the place of blocks on no page yet is in
+   * view, of the run that reaches them (as SwLayAction::InternalAction starts at the first visible page); null when the layout is done or
+   * waits for the index.
+   */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
     if (!first || this.editsPending > 0) return null
-    if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
-    const run = first.run
+    if (first.kind === 'gap') return Object.assign(() => this.layout.planStart(), { label: 'start' })
+    const seam = this.shownSeam()
+    const before = seam < 0 ? first : this.layout.regions[this.strip.region[seam]! - 1]!
+    const run = before.kind === 'run' ? before.run : first.run
     if (run.next === null) return null
     // the index is still growing and the layout caught up with it: wait for more blocks (the loop scans)
     if (run.next.block >= this.layout.blockCount && !this.source.isIndexComplete()) return null
@@ -1231,12 +1247,6 @@ export class PagedView {
     return -1
   }
 
-  /** The first gap in the strip, or -1. */
-  private firstGapEntry(): number {
-    for (let i = 0; i < this.strip.length; i++) if (this.strip.isGap(i)) return i
-    return -1
-  }
-
   /**
    * Gives every entry its x (and, where several pages share a row, its y): rows of `pagesPerRow()` pages, each row centred,
    * the first page at the right in a right-to-left document. A gap (pages not laid out yet) is a row of its own. One column
@@ -1331,10 +1341,28 @@ export class PagedView {
     strip.reset(regions)
     const probe = this.probeStart
     let y = this.pageGap, ordinal = 0, width = 0, number = 0
+    /** Where the blocks after the pages so far start: on no page yet, up to the next run. */
+    let open: PageStart | null = null
+    /** The number of the last of `pages` estimated pages over blocks [first, end): the last restart inside sets where their numbering ends. */
+    const numberAfter = (first: number, end: number, pages: number): number => {
+      let restart = -1
+      for (let i = sectionIndexAt(sections, first); i < sections.length && sections[i]!.firstBlockIndex < end; i++) {
+        if (sections[i]!.firstBlockIndex > first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
+      }
+      return restart < 0 ? number + pages : sections[restart]!.pageNumberStart - 1 + Math.max(1, this.layout.pagesBetween(sections[restart]!.firstBlockIndex, end))
+    }
     for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
       const region = regions[regionIndex]!
       if (region.kind === 'run') {
         const pages = region.run.pages
+        if (open !== null && pages.length > 0) {
+          // the blocks between two runs: counted, with no entry of their own (the rows go on from page to page)
+          const to = pages.startAt(0), between = this.layout.pagesBetween(open.block, to.block)
+          strip.seams.push({ entry: strip.length, from: open, to, pages: between, number: number + 1 })
+          number = numberAfter(open.block, to.block, between)
+          ordinal += between
+        }
+        if (open === null || pages.length > 0) open = region.run.next
         for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
           const block = pages.blockAt(pageIndex), offset = pages.offsetAt(pageIndex), geometry = pages.geometryAt(pageIndex)
           probe.block = block
@@ -1379,13 +1407,7 @@ export class PagedView {
         strip.add(STRIP_GAP, y, ordinal, number + 1, regionIndex, STRIP_NONE, STRIP_NONE)
         y += height + this.pageGap
         ordinal += pages
-        // the last restart inside the gap sets where its numbering ends
-        let restart = -1
-        for (let i = sectionIndexAt(sections, region.gap.first); i < sections.length && sections[i]!.firstBlockIndex < region.gap.end; i++) {
-          if (sections[i]!.firstBlockIndex > region.gap.first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
-        }
-        number = restart < 0 ? number + pages
-          : sections[restart]!.pageNumberStart - 1 + Math.max(1, Math.round(this.layout.weight(sections[restart]!.firstBlockIndex, region.gap.end) / this.layout.weightPerPage))
+        number = numberAfter(region.gap.first, region.gap.end, pages)
         width = Math.max(width, geometry.pageWidth)
       }
     }
@@ -1399,10 +1421,20 @@ export class PagedView {
     if (this.fit && this.fittedStripWidth !== this.stripWidth && strip.length > 0) queueMicrotask(() => this.applyFit())
   }
 
-  /** The printed page number of the page holding `block` (estimated inside a gap). */
+  /** The estimated number of the page that will hold `start`, when it is between two runs, on no page yet (PagedStrip.seams). */
+  private numberInSeam(start: PageStart): { number: number; isExact: boolean; section: number } | null {
+    const seam = this.strip.seamAt(start)
+    if (!seam) return null
+    return { number: seam.number + Math.min(Math.max(0, seam.pages - 1), Math.floor(this.layout.weight(seam.from.block, start.block) / this.layout.weightPerPage)),
+      isExact: false, section: sectionIndexAt(this.layout.sections, start.block) }
+  }
+
+  /** The printed page number of the page holding `block` (estimated where it is on no page yet). */
   private numberAtBlock(block: number): { number: number; isExact: boolean; section: number } {
     this.rebuildStrip()
     const strip = this.strip
+    const unlaid = this.numberInSeam(blockStart(block))
+    if (unlaid) return unlaid
     let low = 0, high = strip.length - 1, found = 0
     while (low <= high) {
       const middle = (low + high) >> 1
@@ -1451,6 +1483,8 @@ export class PagedView {
     if (offset === 0) return this.numberAtBlock(block)
     this.rebuildStrip()
     const strip = this.strip
+    const unlaid = this.numberInSeam({ block, offset, y0: 0 })
+    if (unlaid) return unlaid
     let low = 0, high = strip.length - 1, found = -1
     while (low <= high) {
       const middle = (low + high) >> 1
@@ -1465,16 +1499,15 @@ export class PagedView {
 
   /** Pages of section `section` (estimated where it is not measured). */
   private sectionPages(section: number): number {
+    const sections = this.layout.sections
+    const sectionStart = sections[section]!.firstBlockIndex, sectionEnd = sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER
     let pages = 0
     for (let entry = 0; entry < this.strip.length; entry++) {
       const gap = this.strip.gap(entry)
-      if (gap) {
-        const sections = this.layout.sections
-        const first = Math.max(gap.first, sections[section]!.firstBlockIndex)
-        const end = Math.min(gap.end, sections[section + 1]?.firstBlockIndex ?? Number.MAX_SAFE_INTEGER)
-        if (end > first) pages += Math.max(1, Math.round(this.layout.weight(first, end) / this.layout.weightPerPage))
-      } else if (this.entrySection(entry) === section) pages++
+      if (gap) pages += this.layout.estimatedPages({ first: Math.max(gap.first, sectionStart), end: Math.min(gap.end, sectionEnd) })
+      else if (this.entrySection(entry) === section) pages++
     }
+    for (const { from, to } of this.strip.seams) pages += Math.max(0, this.layout.pagesBetween(Math.max(from.block, sectionStart), Math.min(to.block, sectionEnd)))
     return Math.max(1, pages)
   }
 
@@ -1502,12 +1535,18 @@ export class PagedView {
     return found
   }
 
+  /** The entries of the rows in view, every page of a row (they share its y). */
+  private entriesInView(): number[] {
+    const [top, bottom] = this.viewRange()
+    const result: number[] = []
+    for (let i = this.entryAt(top); i < this.strip.length && (result.length === 0 || this.strip.y[i]! <= bottom); i++) result.push(i)
+    return result
+  }
+
   /** The entries in view (their indices). */
   private visibleEntries(): number[] {
     const [top, bottom] = this.viewRange()
-    const result: number[] = []
-    for (let i = this.entryAt(top); i < this.strip.length && this.strip.y[i]! <= bottom; i++) if (this.strip.y[i]! + this.entryHeight(i) >= top) result.push(i)
-    return result
+    return this.entriesInView().filter(i => this.strip.y[i]! <= bottom && this.strip.y[i]! + this.entryHeight(i) >= top)
   }
 
   /** The reading position at the top of the view; `rebuild: false` reads it from the strip as it is (a resize changed what the strip would be). */
@@ -1573,7 +1612,7 @@ export class PagedView {
    */
   private publishRows(isNewArrangement: boolean, anchor: ReadingAnchor | null): void {
     const strip = this.strip, rows = this.rowList, gap = this.pageGap, zoom = this.zoom
-    const end = strip.firstGap < 0 ? strip.length : strip.firstGap
+    const end = strip.laidOutEnd
     rows.reset()
     const add = (first: number) => rows.add(first, strip.y[first]! - gap, this.rowTag(first), this.entryBlock(first), this.entryOffset(first))
     if (this.stripIsSideways || strip.rowCount === 0) for (let i = 0; i < end; i++) add(i)
@@ -1581,10 +1620,10 @@ export class PagedView {
     const count = rows.count
     const sizes = new Float64Array(count)
     if (count > 0) {
-      // the last row ends with its tallest page (and the gap after the strip once the document is laid out whole)
+      // the last row ends with its tallest page (and the gap after the strip when that page is the document's last)
       let lastEnd = 0
       for (let i = rows.first[count - 1]!; i < end; i++) lastEnd = Math.max(lastEnd, strip.y[i]! + this.entryHeight(i))
-      if (end === strip.length && this.layout.isComplete) lastEnd += gap
+      if (this.layout.isLaidOutToEnd) lastEnd += gap
       // sizes from rounded ends: the rows' sum is the strip's length at the zoom, each row where the strip has it
       for (let row = 0; row < count; row++) {
         const rowEnd = row + 1 < count ? rows.start[row + 1]! : lastEnd
@@ -1621,7 +1660,7 @@ export class PagedView {
     await this.viewport.showRow(row, offset)
   }
 
-  /** Shows a reading position at the top of the view, once the pages up to it are laid out. */
+  /** Shows a reading position at the top of the view, once it is on a page (whenLaidOut: after an edit pages before it may still be laid out). */
   private async showAnchor(anchor: ReadingAnchor): Promise<void> {
     await this.whenLaidOut(anchor.block)
     if (this.isDisposed || !this.viewport) return
@@ -1629,9 +1668,9 @@ export class PagedView {
     await this.viewport.showRow(row, offset)
   }
 
-  /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
+  /** Resolves once there are `end` rows, or no more are to come (the host's scroller asks for rows past the last). */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isLaidOutToEnd })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────
@@ -1678,7 +1717,7 @@ export class PagedView {
       container.replaceChildren(layer)
     }
     layer.style.transform = `scale(${this.zoom})`
-    const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : (strip.firstGap < 0 ? strip.length : strip.firstGap)
+    const first = rows.first[row]!, end = row + 1 < rows.count ? rows.first[row + 1]! : strip.laidOutEnd
     const rowStart = rows.start[row]!, rowLength = rows.sizes[row]! / this.zoom
     const wanted = new Set<string>()
     // pages of the row whose blocks are still being read (mounted now or by a call before): the pages they replace stay
@@ -1885,11 +1924,10 @@ export class PagedView {
 
   // ── thumbnails: the pages drawn small, for a host's page list ──────────────────────────────────────────────
 
-  /** Pages laid out so far, from the first page on (exact pages, blank pages included); the rest are estimates. */
+  /** Pages laid out so far, from the first page on (exact pages, blank pages included); the numbers of those after are estimates. */
   laidOutPageCount(): number {
     this.rebuildStrip()
-    const gap = this.firstGapEntry()
-    return gap < 0 ? this.strip.length : this.strip.ordinal[gap]!
+    return this.strip.exactEnd                                  // one page an entry, from page 1, up to there
   }
 
   /** Width / height of page `page` (1-based) when it is laid out, else of the first page's paper. */

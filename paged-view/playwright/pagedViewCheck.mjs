@@ -71,19 +71,19 @@ try {
     if (wheelMs > 1000) problems.push(`${file}: pages scrolled to by the wheel showed ${wheelMs} ms after the last wheel (the background layout waited for quiet input)`)
     await check('wheel')
 
-    // a far jump: the middle of the document, measured from a restart point
+    // a far jump: the middle of the pages laid out so far (only those are rows)
     const jumpStart = Date.now()
     await t('window.__pagedViewTest.scrollToFraction(0.5)')
     state = await settle()
     console.log(`  jump to the middle: pages shown in ${Date.now() - jumpStart} ms; visible ${JSON.stringify(state.visiblePages.map(p => (p.isExact ? '' : '≈') + p.ordinal))}; regions ${state.regions.length}`)
     if (!state.visiblePages.length) problems.push(`${file}: nothing shown after a jump`)
     await check('jump')
-    // scroll up from there: an earlier island joins the run below
+    // scroll up from there: every page above is laid out already
     for (let i = 0; i < 8; i++) { await t('window.__pagedViewTest.scrollBy(-850)'); await page.waitForTimeout(30) }
     state = await settle()
     console.log(`  scrolled up 8 screens: visible ${JSON.stringify(state.visiblePages.map(p => (p.isExact ? '' : '≈') + p.ordinal))}; regions ${JSON.stringify(state.regions.map(r => r.kind === 'run' ? `run ${r.pages}` : `gap ≈${r.estimatedPages}`))}`)
     await check('up')
-    for (let i = 0; i + 1 < state.regions.length; i++) if (state.regions[i].kind === 'run' && state.regions[i + 1].kind === 'run') problems.push(`${file}: two runs touch without joining (text between them would be missing): ${JSON.stringify(state.regions)}`)
+    for (let i = 0; i + 1 < state.regions.length; i++) if (state.regions[i].kind === 'run' && state.regions[i + 1].kind === 'run') problems.push(`${file}: two runs left beside each other with nothing edited (only an edit leaves pages after a place not laid out yet): ${JSON.stringify(state.regions)}`)
 
     // zoom by transform: same first page, fast
     const firstBefore = state.visiblePages[0]?.start
