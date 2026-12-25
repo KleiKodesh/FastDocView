@@ -253,6 +253,17 @@ public static class DocxParagraphFormatter
     /// </summary>
     internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
     {
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is not { } fields) return FormatRangeAsItStands(paragraphXml, from, to, looks, out unplacedRuns, startsPast, endsPast);
+        int unplaced = 0;
+        string formatted = fields.Edited(paragraphXml, stands, xml => fields.Formatted(xml, from, to, looks, out unplaced, startsPast, endsPast));
+        unplacedRuns = unplaced;
+        return formatted;
+    }
+
+    /// <summary>The same on the paragraph as its runs are: its fields taken out, or one it holds an end of left (its code counts nothing, its result is text).</summary>
+    internal static string FormatRangeAsItStands(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
+    {
         DocxRunFormat format = looks.Format;
         format.Validate();
         looks.Begin(paragraphXml);
@@ -443,6 +454,7 @@ public static class DocxParagraphFormatter
     /// </summary>
     public static int NestedRunCount(string paragraphXml, int from, int to)
     {
+        if (DocxNoteFields.TakenFrom(ref paragraphXml) is { } fields) paragraphXml = fields.WithoutHidden(paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         return tags.Count == 0 || tags[0].Kind == DocxEditXmlTagKind.Empty ? 0 : NestedRunCount(tags, DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true), from, to);
     }
@@ -477,6 +489,7 @@ public static class DocxParagraphFormatter
     /// <param name="endsPastNested">Whether nested content standing at <paramref name="to"/> itself is before the range's end, and so taken; null: not told, taken at the paragraph's end only.</param>
     public static string RangeText(string paragraphXml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
     {
+        if (DocxNoteFields.TakenFrom(ref paragraphXml) is { } fields) (paragraphXml, from, to) = fields.WithResults(fields.WithoutHidden(paragraphXml), from, to);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
@@ -739,8 +752,13 @@ public static class DocxParagraphFormatter
     /// Whether clearing all formatting over this range takes the paragraph's own properties too: over all of its text or at a caret; one of which only a part is
     /// selected keeps them, the first and last of several too (LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::ResetAttrs, the nodes lcl_RstAttr goes over).
     /// </summary>
-    internal static bool IsResetBy(string paragraphXml, int from, int to) =>
-        from == to || (from == 0 && (to == int.MaxValue || to >= DocxRunEditor.ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes: true).Sum(run => run.Text.Length)));
+    internal static bool IsResetBy(string paragraphXml, int from, int to)
+    {
+        if (from == to || (from == 0 && to == int.MaxValue)) return true;
+        if (from != 0) return false;
+        DocxNoteFields.TakenFrom(ref paragraphXml);
+        return to >= DocxRunEditor.ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes: true).Sum(run => run.Text.Length);
+    }
 
     /// <summary>
     /// "Clear All Formatting" on a paragraph: every direct paragraph property

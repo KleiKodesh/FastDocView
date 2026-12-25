@@ -115,6 +115,12 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --swap-crash
           if ($LASTEXITCODE -ne 0) { throw "swap crash harness failed: $LASTEXITCODE" }
 
+      - name: Harness - paragraphs with fields edited and saved
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --field-typing
+          if ($LASTEXITCODE -ne 0) { throw "field typing harness failed: $LASTEXITCODE" }
+
       - name: Harness - editing stress on 50000 paragraphs (times in the log)
         shell: pwsh
         run: |
@@ -240,6 +246,45 @@ jobs:
               "Word: PASS ($name.docx opened without repair, one field over two paragraphs, kept in Word's own save)"
             }
           } finally { $word.Quit(0) }
+
+      - name: Word opens paragraphs with fields after edits, and keeps the fields when it saves
+        shell: pwsh
+        run: |
+          # every row of DocxFieldTypingTest.RunRows as saved: IF, a field in a field, a picture in a result, locked, dirty, in w:ins / w:del, in a cell
+          function Read-Part($file) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
+            try { $reader = New-Object System.IO.StreamReader($zip.GetEntry('word/document.xml').Open()); $xml = $reader.ReadToEnd(); $reader.Dispose(); $xml } finally { $zip.Dispose() }
+          }
+          function Count-Fields($xml) { [regex]::Matches($xml, 'fldCharType="begin"').Count + [regex]::Matches($xml, '<w:fldSimple ').Count }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $files = @(Get-ChildItem 'TestOutput\field-typing' -Filter 'field-typing-*.docx' | Where-Object Name -match '^field-typing-\d+-')
+          if ($files.Count -lt 40) { throw "only $($files.Count) files" }
+          $wrong = @()
+          $word = New-Object -ComObject Word.Application
+          try {
+            $word.Visible = $false; $word.DisplayAlerts = 0
+            foreach ($file in $files) {
+              # Word saves some fields as something else (a HYPERLINK field as w:hyperlink): the file before our edits tells which
+              $counts = @()
+              foreach ($path in (Join-Path $file.DirectoryName "before-$($file.Name)"), $file.FullName) {
+                $saved = Count-Fields (Read-Part $path)
+                $again = Join-Path $file.DirectoryName "by-word-$(Split-Path $path -Leaf)"
+                try {
+                  $doc = $word.Documents.Open($path, $false, $true, $false)
+                  try { $fields = $doc.Fields.Count; $text = $doc.Content.Text -replace "`r", ' | '; $doc.SaveAs2($again, 16) } finally { $doc.Close(0) }
+                } catch { "Word: $(Split-Path $path -Leaf): NOT OPENED: $_"; $wrong += (Split-Path $path -Leaf); break }
+                $counts += $saved, (Count-Fields (Read-Part $again))
+              }
+              if ($counts.Count -ne 4) { continue }
+              $was, $wasKept, $saved, $kept = $counts
+              "Word: $($file.Name): $saved field(s) in our file, $fields in Word, $kept in Word's save (before the edits: $was, $wasKept); text '$text'"
+              if ($wasKept -ne $was) { "  Word's save of it before the edits: $([regex]::Match((Read-Part (Join-Path $file.DirectoryName "by-word-before-$($file.Name)")), '(?s)<w:body>.*?</w:p>').Value)" }
+              # as many of ours stay fields as of the unedited file's: all of them, or (that kind) none
+              if ($kept * $was -ne $saved * $wasKept) { $wrong += $file.Name }
+            }
+          } finally { $word.Quit(0) }
+          if ($wrong) { throw "Word: fields lost or added: $($wrong -join ', ')" }
+          "Word: PASS ($($files.Count) files opened without repair, every field kept in Word's own save)"
 
       - name: Word finds each field's own end where a field in a link is split by Enter
         shell: pwsh

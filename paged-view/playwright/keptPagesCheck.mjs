@@ -118,7 +118,8 @@ try {
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`)
     window.openText = async (blocks, sections, options = {}) => {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
-      const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
+      const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: block.noteHtml ?? `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}),
+        showsCounter: block.showsCounter, readsOtherBlocks: block.readsOtherBlocks })
       const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
         isRightToLeft: false, sections: doc.sections, weights: null, ...options.source,
         renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
@@ -284,6 +285,42 @@ try {
   }
   // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without
   // waiting for a read, however far the file is behind, and no pass is thrown away
+  // a page that stands while an edit moves a counter, or what a note on it reads of the text: those blocks and that note are drawn anew, the rest are the same elements
+  await check('a counter and a note that reads the text, on a page kept', `
+    const line = text => '<p style="margin:0 0 8px;font:16px/20px Arial">' + text + '</p>'
+    const wrong = []
+    for (const [where, at] of [['the first page', 0], ['a page farther on', 2000]]) {
+      const page = await openText(Array.from({ length: 3000 }, () => ({ words: 3 })), [plainSection])
+      let number = 1
+      const put = (index, by) => {
+        page.blocks[index] = by === 'counter' ? { html: line('Figure ' + number), showsCounter: true }
+          : { html: line('lorem<sup class="note-reference" data-note-kind="footnote">1</sup>'), note: 1, noteHtml: line('see ' + number), readsOtherBlocks: true }
+      }
+      put(at + 9, 'counter'); put(at + 11, 'note')
+      page.view.cache.dropRange(0, 2999)
+      page.view.blocksRefetched(at, at + 20)
+      if (at > 0) { const starts = await settled(page.view); await page.viewport.showRow(starts.findIndex(start => Number(start.split(':')[0]) > at + 2) - 1, 0) }
+      await new Promise(resolve => setTimeout(resolve, 100)); await settled(page.view)
+      const drawn = index => page.viewport.box.querySelector('.paged-page:not([data-retiring]) .paged-block[data-block="' + index + '"]')
+      const step = async (name, added, reach, edit) => {
+        number++
+        put(at + 9, 'counter'); put(at + 11, 'note')
+        const plain = drawn(at + 10)
+        if (!plain) { wrong.push([where, name, 'not shown']); return }
+        const noteCell = index => page.viewport.box.querySelector('.paged-note[data-note-block="' + index + '"]')?.textContent
+        await edit(reach)
+        await settled(page.view); await new Promise(resolve => setTimeout(resolve, 50))
+        const shown = [drawn(at + 9 + added)?.textContent, noteCell(at + 11 + added), drawn(at + 10 + added) === plain]
+        if (JSON.stringify(shown) !== JSON.stringify(['Figure ' + number, 'see ' + number, true])) wrong.push([where, name, shown])
+      }
+      const counted = { first: at + 7, end: at + 20 }
+      await step('an edit in place', 0, { counted }, reach => page.view.blocksChanged(at + 6, at + 6, at + 6, reach))
+      await step('Replace All', 0, { counted }, reach => page.view.blocksChangedInPlace([at + 6, at + 6], reach))
+      await step('an edit over two blocks', 0, { counted, isReadElsewhere: true }, reach => page.view.blocksChanged(at + 3, at + 4, at + 4, reach))
+      await step('an Enter', 1, { counted: { first: at + 8, end: at + 21 } }, reach => { page.blocks.splice(at + 6, 0, { words: 2 }); return page.view.blocksChanged(at + 6, at + 6, at + 7, reach) })
+      page.dispose()
+    }
+    return wrong.length === 0 ? null : wrong`)
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)

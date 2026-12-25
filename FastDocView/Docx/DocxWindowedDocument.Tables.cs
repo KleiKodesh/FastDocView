@@ -19,7 +19,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
         edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceEach or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
-            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell;
+            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxParagraphRemoveField;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
     {
@@ -541,7 +541,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private (string Properties, string Look, bool IsRightToLeft, int Indent) CellParagraphOf(string paragraphXml, int offset)
     {
-        string xml = paragraphXml.TrimStart(), prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        string xml = paragraphXml.TrimStart();
+        DocxNoteFields.TakenFrom(ref xml);      // the place counts a field as the edits do
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
         string? styleId = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), bidi = DocxParagraphPropertyXml.Child(xml, "bidi");
         bool isRightToLeft = bidi is null ? _styles.ResolveParagraphStyle(styleId).IsRightToLeft
                                           : DocxParagraphPropertyXml.Attribute(bidi, prefix + "val") is not ("0" or "false" or "off");

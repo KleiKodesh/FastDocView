@@ -23,6 +23,9 @@ public sealed record WordDocumentBlockHtml(int BlockIndex, WordDocumentBlockKind
     /// <summary>A field in it or in its notes read other blocks: another one's number or text, the headings, or the place of a block (a page reference's
     /// target, written into the HTML by its number).</summary>
     public bool ReadsOtherBlocks { get; init; }
+
+    /// <summary>A counted field (SEQ, AUTONUM, LISTNUM) in it: its number stands on those before it.</summary>
+    public bool ShowsCounter { get; init; }
 }
 
 public enum WordDocumentBlockKind : byte
@@ -50,7 +53,12 @@ public enum WordDocumentNoteKind : byte
 /// (<see cref="WordDocumentSearchBatch.ProvisionalBlocks"/> of <see cref="IWordWindowedDocument.SearchNotes"/>), once the
 /// index is complete. Always false on a complete index.
 /// </summary>
-public sealed record WordDocumentNoteHtml(WordDocumentNoteKind Kind, int Number, string Label, string Html, bool IsProvisional = false);
+public sealed record WordDocumentNoteHtml(WordDocumentNoteKind Kind, int Number, string Label, string Html, bool IsProvisional = false)
+{
+    /// <summary>A field in its text read the body (REF, a counter at a bookmark ...): a host that keeps it reads it again after an edit that tells
+    /// something elsewhere, by the rule for a block that does (<see cref="WordDocumentBlockHtml.ReadsOtherBlocks"/>). Told by the edited format, .docx.</summary>
+    public bool ReadsOtherBlocks { get; init; }
+}
 
 /// <summary>
 /// A Word document opened for random access. Implemented by <see cref="Docx.DocxWindowedDocument"/>

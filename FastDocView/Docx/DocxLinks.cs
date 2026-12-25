@@ -58,12 +58,13 @@ internal static class DocxLinks
         var links = new List<Link>();
         if (!MayHold(xml)) return links;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        int first = 0, position = 0;      // each link begins after the one before it: the runs are gone over once
         void Add(int parent)
         {
             foreach (int child in DocxEditXmlTags.ChildrenOf(tags, parent))
             {
                 if (!IsLink(xml, tags, child)) continue;
-                int start = tags[child].Start, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End, first = 0, position = 0;
+                int start = tags[child].Start, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
                 while (first < runs.Count && runs[first].start < start) position += runs[first++].text.Length;
                 int last = first, textEnd = position;
                 while (last < runs.Count && runs[last].end <= end) textEnd += runs[last++].text.Length;

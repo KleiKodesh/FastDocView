@@ -12,6 +12,7 @@ internal static class DocxWordAt
     /// <summary>The range of the paragraph's text a format at <paramref name="offset"/> takes; empty, at the offset, for none.</summary>
     public static (int From, int To) Of(string paragraphXml, int offset)
     {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].Kind == DocxEditXmlTagKind.Empty) return (offset, offset);
         List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadAllRuns(paragraphXml, tags);

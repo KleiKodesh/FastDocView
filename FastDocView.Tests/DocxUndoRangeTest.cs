@@ -109,6 +109,15 @@ public static class DocxUndoRangeTest
             ("a delete from a paragraph into a table", 37, [new DocxParagraphReplaceRange(3, 38, 5, [""]) { OfSelection = true }], new(38, 5), new(37, 3), new(37, 3)),
             ("a delete from a table into a paragraph", 38, [new DocxParagraphReplaceRange(26, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(38, 26), new(38, 26)),
             ("a delete over a table", 37, [new DocxParagraphReplaceRange(3, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(37, 3), new(37, 3)),
+            ("Backspace right after a field that is text", TextField, [new DocxParagraphRemoveField(6, Backward: true)], new(TextField, 6), new(TextField, 6), null),
+            ("Delete right before one", TextField, [new DocxParagraphRemoveField(2, Backward: false)], new(TextField, 2), new(TextField, 2), null),
+            ("Backspace after one in a cell", TextFieldCell, [new DocxParagraphRemoveField(8, Backward: true)], new(TextFieldCell, 8), new(TextFieldCell, 8), null),
+            ("a counter deleted by a key", Counter, [new DocxParagraphReplaceText(CounterAt, 1, "")], new(Counter, CounterAt + 1), new(Counter, CounterAt), null),
+            ("a letter before a counter", Counter, [new DocxParagraphReplaceText(CounterAt, 0, "x")], new(Counter, CounterAt), new(Counter, CounterAt + 1), null),
+            ("Enter after a counter", Counter, [new DocxParagraphSplit(1, 1)], new(Counter, CounterAt + 1), new(Counter + 1, 0), null),
+            ("Enter with a look after a counter", Counter, [new DocxParagraphEnter(CounterAt + 1, new DocxRunFormat(Bold: true))], new(Counter, CounterAt + 1), new(Counter + 1, 0), null),
+            ("a join after a counter", Counter, [new DocxParagraphJoinNext()], new(Counter + 1, 0), new(Counter, CounterAt + 1), null),
+            ("a selection with a counter in it deleted", Counter, [new DocxParagraphReplaceRange(3, Counter + 1, 5, [""]) { OfSelection = true }], new(Counter + 1, 5), new(Counter, 3), new(Counter, 3)),
             ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText), null),
             ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5), null),
             ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4), null),      // "par|agraph"
@@ -203,7 +212,7 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
-    private const int Plain = 40, PlainText = 24, Symbol = 26, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
+    private const int Plain = 40, PlainText = 24, Symbol = 26, Counter = 27, CounterAt = 7, TextField = 46, TextFieldCell = 66, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
 
     /// <summary>
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
@@ -274,10 +283,10 @@ public static class DocxUndoRangeTest
                     needlesslyWhole++;
                     wholeNames[names] = wholeNames.TryGetValue(names, out int n) ? n + 1 : 1;
                 }
-                if (changes.Any(change => change.IsWhole || change.Renumbered is not null || change.NotesFrom is not null || change.RenumbersFrom is not null))
+                if (changes.Any(change => change.IsWhole || change.Renumbered is not null || change.NotesFrom is not null || change.Counted is not null || change.RenumbersFrom is not null))
                 {
                     wide++;
-                    if (Followed(before, changes.Select(change => change with { Renumbered = null, NotesFrom = null, RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
+                    if (Followed(before, changes.Select(change => change with { Renumbered = null, NotesFrom = null, Counted = null, RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
                         && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is not { } kept || Text(kept) == Text(pair.Second))) needlesslyWide++;
                 }
                 wrong ??= Difference(expected, after);
@@ -386,6 +395,7 @@ public static class DocxUndoRangeTest
         Entry("word/numbering.xml", $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
         var notes = new System.Text.StringBuilder($"<w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote>");
+        const string ofText = "<w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> ADDIN Cited </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>cdef</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
         for (int i = 0, id = 1; i < paragraphs; i++)
         {
             string text = $"<w:r><w:t>paragraph {i} of the text</w:t></w:r>";
@@ -396,6 +406,8 @@ public static class DocxUndoRangeTest
                 _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
                 _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",
                 _ when i == Symbol => $"<w:p><w:r><w:t>paragraph</w:t></w:r><w:r><w:sym w:font=\"Wingdings\" w:char=\"F04A\"/></w:r><w:r><w:t xml:space=\"preserve\"> {i} of the text</w:t></w:r></w:p>",
+                _ when i == TextField => $"<w:p>{ofText}<w:r><w:t>gh</w:t></w:r></w:p>",
+                _ when i == TextFieldCell => $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p><w:p>{ofText}</w:p></w:tc></w:tr></w:tbl>",
                 _ when i == Listed => $"<w:p><w:pPr><w:pStyle w:val=\"Listed\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{text}</w:p>",
                 0 or 1 when i % 20 is 10 or 11 => $"<w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>{text}</w:p>",
                 6 when i % 20 == 16 => $"<w:p><w:pPr><w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/></w:pPr>{text}</w:p>",

@@ -265,8 +265,7 @@ internal static partial class DocxTableEditor
             tableAt = between.Length;
             return between + tableXml + paragraphXml;
         }
-        (int run, int within) = DocxParagraphEditor.RunAt(paragraphXml, offset);
-        (string first, string second) = DocxParagraphEditor.Split(paragraphXml, run, within);
+        (string first, string second) = DocxParagraphEditor.SplitAt(paragraphXml, offset);
         tableAt = first.Length;
         return first + tableXml + second;
     }
@@ -279,8 +278,7 @@ internal static partial class DocxTableEditor
         string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
         try
         {
-            (int run, int within) = DocxParagraphEditor.RunAt(paragraphXml, DocxParagraphEditor.Text(paragraphXml).Length);
-            string empty = DocxParagraphEditor.Split(paragraphXml, run, within).second;
+            string empty = DocxParagraphEditor.SplitAt(paragraphXml, DocxParagraphEditor.Text(paragraphXml).Length).second;
             // content without length after the last text (a bookmark's end, ...) is not repeated
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(empty);
             var kept = new StringBuilder(empty.Substring(0, tags[0].End));

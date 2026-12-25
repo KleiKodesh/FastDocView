@@ -45,7 +45,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>What a change of blocks is told by, taken before it is made: the change is told once it is (<see cref="AfterChangeLocked"/>).</summary>
-    private readonly record struct Telling(Reach Reach, int CountBefore, int First, int OldLast, string? FieldsBefore, bool IsTextsOnly, int? Recounted);
+    private readonly record struct Telling(Reach Reach, int CountBefore, int First, int OldLast, string? FieldsBefore, Fields.WordFieldSequenceCounters? CountersBefore, bool IsTextsOnly, int? Recounted);
 
     /// <summary>
     /// What changing the blocks <paramref name="first"/>..<paramref name="last"/> (<paramref name="now"/>, to <paramref name="then"/>) will do outside them: one
@@ -57,7 +57,7 @@ public sealed partial class DocxWindowedDocument
         Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last);
         if (reach.Before && first > 0) first--;
         if (reach.After) last = DrawnToLocked(Math.Min(last + 1, count - 1));
-        return new Telling(reach, count, first, last, OpenFieldsAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
+        return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
     }
 
     /// <summary>
@@ -114,7 +114,27 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Whether any paragraph style is a drop cap's.</summary>
     private bool HasDropCapStyles() => _styles.ParagraphStyles().Select(style => style.Id).ToList().Any(id => _styles.HasDropCapStyle(id));
 
-    private string? OpenFieldsAfter(int block) => block + 1 < _blocks.BlockCount ? _blocks.OpenFieldsAt(block + 1) : null;
+    private string? OpenFieldsAfter(int block) => block + 1 < _blocks.BlockCount ? _index!.OpenFieldStackAt(block + 1) : null;
+
+    /// <summary>The SEQ / AUTONUM / LISTNUM counters after <paramref name="block"/>: not to be changed, and kept as they are by an edit.</summary>
+    private Fields.WordFieldSequenceCounters? CountersAfter(int block) => block + 1 < _blocks.BlockCount ? _index!.CounterStates.Before(_index.CountedFields.CountsBeforeBlock(block + 1)) : null;
+
+    /// <summary><paramref name="change"/> with the counted fields after it that show another number, the counters there having been <paramref name="before"/>.</summary>
+    private DocxBlocksChange WithCounted(DocxBlocksChange change, Fields.WordFieldSequenceCounters before)
+    {
+        IDocxCounts counts = _index!.CountedFields;
+        DocxBlockRecordTree? records = _index.Records;
+        int from = counts.CountsBeforeBlock(change.First), next = change.NewLast + 1, inRange = counts.CountsBeforeBlock(next) - from;
+        var counted = _index.CounterStates.Moved(next, before, records is null ? null : name => records.IsOnlyIn(from, inRange, name), records is null ? null : records.HasNoLevel, out bool isMoved);
+        // a counter shown at a bookmark (SEQ name bookmark), or the caption a REF shows, may stand anywhere
+        if (!isMoved) return change;
+        if (counted is not { } blocks) return change with { IsReadElsewhere = true };
+        int end = Math.Min(blocks.End, _blocks.BlockCount);
+        // the change is made: a file that cannot be read any more leaves the blocks told, and is refused by what reads it next
+        try { end = DrawnToLocked(end - 1) + 1; }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or DocxEditRefusedException or WordDocumentSourceChangedException) { }
+        return change with { Counted = (blocks.First, end), IsReadElsewhere = true };
+    }
 
     /// <summary>The change <paramref name="before"/> was taken for, now made. Where a list counts as before again is found here (two spans read at most, whatever the document's size).</summary>
     /// <param name="changedBlocks">The blocks really changed in the range, when known (the count kept).</param>
@@ -135,8 +155,9 @@ public sealed partial class DocxWindowedDocument
             NotesFrom = before.Reach.Notes ? next : null,
             RenumbersFrom = string.Equals(before.FieldsBefore, OpenFieldsAfter(newLast), StringComparison.Ordinal) ? null : next,
         };
+        if (before.CountersBefore is { } counters) change = WithCounted(change, counters);
         // more than texts changed: the blocks between the changed ones read as before only when nothing after the range counts otherwise
-        bool reachesNothing = before.Reach is { Before: false, After: false, AnyList: false, Notes: false, Lists: null or { Count: 0 } } && change.RenumbersFrom is null;
+        bool reachesNothing = before.Reach is { Before: false, After: false, AnyList: false, Notes: false, Lists: null or { Count: 0 } } && change.RenumbersFrom is null && change.Counted is null;
         return before.IsTextsOnly || !reachesNothing || newLast != before.OldLast ? change : change with { ChangedBlocks = changedBlocks };
     }
 

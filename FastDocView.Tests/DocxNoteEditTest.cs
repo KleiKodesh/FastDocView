@@ -579,14 +579,9 @@ public static class DocxNoteEditTest
                          && FastDocView.Docx.DocxOnOff.IsOn("True") && !FastDocView.Docx.DocxOnOff.IsOn("TRUE") && !FastDocView.Docx.DocxOnOff.IsOn(null),
                          "customMarkFollows: True / On on, 0 / false off (one rule, DocxOnOff)");
 
-        // (an older journal's replace) a regex taking a whole mark, and whole word, over a custom mark
-        int FoundWith(DocxFindOptions options) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(options), "abxycd", options.WholeWord, customPlaces).Count;
-        TestReport.Check(FoundWith(new DocxFindOptions("b.+c", IsRegex: true)) == 1 && FoundWith(new DocxFindOptions("x.", IsRegex: true)) == 1
-                         && FoundWith(new DocxFindOptions("y.", IsRegex: true)) == 0 && FoundWith(new DocxFindOptions(".+", IsRegex: true)) == 1,
-                         "a regex match over a whole custom mark counts, over part of it not");
         string spaced = $"<w:p {W}><w:r><w:t xml:space=\"preserve\">ab </w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> cd</w:t></w:r></w:p>";
         int[] spacedPlaces = DocxParagraphFind.MarkPlaces(spaced);
-        int Whole(string query) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(new DocxFindOptions(query, WholeWord: true)), "ab xy cd", true, spacedPlaces).Count;
+        int Whole(string query) => new DocxPlainFind(query, matchCase: false, wholeWord: true).StartsIn("ab xy cd", spacedPlaces, 0, int.MaxValue)?.Count ?? 0;
         TestReport.Check(Whole("xy") == 1 && Whole("x") == 0 && Whole("ab") == 1, "whole word: a custom mark that is a word is found whole, never in part");
 
         // the renderer's custom-mark span counts the run as the editor does (a tab too, text before the reference)

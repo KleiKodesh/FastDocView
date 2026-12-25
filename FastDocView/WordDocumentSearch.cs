@@ -641,6 +641,7 @@ internal sealed class WordXmlSearchText
             int instructionDepth = -1;             // the open w:instrText
             var simpleFields = new List<(int depth, bool separated)>();   // open w:fldSimple elements
             bool skipped = false;                  // Skip() already moved to the next node
+            int rowDepth = -1, rowPropertiesDepth = -1;    // the last w:tr begun, its w:trPr while open
             bool rubyGuideHasComma = false;        // the last ruby guide had a comma: Word's Find reads it as written and not its base
             int rubyBaseDepth = -1;                // the open w:rubyBase (its ")" are not drawn)
             while (skipped ? !reader.EOF : reader.Read())
@@ -670,6 +671,16 @@ internal sealed class WordXmlSearchText
                             continue;
                         }
                         if (reader.LocalName is "pPr" or "rPr" or "moveFrom" or "rt") { reader.Skip(); skipped = true; continue; }
+                        if (reader.LocalName == "tr") { if (!reader.IsEmptyElement) rowDepth = reader.Depth; }
+                        else if (reader.LocalName == "trPr") { if (!reader.IsEmptyElement && reader.Depth == rowDepth + 1) rowPropertiesDepth = reader.Depth; }
+                        else if (reader.LocalName == "del" && rowPropertiesDepth >= 0 && reader.Depth == rowPropertiesDepth + 1)
+                        {
+                            // a row whose deletion is tracked is not drawn (DocxBlockHtmlRenderer): on to its end
+                            while (reader.Read() && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == rowDepth)) { }
+                            rowPropertiesDepth = -1;
+                            skipped = true;
+                            continue;
+                        }
                         if (reader.LocalName == "rubyBase")
                         {
                             // the base as Word prints it, every ")" dropped; after a guide with a comma Word's Find reads none of it
@@ -735,6 +746,7 @@ internal sealed class WordXmlSearchText
                         break;
                     case XmlNodeType.EndElement:
                         if (reader.Depth == rubyBaseDepth) rubyBaseDepth = -1;
+                        if (reader.Depth == rowPropertiesDepth) rowPropertiesDepth = -1;
                         if (reader.Depth == textDepth) textDepth = -1;
                         else if (reader.Depth == instructionDepth) instructionDepth = -1;
                         else if (reader.LocalName == "p" && IsWordprocessing(reader.NamespaceURI)) { matcher.Separator(); rubyGuideHasComma = false; }   // a guide never reaches past its paragraph
