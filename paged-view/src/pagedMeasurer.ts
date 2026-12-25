@@ -572,7 +572,7 @@ export class PagedMeasurer {
       if (offset < first) { first = offset; isFirstLater = isLater }
       best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) }
     }
-    if (best && isFirstLater) best = isOnPage ? { ...(best as PageStart), offset: placeOffset(first, (best as PageStart).y0) } : null      // (no text of the row on this page at all: a place, below)
+    if (best && isFirstLater) best = isOnPage ? { ...(best as PageStart), offset: placeOffset(first, (best as PageStart).y0) } : null      // (no text of the row on this page at all: a place before that text, below)
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
     if (best && !repeatsHeader && cutRow && headerRowCount(cutRow) > 0 && best.y0 > 0) return { ...best, offset: insideOffset(best.offset, best.y0), repeatsHeader: true }
@@ -581,8 +581,9 @@ export class PagedMeasurer {
       if (range && best.offset === range[0]) return { block: index, offset: insideOffset(best.offset, 0), y0: 0, repeatsHeader: true }
     }
     if (best) return withTableCut({ ...best, offset: insideOffset(best.offset, best.y0) })
-    // the characters above a cut row's place without text: every cell's (each ended before it), and those of the rows before
-    const row = cutRow, textAbove = row && Math.max(texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...ranges.map(([, to]) => to))
+    // the characters above a cut row's place without text: those before the text its cells go on with on a later page; or every cell's (each ended
+    // before it), and those of the rows before
+    const row = cutRow, textAbove = row && (isFirstLater ? first : Math.max(texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...ranges.map(([, to]) => to)))
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {

@@ -1001,23 +1001,28 @@ export class PagedView {
     if (sideOf) await this.revealSide(jump.anchor, sideOf)
   }
 
-  /** From the page of `anchor`, by halves over the pages that hold its block, to the one that shows the place (`sideOf`: revealBlock). */
+  /**
+   * From the page of `anchor` to the one of its block's pages that shows the place (`sideOf`: revealBlock): the pages the scroller has are asked first,
+   * nothing drawn for them, then by halves over those left.
+   */
   private async revealSide(anchor: ReadingAnchor, sideOf: (page: HTMLElement) => number | null): Promise<void> {
     this.rebuildStrip()
-    const inputs = this.inputs, { block } = anchor
+    const inputs = this.inputs, numbering = this.renumberingCount, { block } = anchor
     let at = this.entryOf(anchor), low = this.entryOf({ block, offset: 0, delta: 0 }), high = this.entryOf({ block, offset: Infinity, delta: 0 })
     for (;;) {
       const page: (HTMLElement & { filled?: Promise<void> }) | undefined = this.mounted.get(this.pageKey(at))
       if (page?.classList.contains('paged-page-loading')) await page.filled?.catch(() => {})
       // the reader moved, another place was asked for, or an edit numbers the pages anew: that one brings its own caret
-      if (!page?.isConnected || this.isDisposed || this.jump || this.inputs !== inputs || this.editsPending > 0) return
-      const side = sideOf(page)
+      if (!page?.isConnected || this.isDisposed || this.jump || this.inputs !== inputs || this.editsPending > 0 || this.renumberingCount !== numbering) return
+      const side = sideOf(page), start = { block: this.entryBlock(at), offset: this.entryOffset(at), delta: 0 }
+      if (side === 0 && !this.viewport!.isRowShown(this.rowPositionOf(start).row)) await this.showAnchor(start)
       if (!side) return
       if (side < 0) high = at - 1; else low = at + 1
       if (low > high) return
       this.rebuildStrip()
-      at = (low + high) >> 1
-      await this.showAnchor({ block: this.entryBlock(at), offset: this.entryOffset(at), delta: 0 })
+      const middle = at = (low + high) >> 1
+      for (let entry = low; entry <= high; entry++) if (this.mounted.has(this.pageKey(entry)) && (!this.mounted.has(this.pageKey(at)) || Math.abs(entry - middle) < Math.abs(at - middle))) at = entry
+      if (!this.mounted.has(this.pageKey(at))) await this.showAnchor({ block: this.entryBlock(at), offset: this.entryOffset(at), delta: 0 })
     }
   }
 

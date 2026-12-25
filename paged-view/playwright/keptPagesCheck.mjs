@@ -620,6 +620,9 @@ try {
       }
       const pictures = count => '<img style="display:block;width:100px;height:600px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">'.repeat(count)
       cases['a cell with pictures beside one of text'] = [table([`<tr>${cell('m', 10, 24).replace('</td>', `${pictures(4)}${Array.from({ length: 60 }, (_, i) => `n${i}x`).join('<br>')}</td>`)}${cell('o', 220, 24)}</tr>`])]
+      // (pages with nothing but a picture of the cut row, its next text on a later page still)
+      const framed = ['q', 'r', 's'].map(name => cell(name, 5, 24).slice(cell(name, 0, 24).length - 5, -5))
+      cases['a cell with pictures alone on their pages'] = [table([`<tr>${cell('p', 60, 24).replace('</td>', `${pictures(4)}${framed[0]}${pictures(3)}${framed[1]}${pictures(1)}</td>`)}</tr>`, ...texts('t', 40)])]
       const wrong = []
       for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])

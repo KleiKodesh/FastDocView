@@ -7118,6 +7118,11 @@ Which page of a cut row shows a cell: the page starts name the smallest offset a
 that hold the block, each asked by the app whether the place is on it, before it or after it (`sideOf`): 7 pages looked at for a row over 100. LibreOffice needs no search:
 crsrsh.cxx `SwCursorShell::UpdateCursor` asks the layout frame of the cursor's own paragraph for the rectangle (`getLayoutFrame`, `GetCharRect`), and scrolls to that.
 A cell that goes on with a picture and has text after it named two or more pages alike (one was not drawn): its next text is a place before that offset until the page it is on.
+A page with only a picture of the row, no cell's text on it, is named the same way, before that next text, not after the text of the whole row (a row over three pages or more went
+backward: 0:259.5 then 0:230; keptPagesCheck "a cell with pictures alone on their pages").
+The search asks the pages the scroller has before it draws any, and stops when an edit numbered the pages anew.
 A caret beside the text area is on the page up to the text area's width away: a table may be wider than the text.
+
+Known: a line clipped behind the header rows repeated over a cut row (`.paged-cut-rest`) counts as shown (`isShownOnPage` asks the page's text area alone).
 
 Known, older: a find's landing (app: `drawBlockOf`, `revealInCenterIfOutsideViewport`) jumps by the block, without the offset, and can land on the copy a page holds hidden.
