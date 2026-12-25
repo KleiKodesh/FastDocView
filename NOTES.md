@@ -6896,5 +6896,6 @@ The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/comm
 The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
 
 Still growing with the document: an edit that changes the block count goes over the number of pages - `PagedPageList.pagesAfter`, the strip (`rebuildStrip`), the rows and their sizes
-(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. Measured 2026-12-25 on a development machine, not a speed number: 1.1 ms an
+Enter for the strip with the rows and 0.28 ms for `pagesAfter` at 50,000 paragraphs, 0.28 and 0.05 ms at 1,000. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
