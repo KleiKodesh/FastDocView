@@ -403,7 +403,7 @@ public static class WordEditFidelity
         {
             string owner = Encoding.UTF8.GetString(parts["word/" + Path.GetFileNameWithoutExtension(rels)]);
             foreach (XElement relation in XDocument.Load(new MemoryStream(bytes)).Root!.Elements())
-                if ("word/" + (string?)relation.Attribute("Target") == file && owner.Contains($"\"{(string?)relation.Attribute("Id")}\"", StringComparison.Ordinal)) return true;
+                if ((string?)relation.Attribute("Target") is { } target && (target.StartsWith('/') ? target.Substring(1) : "word/" + target) == file && owner.Contains($"\"{(string?)relation.Attribute("Id")}\"", StringComparison.Ordinal)) return true;
         }
         return false;
     }

@@ -73,9 +73,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The note referenced <paramref name="ordinal"/>-th in block <paramref name="blockIndex"/> as it is edited in place: its HTML, its own
-    /// paragraphs' texts (the offsets <see cref="DocxParagraphEditNote"/> counts; null: that one is not edited) and its id.
+    /// paragraphs' texts (the offsets <see cref="DocxParagraphEditNote"/> counts; null: that one is not edited) its id and its kind (each kind counts its own ids).
     /// </summary>
-    public (string Html, string?[] Paragraphs, int NoteId) NoteForEditing(int blockIndex, int ordinal)
+    public (string Html, string?[] Paragraphs, int NoteId, WordDocumentNoteKind Kind) NoteForEditing(int blockIndex, int ordinal)
     {
         lock (_readLock)
         {
@@ -86,7 +86,7 @@ public sealed partial class DocxWindowedDocument
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
                 string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
                 DrawAtBlockLocked(blockIndex);
-                return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId);
+                return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId, reference.Kind);
             }
             finally { _releasableFile?.Release(); }
         }

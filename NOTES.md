@@ -7070,8 +7070,10 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - An original put back has its edits in the journal, and the whole new version beside it as `.fdvdue`: deleted once the journal made every edit again, else kept for the
   user. Not made again: a journal whose end was cut off, and a new version that is not the one this journal's save wrote (its length and time are noted beside the journal, `.saving`,
   before the swap): another program's.
-- The journal is forced to the disk before a swap begins, as the new version is. A disk that refuses fails the save, the edits still held: records lost at the journal's end cannot be
-  told later. Appending to such a journal already refuses the edit itself.
+- The journal is forced to the disk before a swap begins, as the new version is. A disk that refuses does not stop the save (the document may be on another one): the new version is not
+  noted then, so one cut short is kept for the user whatever the journal has, one file too many when the records did reach the disk.
+- A journal whose write or flush failed is opened again before the next edit, flush or save, and read through once: all its records there, it goes on. Records gone, or the disk away: the
+  next edit is refused (held edits are always the journal's) until a save, which begins it anew.
 - Deleted while it is swapped is said only by a listing of the folder that has the new version and neither the document nor its original: a share gone in the middle has no file
   either, and there the new version is kept.
 - A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.

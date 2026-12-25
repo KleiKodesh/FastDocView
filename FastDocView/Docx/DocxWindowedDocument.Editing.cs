@@ -167,6 +167,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             journal = _journal;
+            journal?.OpenAgainIfLost();
             if (!DocxEditJournal.FlushesBesideAppends) { journal?.FlushToDisk(); return; }
         }
         journal?.FlushToDisk();
@@ -3482,10 +3483,7 @@ public sealed partial class DocxWindowedDocument
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
                 ThrowIfBigBodyChangedOutside();
-                // a power cut inside the swap puts the original back with the journal's edits: they are on the disk before it begins. A disk that refuses
-                // fails the save, the edits still held: records lost at the end of the journal cannot be told by the next opening, which would take the
-                // edits as made again and delete the only file that has them. An edit the journal cannot take is refused in the same way (JournalOrTakeBack)
-                _journal?.FlushToDisk();
+                FlushJournalForSaveLocked();
                 if (_carried is not null && _edits.HasEdits) LiveLocked();      // run edits alone: saved with the history that waits
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
@@ -3524,8 +3522,28 @@ public sealed partial class DocxWindowedDocument
     private void NoteNewVersionLocked((long Length, long LastWriteTicksUtc) made)
     {
         _newVersion = made;
-        _journal?.NoteNewVersion(made);
+        if (_isJournalOnDisk) _journal?.NoteNewVersion(made);
     }
+
+    /// <summary>
+    /// A power cut inside the swap puts the original back with the journal's edits, so they are forced to the disk before it begins. A disk that refuses does not stop the save, whose
+    /// file may well be on another one: the new version is not noted then, so a save cut short leaves it kept for the user, whatever the journal has.
+    /// </summary>
+    private void FlushJournalForSaveLocked()
+    {
+        _isJournalOnDisk = true;
+        if (_journal is not { } journal) return;
+        journal.OpenAgainIfLost();
+        try { journal.FlushToDisk(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _isJournalOnDisk = false;
+            journal.ForgetNewVersion();
+        }
+    }
+
+    /// <summary>The save under way has the journal's edits on the disk.</summary>
+    private bool _isJournalOnDisk;
 
     /// <summary>
     /// Keeping this version over a changed file writes this document.xml with the file's other parts as they are now

@@ -448,20 +448,69 @@ public static class DocxSwapCrashTest
         TestReport.Check(FirstText(shared) == "mine first" && KeptText(shared) == "edited first", "another program's new version is kept, not taken for this one's: " + KeptText(shared));
         foreach (string file in beside()) File.Delete(file);
 
-        // the disk refuses the journal: the save does not begin, the edits stay held
+        // the disk refuses the journal, again and again: the saves go on
         string refused = at("journal-refused");
         using (DocxWindowedDocument open = Open(refused))
         {
             open.AttachJournal(itsJournals);
             open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "held "));
-            open.JournalForTest!.BeforeDiskFlushForTest = () => throw new IOException("Test: the disk refuses.");
+            open.JournalForTest!.BeforeDiskFlushForTest = Refuse;
             bool told = false;
-            try { open.SaveEdits(); }
+            try { open.FlushJournalToDisk(); }
             catch (IOException) { told = true; }
-            bool isUntouched = FirstText(refused) == "first" && open.HasEdits;
-            open.JournalForTest!.BeforeDiskFlushForTest = null;
             open.SaveEdits();
-            TestReport.Check(told && isUntouched && FirstText(refused) == "held first" && beside().Length == 0, "a journal the disk refuses: the save is told as failed, the file untouched, the next one saves");
+            TestReport.Check(told && FirstText(refused) == "held first" && beside().Length == 0, "a journal the disk refuses: saved all the same, nothing left beside");
+        }
+        Edit(refused, itsJournals, "again ", isRefused: true);
+        TestReport.Check(FirstText(refused) == "again held first" && beside().Length == 0, "and the next save too");
+        Kill(refused, itsJournals, "aside-refused");
+        using (DocxWindowedDocument open = Open(refused))
+        {
+            open.AttachJournal(itsJournals);
+            TestReport.Check(KeptText(refused) == "edited again held first", "one of them cut short: its new version is kept, also with the edits in the journal: " + KeptText(refused));
+            open.DiscardJournal();
+        }
+        foreach (string file in beside()) File.Delete(file);
+
+        // the disk comes back: the journal is opened again and goes on with the records it has
+        string back = at("journal-back");
+        using (DocxWindowedDocument open = Open(back))
+        {
+            open.AttachJournal(itsJournals);
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "one "));
+            open.JournalForTest!.BeforeDiskFlushForTest = Refuse;
+            foreach (int _ in new[] { 1, 2 })
+                try { open.FlushJournalToDisk(); }
+                catch (IOException) { }
+            open.JournalForTest!.BeforeDiskFlushForTest = null;
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "two "));
+            open.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument open = Open(back))
+        {
+            DocxEditJournalState state = open.AttachJournal(itsJournals);
+            TestReport.Check(state == DocxEditJournalState.Recoverable && open.ParagraphText(0) == "two one first", $"the disk is back: the journal goes on, both edits come back ({state}, {open.ParagraphText(0)})");
+            open.DiscardJournal();
+        }
+
+        // the disk comes back without the records: no edit goes in that the journal would not have, until a save
+        string without = at("journal-without");
+        using (DocxWindowedDocument open = Open(without))
+        {
+            open.AttachJournal(itsJournals);
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "one "));
+            DocxEditJournal journal = open.JournalForTest!;
+            journal.BeforeOpenAgainForTest = () => { using FileStream cut = File.Open(journal.JournalPath, FileMode.Open); cut.SetLength(cut.Length - 3); };
+            journal.BeforeDiskFlushForTest = Refuse;
+            try { open.FlushJournalToDisk(); }
+            catch (IOException) { }
+            journal.BeforeDiskFlushForTest = null;
+            bool isEditRefused = false;
+            try { open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "two ")); }
+            catch (IOException) { isEditRefused = true; }
+            journal.BeforeOpenAgainForTest = null;
+            open.SaveEdits();
+            TestReport.Check(isEditRefused && FirstText(without) == "one first" && beside().Length == 0, "the disk is back without the last record: the next edit is refused, the save has all that is held");
         }
 
         // the share goes away in the middle of ReplaceFileW, the original already under its other name, and comes back later: nobody deleted anything
@@ -572,7 +621,7 @@ public static class DocxSwapCrashTest
         throw Error(int.Parse(way.Split(' ')[0]));
     }
 
-    /// <summary>Edits and saves <paramref name="path"/>, ending the process at <paramref name="step"/> of the swap ("-replace": by File.Replace itself).</summary>
+    /// <summary>Edits and saves <paramref name="path"/>, ending the process at <paramref name="step"/> of the swap ("-replace": by File.Replace itself; "-refused": the disk refuses the journal).</summary>
     public static void RunChild(string path, string journals, string step)
     {
         if (step == "open")
@@ -582,9 +631,10 @@ public static class DocxSwapCrashTest
         }
         if (!step.EndsWith("-replace", StringComparison.Ordinal)) DocxPackageSave.ReplaceForTest = NoReplace;
         if (step == "before") DocxPackageSave.ReplaceForTest = (_, _, _) => { Process.GetCurrentProcess().Kill(); Thread.Sleep(Timeout.Infinite); };
+        bool isRefused = step.EndsWith("-refused", StringComparison.Ordinal);
         step = step.Split('-')[0];
         DocxPackageSave.SwapStepForTest = at => { if (at != step) return; Process.GetCurrentProcess().Kill(); Thread.Sleep(Timeout.Infinite); };
-        Edit(path, journals, "edited ");
+        Edit(path, journals, "edited ", isRefused);
     }
 
     private static void Kill(string path, string journals, string step)
@@ -602,12 +652,15 @@ public static class DocxSwapCrashTest
         return Process.Start(start)!;
     }
 
-    private static void Edit(string path, string? journals, string typed)
+    private static void Refuse() => throw new IOException("Test: the disk refuses.");
+
+    private static void Edit(string path, string? journals, string typed, bool isRefused = false)
     {
         using DocxWindowedDocument document = Open(path);
         if (journals is not null) document.AttachJournal(journals);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, typed));
         if (journals is not null) document.KeepOriginal();
+        if (isRefused) document.JournalForTest!.BeforeDiskFlushForTest = Refuse;
         document.SaveEdits();
     }
 
