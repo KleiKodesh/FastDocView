@@ -9,11 +9,15 @@ marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a jo
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 bold-v1.docx      : a bold style, on and off text that is bold or not.
 ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
+based-v1.docx     : styles bold, italic and in capitals, one through the style it is based on; defaults-v1.docx: the same with bold as the document's default.
+tables-v1.docx    : paragraphs of several looks a table is put in, a table of uneven columns, one as a share of the page; tables14-v1.docx: the same in Word 2010's layout.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
+objects-v1.docx   : what counts no text in a selection that is deleted: pictures in the line and anchored, symbols, content controls (locked ones too), a formula,
+                    a smart tag, marks inside, across and beside the range (scripts/word-delete-content-probe.ps1 deletes over them in Word).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
-import os, zipfile, sys
+import base64, os, re, zipfile, sys
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
       'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
@@ -294,6 +298,42 @@ def bold_body():
     ])
 
 
+def based_body():      # a paragraph per look a style gives through another one, or the document's defaults
+    rows = []
+    for tag, style in (('deep', 'DeepA'), ('slant', 'SlantA'), ('none', None)):
+        for name, look in (('plain', ''), ('bold', '<w:b/><w:bCs/>'), ('off', '<w:b w:val="0"/><w:bCs w:val="0"/>'), ('italic', '<w:i/><w:iCs/>'),
+                           ('upright', '<w:i w:val="0"/><w:iCs w:val="0"/>'), ('caps', '<w:caps/>'), ('nocaps', '<w:caps w:val="0"/>'), ('sized', size(30)), ('small', size(20))):
+            rows.append(p(r(tag + name + ' ') + r('all of it but a word', look) if look else r(tag + name + ' words'), f'<w:pStyle w:val="{style}"/>' if style else ''))
+    return ''.join(rows) + p(r('last of based')) + f'<w:sectPr>{PAGE}</w:sectPr>'
+
+
+def tables_body():
+    q = chr(34)
+    uneven = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tblGrid>')]
+    share = lambda text: f'<w:tc><w:tcPr><w:tcW w:w="1667" w:type="pct"/></w:tcPr>{p(r(text))}</w:tc>'
+    return ''.join([
+        p(r('headed words here'), f'<w:pStyle w:val={q}Heading1{q}/>'), p(r('centred words here'), '<w:jc w:val="center"/>'),
+        p(r('indented words here'), '<w:spacing w:before="120" w:after="200"/><w:ind w:left="720" w:firstLine="200"/>'),
+        p(r('turned words here'), '<w:bidi/>'), p(r('heavy words here', '<w:b/><w:bCs/>'), '<w:rPr><w:b/><w:bCs/></w:rPr>'),
+        uneven + '<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+        f'<w:tr>{cell("uneven one", 2000)}{cell("uneven two", 3000)}{cell("uneven three", 4000)}</w:tr>'
+        f'<w:tr>{cell("spanned cell", 5000, "<w:gridSpan w:val=" + q + "2" + q + "/>")}{cell("uneven last", 4000)}</w:tr></w:tbl>',
+        p(r('between the tables')),
+        uneven.replace('<w:tblW w:w="0" w:type="auto"/>', '<w:tblW w:w="5000" w:type="pct"/>') + '<w:tblGrid><w:gridCol w:w="3116"/><w:gridCol w:w="3117"/><w:gridCol w:w="3117"/></w:tblGrid>'
+        f'<w:tr>{share("share one")}{share("share two")}{share("share three")}</w:tr></w:tbl>',
+        p(r('last of tables')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
+def places_body():
+    """places a table or a text is put at: right indent, a list item, a page break before; letters of both directions"""
+    q = chr(34)
+    return ''.join([
+        p(r('opening of places')),
+        p(r('narrowed words here'), f'<w:ind w:left={q}400{q} w:right={q}900{q}/>'),
+        p(r('listed words here'), f'<w:pStyle w:val={q}ListParagraph{q}/><w:numPr><w:ilvl w:val={q}0{q}/><w:numId w:val={q}1{q}/></w:numPr>'),
+        p(r('latin words here')), p(r('שלום לכל הלומדים', HEB), '<w:bidi/><w:rPr><w:rtl/></w:rPr>'),
+        p(r('paged words here'), '<w:pageBreakBefore/>'),
+        p(r('last of places')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -322,6 +362,52 @@ def ends_body():
         p(r('last of ends')),
         f'<w:sectPr>{PAGE}</w:sectPr>',
     ])
+
+
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==')
+
+
+def picture(number, anchored=False):
+    graphic = (f'<wp:docPr id="{number}" name="Picture {number}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+               f'<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="{number}" name="Picture {number}"/><pic:cNvPicPr/></pic:nvPicPr>'
+               '<pic:blipFill><a:blip r:embed="rId9"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="360000" cy="180000"/></a:xfrm>'
+               '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>')
+    if not anchored:
+        return f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="360000" cy="180000"/>{graphic}</wp:inline></w:drawing></w:r>'
+    return ('<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            '<wp:positionH relativeFrom="column"><wp:posOffset>4000000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+            '<wp:extent cx="360000" cy="180000"/><wp:wrapNone/>%s</wp:anchor></w:drawing></w:r>') % (251660000 + number, graphic)
+
+
+def objects_body():
+    """Each paragraph's words begin with its own tag; a fence stands between."""
+    def held(number, text, more=''): return f'<w:sdt><w:sdtPr><w:id w:val="{number}"/>{more}</w:sdtPr><w:sdtContent>{r(text)}</w:sdtContent></w:sdt>'
+    def mark(number, name, content): return f'<w:bookmarkStart w:id="{number}" w:name="{name}"/>{content}<w:bookmarkEnd w:id="{number}"/>'
+    lines = [
+        p(r('pica one') + picture(11) + r(' pica two')),
+        p(r('flob one') + picture(12, True) + r(' flob two')),
+        p(picture(13, True) + r('lead one lead two')),
+        p(r('trail one trail two') + picture(14, True)),
+        p(picture(15)),
+        p(picture(16, True)),
+        p(r('symb one') + '<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>' + r(' symb two') + '<w:r><w:noBreakHyphen/></w:r>' + r(' symb three') + '<w:r><w:softHyphen/></w:r>' + r(' symb four')
+          + '<w:r><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/></w:r>' + r(' symb five')),
+        p(r('ctla one ') + held(5001, 'ctla held') + r(' ctla two')),
+        p(r('ctlb one ') + held(5002, 'ctlb held', '<w:lock w:val="sdtLocked"/>') + r(' ctlb two')),
+        p(r('ctlc one ') + held(5003, 'ctlc held', '<w:lock w:val="sdtContentLocked"/>') + r(' ctlc two')),
+        p(r('mrka one ') + mark(21, 'Exact', r('mrka held')) + r(' mrka two')),
+        p(r('mrkb o') + mark(22, 'Point', '') + r('ne mrkb two')),
+        p(r('mrkc one ') + mark(23, '_Ref445566', r('mrkc held')) + r(' mrkc two')),
+        p(mark(24, '_Toc445577', r('mrkd one mrkd two'))),
+        p(r('span one ') + '<w:bookmarkStart w:id="25" w:name="Cross"/>' + r('span held')),
+        p(r('spam held') + '<w:bookmarkEnd w:id="25"/>' + r(' spam two')),
+        p(r('math one ') + '<m:oMath><m:r><m:t>x+2</m:t></m:r></m:oMath>' + r(' math two')),
+        p(r('smart one ') + f'<w:smartTag w:uri="urn:sample" w:element="place">{r("smart held")}</w:smartTag>' + r(' smart two')),
+        p(r('perm one ') + '<w:permStart w:id="31" w:edGrp="everyone"/>' + r('perm held') + '<w:permEnd w:id="31"/>' + r(' perm two')),
+        p(TEXTBOX + r('boxa one boxa two')),
+        f'<w:sdt><w:sdtPr><w:id w:val="5004"/></w:sdtPr><w:sdtContent>{p(r("blka one"))}{p(r("blka two"))}</w:sdtContent></w:sdt>',
+    ]
+    return ''.join(p(r(f'fence{i:02d} here')) + line for i, line in enumerate(lines)) + p(r('fence99 here')) + p(r('last of objects')) + f'<w:sectPr>{PAGE}</w:sectPr>'
 
 
 def levels():
@@ -361,7 +447,7 @@ def package(name, document, parts):
     entries += [(part, xml) for part, (xml, _, _, _) in parts.items()]
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for entry, xml in entries:
-            z.writestr(zipfile.ZipInfo(entry, (1980, 1, 1, 0, 0, 0)), (HEAD + xml).encode('utf-8'), zipfile.ZIP_DEFLATED)
+            z.writestr(zipfile.ZipInfo(entry, (1980, 1, 1, 0, 0, 0)), xml if isinstance(xml, bytes) else (HEAD + xml).encode('utf-8'), zipfile.ZIP_DEFLATED)
 
 
 package('mixed-v1.docx', f'<w:document {NS}><w:body>{mixed_body()}</w:body></w:document>', {
@@ -400,6 +486,31 @@ package('bold-v1.docx', f'<w:document {NS}><w:body>{bold_body()}</w:body></w:doc
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
+BASED = ('<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="DeepA"><w:name w:val="Deep A"/><w:basedOn w:val="HeavyA"/><w:qFormat/><w:rPr><w:color w:val="7030A0"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="SlantA"><w:name w:val="Slant A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:iCs/><w:caps/></w:rPr></w:style></w:styles>')
+for number, name in enumerate(('based-v1.docx', 'defaults-v1.docx')):
+    _para[0] = 0x73000000 + number * 0x1000000
+    styles = STYLES.replace('</w:styles>', BASED)
+    if number: styles = re.sub(r'(<w:rPrDefault><w:rPr>(?:<w:rFonts[^>]*/>)?)', r'\1<w:b/><w:bCs/>', styles, count=1)
+    package(name, f'<w:document {NS}><w:body>{based_body()}</w:body></w:document>', {
+        'word/styles.xml': (styles, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    })
+for number, name in enumerate(('tables-v1.docx', 'tables14-v1.docx')):
+    _para[0] = 0x75000000 + number * 0x1000000
+    settings = SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', '')
+    if number: settings = re.sub(r'(w:name="compatibilityMode"[^>]*w:val=")15', r'\g<1>14', settings)
+    package(name, f'<w:document {NS}><w:body>{tables_body()}</w:body></w:document>', {
+        'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (settings, CT + 'settings+xml', 'settings', 'rId5'),
+    })
+_para[0] = 0x77000000
+package('places-v1.docx', f'<w:document {NS}><w:body>{places_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
 _para[0] = 0x40000000
 package('looks-v1.docx', f'<w:document {NS}><w:body>{looks_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
@@ -412,6 +523,12 @@ package('marks-v1.docx', f'<w:document {NS}><w:body>{marks_body()}</w:body></w:d
                                        '<w:style w:type="paragraph" w:customStyle="1" w:styleId="BodyA"><w:name w:val="Body A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:firstLine="400"/></w:pPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
     'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x73000000
+package('objects-v1.docx', f'<w:document {NS}><w:body>{objects_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    'word/media/image1.png': (PNG, 'image/png', 'image', 'rId9'),
 })
 MINIMAL_STYLES = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'
 _para[0] = 0x20000000

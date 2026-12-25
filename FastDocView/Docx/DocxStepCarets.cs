@@ -32,6 +32,8 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     {
         // unins.cxx SwUndoInsert::UndoImpl: where the text began; undel.cxx SwUndoDelete::UndoImpl -> SwUndRng::SetPaM: the end of what came back
         DocxParagraphReplaceText typed => new(new(block, typed.Offset + typed.Length), new(block, typed.Offset + typed.Text.Length)),
+        // unspnd.cxx SwUndoSplitNode, as an Enter without a look: where the paragraphs meet, the new one's start (in a cell past the mark between them)
+        DocxParagraphEnter enter => new(new(block, enter.Offset), AfterLines(block, enter.Offset, ["", ""], isTable)),
         DocxParagraphReplaceRange range => new(new(range.EndBlock, EndOf(range.EndOffset)), AfterLines(block, StartOf(range.Offset), range.Lines, isTable)),
         DocxParagraphReplaceRangeFormatted range => new(new(range.EndBlock, EndOf(range.EndOffset)), AfterLines(block, StartOf(range.Offset), range.Lines, isTable)),
         // a look over a range: its end, where the caret of the selection was

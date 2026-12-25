@@ -120,8 +120,7 @@
     "at": "| after note",
     "text": "NEXT"
    }
-  ],
-  "open": "gap: text typed right after a note's mark goes before it"
+  ]
  },
  {
   "name": "type-in-comment",
@@ -567,8 +566,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "color-over-field",
@@ -582,7 +580,8 @@
      "color": "C00000"
     }
    }
-  ]
+  ],
+  "openTurns": "gap: typing in a paragraph with a field is refused; with the owner of fields in the body"
  },
  {
   "name": "bold-table",
@@ -614,7 +613,7 @@
   "accept": [
    "styleId=\"DefaultParagraphFont\""
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-all",
@@ -626,7 +625,7 @@
     "to": " tail|"
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "case-upper",
@@ -770,8 +769,7 @@
      "list": "none"
     }
    }
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-number",
@@ -788,8 +786,7 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-bullet",
@@ -807,8 +804,7 @@
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "list-new-minimal",
@@ -825,8 +821,7 @@
   ],
   "accept": [
    "styleId=\"ListParagraph\""
-  ],
-  "open": "gap: the List Paragraph style is not put on a new list's items nor taken off"
+  ]
  },
  {
   "name": "style-heading",
@@ -965,8 +960,7 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ],
-  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-new-minimal",
@@ -978,8 +972,7 @@
     "kind": "footnote",
     "text": "a new note"
    }
-  ],
-  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-end-new",
@@ -991,8 +984,7 @@
     "kind": "endnote",
     "text": "a new end note"
    }
-  ],
-  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
+  ]
  },
  {
   "name": "note-deleted",
@@ -1025,8 +1017,7 @@
     "rows": 2,
     "columns": 3
    }
-  ],
-  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-new-minimal",
@@ -1038,8 +1029,7 @@
     "rows": 2,
     "columns": 2
    }
-  ],
-  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  ]
  },
  {
   "name": "table-row-below",
@@ -1073,7 +1063,7 @@
     "command": "InsertColumnsAfter"
    }
   ],
-  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-column-before",
@@ -1085,7 +1075,7 @@
     "command": "InsertColumnsBefore"
    }
   ],
-  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
  },
  {
   "name": "table-row-delete",
@@ -1107,7 +1097,8 @@
     "at": "grid| two",
     "command": "DeleteColumns"
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
  },
  {
   "name": "table-delete",
@@ -1142,7 +1133,7 @@
     "command": "InsertRowsBelow"
    }
   ],
-  "open": "gap: a new table's widths, indent and base style; a column's width; a row below in a merged cell"
+  "open": "LibreOffice's rule: a row under a merged cell goes under its last row, as LibreOffice (swnewtable.cxx lcl_LineIndex); Word puts it into the merge"
  },
  {
   "name": "undo-all",
@@ -1532,7 +1523,8 @@
      "two"
     ]
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: text pasted at a paragraph's end is inserted and split there, the paragraph's own properties stay (parasc.cxx SwASCIIParser::ReadChars, InsertText); Word takes the centring away"
  },
  {
   "name": "paste-at-title-end",
@@ -1603,8 +1595,7 @@
     "at": "גדול| מאוד",
     "style": "heading 1"
    }
-  ],
-  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
+  ]
  },
  {
   "name": "style-over-list",
@@ -1901,7 +1892,7 @@
     "down": 1
    }
   ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "LibreOffice's rule: Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
  },
  {
   "name": "enter-red-end-type-live",
@@ -1919,7 +1910,7 @@
     "live": true
    }
   ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  "open": "LibreOffice's rule: Enter at a paragraph's end goes on with the text's look, as LibreOffice (ndtxt.cxx SwTextNode::CutImpl); Word goes on with the mark's"
  },
  {
   "name": "enter-marked-end-type-live",
@@ -2363,7 +2354,10 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "accept": [
+   "styleId=\"DefaultParagraphFont\""
+  ],
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-looks-all",
@@ -2459,7 +2453,7 @@
    "^word/document\\.xml Word:   <p><r><rPr><highlight val=\"yellow\" /></rPr><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> [a-z ]+</t></r></p>$",
    "^word/document\\.xml ours:   <p><r><t>emphasized</t></r><r><rPr><b /><bCs /><i /><iCs /><color val=\"C00000\" /><highlight val=\"yellow\" /><u val=\"single\" /></rPr><t> [a-z ]+</t></r></p>$"
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "clear-looks-caret-all",
@@ -2478,7 +2472,7 @@
     "at": "סדו|רבית"
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "grow-looks",
@@ -2557,8 +2551,7 @@
      "grow": 1
     }
    }
-  ],
-  "open": "LibreOffice's rule: a style keeps the writing direction (docfmt.cxx lcl_RstAttr); Word takes it away"
+  ]
  },
  {
   "name": "caret-bold-enter-type",
@@ -2582,8 +2575,7 @@
     "text": "NEXT",
     "down": 1
    }
-  ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-middle-enter-type",
@@ -2632,8 +2624,7 @@
     "text": "NEXT",
     "down": 1
    }
-  ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-enter-type-live",
@@ -2659,8 +2650,7 @@
     "down": 1,
     "live": true
    }
-  ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "caret-bold-middle-enter-type-live",
@@ -2713,8 +2703,7 @@
     "down": 1,
     "live": true
    }
-  ],
-  "open": "gap: typing at a paragraph's end with a look chosen at the caret does not put it on the mark; Enter goes on with the last run's look, not the mark's"
+  ]
  },
  {
   "name": "edge-enter-inserted-heading",
@@ -3000,7 +2989,7 @@
     }
    }
   ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  "open": "LibreOffice's rule: a note's mark stays raised whatever is taken off its text: the notes' style is laid over the text's look (txtftn.cxx SwFootnoteSave); Word takes the raising away"
  },
  {
   "name": "edge-lone-mark-baseline",
@@ -3015,7 +3004,7 @@
     }
    }
   ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  "open": "LibreOffice's rule: a note's mark stays raised whatever is taken off its text: the notes' style is laid over the text's look (txtftn.cxx SwFootnoteSave); Word takes the raising away"
  },
  {
   "name": "edge-lone-mark-bold",
@@ -3029,8 +3018,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "gap: a note's mark keeps its own look; Word formats it as text"
+  ]
  },
  {
   "name": "all-bold-edges",
@@ -3043,8 +3031,7 @@
     },
     "all": true
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "all-size-edges",
@@ -3057,8 +3044,7 @@
     },
     "all": true
    }
-  ],
-  "open": "gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  ]
  },
  {
   "name": "all-grow-edges",
@@ -3072,7 +3058,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself; gap: runs in a tracked insertion, a content control and notes' marks are not formatted"
+  "open": "LibreOffice's rule: Grow Font (txtattr.cxx FN_GROW_FONT_SIZE): 2 pt more than the size shown, the same for every script; Word goes by its size list, each script by itself"
  },
  {
   "name": "all-clear-edges",
@@ -3083,7 +3069,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "all-style-edges",
@@ -3146,7 +3132,7 @@
     "all": true
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
  },
  {
   "name": "all-style-marks",
@@ -3686,7 +3672,7 @@
     }
    }
   ],
-  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: the List Paragraph style is not put on a new list's items nor taken off",
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it",
   "accept": [
    "styleId=\"ListParagraph\"",
    "^lists .*<numFmt val=\"bullet\" /><lvlText val=\"(•|)\" />"
@@ -3894,7 +3880,18 @@
     "style": "Made here"
    }
   ],
-  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it; gap: a style made from a cell's text takes what the table's style gives its paragraphs too in Word; ours takes the paragraph's own look, so it can be used outside the table"
+  "open": "LibreOffice's rule: a paragraph the selection only comes to the start of is taken too (docfmt.cxx SetTextFormatColl); Word leaves it"
+ },
+ {
+  "name": "create-style-in-sized-cell",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "createStyle",
+    "at": "sized| cell words",
+    "style": "Made here"
+   }
+  ]
  },
  {
   "name": "style-select-one-part",
@@ -3948,7 +3945,75 @@
     "to": "markpart words and more|"
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+ },
+ {
+  "name": "clear-across-parts",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "centered| first words",
+    "to": "indented| second words"
+   }
+  ],
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+ },
+ {
+  "name": "clear-part-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "centered| first words",
+    "to": "centered first| words"
+   }
+  ]
+ },
+ {
+  "name": "clear-list-text",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|list alone",
+    "to": "list alone|"
+   }
+  ],
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+ },
+ {
+  "name": "clear-list-part",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|list alone",
+    "to": "list| alone"
+   }
+  ]
+ },
+ {
+  "name": "clear-cells-across",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|celltwo first",
+    "to": "celltwo| second"
+   }
+  ]
+ },
+ {
+  "name": "clear-cell-part",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|celltwo first",
+    "to": "celltwo| first"
+   }
+  ]
  },
  {
   "name": "note-new-old",
@@ -3960,8 +4025,145 @@
     "kind": "footnote",
     "text": "a note beside old ones"
    }
+  ]
+ },
+ {
+  "name": "note-new-bold",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "notedb|old",
+    "kind": "footnote",
+    "text": "a note here"
+   }
+  ]
+ },
+ {
+  "name": "note-new-start",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "|notedbold",
+    "kind": "footnote",
+    "text": "at the start"
+   }
+  ]
+ },
+ {
+  "name": "note-new-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "indented second words|",
+    "down": 1,
+    "kind": "footnote",
+    "text": "in an empty one"
+   }
+  ]
+ },
+ {
+  "name": "note-new-styled",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "note",
+    "at": "styled| strong",
+    "kind": "footnote",
+    "text": "in styled text"
+   }
+  ]
+ },
+ {
+  "name": "note-new-link-tail",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "the last target|",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
   ],
-  "open": "gap: the notes' own styles are not used, the new part's separators have no spacing of their own"
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link; the look is the same"
+ },
+ {
+  "name": "note-new-link-head",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "|the leading target",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ],
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link"
+ },
+ {
+  "name": "note-new-link-middle",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "the held| target",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ]
+ },
+ {
+  "name": "note-new-link-heavy",
+  "source": "links",
+  "ops": [
+   {
+    "op": "note",
+    "at": "strong target|",
+    "kind": "footnote",
+    "text": "a note by a link"
+   }
+  ],
+  "open": "LibreOffice's rule: at a link's edge a note's mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint); Word puts it into the link; the look is the same"
+ },
+ {
+  "name": "note-new-hebrew",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "סדורבית| בעברית",
+    "kind": "footnote",
+    "text": "הערה חדשה",
+    "keyboard": "rtl"
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ],
+  "without": [
+   "(?<=<pStyle val=\"FootnoteText\" />((?!</pPr>).)*)<rPr>(<rFonts hint=\"cs\" />)?<rtl /></rPr>(?=</pPr>)"
+  ]
+ },
+ {
+  "name": "note-end-new-hebrew",
+  "source": "looks",
+  "ops": [
+   {
+    "op": "note",
+    "at": "סדורבית בעברית|",
+    "kind": "endnote",
+    "text": "הערה חדשה",
+    "keyboard": "rtl"
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ],
+  "without": [
+   "(?<=<pStyle val=\"EndnoteText\" />((?!</pPr>).)*)<rPr>(<rFonts hint=\"cs\" />)?<rtl /></rPr>(?=</pPr>)"
+  ]
  },
  {
   "name": "cell-bold-two",
@@ -4033,7 +4235,7 @@
     }
    }
   ],
-  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: ours formats the text the page shows selected; Word and LibreOffice (crsrsh.cxx SwCursorShell::UpdateCursor: a table cursor) select whole cells, which the page must show first"
  },
  {
   "name": "cell-bold-from-body",
@@ -4048,7 +4250,7 @@
     }
    }
   ],
-  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: ours formats the text the page shows selected; Word selects whole rows, LibreOffice the whole table or refuses (swcrsr.cxx SwCursor::IsSelOvr), which the page must show first"
  },
  {
   "name": "cell-bold-to-body",
@@ -4063,7 +4265,7 @@
     }
    }
   ],
-  "open": "gap: a selection over cells is of whole cells in Word, one from outside the table of whole rows; the page's stays where it was drawn"
+  "open": "gap: ours formats the text the page shows selected; Word selects whole rows, LibreOffice the whole table or refuses (swcrsr.cxx SwCursor::IsSelOvr), which the page must show first"
  },
  {
   "name": "cell-grow-styles",
@@ -4698,8 +4900,7 @@
   ],
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
-  ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part"
+  ]
  },
  {
   "name": "link-note-clear-part",
@@ -4713,7 +4914,6 @@
     "clearAll": true
    }
   ],
-  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) keeps a character style, the language, the writing direction and the list, and takes the highlight; Word the reverse; gap: Clear All takes the paragraph's style, which LibreOffice keeps, and the properties of a paragraph taken in part",
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
@@ -4732,5 +4932,3110 @@
   "accept": [
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ]
+ },
+ {
+  "name": "chosen-enter-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-end-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line| one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-middle-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "plain line| one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-start",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain line one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "|plain line one",
+    "text": "NEXT"
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-start-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "|plain line one",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "|plain line one",
+    "text": "NEXT",
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-empty",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "indented second words|",
+    "down": 1,
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 2
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-empty-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "indented second words|",
+    "down": 1,
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "indented second words|",
+    "text": "NEXT",
+    "down": 2,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-off-enter",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": " off",
+    "format": {
+     "bold": false
+    }
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD off|"
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD off|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-off-enter-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "type",
+    "at": "plain line one|",
+    "text": "BOLD",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD|",
+    "text": " off",
+    "format": {
+     "bold": false
+    },
+    "live": true
+   },
+   {
+    "op": "enter",
+    "at": "plain line oneBOLD off|",
+    "live": true
+   },
+   {
+    "op": "type",
+    "at": "plain line oneBOLD off|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-cell",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "grid one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "grid one|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-cell-live",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "grid one|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "grid one|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "paste-red-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red end|",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-red-middle",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red |end",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "style-based-normal",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Normal"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-based-heading",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "heading 1"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-based-heavy",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Heavy A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-based-deep",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Deep A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-based-slant",
+  "source": "based",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Slant A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "clear-based",
+  "source": "based",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|deepplain",
+    "to": "deepplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepbold",
+    "to": "deepbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepoff",
+    "to": "deepoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepitalic",
+    "to": "deepitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepupright",
+    "to": "deepupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepcaps",
+    "to": "deepcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepnocaps",
+    "to": "deepnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsized",
+    "to": "deepsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsmall",
+    "to": "deepsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantplain",
+    "to": "slantplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantbold",
+    "to": "slantbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantoff",
+    "to": "slantoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantitalic",
+    "to": "slantitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantupright",
+    "to": "slantupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantcaps",
+    "to": "slantcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantnocaps",
+    "to": "slantnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsized",
+    "to": "slantsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsmall",
+    "to": "slantsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneplain",
+    "to": "noneplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonebold",
+    "to": "nonebold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneoff",
+    "to": "noneoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneitalic",
+    "to": "noneitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneupright",
+    "to": "noneupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonecaps",
+    "to": "nonecaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonenocaps",
+    "to": "nonenocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesized",
+    "to": "nonesized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesmall",
+    "to": "nonesmall all of it but a word|"
+   }
+  ],
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+ },
+ {
+  "name": "style-defaults-normal",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Normal"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Normal"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-defaults-heading",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "heading 1"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "heading 1"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-defaults-heavy",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Heavy A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Heavy A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-defaults-deep",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Deep A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Deep A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "style-defaults-slant",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "style",
+    "at": "dee|pplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|poff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|pnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "dee|psmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntbold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntcaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntnocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "sla|ntsmall",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eplain",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ebold",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eoff",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eitalic",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|eupright",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|ecaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|enocaps",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esized",
+    "style": "Slant A"
+   },
+   {
+    "op": "style",
+    "at": "non|esmall",
+    "style": "Slant A"
+   }
+  ],
+  "open": "LibreOffice's rule: a style (docfmt.cxx lcl_RstAttr, txtedt.cxx RstTextAttr): numbering, a page break before and the direction stay, of the text's look only what all of the paragraph has goes; Word goes by the look most of the text has"
+ },
+ {
+  "name": "clear-defaults",
+  "source": "defaults",
+  "ops": [
+   {
+    "op": "clearAll",
+    "at": "|deepplain",
+    "to": "deepplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepbold",
+    "to": "deepbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepoff",
+    "to": "deepoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepitalic",
+    "to": "deepitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepupright",
+    "to": "deepupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepcaps",
+    "to": "deepcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepnocaps",
+    "to": "deepnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsized",
+    "to": "deepsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|deepsmall",
+    "to": "deepsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantplain",
+    "to": "slantplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantbold",
+    "to": "slantbold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantoff",
+    "to": "slantoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantitalic",
+    "to": "slantitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantupright",
+    "to": "slantupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantcaps",
+    "to": "slantcaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantnocaps",
+    "to": "slantnocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsized",
+    "to": "slantsized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|slantsmall",
+    "to": "slantsmall all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneplain",
+    "to": "noneplain words|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonebold",
+    "to": "nonebold all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneoff",
+    "to": "noneoff all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneitalic",
+    "to": "noneitalic all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|noneupright",
+    "to": "noneupright all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonecaps",
+    "to": "nonecaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonenocaps",
+    "to": "nonenocaps all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesized",
+    "to": "nonesized all of it but a word|"
+   },
+   {
+    "op": "clearAll",
+    "at": "|nonesmall",
+    "to": "nonesmall all of it but a word|"
+   }
+  ],
+  "open": "LibreOffice's rule: clearing (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs): a character style, the language, the list and the writing direction stay, the highlight goes, a paragraph taken in part keeps its properties"
+ },
+ {
+  "name": "chosen-enter-heading-bold",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1
+   }
+  ]
+ },
+ {
+  "name": "chosen-enter-heading-bold-live",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "enter",
+    "at": "titled words|",
+    "format": {
+     "bold": true
+    }
+   },
+   {
+    "op": "type",
+    "at": "titled words|",
+    "text": "NEXT",
+    "down": 1,
+    "live": true
+   }
+  ]
+ },
+ {
+  "name": "paste-red-end-break",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "red end|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-bold-mark-end",
+  "source": "marks",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "unlike its mark|",
+    "lines": [
+     "one",
+     "two",
+     "three"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "table-in-heading",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|headed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-centre",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|centred words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-indent",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|indented words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ],
+  "open": "LibreOffice's rule: a cell's width is its column's (docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties); Word writes the width the column had without the indent (4675) beside its own narrower column (4315), and shows both alike"
+ },
+ {
+  "name": "table-in-rtl",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|turned words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-bold",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|heavy words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-at-end-bold",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "heavy words here|",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-in-cell",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|uneven three",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-columns-two-before",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "uneven two|",
+    "command": "InsertColumnsBefore"
+   }
+  ],
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+ },
+ {
+  "name": "table-in-cell-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|uneven three",
+    "rows": 2,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-columns-two-before-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "uneven two|",
+    "command": "InsertColumnsBefore"
+   }
+  ],
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+ },
+ {
+  "name": "table-in-text-14",
+  "source": "tables14",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|between the tables",
+    "rows": 2,
+    "columns": 3
+   }
+  ],
+  "open": "LibreOffice's rule: a table put right after another stays a table of its own; Word makes one of the two"
+ },
+ {
+  "name": "table-column-in-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| one",
+    "command": "InsertColumnsAfter"
+   }
+  ],
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+ },
+ {
+  "name": "table-column-of-share",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| two",
+    "command": "InsertColumnsAfter"
+   }
+  ],
+  "open": "LibreOffice's rule: a new column takes its room from the others, the table keeps its width, as LibreOffice (swnewtable.cxx SwTable::NewInsertCol); in Word the table grows"
+ },
+ {
+  "name": "table-columns-of-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| one",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-rows-two-below",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven one",
+    "to": "spanned cell|",
+    "command": "InsertRowsBelow"
+   }
+  ]
+ },
+ {
+  "name": "table-split-columns",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| three",
+    "rows": 1,
+    "columns": 2
+   }
+  ]
+ },
+ {
+  "name": "table-split-rows",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| three",
+    "rows": 2,
+    "columns": 1
+   }
+  ],
+  "open": "LibreOffice's rule: an automatic row height stays automatic, as LibreOffice (swnewtable.cxx SwTable::NewSplitRow, \"Into equal proportions\" off by default); Word divides the drawn height between the two and sets it"
+ },
+ {
+  "name": "table-split-three",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "splitCell",
+    "at": "uneven| two",
+    "rows": 1,
+    "columns": 3
+   }
+  ]
+ },
+ {
+  "name": "paste-break-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu line|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-one-line",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "zulu line|",
+    "lines": [
+     "one",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-whole",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|zulu line",
+    "to": "zulu line|",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-break-start",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "|zulu line",
+    "lines": [
+     "one",
+     "two",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-one-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-one-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-two-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "plain al|pha",
+    "lines": [
+     "",
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "paste-line-ends-two-in-empty",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "paste",
+    "at": "big mark words|",
+    "down": 1,
+    "lines": [
+     "",
+     "",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "replace-one",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "alpha",
+    "text": "ALPHA two"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-looks",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "alpha bravo charlie",
+    "text": "changed"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-look-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "bravo charlie",
+    "text": "changed"
+   }
+  ]
+ },
+ {
+  "name": "replace-one-delete",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "replaceOne",
+    "at": "|plain alpha",
+    "find": "bravo",
+    "text": ""
+   }
+  ]
+ },
+ {
+  "name": "style-rename",
+  "source": "based",
+  "ops": [
+   {
+    "op": "renameStyle",
+    "style": "Heavy A",
+    "id": "HeavyA",
+    "text": "Heavy B"
+   }
+  ]
+ },
+ {
+  "name": "style-delete",
+  "source": "based",
+  "ops": [
+   {
+    "op": "deleteStyle",
+    "style": "Slant A",
+    "id": "SlantA"
+   }
+  ]
+ },
+ {
+  "name": "style-delete-base",
+  "source": "based",
+  "ops": [
+   {
+    "op": "deleteStyle",
+    "style": "Heavy A",
+    "id": "HeavyA"
+   }
+  ]
+ },
+ {
+  "name": "note-type-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "held",
+    "lines": [
+     "well "
+    ]
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "note-type-over-look",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "note text",
+    "over": 4,
+    "lines": [
+     "word"
+    ]
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "note-type-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "lines": [
+     " and more"
+    ]
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "note-enter-end",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "lines": [
+     "",
+     "second line"
+    ]
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "note-enter-middle",
+  "source": "mixed",
+  "ops": [
+   {
+    "op": "noteType",
+    "at": "|noted words",
+    "before": "note text",
+    "lines": [
+     "",
+     ""
+    ]
+   }
+  ],
+  "accept": [
+   "shapeDefaults|shapedefaults|shapelayout|o:idmap"
+  ]
+ },
+ {
+  "name": "table-in-right-indent",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|narrowed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ],
+  "open": "LibreOffice's rule: a cell's width is its column's (docxattributeoutput.cxx DocxAttributeOutput::TableCellProperties); Word writes the width the column had without the indent (4675) beside its own narrower column (4475), and shows both alike"
+ },
+ {
+  "name": "table-in-list-item",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|listed words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ],
+  "open": "LibreOffice's rule: a new table's cells have no list, and a list's own indent is not the table's (ndtbl.cxx SwNodes::InsertTable: aPropagateItems); Word numbers every cell"
+ },
+ {
+  "name": "table-in-page-break-before",
+  "source": "places",
+  "ops": [
+   {
+    "op": "table",
+    "at": "|paged words here",
+    "rows": 2,
+    "columns": 2
+   }
+  ],
+  "open": "LibreOffice's rule: a page break before the paragraph moves to the table put before it (ndtbl.cxx SwDoc::InsertTable); Word leaves it there and puts it in every cell too, each row on a page of its own"
+ },
+ {
+  "name": "type-latin-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "word "
+   }
+  ]
+ },
+ {
+  "name": "type-latin-words-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "two words, "
+   }
+  ]
+ },
+ {
+  "name": "type-latin-digits-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "part 12 "
+   }
+  ]
+ },
+ {
+  "name": "type-digits-in-hebrew",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "שלום |לכל",
+    "text": "12 "
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-in-latin",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin |words",
+    "text": "שלום ",
+    "keyboard": "rtl"
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-digits-in-latin",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin |words",
+    "text": "פרק 12 ",
+    "keyboard": "rtl"
+   }
+  ]
+ },
+ {
+  "name": "type-hebrew-at-latin-end",
+  "source": "places",
+  "ops": [
+   {
+    "op": "type",
+    "at": "latin words here|",
+    "text": " שלום רב",
+    "keyboard": "rtl"
+   }
+  ]
+ },
+ {
+  "name": "table-column-delete-last",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| three",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-under-span",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "uneven| two",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-columns-delete-to-one",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "|uneven two",
+    "to": "uneven three|",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-share",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| two",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "table-column-delete-share-first",
+  "source": "tables",
+  "ops": [
+   {
+    "op": "tableEdit",
+    "at": "share| one",
+    "command": "DeleteColumns"
+   }
+  ],
+  "open": "LibreOffice's rule: the table keeps its width, the columns beside the deleted ones share what they leave, as LibreOffice (swnewtable.cxx PrepareDeleteCol); in Word the others keep their widths and the table is narrower"
+ },
+ {
+  "name": "delete-object-picture",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "pica o|ne",
+    "to": "pica t|wo"
+   }
+  ],
+  "accept": [
+   "Word:  <attachedSchema val=\"urn:sample\" />$"
+  ]
+ },
+ {
+  "name": "delete-object-anchored",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "flob o|ne",
+    "to": "flob t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-anchored-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence02 h|ere",
+    "to": "fence03 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-picture-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence04 h|ere",
+    "to": "fence05 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-symbols",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "symb o|ne",
+    "to": "symb f|ive"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-control",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "ctla o|ne",
+    "to": "ctla t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-control-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence07 h|ere",
+    "to": "fence08 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrka o|ne",
+    "to": "mrka t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence10 h|ere",
+    "to": "fence11 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-half",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "span o|ne",
+    "to": "span h|eld"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-ref-bookmark",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrkc o|ne",
+    "to": "mrkc t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-toc-bookmark-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence13 h|ere",
+    "to": "fence14 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-across",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence14 h|ere",
+    "to": "fence16 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-formula",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "math o|ne",
+    "to": "math t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-smart-tag",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "smart o|ne",
+    "to": "smart t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-permission",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "perm o|ne",
+    "to": "perm t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-text-box-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence19 h|ere",
+    "to": "fence20 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-block-control",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "fence20 h|ere",
+    "to": "fence99 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-many-objects",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "pica o|ne",
+    "to": "ctla t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-many-marks",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrka o|ne",
+    "to": "boxa t|wo"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-toc-bookmark-whole",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|mrkd one",
+    "to": "mrkd two|"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-anchored-edges",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "trail t|wo",
+    "to": "fence04 h|ere"
+   }
+  ]
+ },
+ {
+  "name": "delete-object-bookmark-exactly",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|mrka held",
+    "to": "mrka held|"
+   }
+  ],
+  "open": "LibreOffice's rule: a bookmark over exactly the text deleted in one paragraph stays, at a point (undobj.cxx DelContentIndex); Word takes it"
+ },
+ {
+  "name": "delete-object-point-at-start",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "mrkb o|ne",
+    "to": "mrkb t|wo"
+   }
+  ],
+  "open": "LibreOffice's rule: a bookmark at a point goes when it is at the start of the range (undobj.cxx DelContentIndex); Word leaves it"
+ },
+ {
+  "name": "delete-object-anchored-whole-paragraph",
+  "source": "objects",
+  "ops": [
+   {
+    "op": "delete",
+    "at": "|lead one",
+    "to": "fence03 h|ere"
+   }
+  ],
+  "open": "LibreOffice's rule: an object anchored in a paragraph taken whole goes with it, at the edge too (undobj.cxx IsDestroyFrameAnchoredAtChar); Word leaves it"
  }
 ]

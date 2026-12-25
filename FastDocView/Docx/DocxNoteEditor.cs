@@ -42,9 +42,9 @@ public sealed record DocxNoteProperties(string Position, string Format, int Star
 /// in body order, from 0) becomes <paramref name="Lines"/>, one note paragraph per line, as plain text: the note's own mark
 /// stays first. A note's own formatting is not kept. One undo step; the body is not touched.
 /// </summary>
-/// <paramref name="ExpectedNoteId"/> (not journaled): the note the editor was opened on; refused when the reference now
-/// points at another note (an edit elsewhere moved the references meanwhile). -1: not checked.
-public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, int ExpectedNoteId = -1) : DocxParagraphEdit;
+/// <paramref name="ExpectedNote"/> (not journaled): the note the editor was opened on; refused when the reference now
+/// points at another note (an edit elsewhere moved the references meanwhile). Its kind with it: footnotes and endnotes count their ids apart. Null: not checked.
+public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, (WordDocumentNoteKind Kind, int NoteId)? ExpectedNote = null) : DocxParagraphEdit;
 
 /// <summary>
 /// Edits inside the note referenced <paramref name="Ordinal"/>-th in the paragraph, made in order, one undo step: each is a
@@ -52,8 +52,8 @@ public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, int E
 /// whose blocks are the note's own paragraphs, from 0. Everything they do not touch keeps its formatting; the note's own mark
 /// stays first whatever is deleted or typed at its start (Word does not let it be typed into). The body is not touched.
 /// </summary>
-/// <paramref name="ExpectedNoteId"/>: as in <see cref="DocxParagraphSetNoteText"/> (not journaled).
-public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, int ExpectedNoteId = -1) : DocxParagraphEdit;
+/// <paramref name="ExpectedNote"/>: as in <see cref="DocxParagraphSetNoteText"/> (not journaled).
+public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, (WordDocumentNoteKind Kind, int NoteId)? ExpectedNote = null) : DocxParagraphEdit;
 
 /// <summary>One edit of <see cref="DocxParagraphEditNote"/>, from the note's paragraph <paramref name="Paragraph"/> on.</summary>
 public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit);
@@ -73,8 +73,11 @@ public sealed record DocxParagraphDeleteNote(int Ordinal) : DocxParagraphEdit;
 /// &lt;w:footnote w:id&gt; whose first paragraph starts with a run holding &lt;w:footnoteRef/&gt;, the note's own mark,
 /// FootnoteEndnoteRefTag). The mark runs are superscript by direct formatting (w:vertAlign, ECMA-376 Part 1 §17.3.2.42):
 /// a notebook has no "footnote reference" character style for w:rStyle to name. Note text is 10 pt, Word's built-in
-/// "footnote text" size (from memory, not checked in a source).
+/// "footnote text" size (as Word 16 makes it).
 /// </summary>
+/// <summary>The ids of the styles a note's paragraphs and its marks have; null: the document has none, the look is put on them directly.</summary>
+public readonly record struct DocxNoteStyles(string? Text, string? Reference);
+
 public static class DocxNoteEditor
 {
     internal const string WordNamespace = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -85,11 +88,42 @@ public static class DocxNoteEditor
     /// <summary>The element names of a note reference in the body.</summary>
     private static bool IsReference(string localName) => localName is "footnoteReference" or "endnoteReference";
 
+    private static string MarkProperties(string? style) => style is null ? SuperscriptProperties : $"<w:rPr><w:rStyle w:val=\"{DocxEditXmlText.EscapeAttribute(style)}\"/></w:rPr>";
+
     /// <summary>The reference run Word writes for an auto-numbered note (its prefix that of the paragraph).</summary>
-    internal static string ReferenceRun(string prefix, WordDocumentNoteKind kind, int noteId)
+    internal static string ReferenceRun(string prefix, WordDocumentNoteKind kind, int noteId, string? style = null, string look = "")
     {
         string name = kind == WordDocumentNoteKind.Footnote ? "footnoteReference" : "endnoteReference";
-        return $"<{prefix}r>{SuperscriptProperties.Replace("w:", prefix)}<{prefix}{name} {prefix}id=\"{noteId}\"/></{prefix}r>";
+        return $"<{prefix}r>{(style is null ? SuperscriptProperties.Replace("w:", prefix) : $"<{prefix}rPr><{prefix}rStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(style)}\"/>{look}</{prefix}rPr>")}<{prefix}{name} {prefix}id=\"{noteId}\"/></{prefix}r>";
+    }
+
+    /// <summary>
+    /// The look the element's w:rPr gives (a run's or a paragraph's mark's): the reference put there has it too, as Word's. Its character style's look with it, as the reference's own
+    /// (word-edit-fidelity `note-new-styled`, `note-new-link-middle`), since the reference has the notes' style for one; LibreOffice shows the mark so too: the text's
+    /// attributes go on over it, the notes' style on top (sw/source/core/text/txtftn.cxx SwFootnoteSave).
+    /// </summary>
+    /// <param name="lookOfStyle">The w:rPr of a character style with those it is based on; null: styles are left out.</param>
+    private static string LookOf(string xml, bool ofMark, string? style, Func<string, XElement?>? lookOfStyle)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        int properties = 0;
+        foreach (string name in ofMark ? new[] { "pPr", "rPr" } : ["rPr"])
+        {
+            if (tags[properties].Kind == DocxEditXmlTagKind.Empty) return "";
+            properties = DocxEditXmlTags.ChildrenOf(tags, properties).Where(child => tags[child].LocalName == name).DefaultIfEmpty(-1).First();
+            if (properties < 0) return "";
+        }
+        if (tags[properties].Kind == DocxEditXmlTagKind.Empty) return "";
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, properties);
+        string Whole(int child) => xml.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+        string look = string.Concat(children.Where(child => tags[child].LocalName is not ("rStyle" or "rPrChange") && !DocxParagraphMark.IsRevision(tags[child].LocalName)).Select(Whole));
+        if (lookOfStyle is null || children.Where(child => tags[child].LocalName == "rStyle").Select(child => DocxParagraphPropertyXml.Attribute(Whole(child), tags[child].Prefix + "val")).FirstOrDefault() is not { } held
+            || held == style || lookOfStyle(held) is not { } given) return look;
+        string prefix = tags[properties].Prefix;
+        foreach (XElement property in given.Elements())
+            if (property.Name.Namespace == DocxHtml.DocxStyleCascade.W && property.Name.LocalName is not ("rStyle" or "vertAlign") && !children.Any(child => tags[child].LocalName == property.Name.LocalName && tags[child].Prefix == prefix))
+                look = DocxParagraphFormatter.Set(look, prefix, property.Name.LocalName, $"<{prefix}{property.Name.LocalName}{string.Concat(property.Attributes().Where(attribute => attribute.Name.Namespace == property.Name.Namespace).Select(attribute => $" {prefix}{attribute.Name.LocalName}=\"{DocxEditXmlText.EscapeAttribute(attribute.Value)}\""))}/>");
+        return look;
     }
 
     /// <summary>
@@ -97,18 +131,19 @@ public static class DocxNoteEditor
     /// <see cref="DocxParagraphEditor.Text"/> counts): between two runs, or in the middle of a run split there. A paragraph
     /// without runs gets it after its properties.
     /// </summary>
-    public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId)
+    public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId, string? style = null, Func<string, XElement?>? lookOfStyle = null)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Notes are put into paragraphs only.");
         string prefix = tags[0].Prefix;
-        string reference = ReferenceRun(prefix, kind, noteId);
+        string Reference(string look) => ReferenceRun(prefix, kind, noteId, style, look);
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         int total = runs.Sum(r => r.text.Length);
         if (offset < 0 || offset > total) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {offset} is outside the paragraph's {total} characters.");
         if (runs.Count == 0)
         {
+            string reference = Reference(LookOf(paragraphXml, ofMark: true, style, lookOfStyle));
             if (tags[0].Kind == DocxEditXmlTagKind.Empty)
             {
                 int slash = paragraphXml.LastIndexOf('/', tags[0].End - 1);
@@ -122,15 +157,22 @@ public static class DocxNoteEditor
         // The run the place ends (typing there continues it); at the paragraph's start before the first run.
         // At a link's edge the mark goes beside the link, as typed text (thints.cxx SwTextNode::InsertHint puts the note's character in with InsertText).
         List<DocxLinks.Link> links = DocxLinks.Of(paragraphXml, runs);
-        if (links.Count > 0 && DocxLinks.OutsideAt(links, DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex, offset, typedOver: false) is >= 0 and var beside)
-            return paragraphXml.Insert(beside, reference);
-        if (offset == 0) return paragraphXml.Substring(0, runs[0].start) + reference + paragraphXml.Substring(runs[0].start);
+        string LookOfRun(int run) => LookOf(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start), ofMark: false, style, lookOfStyle);
+        if (links.Count > 0 && DocxParagraphEditor.RunAt(paragraphXml, offset).runIndex is var besideRun && DocxLinks.OutsideAt(links, besideRun, offset, typedOver: false) is >= 0 and var beside)
+        {
+            // before a link the mark has nothing of the link's own look (its character style), after it has: Word, run 51739203831, `note-new-link-head`, `-tail`
+            string held = paragraphXml.Substring(runs[besideRun].start, runs[besideRun].end - runs[besideRun].start);
+            bool isBefore = beside <= runs[besideRun].start;
+            return paragraphXml.Insert(beside, Reference(LookOf(held, ofMark: false, style, isBefore ? null : lookOfStyle)));
+        }
+        if (offset == 0) return paragraphXml.Insert(runs[0].start, Reference(LookOfRun(0)));
         int at = 0;
         foreach ((int start, int end, string text) in runs)
         {
             if (offset <= at + text.Length && offset > at)
             {
                 int within = offset - at;
+                string reference = Reference(LookOf(paragraphXml.Substring(start, end - start), ofMark: false, style, lookOfStyle));
                 if (within == text.Length) return paragraphXml.Substring(0, end) + reference + paragraphXml.Substring(end);
                 (string first, string second) = DocxRunEditor.SplitRun(paragraphXml.Substring(start, end - start), within);
                 return paragraphXml.Substring(0, start) + first + reference + second + paragraphXml.Substring(end);
@@ -202,7 +244,7 @@ public static class DocxNoteEditor
         return found;
     }
 
-    private static bool HoldsReference(string xml, int start, int end) =>
+    internal static bool HoldsReference(string xml, int start, int end) =>
         xml.IndexOf("footnoteReference", start, end - start, StringComparison.Ordinal) >= 0
         || xml.IndexOf("endnoteReference", start, end - start, StringComparison.Ordinal) >= 0;
 
@@ -334,7 +376,7 @@ public static class DocxNoteEditor
     /// A note element (w:footnote / w:endnote, namespace declared on it, as <see cref="DocxLiveBody.Notes"/> holds it): one
     /// paragraph per line, the first starting with the note's own mark, then a space and the text (as Word starts a new note).
     /// </summary>
-    public static string NoteXml(WordDocumentNoteKind kind, int noteId, IReadOnlyList<string> lines)
+    public static string NoteXml(WordDocumentNoteKind kind, int noteId, IReadOnlyList<string> lines, DocxNoteStyles styles = default)
     {
         string element = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
         string mark = kind == WordDocumentNoteKind.Footnote ? "footnoteRef" : "endnoteRef";
@@ -344,10 +386,11 @@ public static class DocxNoteEditor
         for (int i = 0; i < paragraphs.Count; i++)
         {
             xml.Append("<w:p>");
-            if (i == 0) xml.Append("<w:r>").Append(SuperscriptProperties).Append($"<w:{mark}/></w:r>");
+            if (styles.Text is not null) xml.Append($"<w:pPr><w:pStyle w:val=\"{DocxEditXmlText.EscapeAttribute(styles.Text)}\"/></w:pPr>");
+            if (i == 0) xml.Append("<w:r>").Append(MarkProperties(styles.Reference)).Append($"<w:{mark}/></w:r>");
             string text = i == 0 ? " " + paragraphs[i] : paragraphs[i];
             if (text.Length > 0)
-                xml.Append("<w:r>").Append(NoteTextRunProperties).Append("<w:t xml:space=\"preserve\">")
+                xml.Append("<w:r>").Append(styles.Text is null ? NoteTextRunProperties : "").Append("<w:t xml:space=\"preserve\">")
                    .Append(DocxEditXmlText.Escape(CleanText(text))).Append("</w:t></w:r>");
             xml.Append("</w:p>");
         }
@@ -403,11 +446,12 @@ public static class DocxNoteEditor
     /// The text range of the note's paragraphs replaced (<see cref="DocxParagraphEditor.ReplaceRange"/>), the note's own mark kept out
     /// of it: the mark has no length, so text typed or a paragraph split at the note's start would go into its superscript run or before it.
     /// </summary>
-    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default)
     {
+        string gaps = "";
         (string first, string mark) = WithoutOwnMark(paragraphs[0]);
-        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines);
-        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], offset, endOffset, lines);
+        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, null, items);
+        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, null, items);
         edited[0] = WithOwnMark(edited[0], mark);
         return edited;
     }

@@ -60,7 +60,17 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private bool ChangeStylesLocked(DocxLiveBody live, int blockIndex, IEnumerable<DocxLiveBody.StyleChange> changes, Func<bool> editBody)
     {
-        DocxLiveBody.StyleChange[] changed = changes.Where(change => change.Before != change.After).ToArray();
+        // a built-in style made for the edit (BuiltInStyleLocked) and changed by it is one change: new
+        List<DocxLiveBody.StyleChange> all = changes.ToList();
+        foreach (XElement style in _addedStyles)
+        {
+            string id = (string)style.Attribute(DocxStyleCascade.W + "styleId")!;
+            int at = all.FindIndex(change => change.Id == id);
+            if (at >= 0) all[at] = new(id, null, all[at].After);
+            else all.Add(new(id, null, DocxStyleCascade.TextOf(style)));
+        }
+        _addedStyles.Clear();
+        DocxLiveBody.StyleChange[] changed = all.Where(change => change.Before != change.After).ToArray();
         if (changed.Length == 0) return editBody();
         bool pushed = false;
         _stylesChanging = ChangesOthers(changed);
@@ -99,9 +109,9 @@ public sealed partial class DocxWindowedDocument
         string? before = _styles.DefinitionOf(id);
         XElement style = added ?? XElement.Parse(before!);
 
-        (string xml, int offset, bool atCaret) = FirstTextLocked(blockIndex, update.EndBlock, update.Offset, update.EndOffset);
+        (string xml, int offset, bool atCaret, IReadOnlyList<XElement> ofTable) = FirstTextLocked(blockIndex, update.EndBlock, update.Offset, update.EndOffset);
         string look = DocxStyleFromText.Definition(xml, offset, atCaret, update.StyleName, id, _styles.DefaultParagraphStyleId, held => _styles.StyleTypeOf(held) == "paragraph", update.Format);
-        XElement direct = XElement.Parse(look);
+        XElement direct = InTableLocked(look, ofTable);
         List<(string Id, XElement Style)> paragraphChain = _styles.ChainOf(Value(direct, "basedOn"));
         // what it is based on stays when the paragraph's style has it under it too; else its properties would show through the new look
         bool Fits(string? on) => on is null || _styles.ChainOf(on).All(below => below.Id != id && paragraphChain.Any(layer => layer.Id == below.Id));
@@ -159,7 +169,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (otherId == id || (Value(other, "basedOn") != id && Value(other, "next") != id && Value(other, "link") != id)) continue;
             var made = new XElement(other);
-            if (Value(made, "basedOn") == id) DocxStyleUpdate.SetBasedOn(made, Value(style, "basedOn"));
+            if (Value(made, "basedOn") == id) made = DocxStyleUpdate.WithBase(made, style, Value(style, "basedOn"));
             if (Value(made, "next") == id) made.Elements(w + "next").Remove();
             if (Value(made, "link") == id) made.Elements(w + "link").Remove();
             changes.Add(new(otherId, _styles.DefinitionOf(otherId), DocxStyleCascade.TextOf(made)));
@@ -201,17 +211,42 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The range's first paragraph with text (none: its first), where the range starts in it, and whether the range is a caret.</summary>
-    private (string Xml, int Offset, bool AtCaret) FirstTextLocked(int blockIndex, int endBlock, int offset, int endOffset)
+    private (string Xml, int Offset, bool AtCaret, IReadOnlyList<XElement> OfTable) FirstTextLocked(int blockIndex, int endBlock, int offset, int endOffset)
     {
         bool atCaret = endBlock == blockIndex && endOffset == offset;
-        (string Xml, int From)? first = null;
-        foreach ((string Xml, int From) paragraph in ParagraphsFromLocked(blockIndex, endBlock, offset, endOffset))
+        (string Xml, int From, DocxTableText? Table, int Index)? first = null;
+        foreach ((string Xml, int From, DocxTableText? Table, int Index) paragraph in ParagraphsFromLocked(blockIndex, endBlock, offset, endOffset))
         {
             first ??= paragraph;
             if (atCaret) break;
             if (DocxParagraphEditor.Text(paragraph.Xml).Length > paragraph.From) { first = paragraph; break; }
         }
-        return first is { } found ? (found.Xml, found.From, atCaret) : throw new DocxEditRefusedException("There is no paragraph to take the look of.");
+        return first is { } found ? (found.Xml, found.From, atCaret, found.Table is { } table ? TableStyleLayersLocked(table, table.Paragraphs[found.Index].Cell) : [])
+            : throw new DocxEditRefusedException("There is no paragraph to take the look of.");
+    }
+
+    /// <summary>What the cell's table style gives its text: each style of its chain, then the parts for the cell in their order (DocxStyleCascade.TableStyleTextLayers).</summary>
+    private List<XElement> TableStyleLayersLocked(DocxTableText text, DocxTableText.Cell cell)
+    {
+        var conditions = new DocxTableCellConditions(text, cell.Row.Table, _styles);
+        if (conditions.StyleId is null) return [];
+        List<XElement> chain = _styles.ChainOf(conditions.StyleId).Select(layer => layer.Style).ToList();
+        DocxTableConditions here = conditions.Of(cell);
+        var layers = new List<XElement>(chain);
+        foreach ((DocxTableConditions condition, string type) in DocxTableConditionOrder.Layers)
+            if ((here & condition) != 0) layers.AddRange(chain.SelectMany(style => style.Elements(DocxStyleCascade.W + "tblStylePr")).Where(part => (string?)part.Attribute(DocxStyleCascade.W + "type") == type));
+        return layers;
+    }
+
+    /// <summary>The look of a character style; null when the document has none of the id.</summary>
+    private XElement? CharacterLookLocked(string styleId) =>
+        _styles.StyleTypeOf(styleId) == "character" ? DocxStyleUpdate.RunLookOf(_styles.ChainOf(styleId).Select(layer => layer.Style)) : null;
+
+    /// <summary>A style made from a paragraph, with what its table's style gives it (<see cref="DocxStyleUpdate.WithTable"/>).</summary>
+    private XElement InTableLocked(string definition, IReadOnlyList<XElement> ofTable)
+    {
+        XElement style = XElement.Parse(definition);
+        return DocxStyleUpdate.WithTable(style, ofTable, _styles.ChainOf(Value(style, "basedOn")).Select(layer => layer.Style).ToList());
     }
 
     /// <summary>The ids of the styles the save writes itself, deleted ones too (what still names one is drawn as the default style's): an overwrite of a changed file need not find them there.</summary>

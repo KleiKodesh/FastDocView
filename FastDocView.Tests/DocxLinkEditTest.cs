@@ -48,6 +48,7 @@ internal static class DocxLinkEditTest
         RunTyping();
         RunSplitsAndJoins();
         RunReadsAndFind();
+        RunEditsAfterNested();
         RunOtherNestedRuns();
         RunDocument();
         RunDocumentEdges();
@@ -172,8 +173,9 @@ internal static class DocxLinkEditTest
         string whole = DocxParagraphFormatter.FormatRange(link, 0, int.MaxValue, bold);
         Same(Shown(whole), "*see *[*the _**place_*]* now*", "a whole paragraph");
         TestReport.Check(whole.Contains("<w:hyperlink w:anchor=\"place\" w:history=\"1\">") && Count(whole, "<w:hyperlink") == 1, "the link's own tag is untouched");
-        TestReport.Check(DocxParagraphFormatter.NestedRunCount(link, 0, 17) == 0, "no run of a link is counted as left unformatted");
-        TestReport.Check(DocxParagraphFormatter.NestedRunCount(P(T("a") + "<w:ins w:id=\"1\" w:author=\"x\">" + T("b") + "</w:ins>" + T("c")), 0, 2) == 1, "a tracked insertion's still is");
+        TestReport.Check(DocxParagraphFormatter.NestedRunCount(link, 0, 17) == 0, "the runs of a link are the paragraph's");
+        TestReport.Check(DocxParagraphFormatter.NestedRunCount(P(T("a") + "<w:ins w:id=\"1\" w:author=\"x\">" + T("b") + "</w:ins>" + T("c")), 0, 2) == 1, "a tracked insertion's is not the paragraph's");
+        RunFormatOverNested();
 
         string direct = P(Link(T("site", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/><w:color w:val=\"FF0000\"/><w:lang w:val=\"en-US\"/></w:rPr>")));
         TestReport.Check(DocxParagraphFormatter.FormatRange(direct, 0, 4, new DocxRunFormat { Clear = true }) == P(Link(T("site", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:lang w:val=\"en-US\"/></w:rPr>"))),
@@ -197,8 +199,8 @@ internal static class DocxLinkEditTest
 
         // a table of contents' entry: a link holding a field is left whole
         string entry = P(Link(T("Title") + "<w:r><w:tab/></w:r>" + Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end")));
-        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold).Replace("<w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>", "") == entry && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
-                         "a field inside a link: the link is left as it is, its runs told as unformatted");
+        TestReport.Check(DocxParagraphEditor.Text(entry, keepsCodes: true) == "" && Count(DocxParagraphFormatter.FormatRange(entry, 0, int.MaxValue, bold), "<w:r><w:rPr><w:b/><w:bCs/></w:rPr>") == 7 && DocxParagraphFormatter.NestedRunCount(entry, 0, int.MaxValue) == 7,
+                         "a field inside a link: not the paragraph's text, formatted with it, its code's runs too");
         TestReport.Check(Refused(() => DocxParagraphEditor.ReplaceText(P(T("a") + Char("begin") + Code(" PAGE ") + Char("separate") + T("7") + Char("end")), 0, 0, "x")), "typing in a paragraph with a field's code outside a link is refused");
 
         string cased = DocxParagraphFormatter.FormatRange(link, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
@@ -252,6 +254,10 @@ internal static class DocxLinkEditTest
         string noted = DocxNoteEditor.InsertReference(link, 6, WordDocumentNoteKind.Footnote, 5), before = DocxNoteEditor.InsertReference(first, 0, WordDocumentNoteKind.Footnote, 5), inside = DocxNoteEditor.InsertReference(link, 4, WordDocumentNoteKind.Footnote, 5);
         TestReport.Check(noted.Contains("</w:hyperlink><w:r><w:rPr><w:vertAlign") && before.IndexOf("footnoteReference", StringComparison.Ordinal) < before.IndexOf("<w:hyperlink", StringComparison.Ordinal)
                          && inside.IndexOf("footnoteReference", StringComparison.Ordinal) < inside.IndexOf("</w:hyperlink>", StringComparison.Ordinal), "a note's mark at a link's edge goes beside it, between its characters inside");
+        string styled = P(Link(T("LINK", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/></w:rPr>")) + T("z"));
+        System.Xml.Linq.XElement Look(string style) => System.Xml.Linq.XElement.Parse("<w:rPr xmlns:w=\"" + DocxNoteEditor.WordNamespace + "\"><w:u w:val=\"single\"/></w:rPr>");
+        bool HasLook(int offset) => DocxNoteEditor.InsertReference(styled, offset, WordDocumentNoteKind.Footnote, 5, "FootnoteReference", Look).Contains("<w:u ");
+        TestReport.Check(!HasLook(0) && HasLook(2) && HasLook(4), "a note's mark before a link has none of the link's look; in it and after it, it has (Word, run 51739203831)");
     }
 
     private static void RunSplitsAndJoins()
@@ -438,7 +444,8 @@ internal static class DocxLinkEditTest
                              && document.SelectionText(block, 2, block, 3) == text + "c" && document.SelectionText(block, 3, block, 4) == "d", $"{name}: a copy takes its text at its place");
             TestReport.Check(document.ParagraphText(block) == "abcd" && document.FindTexts(block, 1).Texts[0] == "abcd", $"{name}: not text of the paragraph");
             DocxEditOutcome formatted = document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(0, block, 4, new DocxRunFormat(Bold: true)));
-            TestReport.Check(formatted is { Changed: true, UnformattedRuns: 1 } && document.BlockXml(block).Contains(nested, StringComparison.Ordinal), $"{name}: left as it is by a format, and told");
+            TestReport.Check(formatted is { Changed: true, UnformattedRuns: 0 } && Count(document.BlockXml(block), "<w:r><w:rPr><w:b/><w:bCs/></w:rPr>") == 3, $"{name}: formatted with the text around it");
+            document.Undo();
             document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(3, 0, "x"));
             document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(1, 0, "y"));
             TestReport.Check(document.ParagraphText(block) == "aybcxd" && document.BlockXml(block).Contains(nested, StringComparison.Ordinal), $"{name}: typing beside it leaves it");
@@ -446,6 +453,94 @@ internal static class DocxLinkEditTest
         using DocxWindowedDocument last = DocxWindowedDocument.Open(path, InMemory);
         last.ScanAhead(int.MaxValue);
         TestReport.Check(last.SelectionText(2, 0, 2, 1) == "a" && last.SelectionText(2, 0, 2, 2) == "abSD", "one at a paragraph's end: taken with the end only");
+    }
+
+    /// <summary>A format over what has no length in the text: in LibreOffice all of it is characters of the text (DocumentContentOperationsManager.cxx lcl_InsAttr).</summary>
+    private static void RunFormatOverNested()
+    {
+        var bold = new DocxRunFormat(Bold: true);
+        const string Look = "<w:rPr><w:b/><w:bCs/></w:rPr>";
+        string inserted = "<w:ins w:id=\"1\" w:author=\"x\">" + T("IN") + "</w:ins>", deleted = "<w:del w:id=\"2\" w:author=\"x\"><w:r><w:delText>OUT</w:delText></w:r></w:del>";
+        string text = P(T("ab") + inserted + deleted + T("cd"));
+        string Over(string xml, int from, int to, DocxRunFormat format, out int left, bool? startsPast = null, bool? endsPast = null) =>
+            DocxParagraphFormatter.FormatRange(xml, from, to, new DocxParagraphFormatter.RunLooks(format), out left, startsPast, endsPast);
+        TestReport.Check(Count(Over(text, 1, 3, bold, out int left), Look) == 4 && left == 0, "bold over a tracked insertion and a deletion: their runs too");
+        TestReport.Check(!Over(text, 0, 2, bold, out left).Contains("<w:ins w:id=\"1\" w:author=\"x\"><w:r><w:rPr>") && left == 1, "a range that ends beside it, the side not told: left, and told");
+        TestReport.Check(Count(Over(text, 0, 2, bold, out left, false, true), Look) == 3 && left == 0, "a range told to end past it takes it");
+        TestReport.Check(Count(Over(text, 2, 4, bold, out left, true, true), Look) == 1 && left == 0, "a range told to start past it leaves it");
+        TestReport.Check(Count(Over(text, 2, 2, bold, out left, false, true), Look) == 2, "a range over it alone");
+        TestReport.Check(Over(text, 2, 2, bold, out left) == text, "a caret beside it formats nothing");
+        string upper = Over(P(T("one ") + "<w:ins w:id=\"1\" w:author=\"x\">" + T("two ") + "</w:ins>" + T("three")), 0, int.MaxValue, new DocxRunFormat { ChangeCase = "title" }, out _);
+        TestReport.Check(upper.Contains(">One <") && upper.Contains(">Two <") && upper.Contains(">Three<"), "a change of case over it: " + upper);
+
+        string control = P(T("ab") + "<w:sdt><w:sdtPr><w:id w:val=\"5\"/><w:text/></w:sdtPr><w:sdtContent>" + T("SD") + "</w:sdtContent></w:sdt>" + T("cd"));
+        TestReport.Check(Over(control, 0, int.MaxValue, bold, out _).Contains("<w:sdtPr>" + Look + "<w:id w:val=\"5\"/>"), "a content control's own look with its text's, as Word writes it");
+
+        string Mark(string look) => "<w:r>" + look + "<w:footnoteReference w:id=\"2\"/></w:r>";
+        const string Raised = "<w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr>", Styled = "<w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr>";
+        TestReport.Check(Over(P(T("a") + Mark(Raised) + T("b")), 0, 2, bold, out _).Contains("<w:rPr><w:b/><w:bCs/><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference"), "bold over a note's mark");
+        TestReport.Check(Over(P(T("a") + Mark(Styled)), 0, int.MaxValue, bold, out _).Contains("<w:rPr><w:rStyle w:val=\"FootnoteReference\"/><w:b/><w:bCs/></w:rPr><w:footnoteReference"), "a mark at the end of a paragraph the range goes on past");
+        TestReport.Check(!Over(P(T("a") + Mark(Styled)), 0, 1, bold, out left).Contains("FootnoteReference\"/><w:b/>") && left == 0, "one the range may end before: left");
+        foreach (DocxRunFormat lowering in new[] { new DocxRunFormat(Clear: true), new DocxRunFormat { VertAlign = "baseline" } })
+            foreach (string look in new[] { Raised, Styled })
+                TestReport.Check(Over(P(T("a") + Mark(look) + T("b")), 0, int.MaxValue, lowering, out _).Contains(Mark(look)), "a note's number stays raised (txtftn.cxx SwFootnoteSave)");
+        // at a caret: the word it is inside, or its link
+        string Word(string xml, int at) { (int from, int to) = DocxWordAt.Of(xml, at); return from == to ? "" : DocxParagraphEditor.Text(xml).Substring(from, to - from); }
+        string sentence = P(T("see don't stop 3.14 a_b, שו\"ת רש\"י end. "));
+        foreach ((int at, string word) in new[] { (1, "see"), (0, ""), (3, ""), (4, ""), (7, "don't"), (8, "don't"), (16, "3.14"), (17, "3.14"), (22, "a_b"), (23, ""), (27, "שו\"ת"), (28, "שו\"ת"), (32, "רש\"י"), (37, "end"), (38, "") })
+            Same(Word(sentence, at), word, $"the word at {at}");
+        Same(Word(P(T("see ") + Link(T("the place")) + T(" now")), 4), "the place", "a caret at a link's start: the link");
+        Same(Word(P(T("ab") + Mark(Styled) + T("cd")), 1), "ab", "a note's mark ends a word");
+        Same(Word(P(T("ab") + Mark(Styled) + T("cd")), 2), "", "a caret at a note's mark is in no word");
+        string own = P("<w:r><w:footnoteRef/></w:r>" + T(" note"));
+        TestReport.Check(Over(own, 0, int.MaxValue, bold, out _).Contains("<w:r><w:footnoteRef/></w:r>"), "the number in the note itself is not its text");
+    }
+
+    /// <summary>Edits after, at and over a tracked insertion or a content control: what each leaves of the text (brackets: in it).</summary>
+    private static void RunEditsAfterNested()
+    {
+        string inserted = "<w:ins w:id=\"1\" w:author=\"x\" w:date=\"2026-01-01T00:00:00Z\">" + T("IN") + "</w:ins>", control = "<w:sdt><w:sdtPr><w:id w:val=\"5\"/></w:sdtPr><w:sdtContent>" + T("IN") + "</w:sdtContent></w:sdt>";
+        string deleted = "<w:del w:id=\"1\" w:author=\"x\" w:date=\"2026-01-01T00:00:00Z\"><w:r><w:delText>IN</w:delText></w:r></w:del>";
+        foreach (string nested in new[] { inserted, control, deleted })
+        {
+            string path = DocxFormatEditTest.WritePackage("edits-after-nested.docx", LinkStyle, "<w:p>" + T("ab") + nested + T("cdef") + "</w:p><w:p>" + T("next") + "</w:p>");
+            string After(params DocxParagraphEdit[] edits)
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+                document.ScanAhead(int.MaxValue);
+                foreach (DocxParagraphEdit edit in edits)
+                    try { document.ApplyParagraphEdit(0, edit); } catch (DocxEditRefusedException refused) { return "refused: " + refused.Message; }
+                string Read(int block)
+                {
+                    string xml = document.BlockXml(block).Replace("<w:ins ", "[<w:ins ").Replace("</w:ins>", "</w:ins>]").Replace("<w:sdt>", "[<w:sdt>").Replace("</w:sdt>", "</w:sdt>]").Replace("<w:del ", "[<w:del ").Replace("</w:del>", "</w:del>]");
+                    return System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(xml, "<w:b/>", "*"), "<[^>]*>", "");
+                }
+                return string.Join("/", Enumerable.Range(0, document.BlockCount).Select(Read)).TrimEnd('/');      // the section's last
+            }
+            string name = nested == inserted ? "insertion" : nested == control ? "control" : "deletion";
+            (string what, string wanted, DocxParagraphEdit[] edits)[] cases =
+            [
+                ("typed after it", "ab[IN]cXdef/next", [new DocxParagraphReplaceText(3, 0, "X")]),
+                ("deleted after it", "ab[IN]cf/next", [new DocxParagraphReplaceText(3, 2, "")]),
+                ("replaced after it", "ab[IN]cXYf/next", [new DocxParagraphReplaceRange(3, 0, 5, ["XY"])]),
+                ("Enter after it", "ab[IN]c/def/next", [new DocxParagraphReplaceRange(3, 0, 3, ["", ""])]),
+                ("bold after it", "ab[IN]c*def/next", [new DocxParagraphFormatRange(3, 0, 6, new DocxRunFormat(Bold: true))]),
+                ("pasted lines after it", "ab[IN]c1/2def/next", [new DocxParagraphReplaceRange(3, 0, 3, ["1", "2"])]),
+                ("typed at it", "abX[IN]cdef/next", [new DocxParagraphReplaceText(2, 0, "X")]),
+                ("Enter at it", "ab[IN]/cdef/next", [new DocxParagraphReplaceRange(2, 0, 2, ["", ""])]),
+                ("deleted over it", "a[IN]def/next", [new DocxParagraphReplaceText(1, 2, "")]),
+                ("replaced over it to the next paragraph", "aZ[IN]xt", [new DocxParagraphReplaceRange(1, 1, 2, ["Z"])]),
+                ("joined with the next", "ab[IN]cdefnext", [new DocxParagraphJoinNext()]),
+                ("typed twice after it", "ab[IN]cXYdef/next", [new DocxParagraphReplaceText(3, 0, "X"), new DocxParagraphReplaceText(4, 0, "Y", ContinuesUndoStep: true)]),
+            ];
+            foreach ((string what, string wanted, DocxParagraphEdit[] edits) in cases)
+            {
+                // a content control all in the range goes with it (LibreOffice: ndtxt.cxx EraseText, an attribute that ends before the range's end); a tracked change stays
+                string expected = nested == control && what is ("deleted over it" or "replaced over it to the next paragraph") ? wanted.Replace("[IN]", "") : wanted;
+                string made = After(edits);
+                TestReport.Check(made == expected, $"{name}, {what}: {made}");
+            }
+        }
     }
 
     /// <summary>A document: one undo step, the journal, a table's cell, a select-all, saved and read back, for real Word in docx-package-save.yml.</summary>

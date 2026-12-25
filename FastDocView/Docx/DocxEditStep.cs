@@ -18,7 +18,7 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
     {
         DocxParagraphReplaceText { Text.Length: 0 } => new(DocxEditStepKind.Delete),
         DocxParagraphReplaceText typed => new(DocxEditStepKind.Typing, Short(typed.Text)),
-        DocxParagraphSplit => new(DocxEditStepKind.NewParagraph),
+        DocxParagraphSplit or DocxParagraphEnter => new(DocxEditStepKind.NewParagraph),
         DocxParagraphJoinNext => new(DocxEditStepKind.Delete),
         DocxParagraphReplaceRange range => OfLines(range.Lines),
         DocxParagraphReplaceRangeFormatted => new(DocxEditStepKind.Paste),

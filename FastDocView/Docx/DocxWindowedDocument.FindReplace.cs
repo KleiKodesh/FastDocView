@@ -823,11 +823,11 @@ public sealed partial class DocxWindowedDocument
             if (change.Offset < length)
             {
                 made[from] = DocxParagraphEditor.ReplaceEach(made[from], [(change.Offset, length, text)]);
-                joined = DocxParagraphEditor.ReplaceRange(made.GetRange(from, count), change.Offset + text.Length, change.EndOffset, [""])[0];
+                joined = DocxParagraphEditor.ReplaceRange(made.GetRange(from, count), change.Offset + text.Length, change.EndOffset, [""], keepsObjects: true)[0];
             }
             else
             {
-                joined = DocxParagraphEditor.ReplaceRange(made.GetRange(from, count), change.Offset, change.EndOffset, [""])[0];
+                joined = DocxParagraphEditor.ReplaceRange(made.GetRange(from, count), change.Offset, change.EndOffset, [""], keepsObjects: true)[0];
                 if (text.Length > 0) joined = DocxParagraphEditor.ReplaceEach(joined, [(change.Offset, change.Offset, text)]);
             }
             var splits = new List<int>();
@@ -865,7 +865,7 @@ public sealed partial class DocxWindowedDocument
                     return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart)) : xml;
                 });
             }
-            if (at >= 0) tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, LinesOf(changes[at].Text));
+            if (at >= 0) tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, LinesOf(changes[at].Text), keepsObjects: true);
             end = at;
         }
         return tableXml;

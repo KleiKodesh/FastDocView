@@ -224,7 +224,7 @@ internal sealed class DocxNoteFields
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
 
     /// <summary><see cref="DocxNoteEditor.ReplaceRange"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
-    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default)
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
@@ -233,10 +233,10 @@ internal sealed class DocxNoteFields
         if (isEmptiedFromBefore && lines.Any(line => line.Length > 0))
         {
             // the text is typed where the selection began, before the field, not over the field's text (a link's end goes on over it: DocxLinks.OutsideAt)
-            left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""])];
-            endOffset = offset;
+            left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""], items)];
+            (endOffset, items) = (offset, default);
         }
-        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines);
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines, items);
         return edited.SequenceEqual(stands) ? paragraphs : fields.Restored(edited);
     }
 
@@ -291,10 +291,11 @@ internal sealed class DocxNoteFields
     /// <see cref="DocxNoteEditor.ReplaceRange"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
     /// single paragraph (<see cref="DocxLinks.OutsideAt"/>, which does not see such an end: it is a mark between runs, and the text would go on in the run before it).
     /// </summary>
-    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines)
+    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items)
     {
         if ((lines.Count == 1 && lines[0].Length == 0) || PlaceBesideEnds(paragraphs[0], offset) is not (>= 0 and var place, var look))
-            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines);
+            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines, items);
+        if (items != default) throw new DocxEditRefusedException("Text is not typed over a picture beside the end of a field that runs over several paragraphs.", DocxEditRefusal.Field);
         List<string> marked = [paragraphs[0].Insert(place, DocxPlaceMarks.Run(DocxEditXmlTags.Read(paragraphs[0])[0].Prefix, look, 2)), .. paragraphs.Skip(1)];
         int end = paragraphs.Count == 1 ? endOffset + 2 : endOffset;
         if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""])];
@@ -524,8 +525,11 @@ internal sealed class DocxNoteFields
     private static string EndStand(string prefix, int number) => $"<{prefix}proofErr {Mark}=\"{number}\"/>";
 
     /// <summary>Whether a mark of a spelling check is none, but stands for a field's end or for what a field left.</summary>
-    internal static bool IsStand(string xml, DocxEditXmlTag proofErr) =>
-        xml.IndexOf(Mark, proofErr.Start, proofErr.End - proofErr.Start, StringComparison.Ordinal) >= 0 || xml.IndexOf(KeptMark, proofErr.Start, proofErr.End - proofErr.Start, StringComparison.Ordinal) >= 0;
+    internal static bool IsStand(string xml, DocxEditXmlTag proofErr) => IsStand(xml, proofErr.Start, proofErr.End);
+
+    /// <summary>The same of the tag [<paramref name="start"/>, <paramref name="end"/>) of <paramref name="xml"/>.</summary>
+    internal static bool IsStand(string xml, int start, int end) =>
+        xml.IndexOf(Mark, start, end - start, StringComparison.Ordinal) >= 0 || xml.IndexOf(KeptMark, start, end - start, StringComparison.Ordinal) >= 0;
 
     private static bool IsFirst(List<DocxEditXmlTag> tags, Place place) => ContentsOf(tags, place.Run).First() == place.Content;
     private static bool IsLast(List<DocxEditXmlTag> tags, Place place) => ContentsOf(tags, place.Run).Last() == place.Content;
@@ -657,11 +661,9 @@ internal sealed class DocxNoteFields
     /// The format on [<paramref name="from"/>, <paramref name="to"/>) of a paragraph from <see cref="Without"/>, on the fields in it too: every run of a field
     /// gets it, its code's as well (LibreOffice writes a text field's look on each: docxattributeoutput.cxx DoWriteFieldRunProperties; the body does the same, <see cref="DocxParagraphFormatter"/>).
     /// </summary>
-    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int nestedRuns)
+    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int unplacedRuns)
     {
-        string counted = xml;
-        for (int i = 0; i < _fields.Count; i++) if (_fields[i].Shape == FieldShape.Hidden) counted = Regex.Replace(counted, $"<[^<>\\s]*hyperlink {Mark}=\"{i}\">.*?</[^<>\\s]*hyperlink>", "", RegexOptions.CultureInvariant | RegexOptions.Singleline);
-        nestedRuns = DocxParagraphFormatter.NestedRunCount(counted, from, to);
+        unplacedRuns = 0;
         if (from == to) return xml;
         DocxParagraphFormatter.RunLooks look = looks.WithoutCase();      // a case is of typed letters
         if (xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
@@ -688,7 +690,7 @@ internal sealed class DocxNoteFields
                 (_fields[number].Open, _fields[number].Close) = (LookOn(_fields[number].Open, prefix, properties, look), LookOn(_fields[number].Close, prefix, properties, look));
             }
         }
-        return DocxParagraphFormatter.FormatRange(xml, from, to, looks, out _);
+        return DocxParagraphFormatter.FormatRange(xml, from, to, looks, out unplacedRuns);
     }
 
     /// <summary>The paragraph's prefix and its whole w:pPr ("" for none).</summary>

@@ -120,11 +120,21 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
 /// body's (an end in a table: an offset in its text); body-level markup between is kept as it is. One change of the body: one undo step, one journal record.
 /// </summary>
 /// <paramref name="ResetParagraphs"/>: Word's Home > Font "Clear All Formatting" (the eraser, Selection.ClearFormatting): every
-/// paragraph the range touches is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: Normal style, no direct
+/// paragraph all of whose text is in the range is reset as well (<see cref="DocxParagraphFormatter.ResetParagraph"/>: its style stays, no direct
 /// paragraph formatting) - with the run formatting, one undo step.
 /// <paramref name="ToDocumentEnd"/>: the selection goes on to the document's end (Ctrl+A, Ctrl+Shift+End), its last mark included; a drag to
 /// the last text's end has the same place and leaves it.
-public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format, bool ResetParagraphs = false, bool ToDocumentEnd = false) : DocxParagraphEdit;
+public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format, bool ResetParagraphs = false, bool ToDocumentEnd = false) : DocxParagraphEdit
+{
+    /// <summary>
+    /// At <see cref="Offset"/> stands content without a length in the text (a note's mark, a tracked insertion, a content control): whether the range starts after it.
+    /// Null: not told; then such content is left, but at a paragraph's start, where the range takes it.
+    /// </summary>
+    public bool? StartsPastNested { get; init; }
+
+    /// <summary>The same at <see cref="EndOffset"/>: whether the range takes it. Null: not told; then it is left.</summary>
+    public bool? EndsPastNested { get; init; }
+}
 
 /// <summary>
 /// The paragraph style of this paragraph through paragraph <paramref name="EndBlock"/> (paragraphs only; other blocks kept):
@@ -235,27 +245,33 @@ public static class DocxParagraphFormatter
         }
     }
 
-    /// <summary>The same with a format's <paramref name="looks"/> kept over many paragraphs; <paramref name="nestedRuns"/>: <see cref="NestedRunCount"/> of the range.</summary>
-    internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int nestedRuns)
+    /// <summary>
+    /// The same with a format's <paramref name="looks"/> kept over many paragraphs. Runs in tracked changes, content controls and links left whole get it as well, and notes' marks and
+    /// pictures in the line: in LibreOffice they are all characters of the paragraph's text, and a range's attributes are set from its first to its last one, whatever else is on
+    /// them (sw/source/core/doc/DocumentContentOperationsManager.cxx lcl_InsAttr). <paramref name="unplacedRuns"/>: runs with text left because it is not told on
+    /// which side of them the range starts or ends (<see cref="DocxParagraphFormatRange.StartsPastNested"/>).
+    /// </summary>
+    internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
     {
         DocxRunFormat format = looks.Format;
         format.Validate();
         looks.Begin(paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadRuns(paragraphXml, tags, keepsCodes: true);
-        nestedRuns = NestedRunCount(tags, runs, from, to);
+        List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadAllRuns(paragraphXml, tags);
+        unplacedRuns = 0;
         int total = 0;
-        foreach (DocxRunEditor.RunRead read in runs) total += read.Text.Length;
+        foreach (DocxRunEditor.RunRead read in runs) if (!read.IsNested) total += read.Text.Length;
         bool isWhole = from == 0 && to == int.MaxValue;
         bool withMark = to == int.MaxValue;      // the range goes on past the paragraph: its mark is in it
         if (withMark) to = total;                // to the paragraph's end
         if (from < 0 || to < from || to > total)
             throw new DocxPlaceOutsideParagraphException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
         looks.IsComplexText = false;
-        if (from == to && !isWhole) return withMark ? DocxParagraphMark.WithFormat(paragraphXml, tags, looks) : paragraphXml;
+        bool startsBefore = !(startsPast ?? from > 0), endsAfter = endsPast ?? withMark;      // of what has no length at the range's ends
+        if (from == to && !isWhole && !(startsBefore && endsAfter)) return withMark ? DocxParagraphMark.WithFormat(paragraphXml, tags, looks) : paragraphXml;
         string prefix = tags[0].Prefix;
         // a change of case: the paragraph's text with the range changed (the text before it says where sentences and words start)
-        string? cased = format.ChangeCase is null ? null : DocxCaseChange.Apply(string.Concat(runs.Select(r => r.Text)), from, to, format.ChangeCase);
+        string? cased = format.ChangeCase is null ? null : CasedText(runs, from, to, startsBefore, endsAfter, format.ChangeCase);
         var result = new System.Text.StringBuilder(paragraphXml.Length + 64);
         int copied = 0, position = 0;
         var fields = new Stack<bool>();      // the fields open here: whether their begin is in the range
@@ -274,10 +290,34 @@ public static class DocxParagraphFormatter
                   .Append(looks.Formatted(prefix, paragraphXml.Substring(run.InnerStart, run.InnerEnd - run.InnerStart)));
             copied = run.PropertiesEnd;
         }
-        int at = 0;
+        int at = 0, textStart = 0;      // the run's place in the text with the nested runs' in it
         foreach (DocxRunEditor.RunRead read in runs)
         {
             if (isComplex is not null) looks.IsComplexText = isComplex[at++];
+            int casedAt = textStart;
+            textStart += read.Text.Length;
+            if (read.IsNested || read.IsMark)
+            {
+                if (!IsNestedIn(position, from, to, !startsBefore, endsAfter))
+                {
+                    if (read.Text.Length > 0 && (startsPast is null && position == from && from > 0 && !withMark || endsPast is null && position == to && from < to)) unplacedRuns++;
+                    continue;
+                }
+                if (read.IsNoteMark)
+                {
+                    string mark = paragraphXml.Substring(read.Start, read.End - read.Start);
+                    result.Append(paragraphXml, copied, read.Start - copied).Append(DocxRunEditor.SetRunProperties(mark, MarkLook(RunPropertiesOf(mark), prefix, looks)));
+                    copied = read.End;
+                }
+                else if (cased is not null && string.CompareOrdinal(cased, casedAt, read.Text, 0, read.Text.Length) != 0)
+                {
+                    string nested = DocxRunEditor.WithText(paragraphXml.Substring(read.Start, read.End - read.Start), cased.Substring(casedAt, read.Text.Length));
+                    result.Append(paragraphXml, copied, read.Start - copied).Append(DocxRunEditor.SetRunProperties(nested, looks.Properties(prefix, RunPropertiesOf(nested))));
+                    copied = read.End;
+                }
+                else if (read.PropertiesStart >= 0) PutLook(read);
+                continue;
+            }
             (int start, int end, string text) = (read.Start, read.End, read.Text);
             int runFrom = Math.Max(from, position) - position, runTo = Math.Min(to, position + text.Length) - position;
             if (read.Code != DocxRunEditor.RunCode.None)
@@ -295,14 +335,14 @@ public static class DocxParagraphFormatter
             if (runFrom >= runTo) { if (withMark && total == 0 && DocxParagraphEditor.IsEmptyRun(paragraphXml.Substring(start, end - start))) PutLook(read); continue; }
             ThrowIfInsidePair(text, runFrom);
             ThrowIfInsidePair(text, runTo);
-            bool isRecased = cased is not null && string.CompareOrdinal(cased, position - text.Length, text, 0, text.Length) != 0;
+            bool isRecased = cased is not null && string.CompareOrdinal(cased, casedAt, text, 0, text.Length) != 0;
             if (runFrom == 0 && runTo == text.Length && !isRecased)
             {
                 PutLook(read);
                 continue;
             }
             string run = paragraphXml.Substring(start, end - start);
-            if (isRecased) run = DocxRunEditor.WithText(run, cased!.Substring(position - text.Length, text.Length));
+            if (isRecased) run = DocxRunEditor.WithText(run, cased!.Substring(casedAt, text.Length));
             string before = "", after = "";
             if (runTo < text.Length) (run, after) = DocxRunEditor.SplitRun(run, runTo, keepsCodes: true);
             if (runFrom > 0) (before, run) = DocxRunEditor.SplitRun(run, runFrom, keepsCodes: true);
@@ -313,6 +353,40 @@ public static class DocxParagraphFormatter
         string made = result.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
         // the paragraph's properties come before its runs: where they were in the tags read
         return withMark ? DocxParagraphMark.WithFormat(made, tags, looks) : made;
+    }
+
+    /// <summary>
+    /// A note's mark with the format: how its number stands (raised, by w:vertAlign or its character style) is not the text's. LibreOffice puts the mark's character style over the look of
+    /// the text it is in (sw/source/core/text/txtftn.cxx SwFootnoteSave: SetDiffFnt with the anchor's), so neither clearing nor "not raised" lowers it.
+    /// </summary>
+    private static string? MarkLook(string look, string prefix, RunLooks looks)
+    {
+        string? made = looks.Properties(prefix, look);
+        if (looks.Format.VertAlign is null && !looks.Format.Clear) return made;
+        string? raised = null;
+        List<DocxEditXmlTag> tags = look.Length == 0 ? [] : DocxEditXmlTags.Read($"<{prefix}rPr>{look}</{prefix}rPr>");
+        foreach (int child in tags.Count == 0 ? [] : DocxEditXmlTags.ChildrenOf(tags, 0).ToList())
+            if (tags[child].LocalName == "vertAlign") raised = Regex.Match($"<{prefix}rPr>{look}".Substring(tags[child].Start), "val\\s*=\\s*[\"'](\\w+)").Groups[1].Value;
+        return WithFormat(made ?? "", prefix, new DocxRunFormat { VertAlign = string.IsNullOrEmpty(raised) ? "baseline" : raised }, false, null);
+    }
+
+    /// <summary>The runs' text, the nested ones' too, with the range changed to <paramref name="mode"/>.</summary>
+    private static string CasedText(List<DocxRunEditor.RunRead> runs, int from, int to, bool startsBefore, bool endsAfter, string mode)
+    {
+        int position = 0, at = 0, start = -1, end = -1;
+        foreach (DocxRunEditor.RunRead run in runs)
+        {
+            int length = run.Text.Length;
+            if (run.IsNested ? IsNestedIn(position, from, to, !startsBefore, endsAfter) : position < to && position + length > from)
+            {
+                if (start < 0) start = run.IsNested ? at : at + Math.Max(from - position, 0);
+                end = run.IsNested ? at + length : at + Math.Min(to - position, length);
+            }
+            if (!run.IsNested) position += length;
+            at += length;
+        }
+        string text = string.Concat(runs.Select(run => run.Text));
+        return start < 0 ? text : DocxCaseChange.Apply(text, start, end, mode);
     }
 
     /// <summary>
@@ -365,8 +439,7 @@ public static class DocxParagraphFormatter
     /// <summary>
     /// Runs of the paragraph in the range <paramref name="from"/>..<paramref name="to"/> (from included, to excluded: a nested run at the range's end comes after it) that are not its own
     /// (inside a content control, a tracked insertion, a smart tag, ...): their text is not counted in the
-    /// paragraph's offsets - a nested run sits at the offset of the own runs' text before it - and they are not formatted
-    /// (v1 scope).
+    /// paragraph's offsets - a nested run sits at the offset of the own runs' text before it.
     /// </summary>
     public static int NestedRunCount(string paragraphXml, int from, int to)
     {
@@ -512,30 +585,8 @@ public static class DocxParagraphFormatter
     public static string SetStyle(string paragraphXml, string? styleId)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
-            throw new DocxEditRefusedException("Only paragraphs take a paragraph style.");
-        string prefix = tags[0].Prefix;
-        string element = styleId is null ? "" : $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>";
-        string xml = paragraphXml;
-        if (tags[0].Kind == DocxEditXmlTagKind.Empty)
-        {
-            if (styleId is null) return xml;
-            int slash = xml.LastIndexOf('/', tags[0].End - 1);
-            return xml.Substring(0, slash) + $"><{prefix}pPr>{element}</{prefix}pPr></{tags[0].Name}>" + xml.Substring(tags[0].End);
-        }
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-        {
-            DocxEditXmlTag pPr = tags[child];
-            if (pPr.LocalName != "pPr" || pPr.Prefix != prefix) continue;
-            if (pPr.Kind == DocxEditXmlTagKind.Empty)
-                return styleId is null ? xml : xml.Substring(0, pPr.Start) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(pPr.End);
-            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
-                if (tags[property].LocalName == "pStyle")
-                    return xml.Substring(0, tags[property].Start) + element + xml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
-            return xml.Substring(0, pPr.End) + element + xml.Substring(pPr.End);    // pStyle is pPr's first child (§17.3.1.26)
-        }
-        if (styleId is null) return xml;
-        return xml.Substring(0, tags[0].End) + $"<{prefix}pPr>{element}</{prefix}pPr>" + xml.Substring(tags[0].End);
+        return tags.Count == 0 || tags[0].LocalName != "p" ? throw new DocxEditRefusedException("Only paragraphs take a paragraph style.")
+            : DocxParagraphPropertyXml.SetChild(paragraphXml, "pStyle", styleId is null ? null : $"<{tags[0].Prefix}pStyle {tags[0].Prefix}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>");
     }
 
     /// <summary>The <c>w:pPr</c> children that come before <c>w:numPr</c> (ECMA-376 Part 1 §17.3.1.26, CT_PPrBase order).</summary>
@@ -583,17 +634,7 @@ public static class DocxParagraphFormatter
     public static string RemoveNumbering(string paragraphXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind != DocxEditXmlTagKind.Open) return paragraphXml;
-        string prefix = tags[0].Prefix;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-        {
-            if (tags[child].LocalName != "pPr" || tags[child].Prefix != prefix || tags[child].Kind == DocxEditXmlTagKind.Empty) continue;
-            foreach (int property in DocxEditXmlTags.ChildrenOf(tags, child))
-                if (tags[property].LocalName == "numPr" && tags[property].Prefix == prefix)
-                    return paragraphXml.Substring(0, tags[property].Start) + paragraphXml.Substring(tags[DocxEditXmlTags.CloseOf(tags, property)].End);
-            return paragraphXml;
-        }
-        return paragraphXml;
+        return tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind != DocxEditXmlTagKind.Open ? paragraphXml : DocxParagraphPropertyXml.SetChild(paragraphXml, "numPr", null);
     }
 
     /// <summary>The inner XML of the run's <c>w:rPr</c>, "" when it has none.</summary>
@@ -684,17 +725,25 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>
-    /// The direct paragraph properties "Clear All Formatting" keeps: the paragraph's list (<c>w:numPr</c>), writing direction
+    /// The direct paragraph properties "Clear All Formatting" keeps: the paragraph's style (<c>w:pStyle</c>), list (<c>w:numPr</c>), writing direction
     /// (<c>w:bidi</c>, <c>w:textDirection</c>), its section (<c>w:sectPr</c>: a section break, structure), frame and table-style
     /// conditional markers (<c>w:framePr</c>, <c>w:cnfStyle</c>, <c>w:divId</c>) and the tracked change (<c>w:pPrChange</c>).
     /// As LibreOffice's Clear Direct Formatting (sw/source/uibase/shells/textsh1.cxx, FN_FORMAT_RESET): RES_FRAMEDIR (writing
-    /// direction) excluded from the reset (tdf#40496), and the list (RES_PARATR_LIST_*) outside aResetableSetRange.
+    /// direction) excluded from the reset (tdf#40496); the list and a page break before it that is on are kept in sw/source/core/doc/docfmt.cxx lcl_RstAttr;
+    /// the style is no attribute of the paragraph there. (Word's own takes the style away.)
     /// </summary>
     private static readonly HashSet<string> ParagraphPropertiesKept = new(StringComparer.Ordinal)
-        { "numPr", "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
+        { "pStyle", "numPr", "bidi", "textDirection", "sectPr", "framePr", "cnfStyle", "divId", "pPrChange" };
 
     /// <summary>
-    /// Word's "Clear All Formatting" on a paragraph: Normal style (<c>w:pStyle</c> removed), every direct paragraph property
+    /// Whether clearing all formatting over this range takes the paragraph's own properties too: over all of its text or at a caret; one of which only a part is
+    /// selected keeps them, the first and last of several too (LibreOffice: sw/source/core/doc/docfmt.cxx SwDoc::ResetAttrs, the nodes lcl_RstAttr goes over).
+    /// </summary>
+    internal static bool IsResetBy(string paragraphXml, int from, int to) =>
+        from == to || (from == 0 && (to == int.MaxValue || to >= DocxRunEditor.ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes: true).Sum(run => run.Text.Length)));
+
+    /// <summary>
+    /// "Clear All Formatting" on a paragraph: every direct paragraph property
     /// removed but <see cref="ParagraphPropertiesKept"/>, and the paragraph mark's run properties (<c>w:pPr/w:rPr</c>) cleared as
     /// <see cref="DocxRunFormat.Clear"/> clears a run. The runs' own properties are not touched (the range's format does that).
     /// </summary>
@@ -724,7 +773,7 @@ public static class DocxParagraphFormatter
                                                   || (word && name is "ins" or "del" or "moveFrom" or "moveTo"));
                     if (cleared.Length > 0) kept.Append($"<{prefix}rPr>").Append(cleared).Append($"</{prefix}rPr>");
                 }
-                else if (tag.Prefix == prefix && ParagraphPropertiesKept.Contains(tag.LocalName))
+                else if (tag.Prefix == prefix && (ParagraphPropertiesKept.Contains(tag.LocalName) || (tag.LocalName == "pageBreakBefore" && DocxStylePut.IsOn(paragraphXml, tags, property))))
                     kept.Append(paragraphXml, tag.Start, end - tag.Start);
             }
             string replacement = kept.Length == 0 ? "" : $"<{prefix}pPr>{kept}</{prefix}pPr>";
@@ -737,7 +786,7 @@ public static class DocxParagraphFormatter
     /// <paramref name="properties"/> (rPr's inner XML) with its <paramref name="localName"/> element replaced by
     /// <paramref name="element"/> (null removes it); a new one goes in its place in <see cref="RunPropertyOrder"/>.
     /// </summary>
-    private static string Set(string properties, string prefix, string localName, string? element)
+    internal static string Set(string properties, string prefix, string localName, string? element)
     {
         // wrapped so the reader sees one element with the properties as children
         string wrapped = $"<{prefix}rPr>{properties}</{prefix}rPr>";

@@ -35,7 +35,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
 - On open: journal present -> check the fingerprint. Same -> replay up to the first bad CRC/salt and cut
   the file there. Different (document changed outside) -> ask: recover or discard.
 - Every change to what an edit writes, or to how places are counted, raises `DocxEditJournal.FormatVersion`: a replay runs the new
-  rules while undo / redo is stored as byte offsets. A journal of another version is told as `ChangedOutside`, never replayed or deleted unsaid.
+  rules while undo / redo is stored as byte offsets. A journal of another version is told as `OtherVersionKept` and put beside, never replayed.
 - After a successful save: new salt, new fingerprint, truncate.
 - Pattern from SQLite WAL (salted, checksummed frames; recovery stops at the first bad frame).
 
@@ -119,8 +119,12 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    between a save's swap and the journal reset gives a separate file that equals the saved one. A save Word's lock
    refuses is retried every 3 s. Undo goes on across a save (`TakeEditHistory` / `AdoptEditHistory`: the history moves
    to the saved file's copy when it holds the same body; journal record `DocxEditJournalBodyChange` for undo / redo
-   after a save). Leftover `~fdv*.tmp` files are deleted on the next save; volumes without ReplaceFileW (FAT, exFAT)
-   swap by moves.
+   after a save). A save's files beside a document are named by a checksum of its name (`DocxSetAside`): the temp file, swept by a
+   later save of that document only; the original while the new version moves in (the backup name of `File.Replace`; two renames where
+   the volume refuses it), put back by the next opening when nothing stands under the document's name and the swap had not finished (the new version still lies
+   beside); the new version, when nothing stands there and there is no original. A finished swap, or a document standing under its name, ends their claim: kept as `<name> (kept <time> <checksum>).docx`, never put back (check: `--swap-crash`). A journal of another
+   `FormatVersion` is put beside (`...-v<n>.journal`, one a version: the next replaces one whose document changed) and taken up again by that version while the document
+   is the same; it goes with a discard, so with the document when it is deleted.
 7. DONE (backend, small documents) - Formatting: `DocxParagraphFormatRange` (bold / italic / underline / color / highlight /
    size over a range across paragraphs; runs split at the range's ends, never merged; rPr children in CT_RPr order; b+bCs,
    i+iCs, sz+szCs so Hebrew shows it; false writes `w:val="0"` / `"none"`; highlight only ST_HighlightColor names) and
@@ -128,7 +132,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    one splice per command (one undo step), journal paragraph types 6 / 7. Harness `--editing` (`DocxFormatEditTest`).
    Clear formatting (Word's Ctrl+Space / Home > Font eraser): `DocxRunFormat.Clear` removes every direct run property but
    rStyle, lang, noProof, rtl, cs, specVanish, oMath, rPrChange; `DocxParagraphFormatRange.ResetParagraphs` also resets each
-   touched paragraph (`ResetParagraph`: pStyle and direct pPr gone, numPr / bidi / textDirection / sectPr / framePr /
+   paragraph whose text is all in the range (`ResetParagraph`: direct pPr gone; pStyle / a page break that is on / numPr / bidi / textDirection / sectPr / framePr /
    cnfStyle / divId / pPrChange kept, the mark's rPr cleared) - as LibreOffice's FN_FORMAT_RESET
    (sw/source/uibase/shells/textsh1.cxx, aResetableSetRange: languages and writing direction kept). Text typed after a
    clear at a caret: `DocxParagraphReplaceText.ClearFormat`. Journal types 12 / 13, run-format mask bit 64.

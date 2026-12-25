@@ -6038,9 +6038,16 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   like the one beside it, its merge down too; a new row under a merged cell goes under that cell's last row (lcl_LineIndex, 1391); a
   selection of several cells reaches a merged end's last row, one merged cell alone is its first row (CreateSelection, 1708); when the
   row a merge starts in is deleted, the next row's cell starts it, with its own content (PrepareDelBoxes, 1588). As many rows / columns
-  as are selected are put in. Deleting columns leaves the others' widths (our choice, not checked in Word). Only the new or changed
+  as are selected are put in. Deleting columns keeps the table's width too: their
+  neighbours share the room, half each, at the table's edge all to the one (PrepareDeleteCol; Word makes the table narrower). Only the new or changed
   rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
+- A new cell (row, column, split) takes a look alone (`EmptyParagraphOf`, 2026-12-25): the properties of the cell's first paragraph and its mark's look, not its
+  runs' (LibreOffice swtable.cxx InsTableBox -> ndtbl.cxx SwNodes::InsBoxen, RES_PARATR_LIST_AUTOFMT). Never what the document has once: note references,
+  bookmarks, comment marks, pictures, ids, tracked changes, a section's end. Otherwise than LibreOffice: no page break before; a list stays in the cells a
+  merge goes on over in a new row. Word's own new cell is not checked.
+- Rows deleted beside rows that are deleted as a tracked change (not drawn): the caret goes to the next drawn row, else the one before, else under the table
+  (`PlaceBesideRows`; LibreOffice fetab.cxx SwFEShell::DeleteRow). After every deletion of rows: the next row's first cell, or the last cell of the row before.
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
   (FindSuperfluousRows_, 1007); an exact height of the row above it grows by its height (at least that, when its own is not exact: our
@@ -6429,6 +6436,12 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
   - Not yet: in the page, typing in a paragraph that shows such a link, and a deletion that starts or ends in one, are refused; format and copy work. The service accepts
     them, but text typed at the link's place always goes before it, whichever side the caret is on.
 - Runs in a tracked insertion, a content control or a smart tag, in a link too, are still not counted (`NestedRunCount`); so is another simple field's result.
+  In the page (app `useFastDocViewEditor.nested.test.ts`), typing, Backspace, Delete, Enter, paste, cut, character formats, notes and new tables are refused in a paragraph that shows such
+  text; its style and paragraph formats work, and take the block alone. A new style takes the look at the caret's place, found by comparing the drawn text with the file's
+  (`notebookDomText.ts` placeInOther). Where the inserted text repeats the letter beside it and two looks meet there (a bold `a`, an inserted `a`, an italic `a`, the caret after
+  the inserted one) it takes the italic, not the bold; inside the inserted text it takes the look before it, LibreOffice the inserted text's own. Both go when such runs are counted
+  (docs/NESTED-RUNS-DESIGN.md). The keys: checked in jsdom, where the test plays the browser; not checked in a real browser until the live
+  check (app `e2e-hosted/nested-checks.mjs`) has run.
 - The find's byte reader (`DocxParagraphText`) goes into `w:hyperlink` itself and past every simple field but a HYPERLINK one; that, and a link in a link that holds a code or a third link, are left to the full reader.
 - Offsets are counted differently from now on in a paragraph with a link, so `DocxEditJournal.FormatVersion` rose (3 now): another version's journal is told as edits that
   cannot be made again (`DocxEditJournalState.ChangedOutside`: the app says the unsaved edits were dropped), never replayed at wrong places nor deleted unsaid. VS Code
@@ -6805,7 +6818,7 @@ A range delete edits its first and last paragraph; what lies between goes whole.
 |---|---|---|---|
 | The two ends | `SwUndoDelete` constructor: `SaveContent`, their text and attributes | `delete`: `deleteNodeTail`, `deleteNodeHead` | `DocxParagraphEditor.ReplaceRange`, as before |
 | Between them | one `MoveNodes` into the undo nodes; no text read | `deleteNodes`; no text read | the bytes gone through once for marks, 256 KB at a time (`TakeOutBlocksLocked`, `DocxTakenOutParagraphs.Pass`). Ours has no list of marks: they stand in the text. A paragraph of anything but runs, notes and marks is read and edited on its own |
-| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | all kept, in order (unchanged) |
+| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | the same (`DocxRangeContent.Paired`); by the numbers in the bytes, no text read |
 | Emptied runs, their looks, spelling marks | gone with their nodes | none | gone. Before, the joined paragraph kept every run of the range, emptied (550 KB in one paragraph for 50,000 plain ones) |
 | What the change does to blocks after it | `SwNodes::Delete`: the outline list told of outline nodes, the numbering rule only of nodes whose number shows (`HasNumberingWhichNeedsLayoutUpdate`) | line counts in the tree | told by names in the bytes (`HoldsListItemsOnly`: a field, a section break, numbering, a numbered style); a scan only when a field or section break is among them |
 | Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
@@ -6815,8 +6828,7 @@ The spans wholly inside blocks put back come back with what they do to their lis
 What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side a step of as many blocks as before (a format), or of up to 1 MB, is scanned, so it tells the numbers as the edit did;
 a larger one that changes the count of blocks says that the numbers after the range follow, without comparing them (all after it is drawn again anyway).
 
-Not as LibreOffice, unchanged by this: marks with both ends inside stay; a picture, symbol, no-break hyphen, content control, tracked insertion or comment reference inside stays in the joined paragraph;
-a whole field's code or a section break inside refuses the delete, where LibreOffice deletes them.
+Not as LibreOffice: a whole field's code or a section break inside refuses the delete, a tracked insertion and a comment's marks inside stay. LibreOffice deletes them.
 A first paragraph without any run takes typed text in its own mark's look, no longer in that of a run from the middle.
 
 A cut asks first (`CheckDelete`) and its delete takes what that made (`_checkedDelete`): the range's bytes are gone through once, not twice. The pass of `DocxTakenOutParagraphs` is what makes it, so neither stands in for the other.
@@ -7215,6 +7227,104 @@ Known: a line clipped behind the header rows repeated over a cut row (`.paged-cu
 
 Known, older: a find's landing (app: `drawBlockOf`, `revealInCenterIfOutsideViewport`) jumps by the block, without the offset, and can land on the copy a page holds hidden.
 
+### What a deletion takes beside the text
+
+Which content goes is what the command does: LibreOffice decides. How what stays is written is Word's. LibreOffice: undobj.cxx `DelContentIndex` (bookmarks from line 1140), `IsDestroyFrameAnchoredAtChar` (1693); docbm.cxx
+`deleteMarks` (1094); ndtxt.cxx `EraseText`; DocumentContentOperationsManager.cxx `CalcBreaks` (549); formatcontentcontrol.hxx. Word: 16.0.17932, scripts/word-delete-content-probe.ps1, run 51555235206. Ours: `DocxRangeContent`.
+
+| In or at the range | LibreOffice | Word | Ours before | Ours |
+|---|---|---|---|---|
+| Picture in the line, symbol, no-break or soft hyphen, aligned tab, formula | a character: goes | goes | stayed | goes |
+| Object anchored inside | goes | goes | stayed | goes |
+| Object anchored at the range's edge | stays; goes when its paragraph is taken whole up to there and the range is over paragraphs | stays | stayed | LibreOffice's |
+| Whole content control, smart tag, direction run | goes | goes | stayed | goes |
+| Locked content control | goes (the lock is "mostly just remembered") | refuses the whole delete | stayed | LibreOffice's |
+| Control of whole paragraphs between the ends | goes | goes | refused | goes |
+| A range that ends inside a control | the rest of the control stays (`CalcBreaks` leaves out its end's character) | the same | refused | refused: a control is one thing in the text |
+| Bookmark with an end inside, the other inside or at the edge | goes | goes | stayed | goes |
+| Bookmark over exactly the range | goes when the range is whole paragraphs, else stays as a point | goes | stayed | LibreOffice's |
+| Bookmark with one end inside | stays, that end where the range was | the same | the same | the same |
+| Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
+| Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
+| Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
+| Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
+| Whole field | goes | goes; its text alone taken: the field stays, empty; half of it: all of it goes | refused | refused: its own piece |
+| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece |
+| Bookmark with its ends in two cells of a table that stays | not read | stays with either end in the range, and when both cells are emptied | stays | stays |
+
+Fields, comments and the bookmark over two cells: Word in run 51740000575 (scripts/word-delete-marks-probe.ps1).
+
+The locked control, in LibreOffice's source: the file's `w:lock` becomes the control's `m_aLock` (writerfilter SdtHelper.cxx `SetLock`; DomainMapper_Impl.cxx:1213 sets the property "Lock"; unocontentcontrol.cxx:476), a word
+kept to be written again (docxattributeoutput.cxx:2766) - attrcontentcontrol.cxx:500: "call SetReadWrite separately to implement true (un)locking ... the lock state is mainly kept for round-tripping". What a deletion asks is
+eddel.cxx `SwEditShell::Delete` (135): `HasReadonlySel`, then pam.cxx `SwPaM::HasReadonlySel` (669). Its rule for controls looks at one place, the selection's START: inside a check box, picture or drop-down list whose
+`GetReadWrite()` is false (false for every control unless set) it refuses, whatever the lock; a selection that starts before the control is not asked about it, nor is any other kind. Then ndtxt.cxx `EraseText` drops
+the control with its first character. (The callers of `GetLock(bool)` outside the files opened were not searched for.)
+A cut that begins or ends in a table reads, edits and writes that table's covered rows; the rest of the table goes in by reference (`AddRowsLocked`). Still by the table's size: the index looks through the bytes of a table that
+was cut into (`SpliceRunLocked`), and its rows are read whole once when they are not held.
+
+LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
+heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
+The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
+
+An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
+edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+Find and replace leaves what its match runs over: the match does not show it.
+Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
+The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
+run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
+
+## The notes an undo past a save brings back, after a crash (2026-12-24)
+
+Paragraphs with notes deleted, saved (the notes leave their part), the deletion undone, the program ended: the journal replayed the references without
+their notes, and after the next save the notes were empty: the text was lost. Now `UndoRedoRecord` writes the notes held for the change's references before the change
+itself, one record each (`DocxEditJournalBodyChange.HeldNote`: the body-and-note record, empty, caret block -1); a replay holds them (`DocxLiveBody.Keep`), no undo
+step. Work: the references are asked from the index (`NoteReferencesInBlocks` of the blocks changed, O(log n)), only when notes are held.
+LibreOffice does: a deleted footnote goes into the undo step's own history (undobj.cxx `SwUndoSaveContent::DelContentIndex`, `AddTextAttr`), so both return together.
+An application version from before this reads such a record as an undo step of its own. Check: `--note-edit`.
+
+## A save cut short: what stands beside the document (2026-12-24)
+
+`DocxSetAside` names and mends it; the naming rules are in its comment. Read: Microsoft's ReplaceFileW page. Without a backup name, error 1176 means the original "no
+longer exists" and the new file keeps its own name; the save then deleted that one too, and both were lost. So `File.Replace` always gets a name for the original.
+- Names from a checksum: the document's own name cut to 255 characters was still too long in bytes on ext4 (115 Hebrew letters: every save failed there).
+- A document that stands under its name ends the claim of what lies beside it, so one the user deletes later does not come back (Word may have saved in between: the
+  time and size of the new file no longer tell).
+- Deleted or renamed before any opening: the disk tells. Until the swap is finished the new version lies beside (`.tmp`, or `.fdvnew` when nothing could move in), also
+  after error 1177. Neither there: the document is gone by the user's hand, the original is kept under a name of its own. Both rules hold with a `.tmp` a cleaning program took: kept,
+  not lost. A swap first deletes every `.tmp` nobody holds, so an older one never brings a deleted document back; one being written is open with no sharing at all.
+- The original has three names, taken upwards, for while one is held (what error Windows gives for a held backup name: `--swap-crash` prints it): the highest is the
+  newest, whatever its time. The last held: error 32, tried again. 1175 (both files keep their names) is error 32 too.
+- An original put back has its edits in the journal, and the whole new version beside it as `.fdvdue`: deleted once the journal made every edit again, else kept for the
+  user. Not made again: a journal whose end was cut off, and a new version that is not the one this journal's save wrote (its length and time are noted beside the journal, `.saving`,
+  before the swap): another program's.
+- The journal is forced to the disk before a swap begins, as the new version is. A disk that refuses does not stop the save (the document may be on another one): the new version is not
+  noted then, so one cut short is kept for the user whatever the journal has, one file too many when the records did reach the disk.
+- A journal whose write or flush failed is opened again before the next edit, flush or save, and read through once: all its records there, it goes on. Records gone, or the disk away: the
+  next edit is refused (held edits are always the journal's) until a save, which begins it anew; with nothing unsaved the next edit or undo does.
+- A journal begun anew while its disk was away: the old file is still there when the disk returns, and the next record writes over it. The program ending before that, the next opening
+  makes the old records again as unsaved edits, or puts them beside it as a version of their own when the file was saved since: text too much, never too little.
+- The new version of a save cut short, its document still open: put back at the next save, it goes when that one's file stands, not before.
+- A copy being edited is closed for another copy of its file (`CloseOtherEditingCopiesOf`) only once its edits are on the journal's disk or beside the document as a kept version: the host sees to it. The
+  journal's records that did reach the disk are made again by the other copy too, so the same text may be there twice, in the document and beside it.
+- Deleted while it is swapped is said only by a listing of the folder that has the new version and neither the document nor its original: a share gone in the middle has no file
+  either, and there the new version is kept.
+- A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.
+- An original whose length or time is not that of the file the save checked was written by another program in between: kept, not deleted.
+- A rename does not ask for the read-only attribute; the renames ask for it themselves.
+- The gate is one a document: a notebook moved to another drive holds up only its own save.
+- Microsoft's page names errors 1175-1177 only. That 50 and 87 mean "no ReplaceFileW here" is our reading; which volumes answer so was not checked.
+- A kept version is a document: `name (kept 2026-12-24 11.05.09 <checksum>).docx`. Windows opens it; a search and the notebooks' backup see it, which is right, for it is
+  the user's text; only a move of the folder treats it as its document's. The checksum, not the word "kept", makes it ours: a user's own file is not taken for one.
+- The user is told of a kept version once, by the host. Read: VS Code brings backed-up editors back without a word (`workingCopyBackupTracker.ts restoreBackups`);
+  LibreOffice lists what it could not recover and offers a folder for it (`docrecovery.cxx BrokenRecoveryDialog`).
+- A document missing at an opening costs five file checks, one that is there four; the folder is listed only when one of them finds something.
+- Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`). Between processes it is a lock file, held with the gate and gone with its
+  process; an opening asks for it only when something lies beside. Held for over three seconds: a save is told as in use, an opening leaves things as they are.
+- Known, left so. A replaced original that could not be deleted is remembered in memory only: after a restart it is kept as a document and told, one file too many. Files of an
+  application from before this (`~fdv` with 32 letters, `.tmp`) belong to no document's mark and are not swept: the cost is their room on the disk. The host asks for the kept versions at
+  every "start" (an opening, a save): one listing of the document's folder, which grows with the files in it, not with the document; no other step lists it there, so there is none to join.
+LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
+
 ## The caret an undo and a redo leave (2026-12-25)
 
 Before: an undo told the block only, and the page put the caret at the end of what differed in its text, so an undone Enter left it at the
@@ -7230,13 +7340,16 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 | typing that joined a step | - | the first cursor kept: `SingleModelEditStackElement.append` | the first place, past what a held Delete took (`DocxStepCarets.Continued`) |
 
 - Word: not checked. The journal's records hold the edits, so a replay reads the same places from them; a byte before an edit's type says that its range was a selection
-  (`ParagraphOfSelection`; `DocxEditJournal.FormatVersion` 6, so another version's journal is told, not replayed).
+  (`ParagraphOfSelection`; `DocxEditJournal.FormatVersion` 9, so another version's journal is told, not replayed).
 - In a table (`UndoOrRedoInTableLocked`) the same places, told by the one `TellCaretLocked`; a step without a place compares the rows the undo read, not the table's text.
 - A step that names no place (Replace All, a sort, styles renamed or deleted, a note's own text) leaves the caret at the end of what
   changed in its block (`EndOfChange`). So does a step from before the last save that was undone or redone and then recovered: the
   journal has it as bytes alone (`DocxEditJournalBodyChange`), so its next redo or undo may give another place than before the crash.
 - Named differences. A selection made backward comes back forward (LibreOffice's `SetPaM` too: start to end; VS Code keeps the direction). LibreOffice selects what a single
   key deleted too; VS Code and ours do not. LibreOffice selects a sort's paragraphs again (unsort.cxx `SwUndoSort::UndoImpl` / `RedoImpl`); ours names no place (above). A Tab over list items selects to the last of them, not on to the start of the paragraph after them.
+- Enter with a look chosen at the caret (`DocxParagraphEnter`) leaves the places an Enter leaves, in a cell past the mark between the two paragraphs. A deletion that begins or ends in a table: the range's
+  two ends, as any other. A place is an offset alone, so beside a picture, a symbol or a note's mark, which count no text, it is the place before them all; a picture or symbol deleted by itself comes back
+  with a bare caret there (LibreOffice: selected, the caret after it, `SetPaM`).
 - A range replaced by the same bytes ("" over an empty range) still adds an undo step, one that does nothing.
 - An edit that changes nothing (a paragraph centered already) adds none; right after a save it takes the history of before the save in,
   whose last step keeps its own name and places (`ApplyNamedEditLocked`; test `RunNothingChanged`).

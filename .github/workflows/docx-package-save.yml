@@ -109,6 +109,12 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --note-edit
           if ($LASTEXITCODE -ne 0) { throw "note edit harness failed: $LASTEXITCODE" }
 
+      - name: Harness - the program ends inside a save where File.Replace is not supported
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --swap-crash
+          if ($LASTEXITCODE -ne 0) { throw "swap crash harness failed: $LASTEXITCODE" }
+
       - name: Harness - editing stress on 50000 paragraphs (times in the log)
         shell: pwsh
         run: |
@@ -623,6 +629,11 @@ jobs:
           $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
 
+      # Word types Hebrew as a Hebrew writer does (KeyboardBidi) only where there is such a keyboard
+      - name: A Hebrew keyboard
+        shell: powershell
+        run: $list = Get-WinUserLanguageList; $list.Add('he-IL'); Set-WinUserLanguageList $list -Force; (Get-WinUserLanguageList).LanguageTag -join ' '
+
       - name: Word saves the source documents
         timeout-minutes: 5
         shell: pwsh
@@ -657,6 +668,28 @@ jobs:
         run: |
           dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
           if ($LASTEXITCODE -ne 0) { throw 'differences: see FAIL above' }
+
+      - name: Back and forth - the service edits what Word saved after its first edits
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'the second edits: see FAIL above' }
+
+      - name: Back and forth - Word opens and saves them
+        timeout-minutes: 15
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/word-edit-fidelity.ps1 -Step trips -Folder test-data/word-edit-fidelity -Out TestOutput/edit-fidelity -Only "$env:CASES"
+
+      - name: Back and forth - a document edited in turns is as Word's alone
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-fidelity-trip-compare test-data/word-edit-fidelity TestOutput/edit-fidelity $env:CASES
+          if ($LASTEXITCODE -ne 0) { throw 'differences after the turns: see FAIL above' }
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

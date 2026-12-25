@@ -12,12 +12,17 @@ public enum DocxEditJournalState : byte
     Recoverable,
     /// <summary>
     /// Records of unsaved edits made on another version of the document (it changed outside, or a save swapped
-    /// the file in just before a crash), or by an app version whose edits write or count otherwise
-    /// (another <c>FormatVersion</c>). They are not replayed: positions may no longer match. The host tells or asks the
+    /// the file in just before a crash). They are not replayed: positions may no longer match. The host tells or asks the
     /// user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later. (VS Code keeps to the file
     /// too when a backup cannot be read, and deletes nothing then: workingCopyBackupService.ts resolve returns undefined.)
     /// </summary>
     ChangedOutside,
+    /// <summary>
+    /// Records of unsaved edits by an app version with another <c>FormatVersion</c>: that journal was put beside, under a name of its version, and an
+    /// empty one is attached. A version that can read it takes it up again while the document is still the one it was made on. One is kept a
+    /// version: the next of that version replaces one whose document has changed since. They go when the document is deleted (<see cref="DocxEditJournal.Discard"/>).
+    /// </summary>
+    OtherVersionKept,
 }
 
 /// <summary>One journal record: an edit, an undo or a redo, in the order they were made.</summary>
@@ -75,19 +80,23 @@ public sealed partial class DocxEditJournal : IDisposable
     /// RULE: raised by every change to what an edit writes or to how a paragraph's places are counted, not only to the records' format.
     /// A replay makes the recorded edits again by the rules of the version that runs, while undo and redo are recorded as byte
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
-    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
+    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.OtherVersionKept"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
     /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited; a new note's id recorded.
-    /// 6: an edit of a selection says so (<see cref="ParagraphOfSelection"/>).
+    /// 6: letters of the other direction in runs of their own, a new table's cells like the place's paragraph and its widths, deleted columns' room to their neighbours, the look of text typed over,
+    /// a deleted style's look, a look typed at a paragraph's end put on its mark, Enter with a look chosen at the caret, built-in styles as Word writes them, a place behind a note's mark.
+    /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
+    /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>); 8 is the version with fields in a paragraph's text.
+    /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 6;
+    private const ushort FormatVersion = 9;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindNotesHeld = 15;      // 11-14: steps over several parts (their branch)
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, ParagraphReplaceMatches = 8, ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphBehindNoteMarks = 53, ParagraphReplaceRangeOfItems = 70;
     /// <summary>Before the edit's own type: <see cref="DocxParagraphEdit.OfSelection"/>.</summary>
-    private const byte ParagraphOfSelection = 48;
+    private const byte ParagraphOfSelection = 55;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -113,6 +122,10 @@ public sealed partial class DocxEditJournal : IDisposable
         if (format.ChangeCase is string changeCase) writer.Write(changeCase);
         if (format.GrowSteps is int steps) { writer.Write(steps); writer.Write(format.GrowBaseHalfPoints); }
     }
+
+    /// <summary>Which sides of what has no length a format's ends are on: bit 1 told of its start, 2 past it; 4 and 8 of its end.</summary>
+    private static byte SidesOf(DocxParagraphEdit edit) => edit is not DocxParagraphFormatRange format ? (byte)0
+        : (byte)((format.StartsPastNested is { } start ? start ? 3 : 1 : 0) | (format.EndsPastNested is { } end ? end ? 12 : 4 : 0));
 
     private static DocxParagraphFormatRange ReadFormatToDocumentEnd(BinaryReader reader)
     {
@@ -182,13 +195,14 @@ public sealed partial class DocxEditJournal : IDisposable
         return new DocxParagraphReplaceRangeFormatted(offset, endBlock, endOffset, paragraphs);
     }
 
-    private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
+    private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader, bool ofItems = false)
     {
+        int startItems = ofItems ? reader.ReadInt32() : -1, endItems = ofItems ? reader.ReadInt32() : -1;
         int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
         if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad line count {count}.");
         var lines = new string[count];
         for (int i = 0; i < count; i++) lines[i] = reader.ReadString();
-        return new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines);
+        return new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines, startItems < 0 ? null : startItems, endItems < 0 ? null : endItems);
     }
 
     private const byte EditInsert = 1, EditDelete = 2, EditSplit = 3, EditSetProperties = 4;
@@ -237,10 +251,13 @@ public sealed partial class DocxEditJournal : IDisposable
     internal static long FailWriteAfterBytesForTest = -1;
 
     /// <summary>
-    /// After a write failed and the file could not be cut back to its last whole record: every later append is refused,
-    /// so no edit is held that the journal does not have.
+    /// A flush failed, or a write did and the file could not be cut back to its last whole record: every later append is refused until it is opened again
+    /// (<see cref="OpenAgainIfLost"/>), so no edit is held that the journal does not have.
     /// </summary>
-    private bool _broken;
+    private volatile bool _isLost;
+    internal bool IsLost => _isLost;
+    /// <summary>Where the last whole record ends in the file.</summary>
+    private long _wholeLength;
 
     public string JournalPath => _journalPath;
 
@@ -296,8 +313,9 @@ public sealed partial class DocxEditJournal : IDisposable
     {
         if (State == DocxEditJournalState.ChangedOutside)
             throw new InvalidOperationException("The journal holds edits of another version of the document: discard it first.");
-        if (_broken)
-            throw new IOException("A journal write failed and the journal could not be cut back: edits are refused until the document is reopened.");
+        OpenAgainIfLost();
+        if (_isLost)
+            throw new IOException("The journal cannot be written (its disk is away, or records of it were lost): edits are refused until it can be, or the document is saved.");
         EnsureOpenForAppend();
         long start = _file!.Position;
         uint sequence = _nextSequence;
@@ -310,6 +328,7 @@ public sealed partial class DocxEditJournal : IDisposable
             }
             _file.Flush(flushToDisk: false);
             _nextSequence = sequence;
+            _wholeLength = _file.Position;
             Interlocked.Increment(ref _changesWritten);
         }
         catch
@@ -320,7 +339,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 _file.SetLength(start);
                 _file.Position = start;
             }
-            catch { _broken = true; }
+            catch { _isLost = true; }
             Interlocked.Increment(ref _changesWritten);
             throw;
         }
@@ -343,14 +362,52 @@ public sealed partial class DocxEditJournal : IDisposable
             long written = Interlocked.Read(ref _changesWritten);
             if (written == Interlocked.Read(ref _changesOnDisk)) return;
             if (_isDisposed) throw new ObjectDisposedException(nameof(DocxEditJournal));
-            BeforeDiskFlushForTest?.Invoke();
+            try
+            {
+                BeforeDiskFlushForTest?.Invoke();
 #if NETFRAMEWORK
-            _file?.Flush(flushToDisk: true);
+                _file?.Flush(flushToDisk: true);
 #else
-            // on the handle, not the stream, which is the appending thread's
-            if (_handle is not null) RandomAccess.FlushToDisk(_handle);
+                // on the handle, not the stream, which is the appending thread's
+                if (_handle is not null) RandomAccess.FlushToDisk(_handle);
 #endif
+                if (_isLost) throw new IOException("The journal's file is not open: its disk was away.");
+            }
+            catch { _isLost = true; throw; }      // a handle of a disk that went away works no more, also when the disk is back
             Interlocked.Exchange(ref _changesOnDisk, written);
+        }
+    }
+
+    /// <summary>
+    /// After a write or a flush failed: the file is opened again, and goes on when all its records are in it still (read through: the disk may have lost some). Asked under the
+    /// document's lock, before an append, a flush or a save; costs one read of the journal, after a failure alone. Not there yet, or records gone: it stays lost.
+    /// </summary>
+    internal void OpenAgainIfLost()
+    {
+        if (!_isLost) return;
+        lock (_diskFlushGate)
+        {
+            if (_isDisposed) return;
+            CloseHandle();
+            BeforeOpenAgainForTest?.Invoke();
+            if (_nextSequence == 0) { _isLost = false; return; }      // no record: made anew with the next one
+            try
+            {
+                FileStream file = OpenJournalFile(FileMode.Open);
+                try
+                {
+                    bool isWhole = TryReadHeader(file, out _, out uint salt, out _, out _, out _) && salt == _salt;
+                    for (uint i = 0; isWhole && i < _nextSequence; i++) isWhole = SkipRecord(file, _salt, i);
+                    if (isWhole && file.Position == _wholeLength)
+                    {
+                        file.SetLength(_wholeLength);
+                        Interlocked.Increment(ref _changesWritten);
+                        (_file, _isLost) = (file, false);
+                    }
+                }
+                finally { if (_isLost) { file.Dispose(); ForgetHandle(); } }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // away still
         }
     }
 
@@ -369,6 +426,9 @@ public sealed partial class DocxEditJournal : IDisposable
 
     /// <summary>Test hook: runs inside a disk flush, before the disk is asked (holds it open, or fails it).</summary>
     internal Action? BeforeDiskFlushForTest;
+
+    /// <summary>Test hook: runs before a lost file is opened again, nothing holding it.</summary>
+    internal Action? BeforeOpenAgainForTest;
 
     private readonly object _diskFlushGate = new();
 #if NETFRAMEWORK
@@ -403,20 +463,70 @@ public sealed partial class DocxEditJournal : IDisposable
         _nextSequence = 0;
         State = DocxEditJournalState.Empty;
         _foundCount = 0;
-        _broken = false;
         CloseFile();
+        _isLost = false;
         Interlocked.Exchange(ref _changesOnDisk, Interlocked.Read(ref _changesWritten));     // no records left to flush
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
         DeleteOriginals(_journalPath);
+        ForgetNewVersion();
     }
 
-    /// <summary>Drops the journal and its records (the user chose not to recover them).</summary>
-    public void Discard() => Reset(_documentLength, _documentLastWriteTicksUtc);
+    private string NewVersionPath => _journalPath + ".saving";
+
+    /// <summary>
+    /// The new version a save is about to swap in (its length and write time): should the save be cut short, the next opening knows by it that the new version
+    /// found beside the document holds this journal's edits, not another program's. Not written: that version is kept for the user, no more.
+    /// </summary>
+    public void NoteNewVersion((long Length, long LastWriteTicksUtc) made)
+    {
+        try { File.WriteAllText(NewVersionPath, made.Length + " " + made.LastWriteTicksUtc); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The one noted by <see cref="NoteNewVersion"/> of a save that did not end; null: none.</summary>
+    public (long Length, long LastWriteTicksUtc)? NotedNewVersion()
+    {
+        try
+        {
+            string[] noted = File.Exists(NewVersionPath) ? File.ReadAllText(NewVersionPath).Split(' ') : [];
+            return noted.Length == 2 && long.TryParse(noted[0], out long length) && long.TryParse(noted[1], out long ticks) ? (length, ticks) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void ForgetNewVersion()
+    {
+        try { if (File.Exists(NewVersionPath)) File.Delete(NewVersionPath); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // it fits no other file
+    }
+
+    /// <summary>The found file went on after its last whole change (a power cut, or a program ended while writing): edits may be missing.</summary>
+    public bool IsCutShort { get; private set; }
+
+    /// <summary>
+    /// Drops the journal and its records (the user chose not to recover them). Those of other versions stay beside, unless
+    /// <paramref name="withOtherVersions"/>: the document itself is deleted.
+    /// </summary>
+    public void Discard(bool withOtherVersions = false)
+    {
+        Clear();
+        if (!withOtherVersions) return;
+        KeptOtherVersions = false;
+        foreach (string file in Directory.Exists(Path.GetDirectoryName(_journalPath)) ? Directory.GetFiles(Path.GetDirectoryName(_journalPath)!, Path.GetFileNameWithoutExtension(_journalPath) + "-v*") : [])
+            try { File.Delete(file); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // held: left, of a document that is gone
+    }
+
+    /// <summary>An empty journal for the same file.</summary>
+    private void Clear() => Reset(_documentLength, _documentLastWriteTicksUtc);
+
+    /// <summary>Edits of another version were found by this opening and put beside (also when edits of this version were taken up in their place).</summary>
+    public bool KeptOtherVersions { get; private set; }
 
     /// <summary>Closes the file; an empty journal (no edits since the last save) is deleted.</summary>
     public void Dispose()
     {
-        bool empty = _file is not null && _file.Length <= HeaderLength();
+        bool empty = _file is not null && _nextSequence == 0;
         CloseFile(isLast: true);
         lock (OpenJournals) OpenJournals.Remove(_journalPath);
         if (empty && File.Exists(_journalPath)) File.Delete(_journalPath);
@@ -427,12 +537,23 @@ public sealed partial class DocxEditJournal : IDisposable
         lock (_diskFlushGate)
         {
             _isDisposed |= isLast;
-            _file?.Dispose();
-            _file = null;
-#if !NETFRAMEWORK
-            _handle = null;
-#endif
+            CloseHandle();
         }
+    }
+
+    private void CloseHandle()
+    {
+        try { _file?.Dispose(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // what a disk that went away did not take; the records are read again before the file goes on
+        _file = null;
+        ForgetHandle();
+    }
+
+    private void ForgetHandle()
+    {
+#if !NETFRAMEWORK
+        _handle = null;
+#endif
     }
 
     private void EnsureOpenForAppend()
@@ -507,18 +628,83 @@ public sealed partial class DocxEditJournal : IDisposable
                 if (!SkipRecord(file, _foundSalt, (uint)i)) break;
             end = file.Position;
         }
-        if (count == 0) { Discard(); return; }
+        if (count == 0) { Clear(); return; }
         _file.SetLength(end);
         _file.Position = end;
         Interlocked.Increment(ref _changesWritten);
         _nextSequence = (uint)count;
+        _wholeLength = end;
         _foundCount = count;
+    }
+
+    /// <summary>Where the journal of another version waits; a name of its own, so its kept originals are not taken for this journal's.</summary>
+    private string KeptPathFor(ushort version) =>
+        Path.Combine(Path.GetDirectoryName(_journalPath)!, Path.GetFileNameWithoutExtension(_journalPath) + "-v" + version + FileExtension);
+
+    /// <summary>
+    /// Puts the journal beside, as the one of its version. One there already was not taken up by its version, so it is of the document as it was
+    /// before: it is replaced, unless it is the one of the two that fits the document now.
+    /// </summary>
+    private void KeepBeside(ushort version, bool isOfThisDocument)
+    {
+        string kept = KeptPathFor(version);
+        bool stays = !isOfThisDocument && Fits(kept);
+        string dropped = stays ? _journalPath : kept;
+        if (File.Exists(dropped)) { WhenNotHeld(() => File.Delete(dropped)); DeleteOriginals(dropped); }
+        if (!stays) MoveWithOriginals(_journalPath, kept);
+    }
+
+    private bool Fits(string journalPath)
+    {
+        if (!File.Exists(journalPath)) return false;
+        using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 12);
+        return TryReadHeader(file, out _, out _, out long length, out long ticks, out _) && length == _documentLength && ticks == _documentLastWriteTicksUtc;
+    }
+
+    /// <summary>The journal last: a program ending in between finds it where it was. An original there already is the same one, or is replaced.</summary>
+    private static void MoveWithOriginals(string from, string to)
+    {
+        foreach ((string original, long ticks) in FindOriginals(from))
+        {
+            string target = OriginalPathFor(to, ticks);
+            // one held all the while stays behind: the journal alone is enough while the document is unchanged
+            try
+            {
+                WhenNotHeld(() =>
+                {
+                    if (File.Exists(target)) File.Delete(target);      // the time is in the name, so it is of the same version of the document
+                    File.Move(original, target);
+                });
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+        WhenNotHeld(() => File.Move(from, to));
+    }
+
+    /// <summary>For tests: throws as a file held by another program does.</summary>
+    internal static Action? BeforeKeepForTest;
+
+    /// <summary>A virus scanner or a backup holds a file for a moment: tried again for a second, then its error is the caller's.</summary>
+    private static void WhenNotHeld(Action action)
+    {
+        for (int attempt = 0; ; attempt++)
+            try { BeforeKeepForTest?.Invoke(); action(); return; }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < 20) { Thread.Sleep(50); }
+    }
+
+    /// <summary>A journal of this version that another version put beside, while the document is still the one it was made on.</summary>
+    private bool TakeUpOwnVersion()
+    {
+        string kept = KeptPathFor(FormatVersion);
+        if (!Fits(kept)) return false;
+        MoveWithOriginals(kept, _journalPath);
+        return true;
     }
 
     private void ReadExisting()
     {
-        if (!File.Exists(_journalPath)) return;
-        uint salt; long length, ticks; long end; int count = 0;
+        if (!File.Exists(_journalPath) && !TakeUpOwnVersion()) return;
+        uint salt; long length, ticks; long end; int count = 0; bool isCutShort;
         using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
         {
             bool ours = TryReadHeader(file, out ushort version, out salt, out length, out ticks, out string path)
@@ -527,10 +713,15 @@ public sealed partial class DocxEditJournal : IDisposable
             end = _foundStart;
             if (ours && version != FormatVersion)
             {
-                // another version's edits, not decoded: only whether anything is there
-                if (file.Position < file.Length) { State = DocxEditJournalState.ChangedOutside; return; }
+                // another version's, not decoded: anything after the header may be edits (its records may be framed otherwise too)
+                bool holdsEdits = file.Length > _foundStart;
                 file.Dispose();
-                File.Delete(_journalPath);
+                if (!holdsEdits) { File.Delete(_journalPath); return; }
+                KeepBeside(version, length == _documentLength && ticks == _documentLastWriteTicksUtc);
+                KeptOtherVersions = true;
+                _foundStart = 0;
+                if (TakeUpOwnVersion()) ReadExisting();
+                if (State == DocxEditJournalState.Empty) State = DocxEditJournalState.OtherVersionKept;
                 return;
             }
             if (ours)
@@ -550,9 +741,11 @@ public sealed partial class DocxEditJournal : IDisposable
                     count = read;
                     end = file.Position;
                 }
+                isCutShort = end < file.Length;
             }
             else { file.Dispose(); File.Delete(_journalPath); return; }   // not a journal of this document (or its header is torn)
         }
+        IsCutShort = isCutShort;
         _foundCount = count;
         _foundSalt = salt;
         if (count == 0) { File.Delete(_journalPath); return; }
@@ -567,7 +760,7 @@ public sealed partial class DocxEditJournal : IDisposable
         _nextSequence = (uint)count;
         _file = OpenJournalFile(FileMode.Open);
         _file.SetLength(end);                    // a torn or stale tail (a record, or a change missing parts) is cut off
-        _file.Position = end;
+        _file.Position = _wholeLength = end;
         Interlocked.Increment(ref _changesWritten);      // the session that wrote the records found may not have flushed them
     }
 
@@ -698,9 +891,12 @@ public sealed partial class DocxEditJournal : IDisposable
                     writer.Write(KindParagraph);
                     writer.Write(paragraphBlock);
                     if (paragraphEdit.OfSelection) writer.Write(ParagraphOfSelection);
+                    byte sides = SidesOf(paragraphEdit);
+                    if (paragraphEdit.NoteMarksBefore > 0 || sides != 0) { writer.Write(ParagraphBehindNoteMarks); writer.Write(paragraphEdit.NoteMarksBefore); writer.Write(sides); }      // the edit itself follows
                     switch (paragraphEdit)
                     {
                         case DocxParagraphSplit split: writer.Write(ParagraphSplit); writer.Write(split.RunIndex); writer.Write(split.Offset); break;
+                        case DocxParagraphEnter enter: writer.Write(ParagraphEnter); writer.Write(enter.Offset); WriteRunFormat(writer, enter.Format); break;
                         case DocxParagraphJoinNext: writer.Write(ParagraphJoinNext); break;
                         case DocxParagraphReplaceRangeFormatted formatted:
                             bool withLists = formatted.Paragraphs.Any(paragraph => paragraph.ListKind is not null);
@@ -725,7 +921,10 @@ public sealed partial class DocxEditJournal : IDisposable
                             }
                             break;
                         case DocxParagraphReplaceRange range:
-                            writer.Write(ParagraphReplaceRange); writer.Write(range.Offset); writer.Write(range.EndBlock); writer.Write(range.EndOffset);
+                            bool ofItems = range.StartItems is not null || range.EndItems is not null;
+                            writer.Write(ofItems ? ParagraphReplaceRangeOfItems : ParagraphReplaceRange);
+                            if (ofItems) { writer.Write(range.StartItems ?? -1); writer.Write(range.EndItems ?? -1); }
+                            writer.Write(range.Offset); writer.Write(range.EndBlock); writer.Write(range.EndOffset);
                             writer.Write(range.Lines.Length);
                             foreach (string line in range.Lines) writer.Write(line);
                             break;
@@ -938,12 +1137,17 @@ public sealed partial class DocxEditJournal : IDisposable
                 byte paragraphType = reader.ReadByte();
                 bool isOfSelection = paragraphType == ParagraphOfSelection;
                 if (isOfSelection) paragraphType = reader.ReadByte();
+                int noteMarksBefore = 0;
+                byte sides = 0;
+                if (paragraphType == ParagraphBehindNoteMarks) (noteMarksBefore, sides, paragraphType) = (reader.ReadInt32(), reader.ReadByte(), reader.ReadByte());
                 DocxParagraphEdit paragraphEdit = paragraphType switch
                 {
+                    ParagraphEnter => new DocxParagraphEnter(reader.ReadInt32(), ReadRunFormat(reader)),
                     ParagraphSplit => new DocxParagraphSplit(reader.ReadInt32(), reader.ReadInt32()),
                     ParagraphJoinNext => new DocxParagraphJoinNext(),
                     ParagraphReplaceText => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
                     ParagraphReplaceRange => ReadReplaceRange(reader),
+                    ParagraphReplaceRangeOfItems => ReadReplaceRange(reader, ofItems: true),
                     ParagraphFormatRange => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader)),
                     ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
@@ -978,6 +1182,9 @@ public sealed partial class DocxEditJournal : IDisposable
                         ContinuesUndoStep: reader.ReadBoolean(), ClearFormat: reader.ReadBoolean(), Format: ReadRunFormat(reader)),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
+                if (sides != 0 && paragraphEdit is DocxParagraphFormatRange ranged)
+                    paragraphEdit = ranged with { StartsPastNested = (sides & 1) == 0 ? null : (sides & 2) != 0, EndsPastNested = (sides & 4) == 0 ? null : (sides & 8) != 0 };
+                if (noteMarksBefore != 0) paragraphEdit = paragraphEdit with { NoteMarksBefore = noteMarksBefore };
                 return new DocxEditJournalParagraph(paragraphBlock, isOfSelection ? paragraphEdit with { OfSelection = true } : paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }

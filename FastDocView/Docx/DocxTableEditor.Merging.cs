@@ -246,7 +246,7 @@ internal static partial class DocxTableEditor
                 bool isOwn = part == 0 && !isNew;
                 string properties = isOwn ? look : WithoutChildrenOf(look, "cnfStyle", "cellIns", "cellMerge", "tcPrChange");
                 if (columns > 1) properties = CellAtColumns(properties, p, span, edges.IndexOf(cuts[part + 1]) - edges.IndexOf(cuts[part]), cuts[part + 1] - cuts[part]);
-                made.Append(table.Xml, cell.Start, cell.OpenEnd - cell.Start).Append(SetCellProperty(properties, p, "vMerge", MergeOf(row)))
+                made.Append(isOwn ? table.Xml.Substring(cell.Start, cell.OpenEnd - cell.Start) : $"<{p}tc>").Append(SetCellProperty(properties, p, "vMerge", MergeOf(row)))
                     .Append(isOwn ? ContentOf(table, cell) : empty).Append($"</{p}tc>");
             }
             return made.ToString();
@@ -285,7 +285,7 @@ internal static partial class DocxTableEditor
                     changes.Add(PropertiesOf(table, cell, own => startsMerge ? SetCellProperty(Widened(own), p, "vMerge", $"<{p}vMerge {p}val=\"restart\"/>") : Widened(own)));
                 if (!isLast) continue;
                 string below = SetCellProperty(Widened(WithoutChildrenOf(PropertiesXml(table, cell), "cnfStyle", "cellIns", "cellMerge", "tcPrChange")), p, "vMerge", $"<{p}vMerge/>");
-                (isPast ? after : before).Append(table.Xml, cell.Start, cell.OpenEnd - cell.Start).Append(below).Append(EmptyCellContent(table, inner, cell)).Append($"</{p}tc>");
+                (isPast ? after : before).Append($"<{p}tc>").Append(below).Append(EmptyCellContent(table, inner, cell)).Append($"</{p}tc>");
             }
             if (!isLast) continue;
             string start = RowStart(table, row) + WithoutChildrenOf(properties, "cnfStyle", "ins", "del", "trPrChange") + before, end = after + $"</{p}tr>";

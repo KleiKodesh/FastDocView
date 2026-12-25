@@ -26,6 +26,9 @@ public sealed class DocxStyleCascade
 
     public WordParagraphFormatting DocumentDefaults { get; } = new();
 
+    /// <summary>w:docDefaults as the part has it, null: it has none.</summary>
+    public XElement? DefaultsElement { get; }
+
     /// <summary>The pagination properties of w:docDefaults' pPr (<see cref="ResolvePagination"/>).</summary>
     private readonly DocxParagraphPagination _defaultPagination;
     private readonly Dictionary<string, DocxParagraphPagination> _resolvedPaginations = new(StringComparer.Ordinal);
@@ -43,6 +46,7 @@ public sealed class DocxStyleCascade
         _slices = slices;
         DocumentDefaults.RunFormatting.UsesWordOpenTypeDefaults = true;
         XElement? documentDefaults = slices.DocumentDefaults is { } defaults ? slices.Parse(defaults) : null;
+        DefaultsElement = documentDefaults;
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);
@@ -74,6 +78,7 @@ public sealed class DocxStyleCascade
         if (root is null) return;
 
         XElement? documentDefaults = root.Element(W + "docDefaults");
+        DefaultsElement = documentDefaults;
         ApplyRunProperties(DocumentDefaults.RunFormatting, documentDefaults?.Element(W + "rPrDefault")?.Element(W + "rPr"), _theme, WordStyleLayer.DocumentDefaults);
         ResolveToggles(DocumentDefaults.RunFormatting);
         ApplyParagraphProperties(DocumentDefaults, documentDefaults?.Element(W + "pPrDefault")?.Element(W + "pPr"), _theme);
@@ -742,14 +747,24 @@ public sealed class DocxStyleCascade
                     // The theme attribute wins over the explicit one (rFonts §17.3.2.26: "If the asciiTheme attribute is also
                     // specified, then this attribute shall be ignored"); a theme slot that resolves to nothing falls back to the explicit face.
                     formatting.FontName = theme?.FontFor((string?)property.Attribute(W + "asciiTheme")) ?? (string?)property.Attribute(W + "ascii")
-                                       ?? theme?.FontFor((string?)property.Attribute(W + "hAnsiTheme")) ?? (string?)property.Attribute(W + "hAnsi") ?? formatting.FontName;
-                    formatting.ComplexScriptFontName = theme?.FontFor((string?)property.Attribute(W + "cstheme")) ?? (string?)property.Attribute(W + "cs") ?? formatting.ComplexScriptFontName;
+                                       ?? theme?.FontFor((string?)property.Attribute(W + "hAnsiTheme")) ?? (string?)property.Attribute(W + "hAnsi")
+                                       ?? ThemelessFont(property, theme, "asciiTheme", "hAnsiTheme") ?? formatting.FontName;
+                    formatting.ComplexScriptFontName = theme?.FontFor((string?)property.Attribute(W + "cstheme")) ?? (string?)property.Attribute(W + "cs") ?? ThemelessFont(property, theme, "cstheme") ?? formatting.ComplexScriptFontName;
                     formatting.EastAsianFontName = theme?.FontFor((string?)property.Attribute(W + "eastAsiaTheme")) ?? (string?)property.Attribute(W + "eastAsia") ?? formatting.EastAsianFontName;
                     if ((string?)property.Attribute(W + "hint") is { } hint) formatting.IsEastAsianHint = hint == "eastAsia";   // ST_Hint: default / eastAsia / cs
                     break;
             }
         }
     }
+
+    /// <summary>
+    /// The font shown for a theme font in a file without a theme part: a plain serif, not the font the text would have without it. LibreOffice sets an empty name over the inherited one
+    /// (sw/source/writerfilter/dmapper/DomainMapper.cxx lcl_attribute with DomainMapper_Impl.cxx getFontNameForTheme) and changes the name alone (editeng/source/items/textitem.cxx
+    /// SvxFontItem::PutValue): the kind stays the default font's, a serif, and the font is looked for by its kind (vcl/source/font/PhysicalFontCollection.cxx FindFontFamily,
+    /// PhysicalFontFamily.cxx CalcType). Null: the file has a theme, or names no theme font here.
+    /// </summary>
+    private static string? ThemelessFont(XElement fonts, DocxTheme? theme, params string[] attributes) =>
+        theme is not { HasFonts: true } && attributes.Any(attribute => fonts.Attribute(W + attribute) is not null) ? "Times New Roman" : null;
 
     /// <summary>
     /// w:u (§17.3.2.40). The pattern (ST_Underline §17.18.99) → CSS: double; dotted / dottedHeavy → dotted; the dash

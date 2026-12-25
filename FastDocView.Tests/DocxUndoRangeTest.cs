@@ -102,6 +102,13 @@ public static class DocxUndoRangeTest
         [
             ("an Enter", Plain, [new DocxParagraphSplit(0, 4)], new(Plain, 4), new(Plain + 1, 0), null),
             ("an Enter as a range", Plain, [new DocxParagraphReplaceRange(4, Plain, 4, ["", ""])], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter with a look chosen at the caret", Plain, [new DocxParagraphEnter(4, new DocxRunFormat(Bold: true))], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter in a cell with a look", table, [new DocxParagraphEnter(26, new DocxRunFormat(Bold: true))], new(table, 26), new(table, 27), null),
+            ("a selected symbol deleted", Symbol, [new DocxParagraphReplaceRange(9, Symbol, 9, [""], 0, 1) { OfSelection = true }], new(Symbol, 9), new(Symbol, 9), null),
+            ("text with a symbol in it deleted", Symbol, [new DocxParagraphReplaceRange(3, Symbol, 12, [""]) { OfSelection = true }], new(Symbol, 12), new(Symbol, 3), new(Symbol, 3)),
+            ("a delete from a paragraph into a table", 37, [new DocxParagraphReplaceRange(3, 38, 5, [""]) { OfSelection = true }], new(38, 5), new(37, 3), new(37, 3)),
+            ("a delete from a table into a paragraph", 38, [new DocxParagraphReplaceRange(26, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(38, 26), new(38, 26)),
+            ("a delete over a table", 37, [new DocxParagraphReplaceRange(3, 39, 4, [""]) { OfSelection = true }], new(39, 4), new(37, 3), new(37, 3)),
             ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText), null),
             ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5), null),
             ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4), null),      // "par|agraph"
@@ -196,7 +203,7 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
-    private const int Plain = 40, PlainText = 24, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
+    private const int Plain = 40, PlainText = 24, Symbol = 26, Item = 43, Note = 45, DropCap = 49, Bordered = 51, Listed = 61, SectionEnd = 133;
 
     /// <summary>
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
@@ -388,6 +395,7 @@ public static class DocxUndoRangeTest
                 // drawn by what is beside them: a deleted mark, a drop cap, one border round two, automatic and contextual spacing
                 _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
                 _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",
+                _ when i == Symbol => $"<w:p><w:r><w:t>paragraph</w:t></w:r><w:r><w:sym w:font=\"Wingdings\" w:char=\"F04A\"/></w:r><w:r><w:t xml:space=\"preserve\"> {i} of the text</w:t></w:r></w:p>",
                 _ when i == Listed => $"<w:p><w:pPr><w:pStyle w:val=\"Listed\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>{text}</w:p>",
                 0 or 1 when i % 20 is 10 or 11 => $"<w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>{text}</w:p>",
                 6 when i % 20 == 16 => $"<w:p><w:pPr><w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/></w:pPr>{text}</w:p>",
