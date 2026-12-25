@@ -33,7 +33,9 @@ try {
       isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
     window.otherSection = first => ({ ...section, firstBlockIndex: first, pageWidthTwips: 9000, textWidthTwips: 6120, pageHeightTwips: 11000 })
     const linesOf = (lines, text) => Array.from({ length: lines }, (_, i) => `${text} ${i}`).join('<br>')
-    const htmlOf = ({ lines, text, note }) => `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${linesOf(lines, text)}${note ? '<sup class="note-reference" data-note-kind="footnote" style="font-size:10px;line-height:0">1</sup>' : ''}</p>`
+    /** `pageOf`: the page a bookmark is on, by its name. */
+    const pageField = name => `<span class="field-page-placeholder" data-field="PAGEREF" data-bookmark="${name}">#</span>`
+    const htmlOf = ({ lines, text, note, pageOf }) => `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${linesOf(lines, text)}${pageOf ? pageField(pageOf) : ''}${note ? '<sup class="note-reference" data-note-kind="footnote" style="font-size:10px;line-height:0">1</sup>' : ''}</p>`
     const notesOf = ({ note, text }) => note ? [{ kind: 'footnote', number: 1, label: '1', html: `<p style="margin:0;font:12px/15px Arial">${linesOf(note, `note of ${text}`)}</p>` }] : undefined
     /**
      * A document of `blocks` in a view; every change of its layout is looked at: `problems`, `fewestRows`. `sectionAt`: another paper from that
@@ -43,7 +45,7 @@ try {
       const doc = { blocks: blocks.slice(), problems: [], fewestRows: Infinity, replaced: 0, view: null, sectionAt, known: () => Math.min(known, doc.blocks.length) }
       const source = { knownBlockCount: doc.known, isIndexComplete: () => known >= doc.blocks.length, stylesheet: '', isRightToLeft: false,
         scan: async () => { await pause(3); known += 60; weigh(); return doc.known() },
-        sections: [], weights: null,
+        sections: [], weights: null, findBookmark: async name => { await pause(2); return doc.blocks.findIndex(block => block.bookmark === name) },
         renderBlocks: async (first, count) => { await pause(2); return doc.blocks.slice(first, first + count).map((block, i) => { doc.fetched?.add(first + i); return { index: first + i, html: htmlOf({ ...block, text: doc.textAt(first + i) }), notes: notesOf(block), ...tagsOf(block) } }) } }
       const tagsOf = ({ list, pointsAt }) => ({ list, levels: list === undefined ? 0 : 1, readsOtherBlocks: pointsAt !== undefined })
       /** A block's text as the document stands: `list` - an item, its number in it first; `pointsAt` - the block that holds that text. */
@@ -287,6 +289,26 @@ try {
     problems.push(...doc.problems)
     doc.dispose()
     return { seen, problems }
+  }))
+
+  // a page reference drawn before the edit gives the page its bookmark is on after it
+  report('a page reference after an edit before its bookmark', await page.evaluate(async () => {
+    const doc = await open(Array.from({ length: 600 }, (_, i) => ({ lines: 1, text: `text ${i}`, pageOf: i === 0 ? 'there' : undefined, bookmark: i === 400 ? 'there' : undefined }))), { view } = doc
+    const seen = []
+    const look = async (step, edit) => {
+      await edit()
+      await doc.settled()
+      await pause(100)
+      const shown = document.querySelector('.paged-page [data-bookmark="there"]')?.textContent, right = String(view.numberAtBlock(doc.blocks.findIndex(block => block.bookmark === 'there')).number)
+      if (shown !== right) doc.problems.push(`${step}: page ${shown} is shown, the bookmark is on page ${right}`)
+      if (seen.includes(right)) doc.problems.push(`${step}: the bookmark stayed on its page, nothing was tested`)
+      seen.push(right)
+    }
+    await look('opened', async () => {})
+    await look('a paste', () => doc.edit(20, 20, Array.from({ length: 200 }, (_, i) => ({ lines: 1, text: `pasted ${i}` }))))
+    await look('a deletion', () => doc.edit(100, 380, [{ lines: 1, text: 'one' }]))
+    doc.dispose()
+    return { seen, problems: doc.problems }
   }))
 
   // random edits, one on the other before the layout has met the old pages, the reader anywhere

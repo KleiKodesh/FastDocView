@@ -108,7 +108,7 @@ public static class DocxUndoRangeTest
         DocxBlocksChange Listed(int first, int oldLast, int newLast, params DocxListRenumbered[] lists) => new(first, oldLast, newLast) { Renumbered = lists };
         var together = new List<DocxBlocksChange>();
         foreach (DocxBlocksChange step in new[] { Listed(5, 5, 5, new DocxListRenumbered(1, 1, 6, 50)), Listed(4, 5, 4, new DocxListRenumbered(1, 4, 5, 20), new DocxListRenumbered(2, 1, 5, 30)) }) DocxBlocksChange.Add(together, step);
-        TestReport.Check(string.Join(" ", together) == "4-5>4 list 1 levels 5 5..49 list 2 levels 1 5..30", $"a list told twice: once, both levels, its end moved by the blocks taken out ({string.Join(" ", together)})");
+        TestReport.Check(string.Join(" ", together) == "4-5>4 read list 1 levels 5 5..49 list 2 levels 1 5..30", $"a list told twice: once, both levels, its end moved by the blocks taken out ({string.Join(" ", together)})");
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 

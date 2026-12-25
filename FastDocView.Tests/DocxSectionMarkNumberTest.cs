@@ -15,7 +15,8 @@ public static class DocxSectionMarkNumberTest
     private const string Section = "<w:sectPr><w:type w:val=\"continuous\"/><w:pgSz w:w=\"12240\" w:h=\"15840\"/></w:sectPr>";
     private const string By = "w:id=\"9\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"";
     private const string Styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
-        + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Counted\"><w:name w:val=\"Counted\"/><w:pPr>" + Numbering + "</w:pPr></w:style>";
+        + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Counted\"><w:name w:val=\"Counted\"/><w:pPr>" + Numbering + "</w:pPr></w:style>"
+        + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Unlisted\"><w:name w:val=\"Unlisted\"/></w:style>";
     private const string List = "<w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType w:val=\"multilevel\"/>"
         + "<w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl>"
         + "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%2.\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/></w:num>";
@@ -325,10 +326,11 @@ public static class DocxSectionMarkNumberTest
         DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 4, int.MaxValue, new DocxPlainFind("two", true, false), 3, ""));
         bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
         string after = Labels(document);
+        int count = document.BlockCount;
         document.Undo();
         bool isFreshAgain = document.LiveIndexMatchesFreshScan(out string problemAgain);
         int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
-        TestReport.Check(headings == 2 && outcome.Told is [{ First: <= 2, NewLast: >= 4, ChangedBlocks: null, Renumbered: not null }] && Labels(document) == before && before.StartsWith("1. 2. 3. 4. 5.", StringComparison.Ordinal) && after.StartsWith("1. - 2. - 3.", StringComparison.Ordinal)
+        TestReport.Check(headings == 2 && outcome.Told is [{ First: <= 1, NewLast: >= 3, ChangedBlocks: null, Renumbered: [var moved] } told] && moved.First == told.NewLast + 1 && moved.End == count && Labels(document) == before && before.StartsWith("1. 2. 3. 4. 5.", StringComparison.Ordinal) && after.StartsWith("1. - 2. - 3.", StringComparison.Ordinal)
                          && isFresh && isFreshAgain && scans == 0,
                          $"two headings that end sections emptied by one edit and undone: {before} -> {after}, told {string.Join(" ", outcome.Told)}, {scans} scans of the body, {headings} headings {problem}{problemAgain}");
     }
@@ -347,7 +349,7 @@ public static class DocxSectionMarkNumberTest
         Check("a numbered paragraph made bold", styled, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Bold: true)), null);
         Check("items of two levels sorted", Item("one") + Item("zeta") + Item("alpha", 1) + Item("sub", 1) + Item("four") + Filler, 1, new DocxParagraphSort(2), 3);
         Check("items of one level sorted", Around(Item("zeta") + Item("alpha")) + Filler, 1, new DocxParagraphSort(2), null);
-        Check("a style without numbering given", plain, 1, new DocxParagraphSetStyle(1, "Normal"), null);
+        Check("a style without numbering given", plain, 1, new DocxParagraphSetStyle(1, "Unlisted"), null);
 
         static void Check(string what, string body, int block, DocxParagraphEdit edit, int? from)
         {
@@ -631,7 +633,7 @@ public static class DocxSectionMarkNumberTest
     private static void RunFirstLetterCost()
     {
         const int at = 500, shown = 40;
-        var costs = new List<(int Paragraphs, long Fed, int ListSpans, int Rescans, string Labels)>();
+        var costs = new List<(int Paragraphs, long Fed, int ListSpans, int Rescans, string Labels, double Milliseconds, string Stages)>();
         foreach (int paragraphs in new[] { 1_000, 50_000 })
         {
             var body = new StringBuilder();
@@ -642,19 +644,22 @@ public static class DocxSectionMarkNumberTest
             document.RenderBlocks(at, shown);
             long fed = DocxCompactBlockTable.FedBytesForTest;
             int listSpans = DocxCompactBlockTable.ListSpansReadForTest, rescans = DocxWindowedDocument.WholeRescansForTest;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             DocxEditOutcome outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(0, 0, "a"));
+            double milliseconds = watch.Elapsed.TotalMilliseconds;
+            string stages = document.LastEditStages;
             string typed = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
             document.Undo();
             string undone = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
             costs.Add((paragraphs, DocxCompactBlockTable.FedBytesForTest - fed, DocxCompactBlockTable.ListSpansReadForTest - listSpans, DocxWindowedDocument.WholeRescansForTest - rescans,
-                       $"{From(outcome.Told[0])} {typed} | {undone}"));
+                       $"{From(outcome.Told[0])} {typed} | {undone}", milliseconds, stages));
             string Numbers(int first) => string.Join(" ", Enumerable.Range(first, shown - 1).Select(number => number + "."));
             TestReport.Check(outcome.Told is [var told] && From(told) == at + 1 && told.Renumbered![0].End == document.BlockCount && typed == $"{at + 1}. {Numbers(at + 2)}" && undone == $"- {Numbers(at + 1)}",
                              $"{paragraphs} paragraphs: the numbers on the screen after the first letter and after its undo ({typed.Substring(0, 20)}..., {undone.Substring(0, 20)}...)");
         }
-        // a span is cut at the first block past its size, so the bytes differ by less than one span between the two documents
-        TestReport.Check(costs[1].Rescans == 0 && costs[0].Rescans == 0 && costs[1].ListSpans <= costs[0].ListSpans && costs[1].Fed <= costs[0].Fed * 1.1 && costs[0].Labels == costs[1].Labels,
-                         $"the first letter, its undo and {shown} blocks drawn after each read {string.Join(" and ", costs.Select(cost => $"{cost.Fed:N0} bytes ({cost.ListSpans} list spans, {cost.Rescans} scans of the body) in {cost.Paragraphs:N0} paragraphs"))}");
+        // two spans of the index, whatever the document's size: a short document's last one is not full, so the bytes have a bound and are not compared
+        TestReport.Check(costs[1].Rescans == 0 && costs[0].Rescans == 0 && costs.All(cost => cost.ListSpans <= 2 && cost.Fed <= 3 * DocxRandomAccessIndex.AnchorSpanBytes) && costs[0].Labels == costs[1].Labels,
+                         $"the first letter, its undo and {shown} blocks drawn after each read {string.Join(" and ", costs.Select(cost => $"{cost.Fed:N0} bytes ({cost.ListSpans} list spans, {cost.Rescans} scans of the body) in {cost.Paragraphs:N0} paragraphs, the letter {cost.Milliseconds:0.0} ms ({cost.Stages.Trim()})"))}");
     }
 
     private static void RunEditChecks()

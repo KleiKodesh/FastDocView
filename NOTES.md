@@ -6753,9 +6753,11 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
 | A list's numbers | `Renumbered`: the list, the levels (a bit each), from the block after the range to where the list counts as before again | `ListId`, `ListLevels`: the levels its label shows |
 | The numbers of notes | `NotesFrom` | its notes |
 | Counted fields (SEQ), a field open over the range's end | `RenumbersFrom`: every block from there | - (nothing says what each shows) |
-| What a field reads elsewhere: a number (REF \w), a heading (TOC), a style (STYLEREF), the block a bookmark is in (PAGEREF) | the count changed, one of the above, or `IsReadElsewhere` | `ReadsOtherBlocks`, wherever it stands, before the edit too |
+| What a field reads elsewhere: a number (REF \w), a heading (TOC), a style (STYLEREF), the block a contents or index line gives the page of | the count changed, one of the above, or `IsReadElsewhere` | `ReadsOtherBlocks`, wherever it stands, before the edit too |
 | The blocks beside the range | in the range | - |
 
+- A PAGEREF holds its bookmark's name, not a block: the page asks for the block once and forgets it at an edit that may have moved it (`PagedView.bookmarksMoved`; before, it
+  was asked once per open document, and the reference gave the page of the block that had that number then).
 - Where a list counts as before (`DocxCompactBlockTable.EndOfListDifference`): an item restarts the levels under it (w:lvlRestart), so a second level that differs is alike
   after the next item of the first. Found from what the spans do to the list, O(log spans), and two spans read at most. First level: to the document's end. Start
   overrides that only one version uses, or a list nothing before used: to the end, all levels.

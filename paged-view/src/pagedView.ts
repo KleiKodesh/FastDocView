@@ -579,6 +579,7 @@ export class PagedView {
     // laid out again as dirty ones are, the shown pages first
     let isElsewhere = false
     if (kind === 'edit') {
+      this.bookmarksMoved(newLast - oldLast, reach)
       const reached = this.cache.splice(first, oldLast, newLast, reach).filter(block => newLast === oldLast || block < first)
       isElsewhere = reached.length > 0
       if (isElsewhere) this.dirty = mergeDirtyRanges(this.dirty, pairsOf(reached))
@@ -727,6 +728,7 @@ export class PagedView {
     if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
     if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
     this.realEditAnnounced()
+    this.bookmarksMoved(0, reach)
     for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
     this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(this.cache.dropReached(reach)))
     this.rebuildStrip()
@@ -2470,9 +2472,9 @@ export class PagedView {
         const target = this.numberAtBlock(Number(field.dataset.block))
         text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
       } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
-        const bookmark = field.dataset.bookmark
-        void this.bookmarkBlock(bookmark).then(block => {
-          if (block === null) return
+        const bookmark = field.dataset.bookmark, request = this.bookmarkBlock(bookmark)
+        void request.then(block => {
+          if (block === null || this.bookmarks.get(bookmark) !== request) return       // (asked before an edit that moved it: the fields are filled again with that one)
           const target = this.numberAtBookmark(block, bookmark)
           if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
           else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
@@ -2484,7 +2486,9 @@ export class PagedView {
     }
   }
 
+  /** The blocks bookmarks are in, as asked for since the last edit that may have moved one (bookmarksMoved). */
   private readonly bookmarks = new Map<string, Promise<number | null>>()
+  private bookmarksMoved(added: number, reach: PagedEditReach): void { if (added !== 0 || reach.isReadElsewhere) this.bookmarks.clear() }
   private bookmarkBlock(name: string): Promise<number | null> {
     let request = this.bookmarks.get(name)
     if (!request) { request = this.source.findBookmark!(name).catch(() => null); this.bookmarks.set(name, request) }

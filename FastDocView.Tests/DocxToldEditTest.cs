@@ -20,7 +20,7 @@ internal static class DocxToldEditTest
         RunNeighbour();
         RunNotes();
         RunCountedFields();
-        RunPageReference();
+        RunContentsList();
         RunWhereItEnds();
         foreach (int seed in new[] { 1, 2, 3, 20261225 }) RunKept(seed, 400);
         RunEnterCost(paragraphs);
@@ -118,15 +118,16 @@ internal static class DocxToldEditTest
         Check("the numbers of the notes after one deleted with its paragraph", Open("told-notes.docx", string.Concat(Enumerable.Range(0, 12).Select(i => P($"text {i}", "", i % 3 == 1 ? NoteMark(i / 3 + 1) : ""))), 4),
               3, new DocxParagraphReplaceRange(1, 5, 1, [""]), 7, told => told with { NotesFrom = null });
 
+    /// <summary>A heading that starts a sequence over (SEQ \s 1) deleted. (The field of a paragraph deleted whole is kept by the editor: a count does not go down that way.)</summary>
     private static void RunCountedFields() =>
-        Check("the counted fields after one deleted with its paragraph", Open("told-counted.docx", string.Concat(Enumerable.Range(0, 12).Select(i => P($"text {i} ", "", i % 3 == 1 ? Field("SEQ Figure") : "")))),
+        Check("the counted fields after a heading that starts them over, deleted", Open("told-counted.docx", string.Concat(Enumerable.Range(0, 12).Select(i => P($"text {i} ", i == 4 ? "<w:pStyle w:val=\"Heading1\"/>" : "", i % 3 == 1 && i != 4 ? Field("SEQ Figure \\s 1") : "")))),
               3, new DocxParagraphReplaceRange(1, 5, 1, [""]), 7, told => told with { RenumbersFrom = null });
 
-    /// <summary>A page reference at the top to a bookmark after the edit: the block it points at has another number, though the field stands before the edit.</summary>
-    private static void RunPageReference()
+    /// <summary>A contents list at the top over a heading after the edit: the block its line gives the page of has another number, though the field stands before the edit.</summary>
+    private static void RunContentsList()
     {
-        string body = P("see page ", "", Field("PAGEREF there")) + string.Concat(Enumerable.Range(1, 8).Select(i => P($"text {i}"))) + "<w:p><w:bookmarkStart w:id=\"1\" w:name=\"there\"/><w:r><w:t>there</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>" + P("end");
-        using DocxWindowedDocument document = Open("told-page-reference.docx", body);
+        string body = P("contents ", "", "<w:fldSimple w:instr=\" TOC \\o &quot;1-1&quot; \"/>") + string.Concat(Enumerable.Range(1, 8).Select(i => P($"text {i}"))) + P("there", "<w:pStyle w:val=\"Heading1\"/>") + P("end");
+        using DocxWindowedDocument document = Open("told-contents.docx", body);
         var wrong = new List<string>();
         WordDocumentBlockHtml[] was = DocxUndoRangeTest.Drawn(document);
         DocxEditOutcome outcome = document.ApplyParagraphEdit(4, new DocxParagraphSplit(0, 2));
@@ -135,12 +136,12 @@ internal static class DocxToldEditTest
         Look("its undo", undone!.Blocks);
         document.Redo(out DocxUndoneChange? redone);
         Look("its redo", redone!.Blocks);
-        TestReport.Check(wrong.Count == 0, $"the block a page reference points at, the reference before the edit: read again after it ({string.Join(" ", outcome.Told)}), its undo and its redo {string.Join("; ", wrong)}");
+        TestReport.Check(wrong.Count == 0, $"the block a contents line points at, the list before the edit: read again after it ({string.Join(" ", outcome.Told)}), its undo and its redo {string.Join("; ", wrong)}");
 
         void Look(string step, DocxBlocksChange[] told)
         {
             WordDocumentBlockHtml[] now = DocxUndoRangeTest.Drawn(document);
-            if (DocxUndoRangeTest.Text(was[0]) == DocxUndoRangeTest.Text(now[0])) wrong.Add($"{step}: the reference draws as before, nothing was tested: {was[0].Html}");
+            if (DocxUndoRangeTest.Text(was[0]) == DocxUndoRangeTest.Text(now[0])) wrong.Add($"{step}: the contents list draws as before, nothing was tested: {was[0].Html}");
             if (DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(was, told), now) is { } untold) wrong.Add($"{step}: {untold}");
             if (DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(was.Select(block => block with { ReadsOtherBlocks = false }), told), now) is null) wrong.Add($"{step}: right without the block's mark too, nothing was tested");
             was = now;
