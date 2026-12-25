@@ -42,7 +42,7 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | fixed; Grow Font as LibreOffice |
 | Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: LibreOffice's rule |
 | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
-| Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
+| Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | same as Word, List Paragraph too (`DocxWindowedDocument.Paragraphs.cs`) |
 | Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | fixed (`DocxStylePut`); open: below |
 | Styles made, updated, renamed, deleted | `DocxWindowedDocument.Styles.cs` | styles.xml | none | gap: no case |
 | Sort | `DocxWindowedDocument.Paragraphs.cs` | paragraphs moved | `sort` | same as Word |
@@ -177,6 +177,5 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - `color-over-field`: the format is Word's; the second turn's typing in a paragraph with a field is refused (`openTurns`), with the work on fields in the body.
 - `note-new-link-tail`, `-head`, `-heavy`: at a link's edge a note's mark goes beside the link as typed text, as in LibreOffice (`thints.cxx SwTextNode::InsertHint` puts it in with `InsertText`); Word puts it into the link.
 - `edge-lone-mark-clear`, `-baseline`: a note's mark stays raised whatever is taken off its text, as in LibreOffice (`txtftn.cxx SwFootnoteSave` lays the notes' style over the text's look); Word takes the raising away.
-- `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
 - Not covered: change tracking switched on, Strict documents, and the gaps in the table above.
