@@ -6739,5 +6739,5 @@ Not as LibreOffice: it holds a node per item in memory; ours holds a function pe
   after such a read, and after typing far from the edit) is in the new check.
 
 Check: `--list-function [items]`: the law against `DocxListCounter` (random lists, runs, cuts and groupings, from any state), the spans under random changes, 5,000 and
-50,000 start overrides, REF \w, \r and STYLEREF of an item far after an edit, and the numbers far after every kind of edit with the bytes and spans read, at 10,000
+50,000 start overrides, REF \w, \r and STYLEREF of an item far after an edit, typing in the last block of a span, and the numbers far after every kind of edit with the bytes and spans read, at 10,000
 and 50,000 items. `--list-edits`, `--range-delete` and `--piece-tree` compare with a fresh scan.

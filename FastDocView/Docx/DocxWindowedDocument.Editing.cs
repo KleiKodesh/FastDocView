@@ -2202,15 +2202,15 @@ public sealed partial class DocxWindowedDocument
                                          ?? throw new DocxEditRefusedException("The edited block could not be read.");
             DocxRandomAccessIndex shifted = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
                                                         null, null, null, old.FootnotesPart, old.EndnotesPart).WithRecords(records);
-            DocxBlockXmlReader shiftedReader = DocxBlockXmlReader.OverLiveBody(live, shifted, _parts);
-            // the block's new text length by the table the reader uses (in the block's own context, as the index pass counts)
-            int length = shiftedReader.Table.BlockTextLengthOf(blockIndex);
-            records.Replace(blockIndex, 1, new DocxBlockRecordTree.NewBlocks([length], [newBytes.LongLength], alone.Headings.Where(h => h.BlockIndex == 0),
+            // its text length is what the scan alone counted, as for blocks put in: the table reads a span up to where the records say it ends,
+            // and they say so only once the block's new record is in
+            records.Replace(blockIndex, 1, new DocxBlockRecordTree.NewBlocks([alone.BlockTextLengths[0]], [newBytes.LongLength], alone.Headings.Where(h => h.BlockIndex == 0),
                 alone.PageAnchors.Where(p => p.BlockIndex == 0),
                 alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), [],
                 alone.BookmarkNames.Select(name => (0, name)), alone.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (0, e.code)),
                 records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null));
-            UseLiveIndexLocked(shifted.WithRecords(records), shiftedReader, (blockIndex, 1, 1));
+            shifted = shifted.WithRecords(records);
+            UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));
             return;
         }
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =

@@ -114,8 +114,6 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         while (_index.FirstUnreadListSpan(anchorIndex) is { } unread)
         {
             Span span = GetSpan(unread);
-            // one scanned while a block of it was being typed in may have been taken to end where it did before
-            if (span.ScannedTo > SpanEnd(unread) || (span.IsComplete && span.ScannedTo < SpanEnd(unread))) { _spans.Remove(unread); span = GetSpan(unread); }
             while (!span.IsComplete) ScanMore(span);
             ListSpansReadForTest++;
             _index.SetListRun(unread, span.Scanner.ListLabels.RunOf(0, span.Scanner.ListLabels.End));

@@ -22,6 +22,7 @@ internal static class DocxListFunctionTest
         RunSpans(Math.Max(200, runs / 10), seed);
         RunManyOverrides();
         RunReferences();
+        RunTypingAtSpanEnds();
         RunFarNumbers(paragraphs);
     }
 
@@ -235,14 +236,18 @@ internal static class DocxListFunctionTest
     /// <summary>A number asked for by a field, far from where the item stands and far after the edit that moved it.</summary>
     private static void RunReferences()
     {
-        var body = new StringBuilder("<w:p>" + Field("REF far \\w") + "<w:r><w:t xml:space=\"preserve\"> | </w:t></w:r>" + Field("REF far \\r") + "</w:p>");
+        const string between = "<w:r><w:t xml:space=\"preserve\"> | </w:t></w:r>";
+        // \r outside the list is the item's own level alone, and in the list the levels the field's paragraph does not share (Word 16, WordFieldEvaluator.ParagraphNumber):
+        // so a second \r stands in an item of the list
+        var body = new StringBuilder("<w:p>" + Field("REF far \\w") + between + Field("REF far \\r") + "</w:p>");
+        body.Append("<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>" + between + Field("REF far \\r") + "</w:p>");
         const int items = 4000;
-        for (int i = 0; i < items; i++) body.Append(DocxListEditStressTest.ListItem(1, 0, $"item {i} with some ordinary words to fill the line, and some more of them"));
+        for (int i = 1; i < items; i++) body.Append(DocxListEditStressTest.ListItem(1, 0, $"item {i} with some ordinary words to fill the line, and some more of them"));
         body.Append("<w:p><w:pPr><w:pStyle w:val=\"Far\"/><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:bookmarkStart w:id=\"1\" w:name=\"far\"/><w:r><w:t>far</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>");
         body.Append("<w:p>" + Field("STYLEREF Far \\w") + "</w:p>");
         using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("list-number-references.docx", Styles, body.ToString(), List), InMemory);
         document.ScanAhead(int.MaxValue);
-        string Shown() => $"{Drawn(document, 0)}; {Drawn(document, document.BlockCount - 2)}";
+        string Shown() => $"{Drawn(document, 0)}; {Drawn(document, 1).Split('|')[1].Trim()}; {Drawn(document, document.BlockCount - 2)}";
         string before = Shown();
         document.ApplyParagraphEdit(5, new DocxParagraphSplit(0, 0));
         string entered = Shown();
@@ -250,9 +255,37 @@ internal static class DocxListFunctionTest
         string undone = Shown();
         document.Redo();
         string redone = Shown();
-        string Expected(int number) => $"{number})a) | {number})a); {number})a)";
+        string Expected(int number) => $"{number})a) | a); {number})a); {number})a)";
         TestReport.Check(document.CurrentIndex.AnchorCount >= 3 && before == Expected(items) && entered == Expected(items + 1) && undone == before && redone == entered,
-                         $"REF \\w, \\r and STYLEREF \\w of an item {document.CurrentIndex.AnchorCount - 1} spans on: {before} / Enter: {entered} / undo: {undone} / redo: {redone}");
+                         $"REF \\w, \\r (outside the list, in it) and STYLEREF \\w of an item {document.CurrentIndex.AnchorCount - 1} spans on: {before} / Enter: {entered} / undo: {undone} / redo: {redone}");
+    }
+
+    /// <summary>
+    /// Typing in the last block of a span: its new length is its own, not cut where the span ended before. The scroll weights
+    /// (<see cref="DocxRandomAccessIndex.TextLengthGroupTotals"/>) and the numbers are a fresh scan's.
+    /// </summary>
+    private static void RunTypingAtSpanEnds()
+    {
+        var body = new StringBuilder();
+        for (int i = 0; i < 5000; i++) body.Append(DocxListEditStressTest.ListItem(1, 0, $"item {i} with some ordinary words to fill the line, and some more of them"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("typing-at-span-ends.docx", Styles, body.ToString(), List), InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
+        int spans = document.CurrentIndex.AnchorCount;
+        string wrong = "";
+        for (int span = 1; span < spans; span++)
+        {
+            int last = document.CurrentIndex.AnchorAt(span).FirstBlock - 1;
+            void Step(string what, DocxParagraphEdit? edit)
+            {
+                if (edit is null) document.Undo(); else document.ApplyParagraphEdit(last, edit);
+                if (!document.LiveIndexMatchesFreshScan(out string problem)) wrong += $" block {last}, {what}: {problem};";
+            }
+            Step("500 letters put in", new DocxParagraphReplaceText(3, 0, new string('w', 500)));
+            Step("400 taken out", new DocxParagraphReplaceText(3, 400, ""));
+            Step("undo", null);
+        }
+        TestReport.Check(spans >= 3 && wrong == "", $"typing in the last block of each of {spans - 1} spans: lengths and numbers as a fresh scan{wrong}");
     }
 
     /// <summary>
@@ -272,13 +305,12 @@ internal static class DocxListFunctionTest
             document.ScanAhead(int.MaxValue);
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
             document.RenderBlocks(0, 40);
-            int rescans = DocxWindowedDocument.WholeRescansForTest;
             var made = steps[count] = [];
             string wrong = "";
             void Step(string what, Action edit, int items)
             {
                 long fed = DocxCompactBlockTable.FedBytesForTest, composed = DocxListSpans.ComposedForTest;
-                int spans = DocxCompactBlockTable.ListSpansReadForTest;
+                int spans = DocxCompactBlockTable.ListSpansReadForTest, rescans = DocxWindowedDocument.WholeRescansForTest;
                 var watch = Stopwatch.StartNew();
                 edit();
                 document.RenderBlocks(0, 40);
@@ -287,6 +319,7 @@ internal static class DocxListFunctionTest
                 made.Add((what, DocxCompactBlockTable.FedBytesForTest - fed, DocxCompactBlockTable.ListSpansReadForTest - spans, DocxListSpans.ComposedForTest - composed, watch.Elapsed.TotalMilliseconds));
                 string found = $"{Label(document, last)} {Label(document, last + 1)} {Label(document, last + 3)}";
                 if (found != $"{items}) 1. 3.") wrong += $" {what}: {found}, expected {items}) 1. 3.;";
+                if (DocxWindowedDocument.WholeRescansForTest != rescans) wrong += $" {what}: {DocxWindowedDocument.WholeRescansForTest - rescans} scans of the whole body;";
             }
             string item = DocxListEditStressTest.ListItem(1, 0, "put in");
             Step("Enter", () => document.ApplyParagraphEdit(3, new DocxParagraphSplit(0, 0)), count + 1);
@@ -301,9 +334,10 @@ internal static class DocxListFunctionTest
             Step("3,000 taken out", () => document.ApplyParagraphEdit(10, new DocxParagraphReplaceRange(0, 3010, 0, [""])), count - 3000);
             Step("their undo", () => document.Undo(), count);
             Step("their redo", () => document.Redo(), count - 3000);
-            Step("5,000 put in", () => document.SpliceBlocksForTest(20, 20, string.Concat(Enumerable.Repeat(item, 5001))), count + 2000);
+            // more than a span, and less than half of the smaller body: from half on, the whole body is scanned (IsWorthLocal)
+            Step("2,000 put in", () => document.SpliceBlocksForTest(20, 20, string.Concat(Enumerable.Repeat(item, 2001))), count - 1000);
             bool fresh = document.LiveIndexMatchesFreshScan(out string problem);
-            TestReport.Check(wrong == "" && fresh && DocxWindowedDocument.WholeRescansForTest == rescans,
+            TestReport.Check(wrong == "" && fresh,
                              $"{count:N0} items: the last item's number and the list after it right at once after every edit, as a fresh scan{wrong} {problem}");
             Console.WriteLine($"   {count:N0} items, {document.CurrentIndex.AnchorCount} spans: {string.Join("; ", made.Select(s => $"{s.What} {s.Fed / 1024:N0} KB read, {s.Spans} spans for the lists, {s.Composed} compositions, {s.Ms:F1} ms"))}");
         }
