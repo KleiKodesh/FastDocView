@@ -372,7 +372,7 @@ public sealed class DocxDocumentParts
 
     /// <summary>
     /// Counts list paragraphs along one pass over the body (<see cref="Count"/> is the scanner's hook; <see cref="LabelOf"/>
-    /// makes a label from the counters it gave, when one is asked for), and exports / restores the counter state so a later pass can start counting from a checkpoint instead of block 0.
+    /// makes a label from the counters it gave, when one is asked for). A later pass counts on from a checkpoint instead of block 0 (<see cref="StartAt"/>).
     /// </summary>
     public sealed class DocxListLabeller
     {
@@ -401,10 +401,20 @@ public sealed class DocxDocumentParts
             _isShowablePicture = isShowablePicture;
             _numbering = numbering;
             _styles = styles;
-            _counter = numbering.IsEmpty ? null : new DocxListCounter(numbering);
         }
 
-        private DocxListCounter? Counter => _counter ??= _numbering.IsEmpty ? null : new DocxListCounter(_numbering);
+        private DocxListCounter? Counter => _counter ??= _numbering.IsEmpty ? null : new DocxListCounter(_numbering, _start);
+        private IDocxListStart? _start;
+
+        /// <summary>Counts on from <paramref name="start"/>, before the first paragraph is counted.</summary>
+        internal void StartAt(IDocxListStart start)
+        {
+            if (_counter is not null) throw new InvalidOperationException("Paragraphs were counted already.");
+            _start = start;
+        }
+
+        /// <summary>Makes the functions of a run of paragraphs this labeller's document counts.</summary>
+        internal DocxListRun.Builder NewRun() => new(_numbering);
 
         /// <summary>The next label of the paragraph's list (its style and direct numPr, numId -1 when absent), or null when it is not a list item.</summary>
         public DocxListLabel? Resolve(string? styleId, int numId, int level)
@@ -425,7 +435,7 @@ public sealed class DocxDocumentParts
         /// <summary>The label of a list paragraph <see cref="Count"/> counted, from the counters it returned then.</summary>
         public DocxListLabel LabelOf(int numId, int level, int[] counters)
         {
-            (string label, DocxNumberingDefinitions.LevelDefinition? definition) next = _counter!.LabelOf(numId, level, counters);
+            (string label, DocxNumberingDefinitions.LevelDefinition? definition) next = Counter!.LabelOf(numId, level, counters);
             DocxNumberingDefinitions.LevelDefinition? definition = next.definition;
             string label = next.label, counted = next.label;
             bool isBulletMapped = false;
@@ -447,16 +457,7 @@ public sealed class DocxDocumentParts
             if (definition is not null && !_levelParagraphXml.TryGetValue(definition, out paragraphXml!))
                 _levelParagraphXml[definition] = paragraphXml = definition.ParagraphProperties?.ToString(SaveOptions.DisableFormatting) ?? "";
             return new DocxListLabel(label, DocxListLabel.SuffixOf(definition?.Suffix), css, paragraphXml, DocxListLabel.AlignmentOf(definition?.Justification),
-                                     _counter.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
-        }
-
-        /// <summary>The counter state now (empty when the document has no numbering).</summary>
-        public byte[] ExportState() => _counter?.ExportState() ?? [];
-
-        public void ImportState(byte[] state)
-        {
-            if (state.Length > 0) Counter?.ImportState(state);
-            else _counter?.ImportState(state);
+                                     Counter!.ContextStringOf(numId, level, counted, counters), definition?.Legacy);
         }
     }
 

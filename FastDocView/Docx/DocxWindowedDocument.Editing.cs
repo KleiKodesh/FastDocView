@@ -251,24 +251,6 @@ public sealed partial class DocxWindowedDocument
         if (inParts is not null || applied < journal.FoundRecordCount) KeepOnlyApplied();     // the journal ended inside a change's parts, or a record could not be read
     }
 
-    /// <summary>
-    /// Folds list numbering an edit left to fold again (a list item put in, removed or changed: the states after it are folded
-    /// on until one is as before) for about <paramref name="milliseconds"/>, at least one span: VS Code's background tokenizer
-    /// (textModelTokens.ts <c>DefaultBackgroundTokenizer._backgroundTokenizeWithDeadline</c> / <c>_backgroundTokenizeForAtLeast1ms</c>).
-    /// The host calls it when idle, in short steps, and draws again the visible blocks in <paramref name="changedBlocks"/>
-    /// (VS Code <c>onDidChangeTokens</c>): blocks whose list labels the fold changed. Blocks drawn before the fold reached them
-    /// were drawn from a guessed state (VS Code <c>tokenizeHeuristically</c>); where the guess was wrong they are in these
-    /// ranges. Returns whether states remain to fold.
-    /// </summary>
-    public bool FoldListNumbering(double milliseconds = 1, List<(int FirstBlock, int BlockCount)>? changedBlocks = null)
-    {
-        lock (_readLock)
-            return _index is not null && _blocks is DocxCompactBlockTable table && table.FoldListStatesFor(milliseconds, changedBlocks);
-    }
-
-    /// <summary>Whether list numbering waits to be folded again (<see cref="FoldListNumbering"/>; VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasListNumberingToFold { get { lock (_readLock) return _index?.FirstInvalidListAnchor(int.MaxValue) is not null; } }
-
     /// <summary>The block's XML as it stands (edited or as in the file), for the editor to address its runs.</summary>
     public string BlockXml(int blockIndex)
     {
@@ -1799,8 +1781,6 @@ public sealed partial class DocxWindowedDocument
     {
         {
             problem = "";
-            // the labels as they stand once folded (the host folds them in idle steps; drawn ones may be guesses until then)
-            if (_blocks is DocxCompactBlockTable folding) while (folding.FoldListStatesFor(double.MaxValue)) { }
             var view = new MemoryStream(model, writable: false);
             DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
@@ -1828,7 +1808,7 @@ public sealed partial class DocxWindowedDocument
                 if (!scanned.NoteReferencesInBlocks(block, block + 40).SequenceEqual(_blocks.NoteReferencesInBlocks(block, block + 40).ToArray()))
                 { problem = $"note references in blocks {block}..{block + 40} differ from a fresh scan's"; return false; }
             // anchors may sit elsewhere than a fresh scan puts them: each must be at its block's start, with its predecessor's facts
-            // and the list state a fresh scan has at that block
+            // (what the spans before it do to the lists is told by the labels below)
             for (int i = 0; i < _index.AnchorCount; i++)
             {
                 DocxIndexAnchor anchor = _index.AnchorAt(i);
@@ -2582,8 +2562,8 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// Whether blocks <paramref name="first"/>..<paramref name="last"/> (as the index knows them) hold nothing whose effect
-    /// reaches other blocks: no field, bookmark, section break (a table is one block and reaches no other). List items are local (the list states after them are
-    /// folded again: <paramref name="listItems"/>), note references too (numbered by rank in the records).
+    /// reaches other blocks: no field, bookmark, section break (a table is one block and reaches no other). List items are local (the counters after them
+    /// follow from what the spans do to their lists: <paramref name="listItems"/>), note references too (numbered by rank in the records).
     /// </summary>
     private bool BlocksStayLocalLocked(DocxLiveBody live, int first, int last, out bool listItems, out string? openFields,
                                        out CarriedSection[]? sections, bool isScannedOnlyWhenLight = false)
@@ -2675,7 +2655,7 @@ public sealed partial class DocxWindowedDocument
                         style = tag.ToArray();
                         string name = Encoding.UTF8.GetString(style);
                         int value = name.IndexOf("w:val=\"", StringComparison.Ordinal) + 7, close = value < 7 ? -1 : name.IndexOf('"', value);
-                        // (one written in another way: taken for a list item, whose states are then only folded again)
+                        // (one written in another way: taken for a list item, whose span is then only read again)
                         lists = close < 0 || name.IndexOf('&') >= 0 || _styles.NumberingOf(name.Substring(value, close - value)).numId >= 0;
                     }
                     at += StyleName.Length;
@@ -2958,31 +2938,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: the next local index splice is refused (as WithBlocksReplaced returning null): the edit rescans.</summary>
     internal static bool RefuseNextIndexSpliceForTest;
 
-    /// <summary>For tests: the list ranges a fold changed that no step handed out yet (a copy).</summary>
-    internal List<(int FirstBlock, int BlockCount)> PendingListRangesForTest() { lock (_readLock) return _blocks is DocxCompactBlockTable table ? table.PendingChangedCopy() : []; }
-
-    /// <summary>For tests: whether a fold step left a span half-scanned (to resume).</summary>
-    internal bool HasHalfScannedFoldSpanForTest { get { lock (_readLock) return _blocks is DocxCompactBlockTable table && table.HasHalfScannedFoldSpan; } }
-
-    /// <summary>
-    /// Pending list ranges moved by an edit of blocks [First, First + Removed) that became Added blocks: the parts before it
-    /// stay, the parts inside it go (the host draws the edited blocks again), the parts after it shift by Added - Removed.
-    /// </summary>
-    internal static List<(int FirstBlock, int BlockCount)> MovePendingRanges(IEnumerable<(int FirstBlock, int BlockCount)> pending, (int First, int Removed, int Added) edit)
-    {
-        var moved = new List<(int, int)>();
-        foreach (var (from, length) in pending)
-        {
-            int to = from + length;
-            if (from < edit.First) moved.Add((from, Math.Min(to, edit.First) - from));
-            int after = Math.Max(from, edit.First + edit.Removed);
-            if (to > after) moved.Add((after + edit.Added - edit.Removed, to - after));
-        }
-        return moved;
-    }
-
-    /// <param name="edit">The blocks the edit replaced (first, removed, added), when known: pending list ranges are moved by it;
-    /// null (a whole rescan) drops them.</param>
+    /// <param name="edit">The blocks the edit replaced (first, removed, added), when known (null: a whole rescan).</param>
     /// <param name="carriedSectionMoved">A carried w:sectPr now ends on another block (same counts).</param>
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
@@ -3000,15 +2956,6 @@ public sealed partial class DocxWindowedDocument
         bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount
                              || carriedSectionMoved;
         _sectionsInRecords = sections;
-        // list ranges a fold changed that no step handed out yet go on to the new table, moved by the edit: ranges in the
-        // edit's own blocks go (the host draws those again), ranges after it shift
-        List<(int FirstBlock, int BlockCount)>? pending = (_blocks as DocxCompactBlockTable)?.TakePendingChanged();
-        if (pending is { Count: > 0 } && reader.Table is DocxCompactBlockTable nextTable)
-        {
-            if (edit is { } known) nextTable.AddPendingChanged(MovePendingRanges(pending, known));
-            // a whole rescan (or an edit of unknown extent): the old ranges are dropped - the blocks they named may not be
-            // there any more, and the host draws the window again after such an edit
-        }
         if (notesMoved) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;

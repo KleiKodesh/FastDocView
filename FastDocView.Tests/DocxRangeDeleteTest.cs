@@ -261,10 +261,10 @@ public static class DocxRangeDeleteTest
                     else if (kind < 80) { what = "redo"; document.Redo(); }
                     else if (kind < 88) { what = "list item put in"; document.SpliceBlocksForTest(block, block, xml + DocxListEditStressTest.ListItem(random.Next(1, 4), random.Next(3), "new item " + edit)); }
                     else if (kind < 94 && !xml.Contains("sectPr", StringComparison.Ordinal)) { what = "list item changed"; document.SpliceBlocksForTest(block, block, DocxListEditStressTest.ListItem(random.Next(1, 4), random.Next(3), "renumbered " + edit)); }
-                    else { what = "numbers folded"; document.FoldListNumbering(random.Next(1, 4)); }
+                    else { what = "drawn"; document.RenderBlocks(block, 1); }
                 }
                 catch (DocxEditRefusedException) { refused++; continue; }
-                // states left to fold meet the edits after: not every edit is followed by a scan
+                // spans left to read for the lists meet the edits after: not every edit is followed by a scan
                 if (random.Next(3) == 0) continue;
                 if (document.LiveIndexMatchesFreshScan(out string problem)) continue;
                 failures++;

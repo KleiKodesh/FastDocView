@@ -109,8 +109,8 @@ machine was shared with another agent's builds, so the table's wall times are ±
   second time: 608 of 615 windows of a full render, 25 of 25 search batches (instrumented). Now
   `ReadBlockBytes` collects the bytes while the span scan locates the window's last block, whatever
   the length (a 5000-block search batch included) — one inflate pass — and the ring only holds the
-  scan's own chunks. Every anchor's full list state is kept once computed (was: up to seven deltas
-  replayed per span).
+  scan's own chunks. What stands before a span in its lists: "List numbers from what each span does
+  to its lists" (2026-12-25).
 - **numbering.xml parsed whole on the first window** (1.15 MB, 464 lists; ~75 ms quiet, 150+ loaded):
   `DocxNumberingPartSlices` cuts the part into its top-level elements by bytes, and a num /
   abstractNum is parsed the first time a list asks for it.
@@ -6652,7 +6652,7 @@ the file); every block outside what was told is drawn before and after and must 
 - OPEN, track changes (step 19): a list item whose mark is deleted (w:rPr/w:del) takes no number of its own in Word, whatever it holds: empty, with text, or its text deleted
   too (runs 51682135614, 51683317755). Ours counts it, so the items after it are one too high. An inserted mark is counted in both.
 - Edits: the first letter typed in it, or its last one deleted, moves the items after it by one. These take the splice path (`DocxWindowedDocument.ChangesSectionEndItem`:
-  the block scanned alone before and after), as the fast one for texts alone leaves the list states at the index's anchors as they were. Only an edit that begins or ends with
+  the block scanned alone before and after), as the fast one for texts alone leaves what the index's spans do to their lists as it was. Only an edit that begins or ends with
   no text in a block with a w:sectPr is scanned for it (`DocxTextOnlyChanges.MayChangeSectionEndItem`; the scan decides, so a link, a field or a content control that stays keeps the number; a link left without text goes, `DocxLinks.WithoutEmptied`, and its number with it); an ordinary letter is not. A section end outside every list stays on the fast path.
 - The host is told: `DocxEditOutcome.RenumbersFrom` = the block after, for typing, a note put in or taken out, a replace in one paragraph, a replace of found text and Replace All,
   as undo and redo say it. The same for a range replaced by as many paragraphs, formatted text pasted and a paragraph style, "Clear All Formatting" (a run's look alone is not
@@ -6660,7 +6660,7 @@ the file); every block outside what was told is drawn before and after and must 
   whose number changed.
   A replace, a join or a deletion over the section's break is refused, as before.
 - Cost: the blocks changed, for an edit, its undo and its redo; the body is not scanned. A replace at many places names the blocks that count otherwise
-  (`DocxTextOnlyChanges.Recounted`) and only the list states after them are folded again, lazily. A splice over several section breaks carries all their records (`CarriedSection`)
+  (`DocxTextOnlyChanges.Recounted`) and only their spans are read again, when something after them is asked for. A splice over several section breaks carries all their records (`CarriedSection`)
   when the new blocks hold the same ones in the same order.
 - Whole scans that REMAIN, one for the edit and one for each undo and redo of it. All need a step whose old and new bytes, first changed block to last, are at least half the
   body's together (`IsWorthLocal`; a smaller one is a local splice), and in which some block changed in more than its text:
@@ -6671,7 +6671,7 @@ the file); every block outside what was told is drawn before and after and must 
   does. Taking the texts' way needs `DocxBlockRecordTree.ChangeTexts` to add and drop heading records, but it changes records in place: every piece after one in its buffer names
   its headings by their ordinal, so an added one moves them all. Not built.
   A replace of a query's matches (`DocxParagraphReplaceFound`, `DocxParagraphReplaceSpans`) goes the texts' way like Replace All: it, its undo and its redo scan nothing.
-- A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries its list states over a save
+- A run edit (`ApplyEdit(DocxRunEdit)`) that changes the count goes into the edited body, not over the file's: an index kept beside the file carries what its spans do to their lists over a save
   and would be wrong. A save from the edited body keeps no index; it is built on the next open, as after every paragraph edit.
 - Index versions raised (docx 34, doc 19, rtf 36): a stored index holds the old count, so it is built anew.
 Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
@@ -6692,7 +6692,7 @@ A range delete edits its first and last paragraph; what lies between goes whole.
 | Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
 
 The records taken out are references into buffers that only grow, kept from 64 blocks on by the tree they belong to for as long as the undo step is there: an index made anew (a save, a style change) lets go of them with its old tree, and the undo scans as before. Measured: 120 bytes a piece, 8.9 MB for a delete of 100,000 blocks after 50,000 scattered edits.
-The first anchor inside blocks put back is folded again for its list state, and what differs goes on from there: the state before it may have changed since.
+The spans wholly inside blocks put back come back with what they do to their lists; the one the blocks start in and the one they end in are read again, when something after them is asked for.
 What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side a step of as many blocks as before (a format), or of up to 1 MB, is scanned, so it tells the numbers as the edit did;
 a larger one that changes the count of blocks says that the numbers after the range follow, without comparing them (all after it is drawn again anyway).
 
@@ -6708,3 +6708,36 @@ Paste and typing over a selection go the same way as the delete; Replace All, ta
 
 Fixed on the way: an empty paragraph written as one tag (`<w:p/>`) with white space or a comment after it, as the first of a join, got the joined text outside its tags; the edit was mostly refused.
 Check: `--range-delete` (also in `--editing`). Speed: `.github/bench/EditSpeed`, "cut 50,000".
+
+## List numbers from what each span does to its lists (2026-12-25; docx, index version 35)
+
+Before, every anchor kept the counters before it, so an item put in at the top made every anchor after it wrong: they were read again in idle steps, and what
+was drawn meanwhile showed a guess. Now an anchor keeps what its span's paragraphs DO to the counters, whatever they were. An edit changes that of the span it
+is in; the numbers after it follow and are right at once. No guess, no idle work, nothing to draw a second time for it.
+
+- The function, its definition and its law are written in one place, `DocxListFunction`: per list, a step (each level gets a number, or a number added), and
+  for every start override its first use in the run, since it counts only if nothing before used it. Two runs put together are again one.
+- `DocxListSpans`: the spans in order; per list, a tree of the spans that use it, each node with its subtree's steps as one, as a piece tree node holds sums
+  (pieceTreeBase.ts `size_left`); per override, the spans that use it in order, the first of which applies it.
+- The index keeps the function per span (its bytes in the sidecar); an index of version 34 is not read but built anew.
+- After an edit two spans at most are unread, whatever its size: the one it starts in, and the last that came in. They are read when something after them is
+  asked for (`DocxCompactBlockTable.ReadListRunsBefore`).
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| An item put in | SwNumberTree.cxx `NotifyInvalidChildren`: the later siblings are not valid any more; `ValidateHierarchical` counts them on from the last valid one when a number is asked for | viewLayer.ts `RenderedLinesCollection.onLinesInserted`: the lines after are kept, their number moves by the count | the span's function changes, its paths in the trees are put together again: O(log spans). The numbers after are asked for when drawn |
+| Work goes with | the later items | the change and the screen | the change and the screen |
+
+Not as LibreOffice: it holds a node per item in memory; ours holds a function per 256 KB of the body.
+
+- Cost of an edit: at most two spans (some 256 KB each) read again; compositions O(log spans) for each list the changed spans use, nine numbers each; and the
+  start overrides those spans use, with the ones of a span that becomes the first to use one of them. What the document defines or uses elsewhere is not
+  looked at. The most a span can use is what its bytes hold: some 1,250 overrides when every item is a num of its own with an override (Word after many
+  copies), the same with 5,000 nums and with 50,000; the check prints the counts.
+- The three checks of `--list-fold` that were red were about a read that forces the folding. Since 702bbb7d a block's place is known from the records, so
+  reading its XML folds nothing any more and they waited for something that did not happen; no wrong number was shown. What they stood for (the number right
+  after such a read, and after typing far from the edit) is in the new check.
+
+Check: `--list-function [items]`: the law against `DocxListCounter` (random lists, runs, cuts and groupings, from any state), the spans under random changes, 5,000 and
+50,000 start overrides, REF \w, \r and STYLEREF of an item far after an edit, and the numbers far after every kind of edit with the bytes and spans read, at 10,000
+and 50,000 items. `--list-edits`, `--range-delete` and `--piece-tree` compare with a fresh scan.

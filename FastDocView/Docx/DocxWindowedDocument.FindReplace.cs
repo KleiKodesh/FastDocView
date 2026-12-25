@@ -623,7 +623,7 @@ public sealed partial class DocxWindowedDocument
 
         /// <summary>
         /// Notes a block whose change made it an item of its list or none (<see cref="DocxWindowedDocument.ChangesSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>):
-        /// the list states after it change (<see cref="DocxTextOnlyChanges.Recounted"/>).
+        /// the list numbers after it change (<see cref="DocxTextOnlyChanges.Recounted"/>).
         /// </summary>
         private void Renumbers(int block, ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
         {

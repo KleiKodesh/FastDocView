@@ -57,7 +57,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         _bodyCursor = new DocxEntryInflationCursor(package, BodyEntry, checkpointSpanBytes, snapToSparseBoundaries: true);
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
         _scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
-        _anchors = new DocxIndexAnchorRecorder(_scanner, labeller);
+        _anchors = new DocxIndexAnchorRecorder(_scanner);
         _package = package;
         _createSectionScanner = () => new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _footnotes = footnotes is null ? null : new DocxIncrementalNotesPart(package, footnotes, checkpointSpanBytes);

@@ -79,7 +79,7 @@ public static class DocxListEditStressTest
             {
                 counts["range item local" ] = counts.GetValueOrDefault("range item local") + (DocxWindowedDocument.WholeRescansForTest == rescansBefore ? 1 : 0);
             }
-            // the second half: several edits (list and not) between fresh scans, so states left to fold meet later edits
+            // the second half: several edits (list and not) between fresh scans, so spans left to read meet later edits
             bool check = edit < edits / 2 || edit == edits - 1 || random.Next(5) == 0;
             if (!check) { unchecked_++; continue; }
             if (!document.LiveIndexMatchesFreshScan(out string problem))
@@ -150,197 +150,17 @@ public static class DocxListEditStressTest
         TestReport.Check(recordSections == fresh.SectionLastBlocks.Length,
                          $"records over a fresh scan count its sections, the final w:sectPr included ({recordSections} / {fresh.SectionLastBlocks.Length})");
 
-        // pending fold ranges moved by an edit of blocks [10, 15) that became 3: before stays, inside goes, after shifts by -2
-        var movedRanges = DocxWindowedDocument.MovePendingRanges([(0, 5), (5, 5), (8, 4), (12, 2), (13, 6), (20, 5)], (10, 5, 3));
-        string movedText = string.Join(" ", movedRanges.Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
-        // an insert of 2 blocks at 10 (nothing removed): a range ending at 10 stays, one across 10 is cut there and goes on after
-        // the 2 new blocks. Overlapping results (12+2, 12+3) are left as they are: the host redraws the union of the ranges
-        string insertText = string.Join(" ", DocxWindowedDocument.MovePendingRanges([(5, 5), (8, 4), (10, 3), (20, 1)], (10, 0, 2)).Select(r => $"{r.FirstBlock}+{r.BlockCount}"));
-        TestReport.Check(movedText == "0+5 5+5 8+2 13+4 18+5" && insertText == "5+5 8+2 12+2 12+3 22+1",
-                         $"pending list ranges before / ending at / across / inside / after an edit: {movedText}; an insert: {insertText}");
-
-        // a renumber-neutral list edit (a list item's text changed, its list and level kept): folding stops at the first
-        // anchor whose state is as before (VS Code TokenizationStateStore.setEndState returns false: nothing after is invalidated)
-        while (document.FoldListNumbering(50)) { }
+        // a list item's text changed, its list and level kept: what the blocks after it are numbered from is made of its own span read again, once
+        document.RenderBlocks(document.BlockCount - 2, 1);
         int item = Enumerable.Range(1, 200).First(b => document.BlockXmlForTest(b).Contains("numId w:val=\"1\"", StringComparison.Ordinal));
         var (numId, level) = LevelOrList(document.BlockXmlForTest(item), random);
+        int readBefore = DocxCompactBlockTable.ListSpansReadForTest;
         document.SpliceBlocksForTest(item, item, ListItem(numId, level, "same list, other words"));
-        int foldedBefore = DocxCompactBlockTable.ListSpansFoldedForTest, steps = 0;
-        while (document.FoldListNumbering(1)) steps++;
-        int folded = DocxCompactBlockTable.ListSpansFoldedForTest - foldedBefore;
-        TestReport.Check(folded == 1 && document.LiveIndexMatchesFreshScan(out string neutralProblem),
-                         $"a renumber-neutral list edit folds one span and stops ({folded} of {document.CurrentIndex.AnchorCount} anchors){(folded == 1 ? "" : "")}");
-    }
-
-    /// <summary>
-    /// A list spanning the whole body (every paragraph an item of one list): an item put in at the top renumbers every item
-    /// after it. Timed: the edit, reading the last block right away (the fold runs up to it on demand, VS Code
-    /// forceTokenization), and the bounded background steps (VS Code DefaultBackgroundTokenizer) after another such edit,
-    /// then reading the end.
-    /// </summary>
-    public static void RunFold(int paragraphs)
-    {
-        try { RunFoldSteps(paragraphs); }
-        finally
-        {
-            DocxCompactBlockTable.FoldStepPartsForTest = null;
-            DocxBodyBlockScanner.MeasuresAllocationForTest = false;
-        }
-    }
-
-    private static void RunFoldSteps(int paragraphs)
-    {
-        TestReport.Step($"Docx list fold: one list over {paragraphs} paragraphs, an item put in at the top");
-        string folder = Path.Combine(TestReport.OutputDirectory, "list-edit-stress");
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"one-list-{paragraphs}-v1.docx");
-        File.Delete(path);
-        WriteOneList(path, paragraphs);
-        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-        document.ScanAhead(int.MaxValue);
-        document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "a"));      // the live body made
-        int last = document.BlockCount - 1;
-        document.RenderBlocks(last, 1);
-        static double Ms(Action action) { var watch = Stopwatch.StartNew(); action(); return watch.Elapsed.TotalMilliseconds; }
-        string top = document.BlockXmlForTest(1);
-        double edit = Ms(() => document.SpliceBlocksForTest(1, 1, top + ListItem(1, 0, "put in at the top")));
-        int foldedBefore = DocxCompactBlockTable.ListSpansFoldedForTest;
-        double readEnd = Ms(() => document.RenderBlocks(document.BlockCount - 1, 1));
-        int foldedOnDemand = DocxCompactBlockTable.ListSpansFoldedForTest - foldedBefore;
-        Console.WriteLine($"   anchors {document.CurrentIndex.AnchorCount}; edit {edit:F2} ms; draw the last block right after {readEnd:F2} ms ({foldedOnDemand} spans folded: a guessed state, VS Code tokenizeHeuristically)");
-        TestReport.Check(foldedOnDemand <= 1, $"drawing far past the edit folds no more than its own span ({foldedOnDemand})");
-        // the idle steps fold the rest and report the blocks whose labels changed (VS Code onDidChangeTokens)
-        var changed = new List<(int FirstBlock, int BlockCount)>();
-        var stepTimes = new List<double>();
-        DocxCompactBlockTable.FoldStepPartsForTest = [];
-        while (true)
-        {
-            bool more = false;
-            stepTimes.Add(Ms(() => more = document.FoldListNumbering(1, changed)));
-            if (!more) break;
-        }
-        PrintSlowestSteps("1 ms", stepTimes);
-        int lastBlock = document.BlockCount - 2;      // the last item (the body's last block holds no paragraph)
-        bool lastReported = changed.Any(c => c.FirstBlock <= lastBlock && lastBlock < c.FirstBlock + c.BlockCount);
-        string lastLabel = string.Join(" ## ", document.RenderBlocks(lastBlock - 1, 2).Select(b => b.Html));
-        Console.WriteLine($"   idle steps: {stepTimes.Count}, longest {stepTimes.Max():F2} ms, total {stepTimes.Sum():F2} ms; changed ranges {string.Join(" ", changed.Select(c => $"{c.FirstBlock}+{c.BlockCount}"))}; steps {string.Join(" ", stepTimes.Select(t => t.ToString("F1")))}");
-        // the first span holds the edit (the host draws again the visible blocks below an edit); every span after it is reported
-        TestReport.Check(lastReported && changed.Count == 1 && changed[0].FirstBlock + changed[0].BlockCount == document.BlockCount,
-                         $"the fold reports the renumbered blocks, the last one included ({changed.Count} ranges, {changed.Sum(c => c.BlockCount)} blocks)");
-        bool matches = document.LiveIndexMatchesFreshScan(out string problem);
-        TestReport.Check(lastLabel.Contains($">{document.BlockCount - 1}.<", StringComparison.Ordinal) && matches,
-                         $"drawn again after the fold, the last item carries its new number {document.BlockCount - 1} {problem}");
-
-        // a far span drawn from a guess, then read through a path that is not a draw (the block's XML: the fold is forced up
-        // to it, VS Code forceTokenization): the next step still reports it (setTokens fires onDidChangeTokens for forced folds too)
-        changed.Clear();
-        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "another at the top"));
-        int far = document.BlockCount - 2;
-        document.RenderBlocks(far, 1);
-        int foldsBeforeRead = DocxCompactBlockTable.ListSpansFoldedForTest;
-        document.BlockXmlForTest(far);
-        int forced = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeRead;
-        bool stillMore = document.FoldListNumbering(0, changed);
-        bool farReported = changed.Any(c => c.FirstBlock <= far && far < c.FirstBlock + c.BlockCount);
-        TestReport.Check(forced > 1 && !stillMore && farReported,
-                         $"a fold forced by a read is still reported by the next step ({forced} spans folded by the read, far block reported: {farReported})");
-        while (document.FoldListNumbering(1, changed)) { }
-
-        // a step stops inside a span (time checked per chunk scanned, the half-scanned span resumed): one big span
-        changed.Clear();
-        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "and one more"));
-        DocxBodyBlockScanner.MeasuresAllocationForTest = true;
-        DocxCompactBlockTable.FeedAllocatedForTest = DocxCompactBlockTable.FedBytesForTest = DocxBodyBlockScanner.CountAllocatedForTest = 0;
-        var boundedSteps = new List<double>();
-        DocxCompactBlockTable.FoldStepPartsForTest = [];
-        int foldsBeforeSteps = DocxCompactBlockTable.ListSpansFoldedForTest;
-        while (true)
-        {
-            bool more = false;
-            boundedSteps.Add(Ms(() => more = document.FoldListNumbering(0, changed)));
-            if (!more) break;
-        }
-        int spansStepped = DocxCompactBlockTable.ListSpansFoldedForTest - foldsBeforeSteps;
-        PrintSlowestSteps("0 ms", boundedSteps);
-        DocxBodyBlockScanner.MeasuresAllocationForTest = false;
-        double perChunk = 65536.0 / Math.Max(1, DocxCompactBlockTable.FedBytesForTest);
-        Console.WriteLine($"   allocated per 64 KB scanned: Feed {DocxCompactBlockTable.FeedAllocatedForTest * perChunk / 1024:F0} KB, of it counting the list paragraphs {DocxBodyBlockScanner.CountAllocatedForTest * perChunk / 1024:F0} KB (net only)");
-        DocxCompactBlockTable.FoldStepPartsForTest = null;
-        Console.WriteLine($"   0 ms steps: {boundedSteps.Count} for {spansStepped} spans, longest {boundedSteps.Max():F2} ms, median {boundedSteps.OrderBy(t => t).ElementAt(boundedSteps.Count / 2):F2} ms");
-        bool steppedMatches = document.LiveIndexMatchesFreshScan(out string steppedProblem);
-        TestReport.Check(boundedSteps.Count > spansStepped && steppedMatches,
-                         $"fold steps stop inside a span and resume ({boundedSteps.Count} steps for {spansStepped} spans) {steppedProblem}");
-
-        // a half-scanned fold span goes stale when a read folds its anchor between two steps: the next step drops it
-        changed.Clear();
-        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "one more at the top"));
-        document.FoldListNumbering(0, changed);         // one unit of the span before the first invalid state
-        bool halfScanned = document.HasHalfScannedFoldSpanForTest;
-        int droppedBefore = DocxCompactBlockTable.FoldSpansDroppedForTest;
-        DocxRandomAccessIndex foldIndex = document.CurrentIndex;
-        int firstInvalid = foldIndex.FirstInvalidListAnchor(int.MaxValue) ?? -1;
-        if (firstInvalid >= 0) document.BlockXmlForTest(foldIndex.AnchorAt(firstInvalid).FirstBlock);     // the read folds that anchor
-        int invalidAfterRead = document.CurrentIndex.FirstInvalidListAnchor(int.MaxValue) ?? int.MaxValue;
-        while (document.FoldListNumbering(0, changed)) { }
-        bool staleMatches = document.LiveIndexMatchesFreshScan(out string staleProblem);
-        TestReport.Check(halfScanned && firstInvalid >= 0 && invalidAfterRead > firstInvalid && DocxCompactBlockTable.FoldSpansDroppedForTest > droppedBefore && staleMatches,
-                         $"a half-scanned fold span (kept {halfScanned}) whose anchor a read folded (first invalid {firstInvalid} -> {(invalidAfterRead == int.MaxValue ? "none" : invalidAfterRead)}) is dropped, the labels as a fresh scan {staleProblem}");
-
-        // typing in a block inside a pending range: the typed block's part goes (the host draws it), its neighbours stay
-        changed.Clear();
-        document.SpliceBlocksForTest(1, 1, document.BlockXmlForTest(1) + ListItem(1, 0, "yet one more"));
-        int farTyped = document.BlockCount - 200;
-        document.BlockXmlForTest(farTyped);                // a read folds every state up to there: pending ranges
-        bool pendingBefore = document.PendingListRangesForTest().Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
-        int rescansBeforeTyping = DocxWindowedDocument.WholeRescansForTest;
-        document.ApplyParagraphEdit(farTyped, new DocxParagraphReplaceText(0, 0, "x"));
-        bool typedLocally = DocxWindowedDocument.WholeRescansForTest == rescansBeforeTyping;
-        document.FoldListNumbering(0, changed);
-        bool typedDropped = !changed.Any(c => c.FirstBlock <= farTyped && farTyped < c.FirstBlock + c.BlockCount);
-        bool neighboursKept = changed.Any(c => c.FirstBlock <= farTyped - 1 && farTyped - 1 < c.FirstBlock + c.BlockCount)
-                              && changed.Any(c => c.FirstBlock <= farTyped + 1 && farTyped + 1 < c.FirstBlock + c.BlockCount);
-        TestReport.Check(pendingBefore && typedLocally && typedDropped && neighboursKept,
-                         $"typing in a block of a pending range (pending before {pendingBefore}) drops that block only (local {typedLocally}, dropped {typedDropped}, neighbours kept {neighboursKept})");
-        while (document.FoldListNumbering(1, changed)) { }
-
-        // a renumber-neutral edit: the fold confirms the guess, nothing to draw again
-        changed.Clear();
-        document.SpliceBlocksForTest(5, 5, ListItem(1, 0, "same list, other words"));
-        while (document.FoldListNumbering(1, changed)) { }
-        TestReport.Check(changed.Count == 0, $"a renumber-neutral list edit reports no block to draw again ({changed.Count} ranges)");
-        double readTop = Ms(() => document.RenderBlocks(0, 30));
-        double readTopAgain = Ms(() => document.RenderBlocks(0, 30));
-        Console.WriteLine($"   draw the top 30 blocks {readTop:F2} ms, again {readTopAgain:F2} ms");
-    }
-
-    /// <summary>The slowest fold steps with their parts: opening the span, scanning chunks, storing states, finding the first invalid anchor.</summary>
-    private static void PrintSlowestSteps(string what, List<double> stepTimes)
-    {
-        List<double[]> parts = DocxCompactBlockTable.FoldStepPartsForTest!;
-        var slowest = stepTimes.Select((t, i) => (t, i)).Where(x => x.i < parts.Count).OrderByDescending(x => x.t).Take(4);
-        Console.WriteLine($"   {what} slowest steps (total = open span + scan + store states + first invalid; GC pause within, ms): "
-                          + string.Join("; ", slowest.Select(x => $"{x.t:F2} = {parts[x.i][0]:F2} + {parts[x.i][1]:F2} + {parts[x.i][2]:F2} + {parts[x.i][3]:F2}; GC {parts[x.i][4]:F2}")));
-        double Sum(int k) => parts.Sum(p => p[k]);
-        Console.WriteLine($"   {what} all steps: open span {Sum(0):F1}, scan {Sum(1):F1}, store states {Sum(2):F1}, first invalid {Sum(3):F1}, GC pauses {Sum(4):F1} ms");
-        parts.Clear();
-    }
-
-    private static void WriteOneList(string path, int paragraphs)
-    {
-        using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
-        void Entry(string name, string text)
-        {
-            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
-            writer.Write(text);
-        }
-        Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>");
-        Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>");
-        Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
-        var body = new System.Text.StringBuilder($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
-        for (int i = 0; i < paragraphs; i++) body.Append(ListItem(1, 0, $"Item {i} with some ordinary text to fill the line"));
-        body.Append("<w:sectPr/></w:body></w:document>");
-        Entry("word/document.xml", body.ToString());
+        document.RenderBlocks(document.BlockCount - 2, 1);
+        document.RenderBlocks(document.BlockCount - 2, 1);
+        int read = DocxCompactBlockTable.ListSpansReadForTest - readBefore;
+        bool neutralMatches = document.LiveIndexMatchesFreshScan(out string neutralProblem);
+        TestReport.Check(read == 1 && neutralMatches, $"after a list edit the body's end is drawn with one span read again for its numbers ({read} of {document.CurrentIndex.AnchorCount}) {neutralProblem}");
     }
 
     internal static (int numId, int level) LevelOrList(string xml, Random random)

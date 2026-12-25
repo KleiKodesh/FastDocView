@@ -627,35 +627,30 @@ public static class DocxSectionMarkNumberTest
     private static void RunFirstLetterCost()
     {
         const int at = 500, shown = 40;
-        var costs = new List<(int Paragraphs, long Fed, int Folded, int Rescans, string Labels)>();
-        DocxBodyBlockScanner.MeasuresAllocationForTest = true;
-        try
+        var costs = new List<(int Paragraphs, long Fed, int ListSpans, int Rescans, string Labels)>();
+        foreach (int paragraphs in new[] { 1_000, 50_000 })
         {
-            foreach (int paragraphs in new[] { 1_000, 50_000 })
-            {
-                var body = new StringBuilder();
-                for (int i = 0; i < paragraphs; i++) body.Append(i == at ? Mark() : Item($"item {i % 1000:000} with some ordinary words to fill the line"));
-                using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"section-mark-cost-{paragraphs}.docx", Styles, body.ToString(), List), InMemory);
-                document.ScanAhead(int.MaxValue);
-                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
-                document.RenderBlocks(at, shown);
-                long fed = DocxCompactBlockTable.FedBytesForTest;
-                int folded = DocxCompactBlockTable.ListSpansFoldedForTest, rescans = DocxWindowedDocument.WholeRescansForTest;
-                DocxEditOutcome outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(0, 0, "a"));
-                string typed = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
-                document.Undo();
-                string undone = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
-                costs.Add((paragraphs, DocxCompactBlockTable.FedBytesForTest - fed, DocxCompactBlockTable.ListSpansFoldedForTest - folded, DocxWindowedDocument.WholeRescansForTest - rescans,
-                           $"{outcome.RenumbersFrom} {typed} | {undone}"));
-                string Numbers(int first) => string.Join(" ", Enumerable.Range(first, shown - 1).Select(number => number + "."));
-                TestReport.Check(outcome.RenumbersFrom == at + 1 && typed == $"{at + 1}. {Numbers(at + 2)}" && undone == $"- {Numbers(at + 1)}",
-                                 $"{paragraphs} paragraphs: the numbers on the screen after the first letter and after its undo ({typed.Substring(0, 20)}..., {undone.Substring(0, 20)}...)");
-            }
+            var body = new StringBuilder();
+            for (int i = 0; i < paragraphs; i++) body.Append(i == at ? Mark() : Item($"item {i % 1000:000} with some ordinary words to fill the line"));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"section-mark-cost-{paragraphs}.docx", Styles, body.ToString(), List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
+            document.RenderBlocks(at, shown);
+            long fed = DocxCompactBlockTable.FedBytesForTest;
+            int listSpans = DocxCompactBlockTable.ListSpansReadForTest, rescans = DocxWindowedDocument.WholeRescansForTest;
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(0, 0, "a"));
+            string typed = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
+            document.Undo();
+            string undone = Labels(document.RenderBlocks(at, shown).Select(block => block.Html));
+            costs.Add((paragraphs, DocxCompactBlockTable.FedBytesForTest - fed, DocxCompactBlockTable.ListSpansReadForTest - listSpans, DocxWindowedDocument.WholeRescansForTest - rescans,
+                       $"{outcome.RenumbersFrom} {typed} | {undone}"));
+            string Numbers(int first) => string.Join(" ", Enumerable.Range(first, shown - 1).Select(number => number + "."));
+            TestReport.Check(outcome.RenumbersFrom == at + 1 && typed == $"{at + 1}. {Numbers(at + 2)}" && undone == $"- {Numbers(at + 1)}",
+                             $"{paragraphs} paragraphs: the numbers on the screen after the first letter and after its undo ({typed.Substring(0, 20)}..., {undone.Substring(0, 20)}...)");
         }
-        finally { DocxBodyBlockScanner.MeasuresAllocationForTest = false; }
         // a span is cut at the first block past its size, so the bytes differ by less than one span between the two documents
-        TestReport.Check(costs[1].Rescans == 0 && costs[0].Rescans == 0 && costs[1].Folded <= costs[0].Folded && costs[1].Fed <= costs[0].Fed * 1.1 && costs[0].Labels == costs[1].Labels,
-                         $"the first letter, its undo and {shown} blocks drawn after each read {string.Join(" and ", costs.Select(cost => $"{cost.Fed:N0} bytes ({cost.Folded} list spans, {cost.Rescans} scans of the body) in {cost.Paragraphs:N0} paragraphs"))}");
+        TestReport.Check(costs[1].Rescans == 0 && costs[0].Rescans == 0 && costs[1].ListSpans <= costs[0].ListSpans && costs[1].Fed <= costs[0].Fed * 1.1 && costs[0].Labels == costs[1].Labels,
+                         $"the first letter, its undo and {shown} blocks drawn after each read {string.Join(" and ", costs.Select(cost => $"{cost.Fed:N0} bytes ({cost.ListSpans} list spans, {cost.Rescans} scans of the body) in {cost.Paragraphs:N0} paragraphs"))}");
     }
 
     private static void RunEditChecks()

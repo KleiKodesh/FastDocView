@@ -4,7 +4,7 @@ namespace FastDocView;
 /// The serialised numbering state of a list counter (every list's counters + the start overrides already applied), as
 /// the compact indexes store it per span anchor: zigzag varints, a few bytes per list; deltas between anchors hold
 /// only the lists that changed. The .doc counter (<see cref="DocBinary.DocBinaryListCounter"/>) and the RTF / ODT
-/// counters share it; the .docx counter keeps its own identical copy (DocxHtml.DocxListCounter).
+/// counters share it; the .docx index keeps what each span does to its lists instead (<see cref="Docx.DocxListSpans"/>).
 /// </summary>
 internal static class WordListCounterState
 {

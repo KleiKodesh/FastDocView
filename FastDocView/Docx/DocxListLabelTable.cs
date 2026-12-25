@@ -54,6 +54,37 @@ public sealed class DocxListLabelTable
         }
     }
 
+    /// <summary>The id the next paragraph gets.</summary>
+    internal int End => _length;
+
+    /// <summary>The id after <paramref name="id"/>.</summary>
+    internal int After(int id)
+    {
+        int position = id;
+        ReadPlace(ref position, out _, out _);
+        return position;
+    }
+
+    private void ReadPlace(ref int position, out int numId, out int level)
+    {
+        numId = (int)Read(ref position);
+        level = Unzigzag(Read(ref position));
+        for (uint used = Read(ref position); used > 0; used--) Read(ref position);
+    }
+
+    /// <summary>What the paragraphs with ids [<paramref name="from"/>, <paramref name="end"/>) do to their lists, wherever they stand (<see cref="DocxHtml.DocxListRun"/>).</summary>
+    internal byte[] RunOf(int from, int end)
+    {
+        if (from == end) return DocxHtml.DocxListRun.Empty;
+        DocxHtml.DocxListRun.Builder run = _labeller!.NewRun();
+        for (int position = from; position < end;)
+        {
+            ReadPlace(ref position, out int numId, out int level);
+            run.Count(numId, level);
+        }
+        return run.ToRun();
+    }
+
     private void Append(uint value)
     {
         for (; value >= 0x80; value >>= 7) _records[_length++] = (byte)(value | 0x80);
