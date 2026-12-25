@@ -1565,6 +1565,7 @@ public sealed partial class DocxWindowedDocument
         // one string; a block not changed is not copied twice (read, then appended)
         DocxPieceRunBuilder builder = live.NewRunBuilder();
         bool changed = false;
+        var changedRanges = new ChangedBlockRanges(this);
         DocxPieceTree tree = live.Tree;
         for (int block = firstBlock; block <= lastBlock; block++)
         {
@@ -1593,13 +1594,14 @@ public sealed partial class DocxWindowedDocument
                     changed = true;
                     byte[] held = bytes;
                     bytes = Encoding.UTF8.GetBytes(block == firstBlock ? DocxLiveBody.TrimLeadingBodyWhitespace(edited) : edited);
-                    if (texts is { IsTextsOnly: true }) texts.Add(block, held, bytes);
+                    if (texts is { IsTextsOnly: true }) { texts.Add(block, held, bytes); changedRanges.Add(block, bytes); }
                 }
             }
             builder.Add(bytes, OneBlock);
         }
         if (!changed) return false;
-        SpliceRunLocked(live, firstBlock, lastBlock, builder, texts?.Found());
+        DocxTextOnlyChanges? textsOnly = texts?.Found();
+        SpliceRunLocked(live, firstBlock, lastBlock, builder, textsOnly, textsOnly is null ? null : changedRanges.Found());
         return true;
     }
 
@@ -2349,7 +2351,8 @@ public sealed partial class DocxWindowedDocument
                 ? new DocxEditRefusedException("The edit's new blocks were not where they were expected: it is not made.")
                 : new DocxEditRefusedException("The edit's new blocks were not where they were expected, and the file changed outside: it is not made.", reason);
         }
-        TellAfterLocked(live, telling, changedBlocks ?? (texts is null ? null : ChangedRangesOf(texts.Blocks)));
+        if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
+        TellAfterLocked(live, telling, changedBlocks);
         Stage("told");
     }
 
@@ -2834,7 +2837,8 @@ public sealed partial class DocxWindowedDocument
             NoteContentChangedLocked();
             return noteBlock;
         }
-        // a step that kept the block count tells the blocks it changed, whatever way the index follows below
+        // a step that kept the block count tells the blocks it changed as the edit told them, whatever way the index follows below (VS Code
+        // textModel._applyUndo / _applyRedo -> _doApplyEdits: an undo sends the same content-change events an edit does)
         _undoRedoChangedBlocks = splice?.ChangedBlocks;
         if (splice is not { InsertedBlocks: > 0 } known)
         {
@@ -2850,9 +2854,6 @@ public sealed partial class DocxWindowedDocument
         {
             int? textBlock = apply();
             if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
-            // the blocks the step changes back are the ones the edit changed (the count kept), told as the edit told them (VS Code
-            // textModel._applyUndo / _applyRedo -> _doApplyEdits: an undo sends the same content-change events an edit does)
-            _undoRedoChangedBlocks ??= ChangedRangesOf(texts.Blocks);
             return textBlock;
         }
         bool oldLists = false;
@@ -3033,21 +3034,6 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
     private int[]? _undoRedoChangedBlocks;
-
-    /// <summary>Ascending block numbers as [first, last] pairs; null past <see cref="DocxEditOutcome.MaxChangedBlockRanges"/> pairs.</summary>
-    internal static int[]? ChangedRangesOf(int[] blocks)
-    {
-        var pairs = new List<int>();
-        foreach (int block in blocks)
-        {
-            if (pairs.Count > 0 && block < pairs[pairs.Count - 2]) return null;          // not ascending: not told
-            if (pairs.Count > 0 && block <= pairs[pairs.Count - 1] + 1) { pairs[pairs.Count - 1] = Math.Max(pairs[pairs.Count - 1], block); continue; }
-            if (pairs.Count >= 2 * DocxEditOutcome.MaxChangedBlockRanges) return null;
-            pairs.Add(block);
-            pairs.Add(block);
-        }
-        return pairs.Count > 0 ? pairs.ToArray() : null;
-    }
 
     /// <summary>Takes back the last edit; returns the block to draw again, or null.</summary>
     public int? Undo() => Undo(out _);

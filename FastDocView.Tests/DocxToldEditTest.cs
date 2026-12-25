@@ -21,6 +21,7 @@ internal static class DocxToldEditTest
         RunNotes();
         RunCountedFields();
         RunContentsList();
+        RunDrawnInNext();
         RunWhereItEnds();
         foreach (int seed in new[] { 1, 2, 3, 20261225 }) RunKept(seed, 400);
         RunEnterCost(paragraphs);
@@ -145,6 +146,51 @@ internal static class DocxToldEditTest
             if (DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(was, told), now) is { } untold) wrong.Add($"{step}: {untold}");
             if (DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(was.Select(block => block with { ReadsOtherBlocks = false }), told), now) is null) wrong.Add($"{step}: right without the block's mark too, nothing was tested");
             was = now;
+        }
+    }
+
+    /// <summary>
+    /// Letters drawn in the paragraph after theirs (a drop cap, a deleted mark, two deleted marks in a row): typed, replaced alone and by a Replace All, undone and
+    /// redone, that paragraph is told; where the replace changed far fewer blocks than its range, no others.
+    /// </summary>
+    private static void RunDrawnInNext()
+    {
+        const string Frame = "<w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/>";
+        static string Deleted(int id) => $"<w:rPr><w:del w:id=\"{id}\" w:author=\"a\"/></w:rPr>";
+        // 3: a drop cap over 4; 7: a deleted mark over 8; 10 and 11: two over 12, 16 and 17 over 18
+        string body = P("zero") + P("one") + P("two") + P("D", Frame) + P("rop cap") + P("five") + P("six") + P("cut", Deleted(901)) + P("eight") + P("nine")
+                      + P("first cut", Deleted(902)) + P("second", Deleted(903)) + P("twelve") + P("thirteen") + P("fourteen") + P("fifteen") + P("sixteen", Deleted(904)) + P("mark", Deleted(905)) + P("eighteen") + P("nineteen");
+        DocxParagraphEdit Replace(string text, int to) => new DocxParagraphReplacePlain(0, to, int.MaxValue, new DocxPlainFind(text, true, false), text.Length, "E");
+        foreach ((string what, int block, DocxParagraphEdit edit, int drawnIn, int[]? blocks) in new (string, int, DocxParagraphEdit, int, int[]?)[]
+        {
+            ("a drop cap's letter replaced", 3, Replace("D", 3), 4, null),
+            ("a drop cap's letter replaced, the range longer", 0, Replace("D", 19), 4, null),
+            ("the text of a paragraph with a deleted mark replaced", 7, Replace("cut", 7), 8, null),
+            ("Replace All over two of them", 0, Replace("cut", 19), 12, [7, 8, 10, 12]),
+            ("Replace All in the second of two deleted marks", 0, Replace("mark", 19), 18, null),
+            ("a letter typed in the first of two deleted marks", 10, new DocxParagraphReplaceText(0, 0, "x"), 12, null),
+            ("a letter typed in the second of them", 11, new DocxParagraphReplaceText(0, 0, "x"), 12, null),
+        })
+        {
+            using DocxWindowedDocument document = Open("told-drawn-in-next.docx", body);
+            var wrong = new List<string>();
+            WordDocumentBlockHtml[] was = DocxUndoRangeTest.Drawn(document);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+            Look("the edit", outcome.Told);
+            document.Undo(out DocxUndoneChange? undone);
+            Look("its undo", undone!.Blocks);
+            document.Redo(out DocxUndoneChange? redone);
+            Look("its redo", redone!.Blocks);
+            TestReport.Check(wrong.Count == 0, $"{what}: the paragraph that draws it is told ({string.Join(" ", outcome.Told)}), by its undo and its redo too {string.Join("; ", wrong)}");
+
+            void Look(string step, DocxBlocksChange[] told)
+            {
+                WordDocumentBlockHtml[] now = DocxUndoRangeTest.Drawn(document);
+                if (DocxUndoRangeTest.Text(was[drawnIn]) == DocxUndoRangeTest.Text(now[drawnIn])) wrong.Add($"{step}: block {drawnIn} draws as before, nothing was tested");
+                if (DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(was, told), now) is { } untold) wrong.Add($"{step}: {untold}, told {string.Join(" ", told)}");
+                if (blocks is not null && !(told is [{ ChangedBlocks: { } only }] && only.SequenceEqual(blocks))) wrong.Add($"{step}: told {string.Join(" ", told)}, not blocks {string.Join(",", blocks)}");
+                was = now;
+            }
         }
     }
 

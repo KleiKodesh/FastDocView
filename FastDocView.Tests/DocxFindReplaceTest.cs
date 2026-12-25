@@ -652,9 +652,15 @@ public static class DocxFindReplaceTest
             document.Undo(out DocxUndoneChange? splitUndoneChange); int[]? splitUndone = splitUndoneChange?.Blocks[0].ChangedBlocks;
             TestReport.Check(splitUndone is null, "the undo of a replace that added paragraphs lists no blocks");
             int[] spreadOut = Enumerable.Range(0, DocxEditOutcome.MaxChangedBlockRanges + 1).Select(k => 2 * k).ToArray();
-            TestReport.Check(DocxWindowedDocument.ChangedRangesOf(spreadOut) is null, "more changed ranges than the bound: none listed");
-            TestReport.Check(DocxWindowedDocument.ChangedRangesOf([1, 2, 3, 7]) is [1, 3, 7, 7], "changed blocks joined into ranges");
-            TestReport.Check(DocxWindowedDocument.ChangedRangesOf([5, 2]) is null, "changed blocks out of order: none listed");
+            static int[]? RangesOf(int[] blocks)
+            {
+                var ranges = new DocxWindowedDocument.ChangedBlockRanges(null);
+                foreach (int block in blocks) ranges.Add(block, []);
+                return ranges.Found();
+            }
+            TestReport.Check(RangesOf(spreadOut) is null, "more changed ranges than the bound: none listed");
+            TestReport.Check(RangesOf([1, 2, 3, 7]) is [1, 3, 7, 7], "changed blocks joined into ranges");
+            TestReport.Check(RangesOf([5, 2]) is null, "changed blocks out of order: none listed");
         }
 
         // headings renamed: not a texts-only step (the outline changes), the block count kept - its undo and redo still list the blocks

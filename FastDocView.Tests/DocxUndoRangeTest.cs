@@ -247,7 +247,7 @@ public static class DocxUndoRangeTest
         16 => new DocxInsertTable(1, 2, 2),
         17 => new DocxTableEdit(0, 0, random.Next(2) == 0 ? DocxTableCommand.DeleteTable : DocxTableCommand.InsertRowBelow),
         18 => new DocxParagraphSort(end),
-        19 => new DocxParagraphReplacePlain(0, Math.Max(block, end), 3, new DocxPlainFind("paragraph", false, false), 9, "word"),
+        19 => new DocxParagraphReplacePlain(0, Math.Max(block, end), 3, new DocxPlainFind(step % 2 == 0 ? "paragraph" : "D", false, false), step % 2 == 0 ? 9 : 1, "word"),
         20 => new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", random.Next(2) == 0 ? "upperRoman" : "decimal", 1 + random.Next(3), WordDocumentNoteRestart.Continuous),
         21 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { Borders = random.Next(2) == 0 ? "none" : "top+,bottom+,left+,right+" }),
         22 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { SpaceAfter = 20 * random.Next(20) }),
