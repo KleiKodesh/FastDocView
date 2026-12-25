@@ -27,6 +27,8 @@ public static class DocxTableEditTest
         RunExistingTable();
         RunRanges();
         RunCellContents();
+        RunNewCellsHoldNothing();
+        RunDeletedBesideTrackedRows();
         RunRowsAndColumns();
         RunDeletedColumnWidths();
         RunMergedRowsAndColumns();
@@ -934,6 +936,77 @@ public static class DocxTableEditTest
         TestReport.Check(rows.Length == 2 && rows[1].Elements().Take(2).Select(e => e.Name.LocalName).SequenceEqual(["tblPrEx", "trPr"]), "a new row keeps the row's own table properties, before w:trPr");
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
+    }
+
+    /// <summary>A new cell takes a cell's look alone: whatever the document has once is there once after every command, and what a new cell must not have it has not.</summary>
+    private static void RunNewCellsHoldNothing()
+    {
+        const string By = "w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"";
+        static string Cell(int id, string content) => $"<w:tc w:id=\"cell{id}\"><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:tcPrChange w:id=\"{70 + id}\" {By}><w:tcPr/></w:tcPrChange></w:tcPr>{content}</w:tc>";
+        static string Note(int id, string kind = "footnote") => $"<w:r><w:rPr><w:rStyle w:val=\"NoteMark\"/></w:rPr><w:{kind}Reference w:id=\"{id}\"/></w:r>";
+        const string Mark = "<w:pPr><w:keepNext/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/><w:ins w:id=\"60\" " + By + "/></w:numPr><w:jc w:val=\"center\"/><w:rPr><w:ins w:id=\"61\" " + By + "/><w:b/><w:rPrChange w:id=\"62\" " + By + "><w:rPr/></w:rPrChange></w:rPr>"
+            + "<w:pPrChange w:id=\"63\" " + By + "><w:pPr/></w:pPrChange></w:pPr>";
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"6000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>"
+            + Cell(1, $"<w:p w:rsidR=\"00AA00AA\">{Mark}<w:bookmarkStart w:id=\"9\" w:name=\"here\"/><w:commentRangeStart w:id=\"8\"/><w:r><w:rPr><w:i/></w:rPr><w:t>a</w:t></w:r>{Note(2)}<w:commentRangeEnd w:id=\"8\"/><w:r><w:commentReference w:id=\"8\"/></w:r><w:bookmarkEnd w:id=\"9\"/></w:p>")
+            + Cell(2, $"<w:p>{Note(3, "endnote")}</w:p>")
+            + Cell(3, "<w:p><w:pPr><w:pageBreakBefore/><w:sectPr/></w:pPr><w:r><w:t>c</w:t></w:r><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"9525\" cy=\"9525\"/><wp:docPr id=\"5\" name=\"p\"/></wp:inline></w:drawing></w:r></w:p>")
+            + "</w:tr></w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("table-new-cells-v1.docx", RtlDefaults, table + P("after"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        static string OnlyOnce(string body) => string.Join(" ", Regex.Matches(body, "<w:(footnoteReference|endnoteReference|commentReference|bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|drawing|sectPr|pageBreakBefore|ins|rPrChange|pPrChange|tc w:id)\\b[^>]*>").Select(match => match.Value));
+        string once = OnlyOnce(original);
+        int length = document.ParagraphText(0).Length;
+        foreach (int at in new[] { 0, 2, 3 })
+        {
+            TestReport.Check(at <= length, "the three cells' places");
+            foreach (DocxParagraphEdit command in new DocxParagraphEdit[] { new DocxTableEdit(at, at, DocxTableCommand.InsertRowBelow), new DocxTableEdit(at, at, DocxTableCommand.InsertRowsAbove), new DocxTableEdit(at, at, DocxTableCommand.InsertRowsBelow),
+                new DocxTableEdit(at, at, DocxTableCommand.InsertColumnsBefore), new DocxTableEdit(at, at, DocxTableCommand.InsertColumnsAfter), new DocxSplitCell(at, at, 1, 2), new DocxSplitCell(at, at, 2, 1), new DocxSplitCell(at, at, 3, 3) })
+            {
+                document.ApplyParagraphEdit(0, command);
+                string found = OnlyOnce(Body(document));
+                TestReport.Check(found == once && Regex.Matches(Body(document), "<w:tcPrChange").Count == 3, $"{command}: what the document has once is there once: {found}");
+                document.Undo();
+                TestReport.Check(Body(document) == original, $"{command}: undone");
+            }
+        }
+        document.ApplyParagraphEdit(0, new DocxTableEdit(0, 0, DocxTableCommand.InsertColumnsBefore));
+        XElement made = Table(document, 0).Descendants(W + "tc").First().Element(W + "p")!;
+        XElement look = new(W + "p", new XElement(W + "pPr", new XElement(W + "keepNext"), new XElement(W + "numPr", new XElement(W + "ilvl", new XAttribute(W + "val", 0)), new XElement(W + "numId", new XAttribute(W + "val", 1))),
+            new XElement(W + "jc", new XAttribute(W + "val", "center")), new XElement(W + "rPr", new XElement(W + "b"))), new XElement(W + "r", new XElement(W + "rPr", new XElement(W + "b"))));
+        static string Bare(XElement element) => $"<{element.Name.LocalName}{string.Concat(element.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration).Select(attribute => $" {attribute.Name.LocalName}={attribute.Value}"))}>{string.Concat(element.Elements().Select(Bare))}";
+        TestReport.Check(Bare(made) == Bare(look), "the new cell's paragraph is as the other's, with its mark's look and not its runs' (LibreOffice InsTableBox): " + made);
+        document.Undo();
+    }
+
+    /// <summary>Rows deleted beside rows that are deleted as a tracked change, which the page does not draw: the caret goes to the next drawn row, else the one before, else under the table.</summary>
+    private static void RunDeletedBesideTrackedRows()
+    {
+        static string Row(string text, bool isDeleted = false) => $"<w:tr>{(isDeleted ? "<w:trPr><w:del w:id=\"7\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"/></w:trPr>" : "")}<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr>{P(text)}</w:tc></w:tr>";
+        static string Of(string rows) => "<w:tbl><w:tblPr><w:tblW w:w=\"3000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>" + string.Concat(rows.Select(row => Row(row.ToString(), char.IsUpper(row)))) + "</w:tbl>";
+        // (a capital: a row deleted as a tracked change)
+        void Check(string name, string rows, int from, int to, string left, int caretBlock, int caret, bool isNested = false)
+        {
+            string table = isNested ? "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"5000\"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w=\"5000\" w:type=\"dxa\"/></w:tcPr>" + P("x") + Of(rows) + P("y") + "</w:tc></w:tr></w:tbl>" : Of(rows);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-tracked-rows-{name}-v1.docx", RtlDefaults, table + P("after")), InMemory);
+            document.ScanAhead(int.MaxValue);
+            string original = Body(document);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxTableEdit(from, to, DocxTableCommand.DeleteRows));
+            string edited = Body(document), found = string.Concat(Regex.Matches(document.BlockXml(0), "<w:t>(.)</w:t>").Select(match => match.Groups[1].Value));
+            TestReport.Check(found == left && outcome.CaretBlock == caretBlock && outcome.CaretOffset == caret, $"{name}: rows {found}, caret {outcome.CaretBlock}:{outcome.CaretOffset}, wanted {left}, {caretBlock}:{caret}");
+            CheckIndex(document, name);
+            document.Undo();
+            TestReport.Check(Body(document) == original, name + ": undone");
+            document.Redo();
+            TestReport.Check(Body(document) == edited, name + ": redone");
+        }
+        Check("only-deleted-left", "aB", 0, 0, "B", 1, 0);
+        Check("deleted-on-both-sides", "AbC", 0, 0, "AC", 1, 0);
+        Check("next-drawn", "aBcd", 0, 0, "Bcd", 0, 0);
+        Check("next-drawn-far", "xaBCDEFGe", 2, 2, "xBCDEFGe", 0, 2);
+        Check("before", "abCD", 2, 2, "aCD", 0, 0);
+        Check("nested", "aB", 2, 2, "xBy", 0, 2, isNested: true);
     }
 
     /// <summary>Rows and columns put in and taken out of a plain 3 x 3 table: the texts, the widths, the caret, the journal.</summary>

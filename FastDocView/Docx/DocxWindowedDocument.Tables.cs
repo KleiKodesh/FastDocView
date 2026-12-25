@@ -615,12 +615,16 @@ public sealed partial class DocxWindowedDocument
         TableRowsRead read = RowsForCommandLocked(live, blockIndex, offset, endOffset, all);
         (DocxTableText.Table table, (string Xml, int CaretOffset)? made) = command(read.Table, offset - read.TextStart, endOffset - read.TextStart);
         if (!read.IsWhole && ReferenceEquals(table, read.Table.Root)
-            && (made is { } some && !KeepsHead(read, some.Xml) || usesColumns && !DocxTableEditor.HoldsColumns(table) || DocxTableCellConditions.HasMarks(read.Table, table, _styles)))
+            && (made is { } some && (some.CaretOffset == DocxTableEditor.NoCell || !KeepsHead(read, some.Xml)) || usesColumns && !DocxTableEditor.HoldsColumns(table) || DocxTableCellConditions.HasMarks(read.Table, table, _styles)))
             return CommandInTableLocked(live, blockIndex, offset, endOffset, all: true, usesColumns, command, isDeletedWhenNull);
         if (made is not { } done) return isDeletedWhenNull ? DeleteTableLocked(live, blockIndex, read, table) : new DocxEditOutcome(false);
         // (a cell split into as many as it covers already: the same rows)
         if (!PutRowsLocked(live, blockIndex, read, DocxTableCellConditions.WithMarks(read.Table, table, done.Xml, _styles))) return new DocxEditOutcome(false);
-        return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + done.CaretOffset };
+        if (done.CaretOffset != DocxTableEditor.NoCell) return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + done.CaretOffset };
+        // under the table: past bookmarks and the like that stand between blocks
+        int under = blockIndex + 1;
+        while (under < _blocks.BlockCount && _blocks.BlockKindOf(under) == WordDocumentBlockKind.Other) under++;
+        return new DocxEditOutcome(true) { CaretBlock = under < _blocks.BlockCount ? under : blockIndex, CaretOffset = 0 };
     }
 
     private DocxEditOutcome SplitCellLocked(DocxLiveBody live, int blockIndex, DocxSplitCell split)

@@ -6042,6 +6042,12 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   neighbours share the room, half each, at the table's edge all to the one (PrepareDeleteCol; Word makes the table narrower). Only the new or changed
   rows, cell properties, the grid and `w:tblW` are written. A width of `auto`, `nil`, or a table's share of the page (`pct`) stays; a
   cell's `pct` width becomes twips.
+- A new cell (row, column, split) takes a look alone (`EmptyParagraphOf`, 2026-12-25): the properties of the cell's first paragraph and its mark's look, not its
+  runs' (LibreOffice swtable.cxx InsTableBox -> ndtbl.cxx SwNodes::InsBoxen, RES_PARATR_LIST_AUTOFMT). Never what the document has once: note references,
+  bookmarks, comment marks, pictures, ids, tracked changes, a section's end. Otherwise than LibreOffice: no page break before; a list stays in the cells a
+  merge goes on over in a new row. Word's own new cell is not checked.
+- Rows deleted beside rows that are deleted as a tracked change (not drawn): the caret goes to the next drawn row, else the one before, else under the table
+  (`PlaceInCell`; LibreOffice fetab.cxx SwFEShell::DeleteRow).
 - Merge (`DocxTableEditor.Merging.cs`; same source file): the first cell keeps its properties with the right and bottom lines of the last,
   the texts follow in order, an empty cell gives nothing (PrepareMerge, 829-1003); a row left with only cells continued from above goes
   (FindSuperfluousRows_, 1007); an exact height of the row above it grows by its height (at least that, when its own is not exact: our

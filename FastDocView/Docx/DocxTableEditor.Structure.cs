@@ -78,7 +78,7 @@ internal static partial class DocxTableEditor
             }
         string xml = Splice(table.Xml, changes);
         int remaining = inner.Rows.Count - (range.LastRow - range.FirstRow + 1);
-        return (xml, PlaceInCell(xml, inner.Start, Math.Min(range.FirstRow, remaining - 1), range.FirstColumn));
+        return (xml, PlaceInCell(xml, inner.Start, Math.Min(range.FirstRow, remaining - 1), range.FirstColumn, inner.RowsAfter > 0));
     }
 
     /// <summary>
@@ -295,16 +295,29 @@ internal static partial class DocxTableEditor
         return $"<{p}tc>{CellAtColumns(properties, p, like.Span, 1, width)}{EmptyCellContent(table, inner, like)}</{p}tc>";
     }
 
-    /// <summary>The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above).</summary>
-    private static int PlaceInCell(string xml, int tableStart, int row, int column)
+    /// <summary>The caret's place when the table draws no cell any more, or none in the rows read: under the table (<see cref="PlaceInCell"/>).</summary>
+    public const int NoCell = -1;
+
+    /// <summary>
+    /// The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above).
+    /// Rows deleted as a tracked change are not drawn: the next one that is, else the one before, else under the table - after a table in a cell, or <see cref="NoCell"/>
+    /// (LibreOffice fetab.cxx SwFEShell::DeleteRow, which skips such rows where they are hidden).
+    /// </summary>
+    private static int PlaceInCell(string xml, int tableStart, int row, int column, bool hasRowsAfter = false)
     {
         DocxTableText edited = DocxTableText.Read(xml);
         _ = edited.Text;
         DocxTableText.Table inner = edited.Root.Start == tableStart ? edited.Root : edited.Tables.First(nested => nested.Start == tableStart);
+        static bool IsShown(DocxTableText.Row row) => !row.IsDeleted && row.Cells.Exists(cell => !cell.IsDeleted);
+        int start = Math.Min(row, inner.Rows.Count - 1), shown = inner.Rows.FindIndex(start, IsShown);
+        if (shown < 0 && inner.Parent is null && hasRowsAfter) return NoCell;
+        if (shown < 0) shown = inner.Rows.FindLastIndex(start, IsShown);
         DocxTableText.Cell? cell = null;
-        for (int at = Math.Min(row, inner.Rows.Count - 1); at >= 0 && cell is not { IsDrawn: true }; at--)
-            cell = CellAt(inner, at, column) ?? inner.Rows[at].Cells.LastOrDefault();
+        for (int at = shown; at >= 0 && cell is not { IsDrawn: true }; at--)
+            cell = CellAt(inner, at, column) is { IsDeleted: false } there ? there : inner.Rows[at].Cells.FindLast(one => one.IsDrawn) ?? cell;
         // (the cell's first paragraph, a table nested in its start included)
-        return (edited.Paragraphs.Find(paragraph => cell is not null && ReferenceEquals(CellIn(inner, paragraph.Cell), cell)) ?? edited.Paragraphs[0]).TextStart;
+        DocxTableText.Paragraph? place = edited.Paragraphs.Find(paragraph => cell is not null && ReferenceEquals(CellIn(inner, paragraph.Cell), cell));
+        if (place is null && inner.Parent is not null) place = edited.Paragraphs.Find(paragraph => paragraph.Start >= inner.End);
+        return place?.TextStart ?? NoCell;
     }
 }

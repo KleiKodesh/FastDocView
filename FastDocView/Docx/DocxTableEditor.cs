@@ -290,7 +290,11 @@ internal static partial class DocxTableEditor
                 bool isRun = tags[child].LocalName == "r";
                 if (tags[child].LocalName != "pPr" && (!isRun || hasRun)) continue;
                 hasRun |= isRun;
-                kept.Append(empty, tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                string held = empty.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+                // a run's look alone: what it holds (a note's reference) is there once
+                bool isNote = isRun && DocxEditXmlTags.Read(held).Exists(tag => tag.LocalName is "footnoteReference" or "endnoteReference");
+                string? look = isRun ? DocxParagraphEditor.RunPropertiesOf(held) : null;
+                kept.Append(isRun ? $"<{prefix}r>{(isNote ? DocxParagraphEditor.WithoutReferenceLook(look, prefix) : look)}</{prefix}r>" : held);
             }
             empty = kept.Append("</").Append(tags[0].Name).Append('>').ToString();
             foreach (string property in new[] { "sectPr", "cnfStyle", "pPrChange" }) empty = DocxParagraphPropertyXml.SetChild(empty, property, null);
@@ -350,7 +354,7 @@ internal static partial class DocxTableEditor
         {
             if (cell.IsDeleted) continue;
             bool isMerged = above ? cell.VerticalMerge == "continue" : below?.Cells.Any(other => other.Column == cell.Column && other.VerticalMerge == "continue") == true;
-            row.Append(xml, cell.Start, cell.OpenEnd - cell.Start);
+            row.Append($"<{p}tc>");      // (its w:id names one cell)
             string properties = cell.PropertiesStart < 0 ? "" : WithoutChildren(xml.Substring(cell.PropertiesStart, cell.PropertiesEnd - cell.PropertiesStart), "cnfStyle", "cellIns", "cellDel", "cellMerge", "tcPrChange");
             row.Append(SetCellProperty(properties, p, "vMerge", isMerged ? $"<{p}vMerge/>" : null));
             row.Append(EmptyCellContent(table, inTable, cell)).Append($"</{p}tc>");
@@ -376,13 +380,28 @@ internal static partial class DocxTableEditor
         return start.ToString();
     }
 
-    /// <summary>A new cell's one empty paragraph, formatted as the first of <paramref name="like"/> (of the cell it is merged into, when it draws none).</summary>
+    /// <summary>
+    /// A new cell's one empty paragraph, like the first of <paramref name="like"/> (of the cell it is merged into, when it draws none): its properties and its mark's look, nothing of its
+    /// content. LibreOffice swtable.cxx InsTableBox -> ndtbl.cxx SwNodes::InsBoxen: a new text node with that paragraph's style and own attributes, the mark's look
+    /// (RES_PARATR_LIST_AUTOFMT; DomainMapper_Impl.cxx finishParagraph, "ListAutoFormat") put among them; the look of its runs is not. What stands for one paragraph or one author alone is left out: a
+    /// section's end, a page break before (LibreOffice takes it over), tracked changes, the conditions of its place in the table.
+    /// </summary>
     private static string EmptyCellContent(DocxTableText table, DocxTableText.Table inTable, DocxTableText.Cell like)
     {
         DocxTableText.Cell? drawn = like.IsDrawn ? like : inTable.Rows.TakeWhile(row => row.Start < like.Start).SelectMany(row => row.Cells)
             .LastOrDefault(cell => cell.Column == like.Column && cell.IsDrawn);
         DocxTableText.Paragraph? paragraph = drawn is null ? null : table.Paragraphs.FirstOrDefault(candidate => ReferenceEquals(candidate.Cell, drawn));
-        return paragraph is null ? $"<{table.Prefix}p><{table.Prefix}r></{table.Prefix}r></{table.Prefix}p>" : EmptyParagraphLike(table.XmlOf(paragraph));
+        return paragraph is null ? $"<{table.Prefix}p><{table.Prefix}r></{table.Prefix}r></{table.Prefix}p>" : EmptyParagraphOf(table.XmlOf(paragraph));
+    }
+
+    private static string EmptyParagraphOf(string paragraphXml)
+    {
+        string p = DocxParagraphPropertyXml.PrefixOf(paragraphXml), properties = DocxParagraphMark.PropertiesOf(paragraphXml);
+        string? look = DocxParagraphMark.LookOf(properties);
+        string empty = $"<{p}p>{DocxParagraphMark.SetLook(properties, p, look)}<{p}r>{look}</{p}r></{p}p>";
+        if (DocxParagraphPropertyXml.Child(empty, "numPr") is { } list) empty = DocxParagraphPropertyXml.SetChild(empty, "numPr", WithoutChildren(list, "ins", "numberingChange"));
+        foreach (string own in new[] { "pageBreakBefore", "sectPr", "cnfStyle", "pPrChange" }) empty = DocxParagraphPropertyXml.SetChild(empty, own, null);
+        return empty;
     }
 
     /// <summary>CT_TcPrBase's order, then tcPrChange (ECMA-376 wml.xsd).</summary>
