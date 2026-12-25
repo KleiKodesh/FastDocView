@@ -1986,13 +1986,15 @@ public sealed partial class DocxWindowedDocument
         {
             if (index.DocumentEntry.UncompressedSize > DocxLiveBody.MaxBodyLength)
                 throw new DocxEditRefusedException("A body over 2 GiB is not edited by paragraphs.");
+            // a file replaced since it was opened is not read by this one's checkpoints (they fit no other): with nothing unsaved it is opened again, as at any read
+            if (IsFileChangedFrom(index)) throw _edits.HasEdits ? RefusedAsChangedOutside() : new WordDocumentSourceChangedException(FilePath);
             // a big document (sidecar mode): the edited body reads the file's body through a view of its own, the records'
             // original buffer reads block lengths per span (UseRecordsOverSpans) - nothing of the body held, no pass over it
             Stream package = _blockReader.DetachPackage()!;
             _livePackage = package;
             // every read of the view (the records' table and the edited body's original buffer share it) under one lock,
             // after the outside-change check
-            var view = new DocxCheckedView(DocxEntryInflation.OpenView(package, index.DocumentEntry, index.Checkpoints), ThrowIfBigBodyChangedOutside);
+            var view = new DocxCheckedView(DocxEntryInflation.OpenView(package, index.DocumentEntry, index.Checkpoints), () => { if (IsFileChangedFrom(index)) throw RefusedAsChangedOutside(); });
             var table = new DocxCompactBlockTable(index, view, _parts.CreateListLabeller);
             bool recordsSet = index.UseRecordsOverSpans(table);
             _openedIndex = index;
@@ -2142,21 +2144,25 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void ThrowIfBigBodyChangedOutside()
     {
-        if (_live is not { IsOverFile: true } || _openedIndex is not { } opened) return;
-        bool changed;
+        if (_live is { IsOverFile: true } && _openedIndex is { } opened && IsFileChangedFrom(opened)) throw RefusedAsChangedOutside();
+    }
+
+    /// <summary>Whether the file is another than <paramref name="opened"/> is of (another length or write time, or gone).</summary>
+    private bool IsFileChangedFrom(DocxRandomAccessIndex opened)
+    {
         try
         {
             var file = new FileInfo(FilePath);
-            changed = !file.Exists || file.Length != opened.SourceFileLength
-                      || file.LastWriteTimeUtc.Ticks is var ticks && ticks != opened.SourceLastWriteTicksUtc && !IsWrittenAgainAsItWas(ticks);
+            return !file.Exists || file.Length != opened.SourceFileLength
+                   || file.LastWriteTimeUtc.Ticks is var ticks && ticks != opened.SourceLastWriteTicksUtc && !IsWrittenAgainAsItWas(ticks);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { changed = true; }
-        if (changed)
-            throw new DocxEditRefusedException(
-                "This big document's file changed outside while it was edited: its unedited text is read from the file, so it is not edited, read or saved over any more. "
-                + "The edits are kept in the edit journal" + (_journal is { } journal ? " (" + journal.JournalPath + ")" : "")
-                + "; their text can be saved to a new file.", DocxEditRefusal.ChangedOutside);
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return true; }
     }
+
+    private DocxEditRefusedException RefusedAsChangedOutside() => new(
+        "This big document's file changed outside while it was edited: its unedited text is read from the file, so it is not edited, read or saved over any more. "
+        + "The edits are kept in the edit journal" + (_journal is { } journal ? " (" + journal.JournalPath + ")" : "")
+        + "; their text can be saved to a new file.", DocxEditRefusal.ChangedOutside);
 
     /// <summary>
     /// With nothing unsaved, a file another program changed since it was opened is <see cref="WordDocumentSourceChangedException"/>: the host opens it
