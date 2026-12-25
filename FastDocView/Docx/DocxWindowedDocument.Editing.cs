@@ -90,10 +90,54 @@ public sealed partial class DocxWindowedDocument
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
                 if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
+                KeepDirectoryLocked();
                 return journal.State;
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>The file's directory as it was opened (<see cref="DocxPackageDirectory.Hash"/>); null: not known, any other write time is a change.</summary>
+    private byte[]? _openedDirectory;
+    /// <summary>The write time last found to be another file's, not compared again.</summary>
+    private long _otherFileTicks;
+
+    private void KeepDirectoryLocked()
+    {
+        if (_originalOf is not null || _index is not { } index || _releasableFile is null) return;
+        try
+        {
+            byte[]? hash = DocxPackageDirectory.Hash(FilePath);
+            if (CurrentStamp() != (index.SourceFileLength, index.SourceLastWriteTicksUtc)) return;       // written meanwhile
+            _openedDirectory = hash;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return; }       // told as a change then
+        _releasableFile.IsWrittenAgainAsItWas = IsWrittenAgainAsItWas;
+    }
+
+    /// <summary>
+    /// The file has its length and the write time <paramref name="lastWriteTicksUtc"/>, another than when it was opened: whether it is the same file all the same, written
+    /// again by a sync or a backup. Then its new time is the document's, and nothing is opened again: undo stays. VS Code: modelService.ts <c>updateModel</c> returns early when the
+    /// text is the model's (<c>equalsTextBuffer</c>); here the parts' CRC-32s are compared, not the text. Only with nothing unsaved: else the user is asked as for any change.
+    /// </summary>
+    private bool IsWrittenAgainAsItWas(long lastWriteTicksUtc)
+    {
+        // (asked under the document's lock; a caller without it is not made to wait for it: told as changed, and asks again under it)
+        if (!Monitor.IsEntered(_readLock) || _openedDirectory is not { } opened || _otherFileTicks == lastWriteTicksUtc) return false;
+        if (_savedOver || HasEdits || _edits.CanRedo || _index is not { } index || _journal is not { State: not DocxEditJournalState.ChangedOutside } journal) return false;
+        try
+        {
+            if (DocxPackageDirectory.Hash(FilePath) is not { } now || !now.AsSpan().SequenceEqual(opened)) { _otherFileTicks = lastWriteTicksUtc; return false; }
+            if (CurrentStamp() != (index.SourceFileLength, lastWriteTicksUtc)) return false;       // being written still
+            // its records are of an edit taken back; they would be told as another version's. What is undone from here on is journaled as after a save
+            journal.Reset(index.SourceFileLength, lastWriteTicksUtc);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
+        _live?.MarkJournalStart();
+        index.FollowWriteTime(lastWriteTicksUtc);
+        _openedIndex?.FollowWriteTime(lastWriteTicksUtc);
+        _releasableFile?.FollowWriteTime(lastWriteTicksUtc);
+        return true;
     }
 
     /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal.</summary>
@@ -2088,7 +2132,8 @@ public sealed partial class DocxWindowedDocument
         try
         {
             var file = new FileInfo(FilePath);
-            changed = !file.Exists || file.Length != opened.SourceFileLength || file.LastWriteTimeUtc.Ticks != opened.SourceLastWriteTicksUtc;
+            changed = !file.Exists || file.Length != opened.SourceFileLength
+                      || file.LastWriteTimeUtc.Ticks is var ticks && ticks != opened.SourceLastWriteTicksUtc && !IsWrittenAgainAsItWas(ticks);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { changed = true; }
         if (changed)
@@ -2112,6 +2157,7 @@ public sealed partial class DocxWindowedDocument
             if (HasEdits || (_openedIndex ?? _index) is not { } opened) return;
             var file = new FileInfo(FilePath);
             if (!file.Exists || (file.Length, file.LastWriteTimeUtc.Ticks) == (opened.SourceFileLength, opened.SourceLastWriteTicksUtc)) return;
+            if (file.Length == opened.SourceFileLength && IsWrittenAgainAsItWas(file.LastWriteTimeUtc.Ticks)) return;
             if (_journal is { State: not DocxEditJournalState.ChangedOutside } journal) journal.Discard();      // (that one's edits wait for the host's answer)
             throw new WordDocumentSourceChangedException(FilePath);
         }

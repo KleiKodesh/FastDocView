@@ -1389,7 +1389,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private DocxSearchFields? _searchFields;
     private WordXmlSearchText? _referenceSearchText;
 
-    public bool HasSourceChanged => _releasableFile?.HasSourceChanged ?? false;
+    public bool HasSourceChanged
+    {
+        get
+        {
+            if (_releasableFile is not { HasSourceChanged: true } file) return false;
+            lock (_readLock) return file.HasSourceChanged;       // (a file written again as it was is known under the lock)
+        }
+    }
 
     public void Dispose()
     {

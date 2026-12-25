@@ -24,6 +24,7 @@ public static class DocxUndoAcrossSaveTest
         RunUntouched();
         RunSaveAs();
         RunChangedOutside();
+        RunWrittenAgainAsItWas();
         RunAutosaveCost();
     }
 
@@ -648,11 +649,6 @@ public static class DocxUndoAcrossSaveTest
     /// </summary>
     private static void RunChangedOutside()
     {
-        static bool IsTold(DocxWindowedDocument document)
-        {
-            try { document.ThrowIfChangedOutsideUnedited(); return false; }
-            catch (WordDocumentSourceChangedException) { return true; }
-        }
         foreach (bool big in new[] { true, false })
         {
             string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-changed-outside-v1.docx", "", Paragraphs(3000)), journals = Fresh("undo-changed-outside-journals");
@@ -698,6 +694,73 @@ public static class DocxUndoAcrossSaveTest
                 bool isRefused = false;
                 try { before.AdoptEditHistory(history); } catch (DocxEditRefusedException) { isRefused = true; }
                 TestReport.Check(isRefused, $"{of}: a copy opened before the save does not take its history");
+            }
+        }
+    }
+
+    private static bool IsTold(DocxWindowedDocument document)
+    {
+        try { document.ThrowIfChangedOutsideUnedited(); return false; }
+        catch (WordDocumentSourceChangedException) { return true; }
+    }
+
+    /// <summary>
+    /// A sync or a backup writes the file again as it was: only its time is another. With nothing unsaved nothing is told, undo and redo stay, are journaled, and a save goes
+    /// over it; a file of the same length with one part's CRC another is a change.
+    /// </summary>
+    private static void RunWrittenAgainAsItWas()
+    {
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-written-again-v1.docx", "", Paragraphs(3000)), journals = Fresh("undo-written-again-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-written-again-index") };
+            const string text = "paragraph 5 of the text";
+            void Again(int hours) => File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(hours));
+            DocxEditHistory? history;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "a"));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, history))
+            {
+                Again(1);
+                TestReport.Check(!IsTold(document) && document.CanUndo, $"{of}: written again as it was: not told, undo stays");
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(1, 0, "b"));
+                document.Undo();
+                Again(1);
+                TestReport.Check(!document.HasSourceChanged && document.RenderBlocks(2000, 1)[0].Html.Contains("paragraph 2000 "), $"{of}: and after an edit taken back; what is shown next is read from it");
+                document.Undo();
+                bool isUndone = document.ParagraphText(5) == text;
+                document.Redo();
+                document.Redo();
+                TestReport.Check(isUndone && document.ParagraphText(5) == "ab" + text, $"{of}: undo and redo go over it");
+                document.FlushJournalToDisk();
+            }
+            using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+            {
+                recovered.ScanAhead(int.MaxValue);
+                TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.ParagraphText(5) == "ab" + text, $"{of}: closed without a save, the journal brings the redo back");
+                recovered.SaveEdits();
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                Again(1);
+                IsTold(document);
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "c"));
+                document.SaveEdits();
+            }
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                TestReport.Check(document.ParagraphText(5) == "cab" + text, $"{of}: a save goes over the file written again");
+                byte[] other = File.ReadAllBytes(path);
+                int entry = other.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+                other[entry + 16] ^= 1;
+                DateTime written = File.GetLastWriteTimeUtc(path);
+                File.WriteAllBytes(path, other);
+                File.SetLastWriteTimeUtc(path, written.AddHours(1));
+                TestReport.Check(IsTold(document) && document.HasSourceChanged, $"{of}: a file of the same length whose part has another CRC is told");
             }
         }
     }

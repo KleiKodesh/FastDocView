@@ -26,7 +26,9 @@ public sealed class DocxRandomAccessIndex
     public const long AnchorSpanBytes = 256 << 10;
 
     public long SourceFileLength { get; }
-    public long SourceLastWriteTicksUtc { get; }
+    public long SourceLastWriteTicksUtc { get; private set; }
+    /// <summary>The file is the one indexed under another write time (<see cref="DocxPackageDirectory"/>).</summary>
+    internal void FollowWriteTime(long lastWriteTicksUtc) => SourceLastWriteTicksUtc = lastWriteTicksUtc;
     public ZipEntryLocation DocumentEntry { get; }
     public string RootOpenTag { get; }
     public long BodyEndOffset { get; }

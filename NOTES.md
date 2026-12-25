@@ -6505,6 +6505,10 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   may close first. The new file is saved at the step it was written at (`CompleteCopied`), whatever the old one's saved step is.
 - Undo does not reach over a file changed outside. VS Code's does (the new text comes in as one edit); a step here changes document.xml alone, while the
   changed file may have other styles, notes, lists and pictures, so a body from before it would name parts the file does not have.
+- A file written again as it was (a sync, a backup: another time, the same length) is no change while nothing is unsaved: nothing is opened again and undo stays. VS Code:
+  modelService.ts `updateModel` returns early when `equalsTextBuffer`. Compared is a hash of the zip's central directory (`DocxPackageDirectory`: each part's CRC-32 and lengths, the
+  tail of the file), taken when the journal is attached; its cost follows the number of parts, not the text. With edits unsaved the user is asked as for any change.
+- The page puts an edit made at a caret in the file opened again only where its paragraph reads as it did (the app's useNotebookDocument.ts `checkPlace`), and says when the undo went.
 - An edit and its undo leave records in the journal with nothing unsaved: they go with the reopen, else the next open would tell of lost edits.
 - A history is refused to a copy opened before the file was written over too (`AdoptHistory`: the stamp the copy was opened with, not only the file's now).
 
