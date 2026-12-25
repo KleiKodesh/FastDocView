@@ -6295,6 +6295,16 @@ A saved reading position in an .odt with a title over a table of contents (its t
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
 version into the name of what it saves by block number.
 
+Recorded again, with the letters (`test-data/paged-golden/letters.txt`, new), from golden run 51692350357: 931 documents, 881 laid out whole. No document
+loses or doubles more letters than before, 42 fewer; one page a pass and three give the same pages in all but dor-hamelaktim-shabbat.doc. 18 of the changed
+starts were the base's already (objects in headers and footers take no room, 92af0de7: this file was older). Known faults, not right yet:
+
+| Kind | Documents |
+|---|---|
+| Letters on no page or on two | the 76 in letters.txt, most of all tdf148897.odt (twice 1,234), forcepoint-layout-1.doc (lost 1,110), forcepoint-xstor-1.odt (twice 617), forcepoint-3.rtf (322 / 137), hon-yosef.doc (lost 414), tdf122452.doc (twice 402), 60316.docx (lost 386): counted by the check, not looked at one by one |
+| Pages, ours / LibreOffice's | 60316.docx 16 / 1, corpus line 650 2 / 1, 176 51 / 52, 482 8 / 7, 486 8 / 10 |
+| Not the same each time | dor-hamelaktim-shabbat.doc 3,775 or 3,772: its tables of contents are built from the headings indexed so far, and the pages are not measured again when the index is whole |
+
 Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
 block more, so every later start's block number grows by one for each title before it; beyond that:
 
@@ -6553,7 +6563,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   | .rtf: a paragraph of a break alone | the mark's paragraph stands on the new page as a line, with its space after, then the paragraph's own in full | no such line: open |
   | .docx: text, then the break, in one paragraph | nothing of that paragraph on the new page (24.2, its PDF) | the mark's line and its space after, as in Word: open |
 
-- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 209 and its space after; block 210, an empty line of 12 pt, goes to page 24.
+- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 210 and its space after; block 211, an empty line of 12 pt, goes to page 24.
   LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
