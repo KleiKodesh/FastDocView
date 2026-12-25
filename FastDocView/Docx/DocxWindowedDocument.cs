@@ -127,6 +127,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         Html.WindowsFontFamilies.Begin();
         policy ??= WordIndexPolicy.Default;
+        DocxSetAside.PutBack(filePath);
         var info = new FileInfo(filePath);
         string indexPath = policy.IndexPathFor(filePath);
         DocxRandomAccessIndex? cached = DocxRandomAccessIndex.TryLoad(indexPath, filePath);

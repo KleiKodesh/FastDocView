@@ -155,6 +155,11 @@ public static class DocxNoteEditTest
         DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
         RunNotebook(WordIndexMode.InMemory);
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+            foreach (WordDocumentNoteKind kind in new[] { WordDocumentNoteKind.Footnote, WordDocumentNoteKind.Endnote })
+                RunUndoAcrossSaveThenCrash(mode, kind);
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+            RunUndoAcrossSaveThenCrash(mode, WordDocumentNoteKind.Footnote, inTable: true);
         RunReplayAfterSave(WordIndexMode.Sidecar);
         RunReplayAfterSave(WordIndexMode.InMemory);
         foreach (WordIndexMode mode in new[] { WordIndexMode.Sidecar, WordIndexMode.InMemory })
@@ -298,6 +303,91 @@ public static class DocxNoteEditTest
             document.DiscardJournal();
         }
         return copies;
+    }
+
+    /// <summary>
+    /// Paragraphs with notes deleted, saved (the save drops the notes from their part), the deletion undone, then the program ends before the
+    /// next save: the journal brings back the references and the notes' text, one undo step for the one step undone, and the next save
+    /// writes the notes again. LibreOffice puts a deleted footnote in the undo step's own history (sw/source/core/undo/undobj.cxx
+    /// SwUndoSaveContent::DelContentIndex, AddTextAttr).
+    /// </summary>
+    private static void RunUndoAcrossSaveThenCrash(WordIndexMode mode, WordDocumentNoteKind kind, bool inTable = false)
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit"), what = $" ({mode}, {kind}{(inTable ? ", in a table" : "")})";
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, $"note-crash-{mode}-{kind}{(inTable ? "-table" : "")}-v1.docx".ToLowerInvariant()), journals = Path.Combine(folder, "journals-crash");
+        if (Directory.Exists(journals)) Directory.Delete(journals, true);
+        var body = new System.Text.StringBuilder();
+        static string Reference(int id) => $"<w:r><w:footnoteReference w:id=\"{id}\"/></w:r>";
+        static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p>{content}</w:p></w:tc>";
+        static string Paragraph(string text) => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>";
+        for (int i = 0; i < 40; i++)
+        {
+            if (inTable && i == 20)
+                body.Append($"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>{Cell("<w:r><w:t>one</w:t></w:r>" + Reference(3))}{Cell(Reference(4))}</w:tr></w:tbl>");
+            body.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i} of the notebook</w:t></w:r>{(inTable && i == 10 ? Reference(2) : "")}</w:p>");
+        }
+        WritePackage(path, body.ToString(), !inTable ? null : string.Concat(new[] { (2, 10), (3, 20), (4, 21) }.Select(n =>
+            $"<w:footnote w:id=\"{n.Item1}\">{Paragraph($"note of line {n.Item2}")}{Paragraph("second")}</w:footnote>")));
+        var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "index") };
+        DocxWindowedDocument Opened()
+        {
+            DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+            document.ScanAhead(int.MaxValue);
+            return document;
+        }
+        static string Notes(DocxWindowedDocument document) => string.Join(" ", document.CurrentIndex.NoteReferences
+            .GroupBy(r => r.BlockIndex).SelectMany(block => block.Select((r, i) => $"{r.BlockIndex}:{r.Number}:{string.Join("/", document.NoteText(r.BlockIndex, i))}")));
+        if (!inTable)
+        using (DocxWindowedDocument document = Opened())
+        {
+            document.AttachJournal(journals);
+            foreach (int block in new[] { 10, 20, 21 })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(4, kind));
+                document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of line {block}", "second"]));
+            }
+            document.SaveEdits();
+        }
+        DocxEditHistory history;
+        string before;
+        using (DocxWindowedDocument document = Opened())
+        {
+            before = Notes(document);
+            TestReport.Check(before == $"10:1:note of line 10/second 20:2:note of line 20/second {(inTable ? 20 : 21)}:3:note of line 21/second", "three notes in the file" + what + ": " + before);
+            document.AttachJournal(journals);
+            if (inTable) document.ApplyParagraphEdit(20, new DocxTableEdit(0, 0, DocxTableCommand.DeleteTable));      // the table, two notes in it
+            else document.ApplyParagraphEdit(19, new DocxParagraphReplaceRange(0, 22, 0, [""]));      // the lines 19 to 21, two notes with them
+            TestReport.Check(Notes(document) == "10:1:note of line 10/second", "two lines with their notes deleted" + what + ": " + Notes(document));
+            document.SaveEdits();
+            history = document.TakeEditHistory()!;
+        }
+        using (DocxWindowedDocument document = Opened())
+        {
+            document.AdoptEditHistory(history);      // as the application: right after the save
+            document.AttachJournal(journals);
+            document.Undo();
+            TestReport.Check(Notes(document) == before, "undone past the save: the notes are back" + what + ": " + Notes(document));
+        }       // ended here, nothing saved: the journal stays
+        using (DocxWindowedDocument document = Opened())
+        {
+            TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.CurrentIndex.NoteReferences.Length == 3, "the journal brings back the references" + what);
+            string recovered;
+            try { recovered = Notes(document); }
+            catch (Exception exception) { recovered = exception.GetType().Name + ": " + exception.Message; }
+            TestReport.Check(recovered == before, "the journal brings back the notes' text" + what + ": " + recovered);
+            document.Undo();
+            TestReport.Check(!document.CanUndo && document.CurrentIndex.NoteReferences.Length == 1, "the step undone before the end is one step after it" + what);
+            document.Redo();
+            document.SaveEdits();
+        }
+        using (DocxWindowedDocument document = Opened())
+        {
+            string saved;
+            try { saved = Notes(document); }
+            catch (Exception exception) { saved = exception.GetType().Name + ": " + exception.Message; }
+            TestReport.Check(saved == before, "saved after it: the notes are in the file" + what + ": " + saved);
+        }
     }
 
     /// <summary>Notes made, changed and deleted, saved, and undone past the save: a body over the file (a big document) and one held.</summary>

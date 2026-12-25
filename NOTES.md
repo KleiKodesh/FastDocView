@@ -7043,3 +7043,41 @@ Find and replace leaves what its match runs over: the match does not show it.
 Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
+
+## The notes an undo past a save brings back, after a crash (2026-12-24)
+
+Paragraphs with notes deleted, saved (the notes leave their part), the deletion undone, the program ended: the journal replayed the references without
+their notes, and after the next save the notes were empty: the text was lost. Now `UndoRedoRecord` writes the notes held for the change's references before the change
+itself, one record each (`DocxEditJournalBodyChange.HeldNote`: the body-and-note record, empty, caret block -1); a replay holds them (`DocxLiveBody.Keep`), no undo
+step. Work: the references are asked from the index (`NoteReferencesInBlocks` of the blocks changed, O(log n)), only when notes are held.
+LibreOffice does: a deleted footnote goes into the undo step's own history (undobj.cxx `SwUndoSaveContent::DelContentIndex`, `AddTextAttr`), so both return together.
+An application version from before this reads such a record as an undo step of its own. Check: `--note-edit`.
+
+## A save cut short: what stands beside the document (2026-12-24)
+
+`DocxSetAside` names and mends it; the naming rules are in its comment. Read: Microsoft's ReplaceFileW page. Without a backup name, error 1176 means the original "no
+longer exists" and the new file keeps its own name; the save then deleted that one too, and both were lost. So `File.Replace` always gets a name for the original.
+- Names from a checksum: the document's own name cut to 255 characters was still too long in bytes on ext4 (115 Hebrew letters: every save failed there).
+- A document that stands under its name ends the claim of what lies beside it, so one the user deletes later does not come back (Word may have saved in between: the
+  time and size of the new file no longer tell).
+- Deleted or renamed before any opening: the disk tells. Until the swap is finished the new version lies beside (`.tmp`, or `.fdvnew` when nothing could move in), also
+  after error 1177. Neither there: the document is gone by the user's hand, the original is kept under a name of its own. Both rules hold with a `.tmp` a cleaning program took: kept,
+  not lost. A swap first deletes every `.tmp` nobody holds, so an older one never brings a deleted document back; one being written is open with no sharing at all.
+- The original has three names, taken upwards, for while one is held (what error Windows gives for a held backup name: `--swap-crash` prints it): the highest is the
+  newest, whatever its time. The last held: error 32, tried again. 1175 (both files keep their names) is error 32 too.
+- An original put back has its edits in the journal, and the whole new version beside it as `.fdvdue`: deleted once the journal made every edit again, else kept for the
+  user. The journal is forced to the disk before a swap begins, as the new version is.
+- A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.
+- An original whose length or time is not that of the file the save checked was written by another program in between: kept, not deleted.
+- A rename does not ask for the read-only attribute; the renames ask for it themselves.
+- The gate is one a document: a notebook moved to another drive holds up only its own save.
+- Microsoft's page names errors 1175-1177 only. That 50 and 87 mean "no ReplaceFileW here" is our reading; which volumes answer so was not checked.
+- A kept version is a document: `name (kept 2026-12-24 11.05.09 <checksum>).docx`. Windows opens it; a search and the notebooks' backup see it, which is right, for it is
+  the user's text; only a move of the folder treats it as its document's. The checksum, not the word "kept", makes it ours: a user's own file is not taken for one.
+- The user is told of a kept version once, by the host. Read: VS Code brings backed-up editors back without a word (`workingCopyBackupTracker.ts restoreBackups`);
+  LibreOffice lists what it could not recover and offers a folder for it (`docrecovery.cxx BrokenRecoveryDialog`).
+- A document missing at an opening costs five file checks, one that is there four; the folder is listed only when one of them finds something.
+- Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`). Between processes it is a lock file, held with the gate and gone with its
+  process; an opening asks for it only when something lies beside. Held for over three seconds: a save is told as in use, an opening leaves things as they are.
+LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
+

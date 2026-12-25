@@ -12,12 +12,17 @@ public enum DocxEditJournalState : byte
     Recoverable,
     /// <summary>
     /// Records of unsaved edits made on another version of the document (it changed outside, or a save swapped
-    /// the file in just before a crash), or by an app version whose edits write or count otherwise
-    /// (another <c>FormatVersion</c>). They are not replayed: positions may no longer match. The host tells or asks the
+    /// the file in just before a crash). They are not replayed: positions may no longer match. The host tells or asks the
     /// user and calls <see cref="DocxEditJournal.Discard"/>, or leaves the journal for later. (VS Code keeps to the file
     /// too when a backup cannot be read, and deletes nothing then: workingCopyBackupService.ts resolve returns undefined.)
     /// </summary>
     ChangedOutside,
+    /// <summary>
+    /// Records of unsaved edits by an app version with another <c>FormatVersion</c>: that journal was put beside, under a name of its version, and an
+    /// empty one is attached. A version that can read it takes it up again while the document is still the one it was made on. One is kept a
+    /// version: the next of that version replaces one whose document has changed since. They go when the document is deleted (<see cref="DocxEditJournal.Discard"/>).
+    /// </summary>
+    OtherVersionKept,
 }
 
 /// <summary>One journal record: an edit, an undo or a redo, in the order they were made.</summary>
@@ -75,12 +80,13 @@ public sealed partial class DocxEditJournal : IDisposable
     /// RULE: raised by every change to what an edit writes or to how a paragraph's places are counted, not only to the records' format.
     /// A replay makes the recorded edits again by the rules of the version that runs, while undo and redo are recorded as byte
     /// offsets of the body (<see cref="DocxEditJournalBodyChange"/>): with other bytes under them they would land at other places.
-    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.ChangedOutside"/>): whatever follows its
+    /// Another version's journal is never replayed, nor deleted unsaid (<see cref="DocxEditJournalState.OtherVersionKept"/>): whatever follows its
     /// header counts as edits, as its records may be laid out otherwise. The header's layout alone stays as it is, so any version's can be told.
     /// 5: paragraph marks, styles and clearing as Word's (docs/EDIT-FIDELITY.md), fields in notes edited; a new note's id recorded.
     /// 6: letters of the other direction in runs of their own, a new table's cells like the place's paragraph and its widths, deleted columns' room to their neighbours, the look of text typed over,
     /// a deleted style's look, a look typed at a paragraph's end put on its mark, Enter with a look chosen at the caret, built-in styles as Word writes them, a place behind a note's mark.
     /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
+    /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
     private const ushort FormatVersion = 7;
     private const string FileExtension = ".journal";
@@ -415,8 +421,25 @@ public sealed partial class DocxEditJournal : IDisposable
         DeleteOriginals(_journalPath);
     }
 
-    /// <summary>Drops the journal and its records (the user chose not to recover them).</summary>
-    public void Discard() => Reset(_documentLength, _documentLastWriteTicksUtc);
+    /// <summary>
+    /// Drops the journal and its records (the user chose not to recover them). Those of other versions stay beside, unless
+    /// <paramref name="withOtherVersions"/>: the document itself is deleted.
+    /// </summary>
+    public void Discard(bool withOtherVersions = false)
+    {
+        Clear();
+        if (!withOtherVersions) return;
+        KeptOtherVersions = false;
+        foreach (string file in Directory.Exists(Path.GetDirectoryName(_journalPath)) ? Directory.GetFiles(Path.GetDirectoryName(_journalPath)!, Path.GetFileNameWithoutExtension(_journalPath) + "-v*") : [])
+            try { File.Delete(file); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // held: left, of a document that is gone
+    }
+
+    /// <summary>An empty journal for the same file.</summary>
+    private void Clear() => Reset(_documentLength, _documentLastWriteTicksUtc);
+
+    /// <summary>Edits of another version were found by this opening and put beside (also when edits of this version were taken up in their place).</summary>
+    public bool KeptOtherVersions { get; private set; }
 
     /// <summary>Closes the file; an empty journal (no edits since the last save) is deleted.</summary>
     public void Dispose()
@@ -512,7 +535,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 if (!SkipRecord(file, _foundSalt, (uint)i)) break;
             end = file.Position;
         }
-        if (count == 0) { Discard(); return; }
+        if (count == 0) { Clear(); return; }
         _file.SetLength(end);
         _file.Position = end;
         Interlocked.Increment(ref _changesWritten);
@@ -520,9 +543,73 @@ public sealed partial class DocxEditJournal : IDisposable
         _foundCount = count;
     }
 
+    /// <summary>Where the journal of another version waits; a name of its own, so its kept originals are not taken for this journal's.</summary>
+    private string KeptPathFor(ushort version) =>
+        Path.Combine(Path.GetDirectoryName(_journalPath)!, Path.GetFileNameWithoutExtension(_journalPath) + "-v" + version + FileExtension);
+
+    /// <summary>
+    /// Puts the journal beside, as the one of its version. One there already was not taken up by its version, so it is of the document as it was
+    /// before: it is replaced, unless it is the one of the two that fits the document now.
+    /// </summary>
+    private void KeepBeside(ushort version, bool isOfThisDocument)
+    {
+        string kept = KeptPathFor(version);
+        bool stays = !isOfThisDocument && Fits(kept);
+        string dropped = stays ? _journalPath : kept;
+        if (File.Exists(dropped)) { WhenNotHeld(() => File.Delete(dropped)); DeleteOriginals(dropped); }
+        if (!stays) MoveWithOriginals(_journalPath, kept);
+    }
+
+    private bool Fits(string journalPath)
+    {
+        if (!File.Exists(journalPath)) return false;
+        using var file = new FileStream(journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 12);
+        return TryReadHeader(file, out _, out _, out long length, out long ticks, out _) && length == _documentLength && ticks == _documentLastWriteTicksUtc;
+    }
+
+    /// <summary>The journal last: a program ending in between finds it where it was. An original there already is the same one, or is replaced.</summary>
+    private static void MoveWithOriginals(string from, string to)
+    {
+        foreach ((string original, long ticks) in FindOriginals(from))
+        {
+            string target = OriginalPathFor(to, ticks);
+            // one held all the while stays behind: the journal alone is enough while the document is unchanged
+            try
+            {
+                WhenNotHeld(() =>
+                {
+                    if (File.Exists(target)) File.Delete(target);      // the time is in the name, so it is of the same version of the document
+                    File.Move(original, target);
+                });
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+        WhenNotHeld(() => File.Move(from, to));
+    }
+
+    /// <summary>For tests: throws as a file held by another program does.</summary>
+    internal static Action? BeforeKeepForTest;
+
+    /// <summary>A virus scanner or a backup holds a file for a moment: tried again for a second, then its error is the caller's.</summary>
+    private static void WhenNotHeld(Action action)
+    {
+        for (int attempt = 0; ; attempt++)
+            try { BeforeKeepForTest?.Invoke(); action(); return; }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < 20) { Thread.Sleep(50); }
+    }
+
+    /// <summary>A journal of this version that another version put beside, while the document is still the one it was made on.</summary>
+    private bool TakeUpOwnVersion()
+    {
+        string kept = KeptPathFor(FormatVersion);
+        if (!Fits(kept)) return false;
+        MoveWithOriginals(kept, _journalPath);
+        return true;
+    }
+
     private void ReadExisting()
     {
-        if (!File.Exists(_journalPath)) return;
+        if (!File.Exists(_journalPath) && !TakeUpOwnVersion()) return;
         uint salt; long length, ticks; long end; int count = 0;
         using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
         {
@@ -532,10 +619,15 @@ public sealed partial class DocxEditJournal : IDisposable
             end = _foundStart;
             if (ours && version != FormatVersion)
             {
-                // another version's edits, not decoded: only whether anything is there
-                if (file.Position < file.Length) { State = DocxEditJournalState.ChangedOutside; return; }
+                // another version's, not decoded: anything after the header may be edits (its records may be framed otherwise too)
+                bool holdsEdits = file.Length > _foundStart;
                 file.Dispose();
-                File.Delete(_journalPath);
+                if (!holdsEdits) { File.Delete(_journalPath); return; }
+                KeepBeside(version, length == _documentLength && ticks == _documentLastWriteTicksUtc);
+                KeptOtherVersions = true;
+                _foundStart = 0;
+                if (TakeUpOwnVersion()) ReadExisting();
+                if (State == DocxEditJournalState.Empty) State = DocxEditJournalState.OtherVersionKept;
                 return;
             }
             if (ours)

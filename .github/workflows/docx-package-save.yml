@@ -109,6 +109,12 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --note-edit
           if ($LASTEXITCODE -ne 0) { throw "note edit harness failed: $LASTEXITCODE" }
 
+      - name: Harness - the program ends inside a save where File.Replace is not supported
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --swap-crash
+          if ($LASTEXITCODE -ne 0) { throw "swap crash harness failed: $LASTEXITCODE" }
+
       - name: Harness - editing stress on 50000 paragraphs (times in the log)
         shell: pwsh
         run: |

@@ -15,8 +15,10 @@ namespace FastDocView.Docx;
 /// </summary>
 public static class DocxPackageSave
 {
-    internal const string TempFilePrefix = "~fdv";
-    internal const string TempFileExtension = ".tmp";
+    /// <summary>For tests: in place of <see cref="File.Replace(string, string, string)"/> (new file, document, name for the original): fails as a volume without it does, or as ReplaceFileW may.</summary>
+    internal static Action<string, string, string>? ReplaceForTest;
+    /// <summary>For tests: told in the swap once the original is "aside" (the swap by renames), and once the new file is "in".</summary>
+    internal static Action<string>? SwapStepForTest;
 
     /// <summary>
     /// Writes <paramref name="documentPath"/> again with <paramref name="replacedParts"/> (see
@@ -29,9 +31,10 @@ public static class DocxPackageSave
                                                               IReadOnlyDictionary<string, Stream>? addedParts = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
-        string folder = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("The document has no folder.", nameof(documentPath));
-        DeleteLeftoverTempFiles(folder);
-        string tempPath = Path.Combine(folder, TempFilePrefix + Guid.NewGuid().ToString("N") + TempFileExtension);
+        PutBackUnfinished(fullPath, expectedLength, expectedLastWriteTicksUtc);
+        DocxSetAside.DeleteLeftoverCopies(Path.GetDirectoryName(fullPath)!);
+        string tempPath = DocxSetAside.TempPathFor(fullPath);
+        bool isSwapBegun = false;
         try
         {
             using (FileStream source = WordDocumentFileStream.OpenShared(fullPath))
@@ -41,16 +44,24 @@ public static class DocxPackageSave
                 DocxPackageWriter.Write(source, target, replacedParts, addedParts);
                 target.Flush(flushToDisk: true);
             }
-            // The check again right before the swap: Word may have saved while the package was written.
-            ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
-            Swap(tempPath, fullPath, folder);
+            // The check again right before the swap (in it): Word may have saved while the package was written.
+            Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), ref isSwapBegun);
         }
-        finally
-        {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-        }
+        catch (FileNotFoundException) { isSwapBegun = false; throw; }      // the document deleted meanwhile: kept, the new version would bring it back
+        finally { DocxSetAside.DropOrKeep(tempPath, fullPath, isSwapBegun); }
         var saved = new FileInfo(fullPath);
         return (saved.Length, saved.LastWriteTimeUtc.Ticks);
+    }
+
+    /// <summary>
+    /// Before a save: one before it lost its disk halfway (a network drive gone, back since), the document is missing. Its original is put back; the
+    /// edits the new version held are those the caller still has.
+    /// </summary>
+    internal static void PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc)
+    {
+        if (!DocxSetAside.PutBack(fullPath)) return;
+        ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
+        DocxSetAside.EndDue(fullPath, isMadeAgain: true);
     }
 
     /// <summary>
@@ -65,7 +76,7 @@ public static class DocxPackageSave
         string targetPath = Path.GetFullPath(copyPath);
         string folder = Path.GetDirectoryName(targetPath) ?? throw new ArgumentException("The copy has no folder.", nameof(copyPath));
         Directory.CreateDirectory(folder);
-        string tempPath = Path.Combine(folder, TempFilePrefix + Guid.NewGuid().ToString("N") + TempFileExtension);
+        string tempPath = DocxSetAside.CopyTempPathIn(folder);
         try
         {
             using (FileStream source = WordDocumentFileStream.OpenShared(fullPath))
@@ -85,59 +96,17 @@ public static class DocxPackageSave
     }
 
     /// <summary>
-    /// <see cref="File.Replace(string, string, string)"/>; where the volume has no ReplaceFileW (FAT, exFAT, some network
-    /// shares: ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_UNABLE_TO_MOVE_REPLACEMENT) the original is moved
-    /// aside, the new file moved in, and the original deleted; a failure in between moves the original back.
-    /// A sharing violation (Word holds the file) is not such a failure: it goes to the caller, who retries.
+    /// The new file takes the document's place: <see cref="File.Replace(string, string, string)"/> with a name for the original, so that whatever
+    /// happens it is known where the original is; where the volume refuses it, two renames, the original
+    /// set aside under the same name. At every moment one whole version is on the disk under a name <see cref="DocxSetAside.PutBack"/> finds.
+    /// A document in use (Word holds the file) is the caller's to try again.
+    /// LibreOffice does otherwise when osl::File::replace fails (sfx2/source/doc/docfile.cxx SfxMedium::TransactedTransferForFS_Impl): it copies the
+    /// original to a backup (DoInternalBackup_Impl), writes the new contents over the original in place, and copies the backup back when that
+    /// fails (UseBackupToRestore_Impl) - within that same save only. Renames here: a program ending while it writes over the original leaves
+    /// half a document under its name, and nobody after it knows; between two renames the name is empty, which the next opening sees and mends.
     /// </summary>
-    private static void Swap(string tempPath, string fullPath, string folder)
-    {
-        try
-        {
-            File.Replace(tempPath, fullPath, destinationBackupFileName: null);
-            return;
-        }
-        catch (PlatformNotSupportedException) { }
-        catch (IOException exception) when ((exception.HResult & 0xFFFF) is 50 or 87 or 1176) { }      // the original untouched
-        catch (IOException exception) when ((exception.HResult & 0xFFFF) is 1177 && !File.Exists(fullPath))
-        {
-            // ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: the original was moved away already; the new file takes its place
-            File.Move(tempPath, fullPath);
-            return;
-        }
-        string aside = Path.Combine(folder, TempFilePrefix + Guid.NewGuid().ToString("N") + TempFileExtension);
-        File.Move(fullPath, aside);
-        try { File.Move(tempPath, fullPath); }
-        catch
-        {
-            File.Move(aside, fullPath);
-            throw;
-        }
-        File.Delete(aside);
-    }
-
-    /// <summary>
-    /// Temp files a crashed save left beside documents of this folder (the name is ours); only ones older than an hour,
-    /// so a save running now in another process keeps its own. A file that cannot be deleted stays (held, read-only).
-    /// </summary>
-    private static void DeleteLeftoverTempFiles(string folder)
-    {
-        DateTime before = DateTime.UtcNow.AddHours(-1);
-        try
-        {
-            foreach (string path in Directory.EnumerateFiles(folder, TempFilePrefix + "*" + TempFileExtension))
-            {
-                try
-                {
-                    if (File.GetLastWriteTimeUtc(path) < before) File.Delete(path);
-                }
-                catch (IOException) { }                       // held by another program: tried again at the next save
-                catch (UnauthorizedAccessException) { }       // read-only or not ours to delete: left alone
-            }
-        }
-        catch (IOException) { }                               // the folder cannot be listed: the save itself reports real trouble
-        catch (UnauthorizedAccessException) { }
-    }
+    private static void Swap(string tempPath, string fullPath, (long Length, long Ticks) original, ref bool isBegun) => 
+        DocxSetAside.Swap(tempPath, fullPath, original, () => ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, original.Length, original.Ticks), ReplaceForTest ?? File.Replace, SwapStepForTest, ref isBegun);
 
     internal static void ThrowIfChanged(string path, long length, long expectedLength, long expectedLastWriteTicksUtc)
     {

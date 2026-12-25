@@ -89,8 +89,10 @@ public sealed partial class DocxWindowedDocument
                     if (_live is null) CaptureDefaultDirectionLocked();      // else taken when the editing began
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
-                if (journal.State == DocxEditJournalState.Recoverable) ReplayLocked(journal);
+                bool isMadeAgain = journal.State == DocxEditJournalState.Recoverable && !journal.KeptOtherVersions;
+                if (journal.State == DocxEditJournalState.Recoverable) isMadeAgain &= ReplayLocked(journal);
                 KeepDirectoryLocked();
+                if (_originalOf is null) DocxSetAside.EndDue(FilePath, isMadeAgain);      // a save cut short wrote a whole new version: needed only without these edits
                 return journal.State;
             }
             finally { _releasableFile?.Release(); }
@@ -140,8 +142,11 @@ public sealed partial class DocxWindowedDocument
         return true;
     }
 
-    /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal.</summary>
-    public void DiscardJournal() { lock (_readLock) _journal?.Discard(); }
+    /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal. <paramref name="withOtherVersions"/>: the document is deleted, those of other versions kept beside go too.</summary>
+    public void DiscardJournal(bool withOtherVersions = false) { lock (_readLock) _journal?.Discard(withOtherVersions); }
+
+    /// <summary>Whether the journal found unsaved edits of another version, now kept beside it (<see cref="DocxEditJournal.KeptOtherVersions"/>).</summary>
+    public bool KeptOtherVersionsEdits { get { lock (_readLock) return _journal?.KeptOtherVersions ?? false; } }
 
     /// <summary>The index as it stands (harness checks: an edit's index against a fresh scan's).</summary>
     internal DocxRandomAccessIndex CurrentIndex { get { lock (_readLock) return _index!; } }
@@ -176,14 +181,20 @@ public sealed partial class DocxWindowedDocument
     /// Replays the journal's records. A record that no longer applies (the document reader changed its rules) ends
     /// the replay: the journal is rewritten with the records that did apply, so it matches the edits held.
     /// </summary>
-    private void ReplayLocked(DocxEditJournal journal)
+    /// <returns>Whether every record applied.</returns>
+    private bool ReplayLocked(DocxEditJournal journal)
     {
         // a big document's run edits replay as block overlays, as they were made; its OverlaysTaken record takes them into the
         // edited body where the session did (inside the try below: a record that fails ends the replay, the document still opens)
         _replaying = true;
+        _replayStopped = false;
         try { ReplayRecordsLocked(journal); }
         finally { _replaying = false; }
+        return !_replayStopped;
     }
+
+    /// <summary>The last replay ended at a record that did not apply.</summary>
+    private bool _replayStopped;
 
     /// <summary>A replay runs: the edits it makes are already in the journal (nothing is appended).</summary>
     private bool _replaying;
@@ -198,6 +209,7 @@ public sealed partial class DocxWindowedDocument
         using IEnumerator<DocxEditJournalRecord> reader = journal.FoundRecords.GetEnumerator();
         void KeepOnlyApplied()
         {
+            _replayStopped = true;
             reader.Dispose();       // the journal's read handle closed before the file is cut
             journal.KeepFound(applied);
         }
@@ -3301,7 +3313,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// An undo / redo is logged as itself, but one of a change made before the journal (the history taken over across a
-    /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold.
+    /// save) as the body change it made: replaying the journal on the saved file cannot undo what it does not hold. Before it, the
+    /// notes the change refers to that are held here: the save may have dropped them from the file with their references. (LibreOffice
+    /// keeps a deleted footnote with the undo step: undobj.cxx SwUndoSaveContent::DelContentIndex, AddTextAttr.)
     /// </summary>
     private IEnumerable<DocxEditJournalRecord> UndoRedoRecord(DocxEditJournalRecord record)
     {
@@ -3310,9 +3324,7 @@ public sealed partial class DocxWindowedDocument
             yield return record;
             yield break;
         }
-        // read in whole blocks: a change inside one may cut a reference in two
-        DocxPieceRun blocks = change.KeptFirst > 0 ? _live.Slice(change.Start - change.KeptFirst, change.Start + change.Inserted.Length + change.KeptLast) : change.Inserted;
-        foreach (DocxEditJournalNotesHeld held in NotesHeldFor(blocks)) yield return held;
+        foreach (DocxEditJournalNotesHeld held in NotesHeldFor(change.Start, change.Inserted.Length)) yield return held;
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
         DocxPieceRun inserted = change.Inserted;
         int parts = (int)Math.Max(0, (inserted.Length - 1) / JournalPartBytes);
@@ -3324,14 +3336,18 @@ public sealed partial class DocxWindowedDocument
             yield return new DocxEditJournalBodyChangePart(inserted.Read(at, (int)Math.Min(JournalPartBytes, inserted.Length - at)));
     }
 
-    /// <summary>The held notes the bytes refer to, a record for each part's length of them.</summary>
-    private IEnumerable<DocxEditJournalNotesHeld> NotesHeldFor(DocxPieceRun inserted)
+    /// <summary>
+    /// The held notes the blocks of these bytes refer to, a record for each part's length of them. Asked from the index, only when notes are held:
+    /// O(log n) and the notes in those blocks.
+    /// </summary>
+    private IEnumerable<DocxEditJournalNotesHeld> NotesHeldFor(long start, long length)
     {
-        if (_live is not { Notes.Count: > 0 } live || inserted.IndexOf("noteReference"u8, 0) < 0 || ScanRunAlone(inserted, 0) is not { } scanned) yield break;
+        if (_live is not { Notes.Count: > 0 } live || length == 0) yield break;
+        int first = Math.Max(0, live.Tree.BlocksBefore(start + 1) - 1), last = Math.Max(first, live.Tree.BlocksBefore(start + length) - 1);
         var notes = new List<DocxEditJournalNote>();
         var seen = new HashSet<(WordDocumentNoteKind, int)>();      // a note two references name (one copied in the file) goes in once
         long characters = 0;
-        foreach (DocxNoteReference reference in scanned.NoteReferences)
+        foreach (DocxNoteReference reference in _blocks.NoteReferencesInBlocks(first, last).ToArray())
         {
             if (!seen.Add((reference.Kind, reference.NoteId)) || !live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml)) continue;
             notes.Add(new DocxEditJournalNote(reference.Kind, reference.NoteId, xml));
@@ -3456,10 +3472,14 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
+                DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 // the stamp first: a file saved again after the part check fails the save's own stamp check
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
                 ThrowIfBigBodyChangedOutside();
+                // a power cut inside the swap puts the original back with the journal's edits: they are on the disk before it begins
+                try { _journal?.FlushToDisk(); }
+                catch (IOException) { }       // the save tells of real trouble with the disk
                 if (_carried is not null && _edits.HasEdits) LiveLocked();      // run edits alone: saved with the history that waits
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
