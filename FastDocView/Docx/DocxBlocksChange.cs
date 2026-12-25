@@ -7,13 +7,15 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 {
     /// <summary>Where the caret goes: the place the step itself names (<see cref="DocxStepCarets"/>).</summary>
     public DocxCaret Caret { get; init; }
+    /// <summary>An undone delete of a selection: it is selected again, from here to <see cref="Caret"/>; null: a bare caret.</summary>
+    public DocxCaret? SelectedFrom { get; init; }
 
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
     public DocxUndoneChange Then(DocxUndoneChange next)
     {
         var blocks = new List<DocxBlocksChange>(Blocks);
         foreach (DocxBlocksChange change in next.Blocks) DocxBlocksChange.Add(blocks, change);
-        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray()) { Caret = next.Caret };
+        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray()) { Caret = next.Caret, SelectedFrom = next.SelectedFrom };
     }
 }
 

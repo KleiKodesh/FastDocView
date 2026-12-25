@@ -7,6 +7,7 @@ public sealed partial class DocxWindowedDocument
     private DocxBlocksChange? _undoRedoChange;
     /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>).</summary>
     private DocxCaret _undoRedoCaret;
+    private DocxCaret? _undoRedoSelectedFrom;
 
     /// <summary>
     /// Undoes / redoes <paramref name="splice"/>, and keeps what it changed in <see cref="_undoRedoChange"/>. The range is read from the
@@ -39,6 +40,7 @@ public sealed partial class DocxWindowedDocument
         // to the text's end (int.MaxValue: a range of whole paragraphs): its length now
         _undoRedoCaret = kept is not { } caret ? EndOfChange(caretBlock, textBefore)
                        : caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLocked(caret.Block)?.Length ?? 0 } : caret;
+        _undoRedoSelectedFrom = undo ? step.Carets?.SelectedFrom : null;
         int newLast = oldLast + tree.BlockCount - countBefore;
         // blocks taken out reach the ones beside them (ReachOf), so the range holds one on both sides, unless the document is empty now
         if (newLast < first) newLast = first;
@@ -71,6 +73,7 @@ public sealed partial class DocxWindowedDocument
         apply();
         _undoRedoChange = new DocxBlocksChange(block, block, block);
         _undoRedoCaret = EndOfChange(block, textBefore);
+        _undoRedoSelectedFrom = null;
         return block;
     }
 

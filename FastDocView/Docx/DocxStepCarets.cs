@@ -8,8 +8,10 @@ public readonly record struct DocxCaret(int Block, int Offset);
 /// again. The step keeps them, as both sources' do: VS Code editStack.ts <c>SingleModelEditStackElement</c> (beforeCursorState /
 /// afterCursorState), LibreOffice the node and content index of the action itself (undobj.hxx <c>SwUndRng</c>, unspnd.cxx
 /// <c>SwUndoSplitNode</c>, unins.cxx <c>SwUndoInsert</c>). Here they are read from the edit, so a journal's replay gives the same.
+/// <paramref name="SelectedFrom"/>: a selection's text was taken out, and its undo selects it again, from here to <paramref name="Undone"/>
+/// (undobj.cxx <c>SwUndRng::SetPaM</c>; textModel.ts <c>_applyUndo(..., beforeCursorState)</c>); null: a bare caret.
 /// </summary>
-internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone)
+internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom = null)
 {
     /// <summary>
     /// What <paramref name="edit"/> of block <paramref name="block"/> gives; null: it names no place in the text (Replace All, a sort,
@@ -17,7 +19,10 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// </summary>
     /// <param name="made">What the edit did, for the place a table command leaves the caret at.</param>
     /// <param name="isTable">The text went into a table: lines in a cell stay in its block.</param>
-    public static DocxStepCarets? Of(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) => edit switch
+    public static DocxStepCarets? Of(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) =>
+        PlacesOf(block, edit, made, isTable) is { } places ? places with { SelectedFrom = edit.OfSelection ? SelectionStartOf(block, edit) : null } : null;
+
+    private static DocxStepCarets? PlacesOf(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) => edit switch
     {
         // unins.cxx SwUndoInsert::UndoImpl: where the text began; undel.cxx SwUndoDelete::UndoImpl -> SwUndRng::SetPaM: the end of what came back
         DocxParagraphReplaceText typed => new(new(block, typed.Offset + typed.Length), new(block, typed.Offset + typed.Text.Length)),
@@ -38,6 +43,14 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         _ => null,
     };
 
+    private static DocxCaret? SelectionStartOf(int block, DocxParagraphEdit edit) => edit switch
+    {
+        DocxParagraphReplaceText { Length: > 0 } typed => new(block, typed.Offset),
+        DocxParagraphReplaceRange range when range.EndBlock > block || range.EndOffset > range.Offset => new(block, range.Offset),
+        DocxParagraphReplaceRangeFormatted range when range.EndBlock > block || range.EndOffset > range.Offset => new(block, range.Offset),
+        _ => null,
+    };
+
     private static DocxStepCarets Both(int block, int offset) => new(new(block, offset), new(block, offset));
 
     private static DocxCaret AfterLines(int block, int offset, string[] lines, bool isTable)
@@ -49,8 +62,8 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
 
     /// <summary>
     /// This step with the typing that went on in it (<paramref name="next"/>, one undo takes both back): undone, the caret goes where
-    /// this one's did - past what <paramref name="next"/> took out after this one's text (a Delete key held down).
+    /// this one's did - past what <paramref name="next"/> took out after this one's text (a Delete key held down); a selection is the first one's.
     /// </summary>
-    public DocxStepCarets Continued(DocxStepCarets next) =>
+    public DocxStepCarets Continued(DocxStepCarets next) => SelectedFrom is not null ? this with { Redone = next.Redone } :
         new(Undone with { Offset = Undone.Offset + Math.Max(0, next.Undone.Offset - Redone.Offset) }, next.Redone);
 }

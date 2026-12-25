@@ -72,25 +72,31 @@ public static class DocxUndoRangeTest
     private static void RunCarets()
     {
         const int table = 8;
-        (string What, int Block, DocxParagraphEdit[] Edits, DocxCaret Undone, DocxCaret Redone)[] steps =
+        (string What, int Block, DocxParagraphEdit[] Edits, DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom)[] steps =
         [
-            ("an Enter", Plain, [new DocxParagraphSplit(0, 4)], new(Plain, 4), new(Plain + 1, 0)),
-            ("an Enter as a range", Plain, [new DocxParagraphReplaceRange(4, Plain, 4, ["", ""])], new(Plain, 4), new(Plain + 1, 0)),
-            ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText)),
-            ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5)),
-            ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4)),      // "par|agraph"
-            ("typing", Plain, [new DocxParagraphReplaceText(4, 0, "x"), new DocxParagraphReplaceText(5, 0, "yz", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 7)),
-            ("a Backspace", Plain, [new DocxParagraphReplaceText(3, 1, "")], new(Plain, 4), new(Plain, 3)),
-            ("Backspace held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(2, 1, "", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 2)),
-            ("Delete held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(3, 1, "", ContinuesUndoStep: true)], new(Plain, 5), new(Plain, 3)),
-            ("typing over a selection", Plain, [new DocxParagraphReplaceText(2, 5, "x")], new(Plain, 7), new(Plain, 3)),
-            ("a delete over paragraphs", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""])], new(22, 5), new(20, 3)),
-            ("a paste of lines", 20, [new DocxParagraphReplaceRange(1, 22, 2, ["a", "b", "cde"])], new(22, 2), new(22, 3)),
-            ("bold", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true))], new(21, 6), new(21, 6)),
-            ("a style to the paragraph's end", Plain, [new DocxParagraphSetStyle(Plain, "heading 1")], new(Plain, PlainText), new(Plain, PlainText)),
-            ("a table", Plain, [new DocxInsertTable(3, 2, 2)], new(Plain, 3), new(Plain + 1, 0)),
-            ("two lines in a cell", table, [new DocxParagraphReplaceRange(3, table, 3, ["ab", "c"])], new(table, 3), new(table, 7)),
-            ("Replace All: the end of what changed", Plain, [new DocxParagraphReplacePlain(0, Plain, PlainText, new DocxPlainFind("graph", false, false), 5, "x")], new(Plain, 9), new(Plain, 5)),
+            ("an Enter", Plain, [new DocxParagraphSplit(0, 4)], new(Plain, 4), new(Plain + 1, 0), null),
+            ("an Enter as a range", Plain, [new DocxParagraphReplaceRange(4, Plain, 4, ["", ""])], new(Plain, 4), new(Plain + 1, 0), null),
+            ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText), null),
+            ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5), null),
+            ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4), null),      // "par|agraph"
+            ("typing", Plain, [new DocxParagraphReplaceText(4, 0, "x"), new DocxParagraphReplaceText(5, 0, "yz", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 7), null),
+            ("a Backspace", Plain, [new DocxParagraphReplaceText(3, 1, "")], new(Plain, 4), new(Plain, 3), null),
+            ("Backspace held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(2, 1, "", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 2), null),
+            ("Delete held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(3, 1, "", ContinuesUndoStep: true)], new(Plain, 5), new(Plain, 3), null),
+            ("typing over a selection", Plain, [new DocxParagraphReplaceText(2, 5, "x")], new(Plain, 7), new(Plain, 3), null),
+            ("a delete over paragraphs", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""])], new(22, 5), new(20, 3), null),
+            ("a paste of lines", 20, [new DocxParagraphReplaceRange(1, 22, 2, ["a", "b", "cde"])], new(22, 2), new(22, 3), null),
+            ("bold", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true))], new(21, 6), new(21, 6), null),
+            ("a style to the paragraph's end", Plain, [new DocxParagraphSetStyle(Plain, "heading 1")], new(Plain, PlainText), new(Plain, PlainText), null),
+            ("a table", Plain, [new DocxInsertTable(3, 2, 2)], new(Plain, 3), new(Plain + 1, 0), null),
+            ("two lines in a cell", table, [new DocxParagraphReplaceRange(3, table, 3, ["ab", "c"])], new(table, 3), new(table, 7), null),
+            ("Replace All: the end of what changed", Plain, [new DocxParagraphReplacePlain(0, Plain, PlainText, new DocxPlainFind("graph", false, false), 5, "x")], new(Plain, 9), new(Plain, 5), null),
+            ("a letter selected and deleted", Plain, [new DocxParagraphReplaceText(3, 1, "") { OfSelection = true }], new(Plain, 4), new(Plain, 3), new(Plain, 3)),
+            ("typing over it, and on", Plain, [new DocxParagraphReplaceText(2, 5, "x") { OfSelection = true }, new DocxParagraphReplaceText(3, 0, "yz", ContinuesUndoStep: true)], new(Plain, 7), new(Plain, 5), new(Plain, 2)),
+            ("selected paragraphs deleted", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""]) { OfSelection = true }], new(22, 5), new(20, 3), new(20, 3)),
+            ("a rich paste over a selection", 20, [new DocxParagraphReplaceRangeFormatted(1, 21, 2, [new DocxPastedParagraph([new DocxPastedRun("ab", new DocxRunFormat(Bold: true))])]) { OfSelection = true }], new(21, 2), new(20, 3), new(20, 1)),
+            ("a paste where nothing is selected", Plain, [new DocxParagraphReplaceRange(3, Plain, 3, ["ab"]) { OfSelection = true }], new(Plain, 3), new(Plain, 5), null),
+            ("a selection in a cell deleted", table, [new DocxParagraphReplaceText(1, 2, "") { OfSelection = true }], new(table, 3), new(table, 1), new(table, 1)),
         ];
         foreach (bool big in new[] { false, true })
         foreach (string after in new[] { "", ", recovered", ", after a save" })
@@ -118,7 +124,8 @@ public static class DocxUndoRangeTest
                     }
                     document.Undo(out DocxUndoneChange? undo);
                     document.Redo(out DocxUndoneChange? redo);
-                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone) wrong.Add($"{step.What}: undo {undo?.Caret}, redo {redo?.Caret}");
+                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone || undo?.SelectedFrom != step.SelectedFrom || redo?.SelectedFrom is not null)
+                        wrong.Add($"{step.What}: undo {undo?.SelectedFrom}-{undo?.Caret}, redo {redo?.SelectedFrom}-{redo?.Caret}");
                 }
                 finally { document.Dispose(); }
             }

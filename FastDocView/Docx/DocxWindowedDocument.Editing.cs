@@ -2870,7 +2870,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = UndoLocked();
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret } : null;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret, SelectedFrom = _undoRedoSelectedFrom } : null;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2897,7 +2897,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = RedoLocked();
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret } : null;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret, SelectedFrom = _undoRedoSelectedFrom } : null;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");
