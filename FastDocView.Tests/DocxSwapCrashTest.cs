@@ -513,6 +513,74 @@ public static class DocxSwapCrashTest
             TestReport.Check(isEditRefused && FirstText(without) == "one first" && beside().Length == 0, "the disk is back without the last record: the next edit is refused, the save has all that is held");
         }
 
+        // the same with nothing unsaved (undone since): the journal begins anew, the next edit and the redo go in and come back
+        string anew = at("journal-anew");
+        using (DocxWindowedDocument open = Open(anew))
+        {
+            open.AttachJournal(itsJournals);
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "one "));
+            open.Undo();
+            DocxEditJournal journal = open.JournalForTest!;
+            journal.BeforeOpenAgainForTest = () => { using FileStream cut = File.Open(journal.JournalPath, FileMode.Open); cut.SetLength(cut.Length - 3); };
+            journal.BeforeDiskFlushForTest = Refuse;
+            try { open.FlushJournalToDisk(); }
+            catch (IOException) { }
+            (journal.BeforeDiskFlushForTest, journal.BeforeOpenAgainForTest) = (null, null);
+            using (FileStream cut = File.Open(journal.JournalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) cut.SetLength(cut.Length - 3);
+            open.Redo();
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "two "));
+            open.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument open = Open(anew))
+        {
+            open.AttachJournal(itsJournals);
+            TestReport.Check(open.ParagraphText(0) == "two one first", "a journal lost with nothing unsaved begins anew: " + open.ParagraphText(0));
+            open.DiscardJournal();
+        }
+
+        // a save cut short, its document still open, and the next save fails too: the first one's new version is there until one stands
+        string twice = at("cut-short-twice");
+        using (DocxWindowedDocument open = Open(twice))
+        {
+            open.AttachJournal(itsJournals);
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "held "));
+            DocxPackageSave.ReplaceForTest = (_, replaced, name) => { File.Move(replaced, name); throw Error(1177); };
+            DocxPackageSave.SwapStepForTest = step => { if (step == "aside") throw Error(64); };
+            try { open.SaveEdits(); }
+            catch (IOException) { }
+            DocxPackageSave.ReplaceForTest = (_, _, _) => throw Error(1175);
+            DocxPackageSave.SwapStepForTest = null;
+            int refusedAs = 0;
+            try { open.SaveEdits(); }
+            catch (IOException exception) { refusedAs = exception.HResult & 0xFFFF; }
+            int left = beside().Length;
+            DocxPackageSave.ReplaceForTest = NoReplace;
+            open.SaveEdits();
+            TestReport.Check(refusedAs == 32 && left == 1 && FirstText(twice) == "held first" && beside().Length == 0, $"the new version of a save cut short stays until the next one stands (error {refusedAs}, {left} beside, then {beside().Length})");
+        }
+
+        // a copy closed for another one: only when what it holds is somewhere else
+        string taken = at("taken-over");
+        using (var documents = new WordWindowedDocumentSet(Path.Combine(folder, "indexes")))
+        {
+            string first = documents.Open(taken), second = documents.Open(taken);
+            documents.Use(first, document =>
+            {
+                var docx = (DocxWindowedDocument)document;
+                docx.ScanAhead(int.MaxValue);
+                docx.AttachJournal(itsJournals);
+                docx.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "only here "));
+                return 0;
+            });
+            bool isTold = false;
+            try { documents.CloseOtherEditingCopiesOf(second, _ => throw new IOException("nowhere to keep it")); }
+            catch (IOException) { isTold = true; }
+            TestReport.Check(isTold && documents.Use(first, document => ((DocxWindowedDocument)document).ParagraphText(0)) == "only here first", "a copy whose edits could not be kept is not closed for another one");
+            TestReport.Check(documents.CloseOtherEditingCopiesOf(second, copy => copy.SaveEditsAsCopy(DocxSetAside.NewKeptPathFor(taken))) == 1 && KeptText(taken) == "only here first", "kept beside the document first, it is, and the host is told by the kept versions: " + KeptText(taken));
+            documents.Use(second, document => { var docx = (DocxWindowedDocument)document; docx.AttachJournal(itsJournals); docx.DiscardJournal(); return 0; });
+        }
+        foreach (string file in beside()) File.Delete(file);
+
         // the share goes away in the middle of ReplaceFileW, the original already under its other name, and comes back later: nobody deleted anything
         string dropped = at("share-dropped"), away = Path.Combine(folder, "away");
         Directory.CreateDirectory(away);
@@ -595,7 +663,7 @@ public static class DocxSwapCrashTest
         File.WriteAllText(made, "new");
         int error = 0;
         bool isBegun = false;
-        try { DocxSetAside.Swap(made, missing, (0, 0), () => { }, NoReplace, null, ref isBegun); }
+        try { DocxSetAside.Swap(made, missing, (0, 0), () => { }, NoReplace, null, null, ref isBegun); }
         catch (IOException exception) { error = exception.HResult & 0xFFFF; }
         TestReport.Check(error == 32 && !isBegun && File.Exists(aside) && File.Exists(made) && beside().Length == 2, $"a swap whose document is missing touches nothing beside it (error {error})");
         foreach (string file in beside()) File.Delete(file);

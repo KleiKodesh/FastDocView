@@ -252,6 +252,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// (<see cref="OpenAgainIfLost"/>), so no edit is held that the journal does not have.
     /// </summary>
     private volatile bool _isLost;
+    internal bool IsLost => _isLost;
     /// <summary>Where the last whole record ends in the file.</summary>
     private long _wholeLength;
 

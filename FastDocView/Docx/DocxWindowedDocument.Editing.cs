@@ -1008,6 +1008,20 @@ public sealed partial class DocxWindowedDocument
     {
         if (_journal?.State == DocxEditJournalState.ChangedOutside)
             throw new DocxEditRefusedException("Unsaved edits of another version of this document are waiting: recover or discard them first.");
+        LetGoOfLostJournalLocked();
+    }
+
+    /// <summary>
+    /// A journal whose records went with its disk, and nothing unsaved (an edit was undone since): it has nothing to give back, so it begins anew, as after a save, and does not
+    /// refuse every edit until the document is opened again.
+    /// </summary>
+    private void LetGoOfLostJournalLocked()
+    {
+        if (_journal is not { IsLost: true } journal || HasEdits || _edits.CanRedo) return;
+        journal.OpenAgainIfLost();
+        if (!journal.IsLost) return;
+        journal.Discard();
+        _live?.MarkJournalStart();
     }
 
     private void ThrowUnlessParagraph(int blockIndex)
@@ -3269,6 +3283,7 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                LetGoOfLostJournalLocked();
                 int? block = UndoLocked();
                 change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("undo");
@@ -3300,6 +3315,7 @@ public sealed partial class DocxWindowedDocument
             StartStages();
             try
             {
+                LetGoOfLostJournalLocked();
                 int? block = RedoLocked();
                 change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
                 Stage("redo");
@@ -3477,7 +3493,7 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
                 // before any look at the file: a save cut short may have left it missing
-                DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc, _newVersion);
+                if (DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc)) _cutShortVersion = _newVersion;
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
                 // the stamp first: a file saved again after the part check fails the save's own stamp check
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
@@ -3493,7 +3509,7 @@ public sealed partial class DocxWindowedDocument
                 List<EditedBlockShape> shapes = EditedBlockShapesLocked();
                 using var part = new DocxEditedPartStream(_blockReader.DocumentXmlView, index.DocumentEntry.UncompressedSize, editedRanges);
                 var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [index.DocumentEntry.Name] = part },
-                                                 expected.Length, expected.Ticks, written: NoteNewVersionLocked);
+                                                 expected.Length, expected.Ticks, written: NoteNewVersionLocked, madeAgain: _cutShortVersion);
                 _edits.Clear();
                 _savedOver = true;
                 // a history that waits, nothing edited since: the body is as it was, so its steps go on to the next copy as they are
@@ -3518,6 +3534,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The new version this document's last save wrote (<see cref="DocxEditJournal.NoteNewVersion"/>), known here without a journal too.</summary>
     private (long Length, long LastWriteTicksUtc)? _newVersion;
+
+    /// <summary>The one a save cut short left beside the file: its edits are held here still, so the next save that ends takes it away.</summary>
+    private (long Length, long LastWriteTicksUtc)? _cutShortVersion;
 
     private void NoteNewVersionLocked((long Length, long LastWriteTicksUtc) made)
     {
@@ -3723,7 +3742,7 @@ public sealed partial class DocxWindowedDocument
         try
         {
             saved = DocxPackageSave.Save(FilePath, parts,
-                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added, NoteNewVersionLocked);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added, NoteNewVersionLocked, _cutShortVersion);
         }
         catch { carried?.Written?.Dispose(); throw; }       // the history stays with this document
         _savedOver = true;

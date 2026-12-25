@@ -192,7 +192,7 @@ namespace FastDocView.Docx
                     var file = new FileInfo(due);
                     if (!file.Exists) return;
                     if (madeAgain is { } own && own == (file.Length, file.LastWriteTimeUtc.Ticks)) file.Delete();
-                    else file.MoveTo(KeptPathFor(fullPath));
+                    else file.MoveTo(NewKeptPathFor(fullPath));
                 }
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }      // held: the next swap keeps it
@@ -253,7 +253,7 @@ namespace FastDocView.Docx
                 {
                     if (!File.Exists(aside)) continue;
                     if (IsReplaced(aside)) { BeforeDeleteForTest?.Invoke(); File.Delete(aside); }
-                    else File.Move(aside, KeptPathFor(fullPath));
+                    else File.Move(aside, NewKeptPathFor(fullPath));
                     Replaced.TryRemove(aside, out _);
                 }
                 catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
@@ -274,8 +274,8 @@ namespace FastDocView.Docx
 
         private static string[] KeptFiles(string folder, string mark) => Directory.GetFiles(folder, "*(kept * " + mark + ")*").Where(IsKept).ToArray();
 
-        /// <summary>The document's own name, the time and the mark: cut, between characters, to 255 bytes a name and 259 characters a path.</summary>
-        private static string KeptPathFor(string fullPath)
+        /// <summary>A free path for a version kept beside the document (<see cref="KeptFilesOf"/>): the document's own name, the time and the mark: cut, between characters, to 255 bytes a name and 259 characters a path.</summary>
+        public static string NewKeptPathFor(string fullPath)
         {
             string folder = FolderOf(fullPath), name = Path.GetFileNameWithoutExtension(fullPath);
             for (DateTime time = DateTime.Now; ; time = time.AddSeconds(1))
@@ -299,8 +299,9 @@ namespace FastDocView.Docx
         /// <param name="verify">Throws when the document is no longer that one: asked again here, where no other save of it runs.</param>
         /// <param name="replace">ReplaceFileW: (new file, document, name for the original).</param>
         /// <param name="step">For tests: told "aside" and "in" between the renames.</param>
+        /// <param name="madeAgain">The new version of a save cut short whose edits <paramref name="newFile"/> has (<see cref="EndDue"/>): it goes once that one stands, not before.</param>
         /// <param name="isBegun">Set before the first file is touched.</param>
-        internal static void Swap(string newFile, string fullPath, (long Length, long Ticks) original, Action verify, Action<string, string, string> replace, Action<string>? step, ref bool isBegun)
+        internal static void Swap(string newFile, string fullPath, (long Length, long Ticks) original, Action verify, Action<string, string, string> replace, Action<string>? step, (long Length, long Ticks)? madeAgain, ref bool isBegun)
         {
             using (Enter(fullPath, amongProcesses: true))
             {
@@ -308,7 +309,6 @@ namespace FastDocView.Docx
                 verify();
                 if (!File.Exists(newFile)) throw Busy(fullPath);      // swept by another process's save while this one waited for it
                 EndClaims(fullPath);
-                EndDue(fullPath, madeAgain: null);
                 SweepTempFiles(fullPath, newFile);
                 string aside = NextOriginalPath(fullPath) ?? throw Busy(fullPath);
                 isBegun = true;
@@ -332,6 +332,7 @@ namespace FastDocView.Docx
                     MoveIn(newFile, fullPath, aside);
                 }
                 step?.Invoke("in");
+                EndDue(fullPath, madeAgain);
                 DeleteReplaced(aside, fullPath, original);
             }
         }
@@ -415,7 +416,7 @@ namespace FastDocView.Docx
                 var file = new FileInfo(aside);
                 if (!file.Exists) return;
                 (long, long) found = (file.Length, file.LastWriteTimeUtc.Ticks);
-                if (found != original) { File.Move(aside, KeptPathFor(fullPath)); return; }
+                if (found != original) { File.Move(aside, NewKeptPathFor(fullPath)); return; }
                 Replaced[aside] = found;
                 BeforeDeleteForTest?.Invoke();
                 File.Delete(aside);
