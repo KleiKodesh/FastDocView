@@ -16,9 +16,6 @@ const ENDNOTE_WEIGHT = 240
  * Only once the body's index is complete (before that the body's end is not known).
  */
 export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnotes): PagedDocumentSource {
-  let weights: Int32Array | null = null
-  let weightsFor: Int32Array | null = null
-  let weightsCount = -1
   const bodyCount = () => source.knownBlockCount()
   const noteCount = () => source.isIndexComplete() ? endnotes.count() : 0
   return {
@@ -26,17 +23,8 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
     get isRightToLeft() { return source.isRightToLeft },
     get sections() { return source.sections },
     get footnoteBodyMinimum() { return source.footnoteBodyMinimum },
-    get weights() {
-      const notes = noteCount()
-      if (weights === null || weightsFor !== source.weights || weightsCount !== notes) {
-        weights = new Int32Array(source.weights.length + notes)
-        weights.set(source.weights)
-        weights.fill(ENDNOTE_WEIGHT, source.weights.length)
-        weightsFor = source.weights
-        weightsCount = notes
-      }
-      return weights
-    },
+    get weights() { return source.weights },
+    get weightPast() { return noteCount() > 0 ? ENDNOTE_WEIGHT : source.weightPast },
     knownBlockCount: () => bodyCount() + noteCount(),
     isIndexComplete: () => source.isIndexComplete(),
     // blocks past it have no final section yet: the layout stops there (without it a page could take the columns of the section before)

@@ -103,7 +103,7 @@ try {
     const htmlOf = block => block.table
       ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial">cell ${i}</td><td style="border:1px solid">b</td></tr>`).join('')}</table>`
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`
-    window.openText = async (blocks, sections) => {
+    window.openText = async (blocks, sections, options = {}) => {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
       const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
       const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
@@ -113,14 +113,13 @@ try {
       weigh()
       const viewport = windowedViewport(() => doc.view)
       doc.viewport = viewport
-      doc.view = new PagedView(host, documentSource, { viewport })
+      doc.view = new PagedView(host, documentSource, { viewport, ...options })
       await doc.view.ready
       return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
         /** Blocks [first, oldLast] become `added`; the edit that takes it back is returned. `keep`: the page typed into. */
         async edit(first, oldLast, added, keep = null) {
           const old = doc.blocks.splice(first, oldLast - first + 1, ...added), newLast = first + added.length - 1
           for (const section of doc.sections) if (section.firstBlockIndex > first) section.firstBlockIndex = section.firstBlockIndex > oldLast ? section.firstBlockIndex + newLast - oldLast : Math.min(section.firstBlockIndex, newLast)
-          weigh()
           await doc.view.blocksChanged(first, oldLast, newLast, {}, keep, keep ? htmlOf(added[0]) : undefined)
           return keepNow => doc.edit(first, newLast, old, keepNow)
         } })
@@ -228,17 +227,18 @@ try {
   if (only.test('an Enter costs the pages shown')) {
     const costs = []
     for (const count of [1000, 50000]) costs.push(await page.evaluate(async count => {
-      const doc = await openText(Array.from({ length: count }, () => ({ words: 3 })), [plainSection])
+      // (a pass's pages are fitted to the time the last one took: fixed here, the counts are the edit's alone)
+      const doc = await openText(Array.from({ length: count }, () => ({ words: 3 })), [plainSection], { pagesPerPass: 6 })
       await settled(doc.view)
       await doc.viewport.showRow(0, 0)
       await new Promise(resolve => setTimeout(resolve, 100))
       const perPage = Number((await settled(doc.view))[1].split(':')[0]), pages = doc.viewport.box.querySelectorAll('.paged-page').length
       const measurer = doc.view.layout.measurer, measure = measurer.measure, source = doc.view.cache.source, read = source.renderBlocks
       const layout = doc.view.layout, plan = layout.planBlocksChanged
-      const { cache } = doc.view
-      let laidOut = 0, asked = 0, walked = 0, isEdit = false
+      const { cache } = doc.view, { weights } = doc.view.layout
+      let laidOut = 0, asked = 0, walked = 0, weighed = 0, isEdit = false
       // (the background layout goes on after the page is drawn: not counted)
-      layout.planBlocksChanged = async function (...args) { isEdit = true; try { return await plan.apply(this, args) } finally { isEdit = false; walked = cache.walked - walked } }
+      layout.planBlocksChanged = async function (...args) { isEdit = true; try { return await plan.apply(this, args) } finally { isEdit = false; walked = cache.walked - walked; weighed = weights.touched - weighed } }
       measurer.measure = function (...args) { if (isEdit) laidOut += args[3].length; return measure.apply(this, args) }
       source.renderBlocks = function (first, blocks) { asked += blocks; return read.call(this, first, blocks) }
       const enters = []
@@ -249,15 +249,16 @@ try {
         const held = cache.heldBlocks().size
         laidOut = asked = 0
         walked = cache.walked
+        weighed = weights.touched
         await doc.edit(k, k, [{ words: 0 }, { words: 3 }])
-        enters.push([laidOut, asked, held, walked])
+        enters.push([laidOut, asked, held, walked, weighed])
       }
       layout.planBlocksChanged = plan; measurer.measure = measure; source.renderBlocks = read
       return { enters, most: (pages + 4) * perPage, end: await compare(doc) }
     }, count))
     const [small, large] = costs
-    const isRight = small.enters.every(([laidOut, asked, held, walked], k) => asked === large.enters[k][1] && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
-    tell(`an Enter costs the pages shown: [blocks laid out, read, held, held ones walked] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
+    const isRight = small.enters.every(([laidOut, asked, held, walked, weighed], k) => asked === large.enters[k][1] && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
+    tell(`an Enter costs the pages shown: [blocks laid out, read, held, held ones walked, weights read] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
   }
   // the end of the document deleted under the reader (the caret revealed or not): the last pages shown, never a blank view
   await check('the reader on the last page, a stretch before the end deleted, taken back, and all but the start deleted', (`

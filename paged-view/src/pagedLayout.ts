@@ -1,3 +1,4 @@
+import { PagedWeights } from './pagedWeights'
 import type { PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
 import { blockStart, compareStarts, isSamePage, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
@@ -105,10 +106,12 @@ export class PagedLayout {
   weightPerPage = 2400
   private measuredWeight = 0
   private measuredPages = 0
-  private prefix: Float64Array = new Float64Array(1)
-  private prefixCount = -1
-  private prefixWeights: Int32Array | null = null
-  private prefixSections: unknown = null
+  private weights = new PagedWeights()
+  /** The index data `weights` was made from: another array is the index read again. */
+  private weightsFrom: Int32Array | null = null
+  /** The block count and the sections as last seen (refreshBlockCount). */
+  private seenCount = -1
+  private seenSections: unknown = null
   private readonly noteHeights = new Map<string, number>()
   private readonly noteFirstLines = new Map<string, number>()
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
@@ -175,21 +178,14 @@ export class PagedLayout {
 
   /**
    * Re-reads the known block count (an on-demand index grows): new blocks join the last gap, or a new gap. Per frame this
-   * is a few comparisons; the weight sums are rebuilt only when the index changed.
+   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (renumberWeights).
    */
   refreshBlockCount(): void {
     const count = this.blockCount
-    const weights = this.source.weights
-    if (count === this.prefixCount && weights === this.prefixWeights && this.source.sections === this.prefixSections) return
-    this.prefixCount = count
-    this.prefixWeights = weights
-    this.prefixSections = this.source.sections
-    const prefix = new Float64Array(count + 1)
-    let known = 0, knownCount = 0
-    for (let i = 0; i < Math.min(count, weights.length); i++) { known += weights[i]!; knownCount++ }
-    const average = knownCount > 0 ? known / knownCount : 200
-    for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i]! + (i < weights.length ? weights[i]! : average) + BLOCK_WEIGHT_OVERHEAD
-    this.prefix = prefix
+    if (count === this.seenCount && this.source.weights === this.weightsFrom && this.source.sections === this.seenSections) return
+    this.readWeights()
+    this.seenCount = count
+    this.seenSections = this.source.sections
     const last = this.regions[this.regions.length - 1]
     const coveredEnd = !last ? 0 : last.kind === 'gap' ? last.gap.end : last.run.next === null ? count : last.run.next.block + (last.run.next.offset > 0 ? 1 : 0)
     if (coveredEnd < count) {
@@ -214,14 +210,33 @@ export class PagedLayout {
     this.weightPerPage = snapshot.weightPerPage
     this.measuredWeight = snapshot.measuredWeight
     this.measuredPages = snapshot.measuredPages
-    this.prefixCount = -1                                       // refreshBlockCount re-reads the covered end
+    this.seenCount = -1                                       // refreshBlockCount re-reads the covered end
     this.refreshBlockCount()
+  }
+
+  private readWeights(): void {
+    if (this.source.weights === this.weightsFrom) return
+    this.weightsFrom = this.source.weights
+    this.weights = new PagedWeights(this.weightsFrom)
+  }
+
+  /** An edit replaced blocks [first, oldLast] by [first, newLast]: the weights follow the new numbering at once, as the source's count does. */
+  renumberWeights(first: number, oldLast: number, newLast: number): void {
+    this.readWeights()                                          // (index data not seen yet is from before this edit)
+    this.weights.splice(first, oldLast, newLast)
+  }
+
+  /** The estimated weight of the blocks before `end`; one past the index data weighs as the source says (the endnotes), or the average. */
+  private weightBefore(end: number): number {
+    const count = this.blockCount, { weights } = this, known = Math.min(count, weights.length)
+    end = Math.min(Math.max(end, 0), count)
+    const past = Math.max(0, end - known)
+    return weights.before(Math.min(end, known)) + (past > 0 ? past * (this.source.weightPast ?? (known > 0 ? weights.total / weights.length : 200)) : 0) + end * BLOCK_WEIGHT_OVERHEAD
   }
 
   /** Estimated weight of blocks [first, end). */
   weight(first: number, end: number): number {
-    const count = this.prefix.length - 1
-    return this.prefix[Math.min(Math.max(end, 0), count)]! - this.prefix[Math.min(Math.max(first, 0), count)]!
+    return this.weightBefore(end) - this.weightBefore(first)
   }
 
   /** Estimated pages of a gap (at least one when it holds blocks). */
@@ -234,11 +249,11 @@ export class PagedLayout {
 
   /** The block at a fraction of a gap's weight. */
   blockAtFraction(gap: PagedGap, fraction: number): number {
-    const target = this.prefix[gap.first]! + fraction * this.weight(gap.first, gap.end)
+    const target = this.weightBefore(gap.first) + fraction * this.weight(gap.first, gap.end)
     let low = gap.first, high = gap.end - 1
     while (low < high) {
       const middle = (low + high + 1) >> 1
-      if (this.prefix[middle]! <= target) low = middle; else high = middle - 1
+      if (this.weightBefore(middle) <= target) low = middle; else high = middle - 1
     }
     return low
   }
@@ -430,7 +445,7 @@ export class PagedLayout {
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
       this.regions = regions
-      this.prefixCount = -1
+      this.seenCount = -1
       this.refreshBlockCount()
       this.lastEditPages = null
       if (cutIndex >= 0 && pass && restart && cut && sameStart(cut.start, restart.start)) {

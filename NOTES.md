@@ -6886,6 +6886,15 @@ Read: VS Code main src/vs/editor/browser/view/viewLayer.ts, src/vs/editor/common
 | The caret | `CursorsController._executeEdit`: the edit, the cursor and its reveal in one call | looked for at once, when the pages still had the old numbers, then in the next frame: a key pressed meanwhile waited | put in as the pages' layout ends (`renumbered` in the app's useFastDocViewPagedEditing.ts), in the key's own turn when the blocks are held |
 | An Enter that waited all the same | `CursorsController.type`: every key by the same way | through the file | drawn by the page as the others (`enterReplayedInPage`), when the drawn caret is the model's |
 
-Left as it was: the weights and their sums (`refreshBlockCount`, 1.3-1.7 ms of an Enter with 50,000 blocks, measured locally) are written again whole for an edit that changes the count,
-and the strip goes over the number of pages. Both grow with the document. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/common/model/prefixSumComputer.ts, viewLayout/linesLayout.ts, viewLayout/lineHeights.ts, viewModel/viewModelLines.ts:
+
+| | VS Code | Before | Now |
+|---|---|---|---|
+| The sums up to a line | line heights: the default height times the line count, and an ordered list of the lines with a height of their own, each with its sum (`LineHeightsManager`); wrapped lines per model line: `ConstantTimePrefixSumComputer`, one array and the index up to which it holds | one array of sums over every block | pieces of about 256 blocks, each with its sum and the sums up to it, and the index up to which those hold |
+| A line put in | the values after it move in the array, the sums from it on are added up again when asked (`_ensureValid`) | the app copied the weights, the layout added all of them up | only the edit's piece is written, the pieces after it are added up again (200 at 50,000 blocks). About 9,000 weights are read in an Enter's layout, at 1,000 blocks as at 50,000 |
+
+The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
+
+Still growing with the document: an edit that changes the block count goes over the number of pages - `PagedPageList.pagesAfter`, the strip (`rebuildStrip`), the rows and their sizes
+(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.

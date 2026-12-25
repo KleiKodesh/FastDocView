@@ -600,6 +600,7 @@ export class PagedView {
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
+      if (kind === 'edit') this.layout.renumberWeights(first, oldLast, newLast)
       if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
     // blocks elsewhere that read otherwise now: after an edit that changed the count the pages from it on are drawn again with it; the others are

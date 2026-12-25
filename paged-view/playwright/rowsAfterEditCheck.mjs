@@ -107,7 +107,6 @@ try {
         if (doc.sectionAt > first) doc.sectionAt = doc.sectionAt > last ? doc.sectionAt + newLast - last : Math.min(doc.sectionAt, Math.max(first + 1, newLast))
         if (addedSection) { doc.sectionAt = addedSection.at; doc.sectionOf = addedSection.of }
         setSections()
-        weigh()
         doc.fewestRows = Infinity
         return view.blocksChanged(first, last, newLast, reach)
       }
