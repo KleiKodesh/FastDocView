@@ -1254,7 +1254,7 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetNoteText text:
             {
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, text.Ordinal);
-                if (text.ExpectedNoteId >= 0 && reference.NoteId != text.ExpectedNoteId)
+                if (text.ExpectedNote is { } expected && expected != (reference.Kind, reference.NoteId))
                     throw new DocxEditRefusedException("The note moved since its editor opened: its text is not saved there.");
                 string note = DocxNoteEditor.NoteXml(reference.Kind, reference.NoteId, text.Lines, NoteStylesLocked(reference.Kind, make: false));
                 if (live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held) && held == note) return new DocxEditOutcome(false);

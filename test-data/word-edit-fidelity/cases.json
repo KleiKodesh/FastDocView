@@ -4143,7 +4143,7 @@
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ],
   "without": [
-   "<rPr><rFonts hint=\"cs\" /><rtl /></rPr>(?=</pPr>)"
+   "<rPr>(<rFonts hint=\"cs\" />)?<rtl /></rPr>(?=</pPr>)"
   ]
  },
  {
@@ -4162,7 +4162,7 @@
    "shapeDefaults|shapedefaults|shapelayout|o:idmap"
   ],
   "without": [
-   "<rPr><rFonts hint=\"cs\" /><rtl /></rPr>(?=</pPr>)"
+   "<rPr>(<rFonts hint=\"cs\" />)?<rtl /></rPr>(?=</pPr>)"
   ]
  },
  {

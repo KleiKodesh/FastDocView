@@ -28,9 +28,9 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below. `"without"`: the same for a part of a line, taken out of both files' lines; the rest of the line is compared.
 - Step 5's "the same after Word saved it" reads both files as Word saves them (`WordEditFidelity.AsSaved`, each seen in run 51739203831): style ids by the style's name and note ids by their place, as Word gives new ones at every
   save; direct formatting equal to what the styles give left out (Word drops it; LibreOffice keeps it on the text, so ours writes it); a tracked change that changes nothing left out; a formula's runs of one look joined;
-  a notes part of separators alone, which Word adds.
+  a notes part of separators alone, which Word adds; a picture's file no part refers to any more, which Word leaves out (ours leaves it in the package after its picture is deleted).
 - `delete-object-picture`: `attachedSchema`, the name space of the document's smart tag, stands in the settings of Word's own file of that case alone (run 51739997556), in none after it: accepted.
-- `note-*-hebrew`: typed with the Hebrew keyboard in the empty note, Word puts the keyboard's direction on the note's mark; typed at the end of a line with text it does not (`type-hebrew-at-latin-end`). Ours has no keyboard to ask: left out by "without".
+- `note-*-hebrew`: typed with the Hebrew keyboard in the empty note, Word puts the keyboard's direction on the note's mark (`rtl`, with the font hint `cs` or without: both seen); typed at the end of a line with text it does not (`type-hebrew-at-latin-end`). Ours has no keyboard to ask: left out by "without".
 - No case for text in a `w:bdo`: Word itself writes it otherwise at each save, one U+202C more every time and the text after it taken in (run 51739997556); a deletion over one is as Word's there. `--range-delete` holds it.
 
 ## Inventory: each edit, what it writes, what proves it in Word
@@ -154,7 +154,7 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 ## Plain text pasted
 
 - Its last line end makes no paragraph, wherever it is pasted (`paste-break-*`): Word and LibreOffice alike (`parasc.cxx SwASCIIParser::ReadChars`: "We skip the last one at the end").
-  So by LibreOffice's code a text of one line end alone puts nothing in, and one of two makes one paragraph (`paste-line-ends-*` measure Word's).
+  So by LibreOffice's code a text of one line end alone puts nothing in, and one of two makes one paragraph. Word refuses the first ("Command failed", so nothing is put in) and does the same with the second (`paste-line-ends-*`, run 51743615676).
   Lines put after plain text are plain, whatever the look of the paragraph's mark (`paste-bold-mark-end`).
 
 ## Letters of the other direction

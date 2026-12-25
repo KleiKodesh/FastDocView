@@ -383,7 +383,7 @@ public static class WordEditFidelity
             string name = testCase.GetProperty("name").GetString()!;
             if (only is not null && !Regex.IsMatch(name, only)) continue;
             string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
-            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, service", "ours, Word", asSaved: true).Concat(PartDifferences(ours, saved)).ToList());
+            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, service", "ours, Word", asSaved: true).Concat(PartDifferences(ours, saved, asSaved: true)).ToList());
             if (testCase.TryGetProperty("undo", out _) || testCase.TryGetProperty("openTurns", out _)) continue;
             if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, NotMade(output, "-word", name) ?? $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
             compared++;
@@ -396,10 +396,33 @@ public static class WordEditFidelity
         TestReport.Check(compared > 0, $"{compared} documents compared, {open} of them open cases, not held");
     }
 
+    /// <summary>Whether a part of the document names the relationship to a file of word/ (its r:embed, r:id, r:link).</summary>
+    private static bool IsReferredTo(Dictionary<string, byte[]> parts, string file)
+    {
+        foreach ((string rels, byte[] bytes) in parts.Where(part => part.Key.StartsWith("word/_rels/", StringComparison.Ordinal)))
+        {
+            string owner = Encoding.UTF8.GetString(parts["word/" + Path.GetFileNameWithoutExtension(rels)]);
+            foreach (XElement relation in XDocument.Load(new MemoryStream(bytes)).Root!.Elements())
+                if ("word/" + (string?)relation.Attribute("Target") == file && owner.Contains($"\"{(string?)relation.Attribute("Id")}\"", StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
+
     /// <summary>What <see cref="Lines"/> leaves out: the parts by name, and a picture's, custom XML's and the theme's content.</summary>
-    private static IEnumerable<string> PartDifferences(string first, string second)
+    /// <param name="asSaved">What Word's save alone changes is no difference: a picture nothing refers to left out, a part of the notes' separators added.</param>
+    private static IEnumerable<string> PartDifferences(string first, string second, bool asSaved = false)
     {
         Dictionary<string, byte[]> a = Parts(first), b = Parts(second);
+        if (asSaved)
+        {
+            foreach (string part in a.Keys.Where(part => part.StartsWith("word/media/", StringComparison.Ordinal) && !b.ContainsKey(part) && !IsReferredTo(a, part)).ToList()) a.Remove(part);
+            foreach (string kind in new[] { "footnote", "endnote" })
+                if (!a.ContainsKey($"word/{kind}s.xml") && b.TryGetValue($"word/{kind}s.xml", out byte[]? notes) && XDocument.Load(new MemoryStream(notes)).Root!.Elements(W + kind).All(note => note.Attribute(W + "type") is not null))
+                {
+                    b.Remove($"word/{kind}s.xml");
+                    b.Remove($"word/_rels/{kind}s.xml.rels");
+                }
+        }
         return a.Keys.Except(b.Keys).Select(part => part + " is lost").Concat(b.Keys.Except(a.Keys).Select(part => part + " is only in the second"))
             .Concat(a.Keys.Intersect(b.Keys).Where(part => (part.Contains("/media/") || part.Contains("theme") || part.StartsWith("customXml/", StringComparison.Ordinal)) && !a[part].AsSpan().SequenceEqual(b[part])).Select(part => part + " differs"));
     }

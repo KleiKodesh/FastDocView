@@ -145,6 +145,29 @@ public static class DocxNoteEditTest
         }
     }
 
+    /// <summary>A footnote and an endnote of one id, each first in its paragraph: an edit meant for the one is not made in the other.</summary>
+    private static void RunOtherKindCheck()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "note-edit");
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "note-kinds-v1.docx");
+        WritePackage(path, "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphInsertNote(3));
+        document.ApplyParagraphEdit(1, new DocxParagraphInsertNote(3, WordDocumentNoteKind.Endnote));
+        int[] ids = document.CurrentIndex.NoteReferences.Select(note => note.NoteId).ToArray();
+        var footnote = (WordDocumentNoteKind.Footnote, ids[0]);
+        bool Refused(int block, DocxParagraphEdit edit)
+        {
+            try { document.ApplyParagraphEdit(block, edit); return false; }
+            catch (DocxEditRefusedException) { return true; }
+        }
+        DocxParagraphEdit[] edits = [new DocxParagraphSetNoteText(0, ["typed"], footnote), new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(0, 0, 0, ["typed "]))], footnote)];
+        TestReport.Check(ids.Length == 2 && ids[0] == ids[1] && edits.All(edit => Refused(1, edit)) && edits.All(edit => !Refused(0, edit)),
+                         $"a footnote's edit is refused at an endnote of the same id (ids {string.Join(", ", ids)}), and made in the footnote");
+    }
+
     public static void Run()
     {
         TestReport.Step("Docx footnote editing: insert, text, delete, numbering, undo, journal, save to footnotes.xml");
@@ -152,6 +175,7 @@ public static class DocxNoteEditTest
         RunBehindMarkCheck();
         RunEndnotes();
         RunEditInPlace();
+        RunOtherKindCheck();
         DocxNoteFieldsTest.Run();
         RunNotebook(WordIndexMode.Sidecar);
         RunNotebook(WordIndexMode.InMemory);
