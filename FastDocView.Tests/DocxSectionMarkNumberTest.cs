@@ -344,7 +344,17 @@ public static class DocxSectionMarkNumberTest
         Check("a numbered style given", plain, 1, new DocxParagraphSetStyle(1, "Counted"), 2);
         Check("a numbered style given to the last block", Filler + Item("one") + "<w:p><w:r><w:t>two</w:t></w:r></w:p>", 2, new DocxParagraphSetStyle(2, "Counted"), 3);
         string styled = Item("one") + "<w:p><w:pPr><w:pStyle w:val=\"Counted\"/></w:pPr><w:r><w:t>two</w:t></w:r></w:p>" + Item("three") + Item("four") + Filler;
-        Check("all formatting cleared of a paragraph numbered by its style", styled, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true), 2);
+        // LibreOffice (textsh1.cxx FN_FORMAT_RESET, docfmt.cxx SwDoc::ResetAttrs, lcl_RstAttr) takes the paragraph's attributes and never its style: the number stays
+        var clearAll = new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true);
+        Check("all formatting cleared of a centred paragraph numbered by its style", styled.Replace("<w:pStyle w:val=\"Counted\"/>", "<w:pStyle w:val=\"Counted\"/><w:jc w:val=\"center\"/>"), 1, clearAll, null);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-range-style.docx", Styles, styled, List), InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            string before = document.BlockXml(1), labels = Labels(document);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(1, clearAll);
+            TestReport.Check(!outcome.Changed && outcome.Told is null or [] && !document.CanUndo && document.BlockXml(1) == before && Labels(document) == labels && labels.StartsWith("1. 2. 3. 4.", StringComparison.Ordinal),
+                             $"all formatting cleared of a paragraph that has only its numbered style: nothing changed ({labels}), no undo step");
+        }
         Check("all formatting cleared of a paragraph in no list", plain, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Clear: true, Bold: true), ResetParagraphs: true), null);
         Check("a numbered paragraph made bold", styled, 1, new DocxParagraphFormatRange(0, 1, 3, new DocxRunFormat(Bold: true)), null);
         Check("items of two levels sorted", Item("one") + Item("zeta") + Item("alpha", 1) + Item("sub", 1) + Item("four") + Filler, 1, new DocxParagraphSort(2), 3);

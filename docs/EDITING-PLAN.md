@@ -128,7 +128,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    one splice per command (one undo step), journal paragraph types 6 / 7. Harness `--editing` (`DocxFormatEditTest`).
    Clear formatting (Word's Ctrl+Space / Home > Font eraser): `DocxRunFormat.Clear` removes every direct run property but
    rStyle, lang, noProof, rtl, cs, specVanish, oMath, rPrChange; `DocxParagraphFormatRange.ResetParagraphs` also resets each
-   touched paragraph (`ResetParagraph`: pStyle and direct pPr gone, numPr / bidi / textDirection / sectPr / framePr /
+   paragraph whose text is all in the range (`ResetParagraph`: direct pPr gone; pStyle / a page break that is on / numPr / bidi / textDirection / sectPr / framePr /
    cnfStyle / divId / pPrChange kept, the mark's rPr cleared) - as LibreOffice's FN_FORMAT_RESET
    (sw/source/uibase/shells/textsh1.cxx, aResetableSetRange: languages and writing direction kept). Text typed after a
    clear at a caret: `DocxParagraphReplaceText.ClearFormat`. Journal types 12 / 13, run-format mask bit 64.
