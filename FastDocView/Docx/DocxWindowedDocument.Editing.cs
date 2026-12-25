@@ -2108,7 +2108,7 @@ public sealed partial class DocxWindowedDocument
     internal bool HasBlockRecordsForTest { get { lock (_readLock) return _index?.HasBlockRecords ?? false; } }
 
     /// <summary>For tests: the bytes of the file held of the edited blocks (<see cref="DocxLiveBody.EditedText"/>).</summary>
-    internal long HeldBytesForTest { get { lock (_readLock) return _live?.HeldBytesForTest ?? 0; } }
+    internal long HeldOfFileBytesForTest { get { lock (_readLock) return _live?.HeldOfFileBytesForTest ?? 0; } }
 
     /// <summary>For tests: whether the start tags for the edited-text rescue are held.</summary>
     internal bool HoldsDocumentHeadForTest { get { lock (_readLock) return _documentHead is not null; } }

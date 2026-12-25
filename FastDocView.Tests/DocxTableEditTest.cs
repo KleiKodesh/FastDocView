@@ -212,7 +212,7 @@ public static class DocxTableEditTest
         Type("אב 1999\a", 8, 0, "last ");
         Type("אב 702\a", 3, 0, "undone ");
         document.Undo();
-        long held = document.HeldBytesForTest;
+        long held = document.HeldOfFileBytesForTest;
         document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(1, 2, 3, new DocxRunFormat(Bold: true)));
         string path = document.FilePath, copy = Path.Combine(Path.GetDirectoryName(path)!, "table-edited-rows-copy.docx");
         File.Delete(copy);

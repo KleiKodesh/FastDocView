@@ -11,7 +11,7 @@ internal sealed partial class DocxLiveBody
     private readonly List<(long Start, byte[] Bytes)> _held = new();
 
     /// <summary>For tests: the file's bytes held.</summary>
-    internal long HeldBytesForTest => _held.Sum(one => one.Bytes.LongLength);
+    internal long HeldOfFileBytesForTest => _held.Sum(one => one.Bytes.LongLength);
 
     private bool IsOfFile(DocxPieceTree.Piece piece) => IsOverFile && _tree.BufferOf(piece) is DocxOriginalBodyBuffer;
 
