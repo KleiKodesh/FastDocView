@@ -493,13 +493,26 @@ public static class DocxUndoAcrossSaveTest
             File.Delete(used);
             using (DocxWindowedDocument document = Opened(path, policy, journals, history))
             {
-                byte[] saved = File.ReadAllBytes(path);
-                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(5));
-                bool refused = false;
-                try { document.Undo(); } catch (Exception exception) when (exception is DocxEditRefusedException or WordDocumentSourceChangedException) { refused = true; }
-                TestReport.Check(refused && File.ReadAllBytes(path).AsSpan().SequenceEqual(saved), "the file replaced outside after the save: no undo over it");
+                ReplaceOutside(path, "paragraph 2000 of", "another paragraph 2000 of", CompressionLevel.Fastest);
+                TestReport.Check(IsUndoRefused(document, path), "the file replaced outside after the save: no undo over it");
             }
             TestReport.Check(HistoryFiles(journals) == 0, "its history file is gone with it");
+            // a part stored as it is (the save copies it so): one word of it for another and its CRC are a file of the same length, told by its directory
+            const string style = "<w:style w:type=\"paragraph\" w:styleId=\"S\"><w:name w:val=\"First\"/></w:style>";
+            string sameLength = DocxFormatEditTest.WritePackage("undo-replaced-same-length-v1.docx", style, Paragraphs(count));
+            ReplaceOutside(sameLength, "", "", CompressionLevel.NoCompression);
+            using (DocxWindowedDocument document = Opened(sameLength, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "a"));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using (DocxWindowedDocument document = Opened(sameLength, policy, journals, history))
+            {
+                long length = new FileInfo(sameLength).Length;
+                bool isReplaced = ReplaceStoredPart(sameLength, "word/styles.xml", "First", "Other") && new FileInfo(sameLength).Length == length;
+                TestReport.Check(isReplaced && document.CanUndo && IsUndoRefused(document, sameLength), "the file replaced outside by another of the same length: no undo over it");
+            }
             using (DocxWindowedDocument document = Opened(path, policy, Fresh("undo-across-save-refused-journals"), null))
             {
                 document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "a"));
@@ -524,6 +537,58 @@ public static class DocxUndoAcrossSaveTest
                 TestReport.Check(document.ParagraphText(100) == "paragraph 1100 of the text", "that save is whole");
         }
         finally { (DocxCarriedHistory.HeldInMemoryBytes, DocxCarriedHistory.HeldInFileBytes) = (memoryBefore, fileBefore); }
+    }
+
+    /// <summary>The package written again, as another program does it, one text of its body for another.</summary>
+    private static void ReplaceOutside(string path, string from, string to, CompressionLevel level)
+    {
+        var parts = new List<(string Name, string Text)>();
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+            foreach (ZipArchiveEntry entry in zip.Entries)
+                using (var reader = new StreamReader(entry.Open())) parts.Add((entry.FullName, reader.ReadToEnd()));
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
+            foreach ((string name, string text) in parts)
+                using (var writer = new StreamWriter(zip.CreateEntry(name, level).Open(), new System.Text.UTF8Encoding(false)))
+                    writer.Write(from.Length > 0 && name == "word/document.xml" ? text.Replace(from, to) : text);
+        File.SetLastWriteTimeUtc(path, written.AddMinutes(5));
+    }
+
+    /// <summary>A part stored without compression changed in the file's own bytes, with its CRC in both places of the zip that name it. False: not found so.</summary>
+    private static bool ReplaceStoredPart(string path, string part, string from, string to)
+    {
+        byte[] text;
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+        using (Stream stream = zip.GetEntry(part)!.Open())
+        using (var copy = new MemoryStream()) { stream.CopyTo(copy); text = copy.ToArray(); }
+        byte[] changed = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(text).Replace(from, to)), file = File.ReadAllBytes(path);
+        int replaced = Put(text, changed), crcs = Put(CrcOf(text), CrcOf(changed));
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        File.WriteAllBytes(path, file);
+        File.SetLastWriteTimeUtc(path, written.AddMinutes(5));
+        return replaced == 1 && crcs == 2 && changed.Length == text.Length;
+
+        int Put(byte[] old, byte[] now)
+        {
+            int count = 0;
+            for (int at = 0, found; (found = file.AsSpan(at).IndexOf(old)) >= 0; at += found + now.Length, count++) now.CopyTo(file, at + found);
+            return count;
+        }
+        static byte[] CrcOf(byte[] bytes)
+        {
+            DocxPackageCrc32 crc = DocxPackageCrc32.Start();
+            crc.Append(bytes, 0, bytes.Length);
+            return BitConverter.GetBytes(crc.Value);
+        }
+    }
+
+    /// <summary>Undo is refused and the file stays as it is.</summary>
+    private static bool IsUndoRefused(DocxWindowedDocument document, string path)
+    {
+        byte[] before = File.ReadAllBytes(path);
+        try { document.Undo(); return false; }
+        catch (Exception exception) when (exception is DocxEditRefusedException or WordDocumentSourceChangedException) { return File.ReadAllBytes(path).AsSpan().SequenceEqual(before); }
     }
 
     /// <summary>What a long history keeps in memory: no document it came from, and no old text when a small document grew big.</summary>
