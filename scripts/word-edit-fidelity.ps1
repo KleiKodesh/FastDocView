@@ -13,7 +13,12 @@ $failed = 0
 # Word hangs now and then (run 51536840135: closing a file it had saved, 26 minutes): a second process stops the Word of a case that takes more
 # than a minute (a case takes one or two seconds), and the case is made once more in a new Word
 $beat = Join-Path ([IO.Path]::GetFullPath($(if ($Out) { $Out } else { $Folder }))) '.beat'
-function Set-Beat { Set-Content $beat "$($script:wordId) $([DateTime]::UtcNow.Ticks)" }
+# the watching job may have it open to read at that moment: again, up to a second (the last try's error ends the run as before)
+function Set-Beat {
+  $line = "$($script:wordId) $([DateTime]::UtcNow.Ticks)"
+  for ($try = 1; $try -lt 40; $try++) { try { Set-Content $beat $line -ErrorAction Stop; return } catch [IO.IOException] { Start-Sleep -Milliseconds 25 } }
+  Set-Content $beat $line
+}
 function Start-Watch {
   Start-Job -ArgumentList $beat {
     param($beat)
