@@ -382,7 +382,10 @@ internal sealed partial class DocxLiveBody
     /// <summary>A block shorter than this is written whole: a short paragraph stays one piece.</summary>
     private const int ShortBlockBytes = 1024;
 
-    /// <summary>A block in more pieces than this is written whole again: an undo step keeps a reference to each piece of its block.</summary>
+    /// <summary>
+    /// A block in more pieces than this, past those a whole write makes of it, is written whole again: an undo step keeps a reference to each piece
+    /// of its block. An open breach of "a small change costs a small change": NOTES.md, "Editing tables".
+    /// </summary>
     private const int MaxBlockPieces = 64;
 
     /// <summary>
@@ -394,7 +397,7 @@ internal sealed partial class DocxLiveBody
     {
         int before = (int)Math.Min(int.MaxValue, end - start), shorter = Math.Min(before, bytes.Length);
         // one block for one block: its start and its end stay in the bytes kept
-        if (shorter < ShortBlockBytes || before == int.MaxValue || pieces > MaxBlockPieces || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return null;
+        if (shorter < ShortBlockBytes || before == int.MaxValue || pieces > MaxBlockPieces + before / DocxPieceTree.AverageBufferSize || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return null;
         byte[] old = _tree.Read(start, before);
         int first = 0;
         while (first < shorter && old[first] == bytes[first]) first++;

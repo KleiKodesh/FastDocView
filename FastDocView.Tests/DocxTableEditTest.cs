@@ -30,6 +30,7 @@ public static class DocxTableEditTest
         RunBigDocument();
         RunBytesPerKey();
         RunBigTable();
+        RunTableOver4MB();
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -100,6 +101,7 @@ public static class DocxTableEditTest
         long before = document.BytesWrittenForTest;
         var random = new Random(20261224);
         int runs = 0;
+        List<double> common = [], whole = [];       // ms of a key, and of one that writes the table whole
         for (int done = 0; done < typed; runs++)
         {
             int at = text.IndexOf('a', random.Next(text.Length / 2)) + random.Next(4);
@@ -107,15 +109,20 @@ public static class DocxTableEditTest
             for (int letters = random.Next(1, 6); letters > 0 && done < typed; letters--, done++, at++)
             {
                 string letter = random.Next(3) switch { 0 => "a", 1 => "ג", _ => "&" };      // the letter beside it, two bytes, an entity
+                long writtenBefore = document.BytesWrittenForTest;
+                var watch = Stopwatch.StartNew();
                 document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, letter, ContinuesUndoStep: goesOn));
+                (document.BytesWrittenForTest - writtenBefore > table.Length ? whole : common).Add(watch.Elapsed.TotalMilliseconds);
                 goesOn = true;
                 text = text.Insert(at, letter);
             }
         }
         long written = document.BytesWrittenForTest - before;
         string edited = Body(document);
+        static string Times(List<double> ms) => ms.Count == 0 ? "none" : FormattableString.Invariant($"{ms.OrderBy(time => time).ElementAt(ms.Count / 2):0.0} ms (longest {ms.Max():0.0}, {ms.Count} keys)");
+        TestReport.Step($"a key in a table of 2,000 rows, median: {Times(common)}; a key that writes the table whole: {Times(whole)}");
         TestReport.Check(document.ParagraphText(1) == text, $"{typed} letters typed in {runs} places of a table of {table.Length / 1024} KB are where they were typed");
-        // a new place cuts a piece in two and adds one: past 64 pieces the table is written whole (in 8 pieces of 64 KB: again 29 places later)
+        // a new place cuts a piece in two and adds one: past 64 pieces more than a whole write makes, the table is written whole
         TestReport.Check(written < (runs / 25 + 1L) * Encoding.UTF8.GetByteCount(table), $"they write {written / 1024} KB: the table whole once in about 30 places, not once a letter");
         CheckIndex(document, "a big table typed in");
         int undone = 0;
@@ -124,6 +131,23 @@ public static class DocxTableEditTest
         while (document.CanRedo) document.Redo();
         TestReport.Check(Body(document) == edited, "redone: the typed bytes again");
         CheckIndex(document, "a big table typed in, undone and redone");
+    }
+
+    /// <summary>A whole write of a table over 4 MB makes more than 64 pieces itself: the keys after it write what they change again, not the table each.</summary>
+    private static void RunTableOver4MB()
+    {
+        const int places = 40;
+        using DocxWindowedDocument document = OpenTable(20000, out string table);
+        string text = document.ParagraphText(1);
+        int bytes = Encoding.UTF8.GetByteCount(table);
+        long before = document.BytesWrittenForTest;
+        for (int i = 0, at = 0; i < places; i++)
+        {
+            at = text.IndexOf("aaaa", at + 1, StringComparison.Ordinal);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at + 2 + i, 0, "b"));       // each letter before moved the text by one
+        }
+        long written = document.BytesWrittenForTest - before;
+        TestReport.Check(bytes > 4 << 20 && written > bytes && written < bytes * 3L / 2, $"{places} places typed in, in a table of {bytes >> 10} KB: written whole once ({written >> 10} KB in all)");
     }
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
