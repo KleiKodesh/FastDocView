@@ -2,7 +2,7 @@ import { PagedWeights } from './pagedWeights'
 import { mergeDirtyRanges, renumberedRanges, takeDirty, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, isSamePage, sameStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
@@ -964,8 +964,9 @@ export class PagedLayout {
     const moved = pass.starts[1]
     // one more line: of the same block, or its last line (the next page then starts at the following block); never a
     // further block (an empty paragraph, a space before dropped at the top)
-    const oneLine = moved && (moved.block === next.block || (moved.block === next.block + 1 && moved.offset === 0))
-    if (!moved || !oneLine || compareStarts(moved, next) <= 0) return chosen
+    // (letters came up: a place without text further down the same block, named by its height, is an empty paragraph that went whole)
+    const oneLine = moved && (moved.block === next.block ? textBeforeStart(moved.offset) > textBeforeStart(next.offset) : moved.block === next.block + 1 && moved.offset === 0)
+    if (!moved || !oneLine) return chosen
     // the line came up only when its text ends above the notes' top (Word's PDF of hon-yosef.doc: page 5's last line's
     // text ends 0.46 pt above the notes, page 2's next line's would end 1.4 pt below them and goes on)
     const textBottom = this.measurer.firstColumnLastTextBottom(geometry)

@@ -7110,3 +7110,6 @@ The page was drawn; its first line was taken for hidden, because letters taller 
 
 `revealBlock` counts letters, as page starts do; the editor's offsets count the marks between cells and breaks too, so for a table it asked for a page further on. The app turns
 one into the other (useFastDocViewPagedEditing.ts `pageOffset`, over the paginator's own `textNodes`). Check: app `e2e-hosted/page-edge/cells-over-pages.mjs`.
+
+One line more above the notes (pagedLayout.ts `withLastLineGap`) goes by letters: since a place without text is named by its height, an empty paragraph that went whole passed for a line, and
+page 2 of tdf158349_SDTstreamStateStack.docx began 18.75 px too far down, the paragraph on neither page (page-starts.txt line 655: y0 429.4375 again, as before the new names).
