@@ -403,7 +403,6 @@ def objects_body():
         p(r('spam held') + '<w:bookmarkEnd w:id="25"/>' + r(' spam two')),
         p(r('math one ') + '<m:oMath><m:r><m:t>x+2</m:t></m:r></m:oMath>' + r(' math two')),
         p(r('smart one ') + f'<w:smartTag w:uri="urn:sample" w:element="place">{r("smart held")}</w:smartTag>' + r(' smart two')),
-        p(r('bidi one ') + f'<w:bdo w:val="rtl">{r("bidi held")}</w:bdo>' + r(' bidi two')),
         p(r('perm one ') + '<w:permStart w:id="31" w:edGrp="everyone"/>' + r('perm held') + '<w:permEnd w:id="31"/>' + r(' perm two')),
         p(TEXTBOX + r('boxa one boxa two')),
         f'<w:sdt><w:sdtPr><w:id w:val="5004"/></w:sdtPr><w:sdtContent>{p(r("blka one"))}{p(r("blka two"))}</w:sdtContent></w:sdt>',

@@ -531,8 +531,10 @@ internal static class DocxLinkEditTest
             ];
             foreach ((string what, string wanted, DocxParagraphEdit[] edits) in cases)
             {
+                // a content control all in the range goes with it (LibreOffice: ndtxt.cxx EraseText, an attribute that ends before the range's end); a tracked change stays
+                string expected = nested == control && what is ("deleted over it" or "replaced over it to the next paragraph") ? wanted.Replace("[IN]", "") : wanted;
                 string made = After(edits);
-                TestReport.Check(made == wanted, $"{name}, {what}: {made}");
+                TestReport.Check(made == expected, $"{name}, {what}: {made}");
             }
         }
     }

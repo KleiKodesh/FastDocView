@@ -82,10 +82,13 @@ internal static class DocxParagraphMark
             int slash = paragraphXml.LastIndexOf('/', tags[0].End - 1);
             return paragraphXml.Substring(0, slash).TrimEnd() + ">" + properties + $"</{tags[0].Name}>" + paragraphXml.Substring(tags[0].End);
         }
-        (string before, string look, string after, _, _) = Parts(paragraphXml, tags, pPr);
+        (string before, string look, string after, bool hasOthers, _) = Parts(paragraphXml, tags, pPr);
         string formatted = looks.Formatted(prefix, look);      // a whole w:rPr
         if (formatted.Length > 0) formatted = formatted.Substring(prefix.Length + 5, formatted.Length - 2 * prefix.Length - 11);
-        return string.Equals(formatted, look, StringComparison.Ordinal) ? paragraphXml : Put(paragraphXml, tags, pPr, before + formatted + after);
+        if (string.Equals(formatted, look, StringComparison.Ordinal)) return paragraphXml;
+        // nothing left of them: no empty w:pPr, as Word writes none
+        if (!hasOthers && (before + formatted + after).Length == 0) return paragraphXml.Remove(tags[pPr].Start, tags[DocxEditXmlTags.CloseOf(tags, pPr)].End - tags[pPr].Start);
+        return Put(paragraphXml, tags, pPr, before + formatted + after);
     }
 
     /// <summary>

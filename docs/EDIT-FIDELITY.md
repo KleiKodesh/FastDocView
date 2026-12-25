@@ -25,7 +25,12 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
   artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
-- `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below.
+- `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below. `"without"`: the same for a part of a line, taken out of both files' lines; the rest of the line is compared.
+- Step 5's "the same after Word saved it" reads both files as Word saves them (`WordEditFidelity.AsSaved`, each seen in run 51739203831): style ids by the style's name and note ids by their place, as Word gives new ones at every
+  save; direct formatting equal to what the styles give left out (Word drops it; LibreOffice keeps it on the text, so ours writes it); a tracked change that changes nothing left out; a formula's runs of one look joined;
+  a notes part of separators alone, which Word adds.
+- `note-*-hebrew`: typed with the Hebrew keyboard in the empty note, Word puts the keyboard's direction on the note's mark; typed at the end of a line with text it does not (`type-hebrew-at-latin-end`). Ours has no keyboard to ask: left out by "without".
+- No case for text in a `w:bdo`: Word itself writes it otherwise at each save, one U+202C more every time and the text after it taken in (run 51739997556); a deletion over one is as Word's there. `--range-delete` holds it.
 
 ## Inventory: each edit, what it writes, what proves it in Word
 
@@ -159,6 +164,8 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 
 ## Where ours differs, and why
 
+- `paste-at-end-props`: Word takes the centring off a centred paragraph plain text is pasted at the end of; ours leaves it, as LibreOffice (`parasc.cxx SwASCIIParser::ReadChars`: `InsertText`, `SplitNode`, no attribute set).
+- A style put on a paragraph with `w:bidi`: Word took it away in the runs up to 2026-12-24 and leaves it in 51739203831; ours leaves it, as LibreOffice.
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.

@@ -7021,9 +7021,11 @@ Which content goes is what the command does: LibreOffice decides. How what stays
 | Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
 | Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
 | Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
-| Whole field | goes | not measured here | refused | refused: its own piece |
-| Comment's marks | the comment goes when its end is in the range | not measured | stay | stay: the comments' piece |
-| Bookmark with its ends in two cells of a table that stays | not read | not measured | stays | stays |
+| Whole field | goes | goes; its text alone taken: the field stays, empty; half of it: all of it goes | refused | refused: its own piece |
+| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece |
+| Bookmark with its ends in two cells of a table that stays | not read | stays with either end in the range, and when both cells are emptied | stays | stays |
+
+Fields, comments and the bookmark over two cells: Word in run 51740000575 (scripts/word-delete-marks-probe.ps1).
 
 The locked control, in LibreOffice's source: the file's `w:lock` becomes the control's `m_aLock` (writerfilter SdtHelper.cxx `SetLock`; DomainMapper_Impl.cxx:1213 sets the property "Lock"; unocontentcontrol.cxx:476), a word
 kept to be written again (docxattributeoutput.cxx:2766) - attrcontentcontrol.cxx:500: "call SetReadWrite separately to implement true (un)locking ... the lock state is mainly kept for round-tripping". What a deletion asks is

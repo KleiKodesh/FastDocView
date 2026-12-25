@@ -91,7 +91,8 @@ function Invoke-Op($word, $doc, $op) {
     'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }
     'enter'  { $s.TypeParagraph() }
     'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
-    'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); $s.PasteSpecial($false, $false, 0, $false, 2) }      # wdPasteText
+    # wdPasteText; a text of line ends alone it refuses ("Command failed", run 51739203831): pasted as it is, there is nothing but text to paste
+    'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); if (($op.lines -join '') -eq '') { $s.Paste() } else { $s.PasteSpecial($false, $false, 0, $false, 2) } }
     'format' {
       $f = $op.format; $font = $s.Font
       if ($f.clear) { $font.Reset() }
@@ -228,7 +229,8 @@ try {
             if (-not $case.undo) { foreach ($op in $case.ops) { Invoke-Op $word $doc $op } }
             $doc.Repaginate(); $pages += $doc.ComputeStatistics(2)
             $doc.SaveAs2("$base.word.docx", 12)
-            if ($variant) { Invoke-Again $word $doc $number; foreach ($op in $next) { Invoke-Op $word $doc $op }; $doc.SaveAs2("$base.trip.word.docx", 12) }
+            # opened anew, as ours is: else the look the last command left pressed is typed on with (link-bold-head, run 51739203831)
+            if ($variant) { $doc.Close(0); $doc = $word.Documents.Open("$base.word.docx", $false, $true, $false); Invoke-Again $word $doc $number; foreach ($op in $next) { Invoke-Op $word $doc $op }; $doc.SaveAs2("$base.trip.word.docx", 12) }
           } finally { $doc.Close(0) }
         } catch { $messages += "FAIL $($case.name)${variant}: Word's own edit: $($_.Exception.Message) $($_.InvocationInfo.ScriptLineNumber)" }
         try {
