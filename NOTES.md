@@ -7105,7 +7105,7 @@ The page was drawn; its first line was taken for hidden, because letters taller 
 
 | Step | LibreOffice | Before | Now |
 |---|---|---|---|
-| Tab in a table | edtwin.cxx KEY_TAB -> `GoNextCell`, trvltbl.cxx `GotoNextTab`: the next cell, on whatever page it is | the same cell; its page looked for by scrolling half a window a frame, 20 frames | the same cell; its page brought in by where the pages start (`revealBlock`) |
+| Tab in a table | edtwin.cxx SwKeyState::NextCell -> trvltbl.cxx `SwCursorShell::GoNextCell`, then `UpdateCursor`: the next cell, on whatever page it is | the same cell; its page looked for by scrolling half a window a frame, 20 frames | the same cell; its page brought in by where the pages start (`revealBlock`) |
 | The caret's line in view | crsrsh.cxx `SwCursorShell::UpdateCursor` -> `MakeSelVisible` | a caret in a hidden copy: that copy's box scrolled to | its page brought in, the caret moved there, its own line scrolled to |
 
 `revealBlock` counts letters, as page starts do; the editor's offsets count the marks between cells and breaks too, so for a table it asked for a page further on. The app turns
