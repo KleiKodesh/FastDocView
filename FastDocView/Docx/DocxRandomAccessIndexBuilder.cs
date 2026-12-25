@@ -47,7 +47,7 @@ public static class DocxRandomAccessIndexBuilder
     {
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
         var scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
-        var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
+        var anchors = new DocxIndexAnchorRecorder(scanner);
         // read in chunks from the edited body's view (its piece tree): no flattened copy of the body
         var chunk = new byte[1 << 16];
         for (int read; (read = body.Read(chunk, 0, chunk.Length)) > 0;) scanner.Feed(chunk, read);
@@ -94,7 +94,7 @@ public static class DocxRandomAccessIndexBuilder
         DocxDocumentParts.DocxListLabeller labeller = parts.CreateListLabeller();
         var scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         var cursor = new DocxEntryInflationCursor(package, body, checkpointSpanBytes, snapToSparseBoundaries: true);
-        var anchors = new DocxIndexAnchorRecorder(scanner, labeller);
+        var anchors = new DocxIndexAnchorRecorder(scanner);
         if (copies is not null) copies[0] = new MemoryStream();
         while (true)
         {

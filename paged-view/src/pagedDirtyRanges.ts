@@ -33,6 +33,16 @@ export function mergeDirtyRanges(dirty: readonly DirtyRange[], pairs: readonly n
   return merged
 }
 
+/** Ascending block numbers as [first, last, ...] pairs, adjacent ones joined. */
+export function pairsOf(blocks: readonly number[]): number[] {
+  const pairs: number[] = []
+  for (const block of blocks) {
+    if (pairs.length > 0 && block === pairs[pairs.length - 1]! + 1) pairs[pairs.length - 1] = block
+    else pairs.push(block, block)
+  }
+  return pairs
+}
+
 /** True when `pairs` are [first, last] pairs, each first <= last, strictly ascending and disjoint. */
 export function isOrderedPairs(pairs: readonly number[]): boolean {
   if (pairs.length % 2 !== 0) return false

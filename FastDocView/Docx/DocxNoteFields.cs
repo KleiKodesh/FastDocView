@@ -523,6 +523,10 @@ internal sealed class DocxNoteFields
     /// <summary>One end of a field that runs over several paragraphs: a mark between runs, which edits leave where it is.</summary>
     private static string EndStand(string prefix, int number) => $"<{prefix}proofErr {Mark}=\"{number}\"/>";
 
+    /// <summary>Whether a mark of a spelling check is none, but stands for a field's end or for what a field left.</summary>
+    internal static bool IsStand(string xml, DocxEditXmlTag proofErr) =>
+        xml.IndexOf(Mark, proofErr.Start, proofErr.End - proofErr.Start, StringComparison.Ordinal) >= 0 || xml.IndexOf(KeptMark, proofErr.Start, proofErr.End - proofErr.Start, StringComparison.Ordinal) >= 0;
+
     private static bool IsFirst(List<DocxEditXmlTag> tags, Place place) => ContentsOf(tags, place.Run).First() == place.Content;
     private static bool IsLast(List<DocxEditXmlTag> tags, Place place) => ContentsOf(tags, place.Run).Last() == place.Content;
     private static IEnumerable<int> ContentsOf(List<DocxEditXmlTag> tags, int run) => DocxEditXmlTags.ChildrenOf(tags, run).Where(child => tags[child].LocalName != "rPr");

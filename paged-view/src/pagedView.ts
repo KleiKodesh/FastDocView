@@ -1,5 +1,5 @@
-import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, takeDirty, type DirtyRange } from './pagedDirtyRanges'
-import type { PagedBorderSide, PagedDocumentSource, PagedSection } from './pagedDocumentSource'
+import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import type { PagedBorderSide, PagedDocumentSource, PagedEditReach, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
@@ -562,11 +562,11 @@ export class PagedView {
    * show an edited or renumbered block are drawn again - except `keep`, the page the reader typed into, while its start
    * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
    * Edits run one after another, in their order. Several blocks changed in place keep their pages until they are laid out
-   * again (blocksChangedInPlace); `keep` and `drawnHtml` are for the one block typed into.
+   * again (blocksChangedInPlace); `keep` and `drawnHtml` are for the one block typed into. `reach`: what else the edit changed, as it was told.
    */
-  blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
-    if (newLast === oldLast && newLast > first) return this.blocksChangedInPlace([first, newLast])
-    return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
+  blocksChanged(first: number, oldLast: number, newLast: number, reach: PagedEditReach, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    if (newLast === oldLast && newLast > first) return this.blocksChangedInPlace([first, newLast], reach)
+    return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit', reach)
   }
 
   /**
@@ -587,7 +587,7 @@ export class PagedView {
    * after it (its blocks marked dirty again, an idle step later takes them).
    */
   private layOutBlocks(first: number, oldLast: number, newLast: number, keep: HTMLElement | null, drawnHtml: string | undefined,
-                       kind: 'edit' | 'dirty' | 'idle'): Promise<{ fromPage: number; toPage: number } | null> {
+                       kind: 'edit' | 'dirty' | 'idle', reach: PagedEditReach = {}): Promise<{ fromPage: number; toPage: number } | null> {
     // the cache follows the source at once (it gives the new numbering from now on); the layout follows in order
     if (this.isDisposed) return Promise.resolve(null)
     if (kind === 'edit') this.realEditAnnounced()
@@ -600,7 +600,15 @@ export class PagedView {
       this.renumberings.push({ first, oldLast, newLast })
       if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
-    if (kind === 'edit') this.cache.splice(first, oldLast, newLast)
+    // blocks elsewhere that read otherwise now: after an edit that changed the count the pages from it on are drawn again with it; the others are
+    // laid out again as dirty ones are, the shown pages first
+    let isElsewhere = false
+    if (kind === 'edit') {
+      this.bookmarksMoved(newLast - oldLast, reach)
+      const reached = this.cache.splice(first, oldLast, newLast, reach).filter(block => newLast === oldLast || block < first)
+      isElsewhere = reached.length > 0
+      if (isElsewhere) this.dirty = mergeDirtyRanges(this.dirty, pairsOf(reached))
+    }
     // typing not sent yet: the block measured as the page shows it (its notes as they were)
     if (drawnHtml !== undefined && first === oldLast && first === newLast) this.cache.store({ ...(typed ?? { index: first }), index: first, html: drawnHtml })
     const numbering = this.renumberingCount += newLast !== oldLast ? 1 : 0
@@ -700,6 +708,11 @@ export class PagedView {
     return this.edits.then(async () => {
       // overtaken: told once the edit that lays it out is in (until then the pages carry the numbers from before it)
       if (isOvertaken) do await this.edits; while (this.overtaken !== null && !this.isDisposed)
+      if (isElsewhere && !this.isDisposed) {
+        this.scheduleIdleLayout()
+        const shown = this.shownSpan()
+        if (shown) await this.cleanDirty(shown.from, shown.end - 1)
+      }
       return changed
     })
   }
@@ -744,16 +757,20 @@ export class PagedView {
    * out the visible area first (SwLayAction::InternalAction / IsShortCut), then the rest when idle (SwLayIdle): the changed
    * blocks are marked dirty - every other block keeps its pages -, the pages shown are laid out again now, the others in
    * idle steps a key press interrupts (idleLayoutStep), and a page shown before its turn is laid out when shown (shownBlocks).
-   * The page count is right once no block is dirty.
+   * The page count is right once no block is dirty. `reach`: what else the edit changed; the blocks it reaches are dirty too. No pairs: only what an
+   * edit told before reaches, read later by a host that kept it back (the page typed into).
    */
-  blocksChangedInPlace(pairs: readonly number[]): Promise<{ fromPage: number; toPage: number } | null> {
-    if (this.isDisposed || pairs.length === 0) return Promise.resolve(null)
+  blocksChangedInPlace(pairs: readonly number[], reach: PagedEditReach): Promise<{ fromPage: number; toPage: number } | null> {
+    if (this.isDisposed) return Promise.resolve(null)
     if (!isOrderedPairs(pairs)) throw new Error('PagedView.blocksChangedInPlace: the ranges are not ascending [first, last] pairs.')
     this.realEditAnnounced()
+    this.bookmarksMoved(0, reach)
     for (let k = 0; k < pairs.length; k += 2) this.cache.dropRange(pairs[k]!, pairs[k + 1]!)
-    this.dirty = mergeDirtyRanges(this.dirty, pairs)
+    const reached = this.cache.dropReached(reach)
+    if (pairs.length === 0 && reached.length === 0) return Promise.resolve(null)
+    this.dirty = mergeDirtyRanges(mergeDirtyRanges(this.dirty, pairs), pairsOf(reached))
     this.rebuildStrip()
-    if (this.strip.length > 0) {
+    if (this.strip.length > 0 && pairs.length > 0) {
       const at = (block: number) => this.strip.ordinal[this.entryAt(this.anchorY({ block, offset: 0, delta: 0 }))]!
       const fromPage = Math.max(1, at(pairs[0]!))
       this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage: Math.max(fromPage, at(pairs[pairs.length - 1]!)) }))
@@ -2697,9 +2714,9 @@ export class PagedView {
         const target = this.numberAtBlock(Number(field.dataset.block))
         text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
       } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
-        const bookmark = field.dataset.bookmark
-        void this.bookmarkBlock(bookmark).then(block => {
-          if (block === null) return
+        const bookmark = field.dataset.bookmark, request = this.bookmarkBlock(bookmark)
+        void request.then(block => {
+          if (block === null || this.bookmarks.get(bookmark) !== request) return       // (asked before an edit that moved it: the fields are filled again with that one)
           const target = this.numberAtBookmark(block, bookmark)
           if (field.dataset.relative !== undefined) field.textContent = target.number < entry.number ? 'above' : 'below'
           else field.textContent = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
@@ -2711,7 +2728,9 @@ export class PagedView {
     }
   }
 
+  /** The blocks bookmarks are in, as asked for since the last edit that may have moved one (bookmarksMoved). */
   private readonly bookmarks = new Map<string, Promise<number | null>>()
+  private bookmarksMoved(added: number, reach: PagedEditReach): void { if (added !== 0 || reach.isReadElsewhere) this.bookmarks.clear() }
   private bookmarkBlock(name: string): Promise<number | null> {
     let request = this.bookmarks.get(name)
     if (!request) { request = this.source.findBookmark!(name).catch(() => null); this.bookmarks.set(name, request) }

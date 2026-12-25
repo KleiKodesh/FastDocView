@@ -120,7 +120,7 @@ try {
           const old = doc.blocks.splice(first, oldLast - first + 1, ...added), newLast = first + added.length - 1
           for (const section of doc.sections) if (section.firstBlockIndex > first) section.firstBlockIndex = section.firstBlockIndex > oldLast ? section.firstBlockIndex + newLast - oldLast : Math.min(section.firstBlockIndex, newLast)
           weigh()
-          await doc.view.blocksChanged(first, oldLast, newLast, keep, keep ? htmlOf(added[0]) : undefined)
+          await doc.view.blocksChanged(first, oldLast, newLast, {}, keep, keep ? htmlOf(added[0]) : undefined)
           return keepNow => doc.edit(first, newLast, old, keepNow)
         } })
     }
@@ -282,7 +282,7 @@ try {
     doc.blocks.forEach((block, i) => { block.id = i + 1 })
     let ids = doc.blocks.length
     const named = added => added.map((block, i) => ({ ...block, id: i === 0 && block.id || ++ids }))        // pasted ones too: any may be the reader's
-    await doc.view.blocksChanged(0, doc.blocks.length - 1, doc.blocks.length - 1)
+    await doc.view.blocksChanged(0, doc.blocks.length - 1, doc.blocks.length - 1, {})
     doc.viewport.isOther = true
     let edits = 0, frames = 0
     for (const kind of ['Enter', 'deletion', 'paste']) for (let k = 0; k < 15; k++) {

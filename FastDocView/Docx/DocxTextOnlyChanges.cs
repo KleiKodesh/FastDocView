@@ -6,7 +6,7 @@ namespace FastDocView.Docx;
 /// was, so the index follows from these numbers alone, and goes back by them on undo: the body is not read again.
 /// </summary>
 /// <param name="Recounted">The blocks (ascending, among <paramref name="Blocks"/>) that became an item of their list by their text, or stopped
-/// being one (a paragraph that ends a section, <see cref="DocxBodyBlockScanner"/> LookForContent): the list states after them follow.</param>
+/// being one (a paragraph that ends a section, <see cref="DocxBodyBlockScanner"/> LookForContent): the list numbers after them follow.</param>
 internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[] TextDeltas,
                                            DocxTextOnlyChanges.HeadingChange[] Headings, DocxTextOnlyChanges.PageChange[] Pages, int[] Recounted)
 {

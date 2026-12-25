@@ -134,10 +134,8 @@ Step c (ii) done - anchors, note references and numbering in the record tree:
   references of its kind before it + 1 (Word / LibreOffice ftnidx.cxx: counted on from the change), `AnchorIndexOf`,
   `AnchorAt`, `NoteReferencesInBlocks`, `NumberedNotesBefore` are O(log n) descents. `Anchors` / `NoteReferences` arrays
   are listed only when asked (save, the host's notes list after a change that moved notes).
-- List numbering forward from anchors: each anchor keeps its full list state once computed (`AnchorFacts.ListState`);
-  (superseded by QA 7: list items are local, states folded forward lazily) the states stay valid across edits and a span rescans from its anchor's kept state
-  (no fold from the document start per edit).
-- `WithBlocksReplaced` keeps the old anchor rules (anchors inside the range go, their deltas fold into the next; new
+- List numbering: replaced on 2026-12-25, see "List numbers from what each span does" below.
+- `WithBlocksReplaced` keeps the old anchor rules (anchors inside the range go, what their spans did goes to the one before; new
   anchors a span apart with the carried state; the anchor after the range takes the last new block as predecessor) as
   O((anchors in the range) log n) tree operations. The opened index stays array-based (the original buffer reads it);
   the first edit builds the tree from its arrays (O(n) once).
@@ -153,11 +151,7 @@ QA 7 + lists local (2026-12-13):
 - A failed `Replace` that appended to the change buffer sets `_lastChangeBufferPos = -1` (no appendToNode over orphaned
   bytes); `DocxAddedBuffer.Append` grows every array before writing. Record tree: VS Code's `AverageBufferSize` test on
   its appendToNode branch.
-- List items are local edits. The anchor after the range (and new anchors in it) are marked invalid, their old state kept;
-  `DocxCompactBlockTable.ListStateAt` folds them again lazily, span by span, from the first invalid one, and
-  `SetRefoldedListState` stops at the first state equal to its old one - VS Code textModelTokens.ts
-  `TrackingTokenizationStateStore` (setEndState, acceptChange, invalidateEndStateRange), `TokenizationStateStore.setEndState`,
-  `updateTokensUntilLine`. Deltas carry absolute counters (DocxListCounter.DeltaState), so a folded anchor gets a new delta.
+- List items are local edits (how: "List numbers from what each span does" below).
 - The opened index builds the records' original buffer while indexing (`BuildOriginal`); every edit session starts from a
   one-piece tree over it, O(1). The buffer is shared and never written: a tree keeps its own facts for original anchors
   (copy on write). Note counts come from the totals; the note id ceiling from each buffer's highest id (a max cannot ride
@@ -168,13 +162,6 @@ QA 7 + lists local (2026-12-13):
 - Paste 10 MB: the cost was `DocxParagraphEditor.ReplaceRange` (LINQ per character + Replace per line), not the index.
 
 QA 8 + step c (iii) (2026-12-13):
-- Invalid list anchors: a per-buffer Fenwick count in the record tree's sums (`Metrics.InvalidAnchors`), first invalid by
-  descent, O(log n), nothing shifted (VS Code keeps `_invalidEndStatesLineNumbers` as an array RangePriorityQueueImpl).
-  Non-list edits never invalidate; `FoldListNumbering(ms)` = VS Code `_backgroundTokenizeForAtLeast1ms`, called by the host
-  when idle (NOT wired in the host yet); drawn blocks fold on demand (`forceTokenization`). VS Code's heuristic tokens for a
-  viewport past the first invalid line (`tokenizeHeuristically` / `guessStartState`) are not mirrored: a wrong label would
-  stay on screen without a redraw event. One list over 50k: read the end right after an item at the top 55 ms (33 spans);
-  background steps 1.4-1.8 ms each.
 - Record tree Replace all or nothing (touched pieces put back); own facts of removed original records dropped; note id
   ceiling includes the undo / redo history.
 - Range items in the records (VS Code decorations / intervalTree.ts: items move with edits, positions never stored): bookmarks,
@@ -190,31 +177,9 @@ QA 9 (2026-12-13):
   the first match (a name is no sum, so no descent by name). Note numbering / page setup are made again only when the section
   count or the block count changed (section first blocks move with Enter / join).
 - Typing in (or splicing) a section-ending paragraph whose w:sectPr bytes stay the same is local; its SectionRecord is carried.
-- List folding (VS Code textModelTokens.ts + tokenizerSyntaxTokenBackend.ts, read 2026-12-13): drawing a span past the first
-  state still to fold uses a guessed state - the state before the edit (`tokenizeHeuristically` / `guessStartState`;
-  `refreshRange` draws with them). `FoldListNumbering(ms, changedBlocks)` folds in idle steps
-  (`_backgroundTokenizeForAtLeast1ms`) and reports the block ranges whose labels changed (`setTokens` ->
-  `onDidChangeTokens` ranges). The guess is the old state, the same state the fold stops at, so a confirmed guess is never
-  reported and a wrong one always is (VS Code must re-request heuristic ranges, `refreshRange`; we need not).
-  (Corrected in QA 10: steps measured 7.5-25 ms in CI, 2-9 ms locally - a step then folded a whole span.)
 - Note id ceiling: a running maximum on the live body (note changes pushed + every index used), O(1).
 
 QA 10 (2026-12-13):
-- Every fold reports: the ranges a fold changes go to a pending list on the table, whoever forced the fold (a draw, a read
-  of a block's XML or text, the fresh-scan compare); `FoldListNumbering(ms, ranges)` hands out all of it (VS Code
-  `forceTokenization` -> `updateTokensUntilLine` -> `setTokens` fires `onDidChangeTokens` as the background tokenizer does).
-  With `ranges` null they stay pending. A new table after an edit takes them on: ranges after the edit shifted, ranges in
-  the edit's own blocks dropped (the host draws those again).
-- Steps below one span: the time is checked after every unit scanned (64 KB in QA 10, 16 KB since QA 11) (VS Code checks `sw.elapsed() > 1` per line in
-  `_backgroundTokenizeForAtLeast1ms`) and a half-scanned span is kept and resumed by the next step. Local (one list over
-  50k, 33 spans): 1 ms steps 1.0-2.8 ms (rare 5-9 ms: span start / GC), 132 steps, 268 ms in all; 0 ms steps longest
-  0.85 ms, median 0.32 ms. Not measured in CI yet at the time of writing (see the run in the report).
-- Viewport rule (VS Code `tokenizeHeuristically`): when the first state still to fold is at or after the viewport's first
-  anchor, `RenderBlocks` folds synchronously up to the viewport's last anchor (`updateTokensUntilLine(endLineNumber)`); only a
-  viewport wholly past it draws from guessed states. The guess is the old state, not VS Code's `guessStartState`: that one
-  walks back over less-indented lines (`findLikelyRelevantLines`) - code indentation, which says nothing about docx list
-  numbering (difference 3b: a Word document, not code). The old state is also exactly where the fold stops, so a confirmed
-  guess needs no redraw.
 - Sections: a carried w:sectPr whose last block moved (same counts) makes the note numbering / page setup again; the
   carried record is clamped onto the new blocks (Over kept), as a fresh one.
 - `BlockOfBookmark`: a name -> count map kept by Replace (VS Code textModel.ts `_decorations`, id -> node): an absent name is
@@ -223,17 +188,7 @@ QA 10 (2026-12-13):
   without a per-buffer piece index (not built).
 
 QA 11 (2026-12-13):
-- Fold step loop as `_backgroundTokenizeForAtLeast1ms`: the time checked at the top of each unit (the first unit always
-  done); a unit is 16 KB scanned (a quarter chunk) or one state stored. Forced folds are reported as VS Code
-  tokenizerSyntaxTokenBackend.ts does: `forceTokenization` -> `_tokenizer.updateTokensUntilLine(builder, lineNumber)` ->
-  `setTokens(builder.finalize())`, and `setTokens` fires `_onDidChangeTokens` with the changed ranges whoever called it.
-- Fold-step outliers, timed per part in the --list-fold log (open span / scan / store states / first invalid / GC pause):
-  every slow step was in the scan. With 64 KB units a unit cost ~2 ms (so a 1 ms step was 2 ms); the 85-265 ms outliers
-  seen once were garbage-collection pauses inside `DocxBodyBlockScanner.Feed` (GC.GetTotalPauseDuration; the scan allocates
-  ~370 KB per 64 KB, list labels and per-block lists, in a 420 MB test process), not fold work. After: 1 ms steps 1.0-1.6 ms,
-  longest 2.66 ms; 0 ms steps median 0.08 ms, longest 2.9 ms (local, 50k items, 33 spans).
-- Pending ranges: moved by a known edit (typing and splices pass it), dropped on a whole rescan. A carried w:sectPr move
-  is passed to UseLiveIndexLocked only once the index is made.
+- A carried w:sectPr move is passed to UseLiveIndexLocked only once the index is made.
 
 QA 12 (2026-12-13):
 - Scan allocation per 64 KB scanned (one numbered list, net10, GC.GetAllocatedBytesForCurrentThread around Feed and the
@@ -243,8 +198,6 @@ QA 12 (2026-12-13):
   next span (in a numbered list every label differs, so the lookup was regrown per span) and the per-block lists sized to
   the span's known block count; field instruction streams pooled. The frequent captured attributes (pStyle, numId, ilvl)
   were already read as bytes; the rare ones still go through a string.
-- FirstInvalidListAnchor per unit is O(log n) (descent by the invalid counts); measured 1-1.4 ms over 200 steps in all,
-  so it is not cached mid-span.
 
 Step d (2026-12-14): sidecar documents take paragraph edits, no 8 MB edit limit:
 - The records' original buffer of a sidecar index (no per-block arrays) reads its prefixes per group of 64 blocks
@@ -272,19 +225,9 @@ Step e (2026-12-14): streaming save (step d) and journal replay through the tree
   closes 400 unsaved edits, reopens, replays (0 whole rescans, 694 ms on 13 MB), compares every paragraph to the model,
   saves, reopens and compares again.
 
-Parent repo, for the merge step (not done; parent master untouched):
-1. Core service (KitveiHakodeshService, FastDocView RPC): after every edit, while `HasListNumberingToFold` is true and the host is idle
-   (no request for ~50 ms), call `DocxWindowedDocument.FoldListNumbering(1, ranges)` in a loop while it returns true and the
-   host stays idle (VS Code: runWhenGlobalIdle, steps of >= 1 ms, yield between); collect `ranges`. Also call
-   `FoldListNumbering(0, ranges)` (one chunk of folding at most, then the hand-out) after every read, draw and save request, so folds
-   those forced are pushed too. Ranges not yet pushed when an edit comes: drop the ones in the edited blocks and shift the
-   ones after by the edit's block delta (the core does the same for its own pending list).
-   Push them to the page as a "list labels changed" event: `{ blocks: [[first, count], ...] }`. `HasListNumberingToFold` tells
-   whether to keep the idle loop alive.
-2. vue-frontend (FastDocView editor view): on that event, redraw the blocks of the ranges that are in the rendered window only
-   (VS Code's view model invalidates visible lines on onDidChangeTokens). After an edit whose result says list items changed,
-   redraw the visible blocks to the end of the edit's span as well (that span holds the edit, not reported).
-3. No other API change: `RenderBlocks` draws with guesses by itself.
+List numbers from what each span does (2026-12-25; replaces the list states kept at the anchors, their folding in idle steps, the guesses and the ranges
+told by `FoldListNumbering`, all deleted): every anchor keeps the function its span's paragraphs apply to their lists (`DocxListFunction`), so an edit
+changes one or two of them and every number after it is right when asked for. NOTES.md, "List numbers from what each span does to its lists".
 
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the

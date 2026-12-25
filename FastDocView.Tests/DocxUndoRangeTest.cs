@@ -4,8 +4,8 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// An undo and a redo tell the blocks they changed (<see cref="DocxBlocksChange"/>), as an edit's own are told: every block outside
-/// the told range must draw exactly as before, compared one by one over the whole document.
+/// An edit, its undo and its redo tell the blocks they changed (<see cref="DocxBlocksChange"/>): every block they do not name must draw exactly as before,
+/// compared one by one over the whole document.
 /// </summary>
 public static class DocxUndoRangeTest
 {
@@ -13,7 +13,7 @@ public static class DocxUndoRangeTest
 
     public static void Run()
     {
-        TestReport.Step("Undo and redo tell the blocks they changed");
+        TestReport.Step("An edit, its undo and its redo tell the blocks they changed");
         RunExact();
         RunComposed();
         RunRandom(20261223, 500);
@@ -30,24 +30,32 @@ public static class DocxUndoRangeTest
             using DocxWindowedDocument document = Opened(path, big, Fresh("undo-range-exact-journals"), null);
             void Told(string what, int block, DocxParagraphEdit edit, DocxBlocksChange undone, DocxBlocksChange redone)
             {
-                if (!document.ApplyParagraphEdit(block, edit).Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
+                int blocks = document.BlockCount;
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+                // (after the range up to the end; which list and levels is seen in the drawing, RunRandom)
+                DocxBlocksChange To(DocxBlocksChange told) => told.Renumbered is null ? told : told with { Renumbered = [told.Renumbered[0] with { End = blocks + told.NewLast - undone.NewLast }] };
+                static DocxBlocksChange Plainly(DocxBlocksChange told) => told with { ChangedBlocks = null, IsReadElsewhere = false, Renumbered = told.Renumbered?.Select(one => new DocxListRenumbered(null, 0, one.First, one.End)).ToArray() };
+                undone = To(undone);
+                redone = To(redone);
+                if (!outcome.Changed) { TestReport.Check(false, $"{what} ({where}): nothing changed"); return; }
                 document.Undo(out DocxUndoneChange? undo);
                 document.Redo(out DocxUndoneChange? redo);
                 document.Undo();
-                TestReport.Check(undo is { Blocks: [var u], Parts: [] } && u with { ChangedBlocks = null } == undone && redo is { Blocks: [var r], Parts: [] } && r with { ChangedBlocks = null } == redone,
-                                 $"{what} ({where}): undo {string.Join(" ", undo?.Blocks ?? [])}, redo {string.Join(" ", redo?.Blocks ?? [])}");
+                TestReport.Check(undo is { Blocks: [var u], Parts: [] } && Plainly(u) == undone && redo is { Blocks: [var r], Parts: [] } && Plainly(r) == redone && outcome.Told is [var made] && Plainly(made) == redone,
+                                 $"{what} ({where}): edit {string.Join(" ", outcome.Told)}, undo {string.Join(" ", undo?.Blocks ?? [])}, redo {string.Join(" ", redo?.Blocks ?? [])}");
             }
-            DocxBlocksChange One(int block, bool renumbers = false) => new(block, block, block) { RenumbersFrom = renumbers ? block + 1 : null };
+            static DocxListRenumbered[] ListFrom(int first) => [new(null, 0, first, 0)];
+            DocxBlocksChange One(int block, bool notes = false) => new(block, block, block) { NotesFrom = notes ? block + 1 : null };
             Told("typing in a paragraph", Plain, new DocxParagraphReplaceText(0, 0, "x"), One(Plain), One(Plain));
             Told("typing in a list item", Item, new DocxParagraphReplaceText(0, 0, "x"), One(Item), One(Item));
             Told("bold in a list item", Item, new DocxParagraphFormatRange(0, Item, 4, new DocxRunFormat(Bold: true)), One(Item), One(Item));
             Told("Enter", Plain, new DocxParagraphSplit(0, 2), new(Plain, Plain + 1, Plain), new(Plain, Plain, Plain + 1));
-            Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { RenumbersFrom = Item + 1 }, new(Item, Item, Item + 1) { RenumbersFrom = Item + 2 });
+            Told("Enter in a list item", Item, new DocxParagraphSplit(0, 2), new(Item, Item + 1, Item) { Renumbered = ListFrom(Item + 1) }, new(Item, Item, Item + 1) { Renumbered = ListFrom(Item + 2) });
             Told("a join", Plain, new DocxParagraphJoinNext(), new(Plain, Plain, Plain + 1), new(Plain, Plain + 1, Plain));
             Told("lines pasted over paragraphs", 20, new DocxParagraphReplaceRange(1, 22, 1, ["a", "b", "c", "d", "e"]), new(20, 25, 23), new(20, 23, 25));      // the last one takes the first one's style, so the one after it too
             Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
-            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { RenumbersFrom = 23 }, new(19, 22, 22) { RenumbersFrom = 23 });
-            Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, renumbers: true), One(Plain, renumbers: true));
+            Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { Renumbered = ListFrom(23) }, new(19, 22, 22) { Renumbered = ListFrom(23) });
+            Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, notes: true), One(Plain, notes: true));
             Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain), new(Plain, Plain, Plain + 2));
             Told("a note's text", Note, new DocxParagraphSetNoteText(0, ["other text"]), One(Note), One(Note));
             Told("typing in a section's last paragraph", SectionEnd, new DocxParagraphReplaceText(0, 0, "x"), One(SectionEnd), One(SectionEnd));
@@ -59,7 +67,7 @@ public static class DocxUndoRangeTest
             Told("its spacing", Bordered, new DocxParagraphSetFormat(Bordered, new DocxParagraphFormat { SpaceAfter = 240 }), Beside(Bordered), Beside(Bordered));
             Told("a drop cap's text, drawn in the paragraph after it", DropCap, new DocxParagraphReplaceText(0, 0, "x"), new(DropCap, DropCap + 1, DropCap + 1), new(DropCap, DropCap + 1, DropCap + 1));
             // numbered by itself, in a style with the list: the new style has the list too, so the plain one after it is numbered now (told only when the redo's scan knows the style)
-            DocxBlocksChange listed = new(Listed - 1, Listed + 2, Listed + 2) { RenumbersFrom = Listed + 3 };
+            DocxBlocksChange listed = new(Listed - 1, Listed + 2, Listed + 2) { Renumbered = ListFrom(Listed + 3) };
             Told("a style made of a list item, on the plain one after it too", Listed, new DocxParagraphCreateStyle(Listed + 1, "Of a listed one", 0, int.MaxValue), listed, listed);
             // two styles come with one step; the second does not parse when the redo's scan sets it: the redo fails with nothing left of the first, and works after
             string Definition(string id) => $"<w:style {W} w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/><w:rPr><w:b/></w:rPr></w:style>";
@@ -97,6 +105,10 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 5, 9), new(7, 20, 8)) == "5-16>8", "one over the other's end: up to where the second reached, by the first numbering");
         TestReport.Check(Of(new(5, 5, 5) { RenumbersFrom = 6 }, new(90, 90, 90) { RenumbersFrom = 91 }) == "5-90>90+6[5,5,90,90]", "two footnotes: the numbers from the first one on");
         TestReport.Check(Of(new(5, 5, 5) { RenumbersFrom = 6 }, new(4, 5, 4)) == "4-5>4+5", "the numbers from there on follow the blocks");
+        DocxBlocksChange Listed(int first, int oldLast, int newLast, params DocxListRenumbered[] lists) => new(first, oldLast, newLast) { Renumbered = lists };
+        var together = new List<DocxBlocksChange>();
+        foreach (DocxBlocksChange step in new[] { Listed(5, 5, 5, new DocxListRenumbered(1, 1, 6, 50)), Listed(4, 5, 4, new DocxListRenumbered(1, 4, 5, 20), new DocxListRenumbered(2, 1, 5, 30)) }) DocxBlocksChange.Add(together, step);
+        TestReport.Check(string.Join(" ", together) == "4-5>4 read list 1 levels 5 5..49 list 2 levels 1 5..30", $"a list told twice: once, both levels, its end moved by the blocks taken out ({string.Join(" ", together)})");
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
@@ -126,7 +138,13 @@ public static class DocxUndoRangeTest
                 {
                     int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
                     DocxParagraphEdit edit = RandomEdit(random, block, end, i);
-                    try { if (document.ApplyParagraphEdit(block, edit).Changed) kinds[edit.GetType().Name] = kinds.TryGetValue(edit.GetType().Name, out int n) ? n + 1 : 1; }
+                    WordDocumentBlockHtml[] drawnBefore = Drawn(document);
+                    try
+                    {
+                        DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+                        if (Difference(Followed(drawnBefore, outcome.Told), Drawn(document)) is { } untold) { wrong = $"step {i}, {edit.GetType().Name} at {block}: {untold}; told {string.Join(" ", outcome.Told)}"; break; }
+                        if (outcome.Changed) kinds[edit.GetType().Name] = kinds.TryGetValue(edit.GetType().Name, out int n) ? n + 1 : 1;
+                    }
                     catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException or DocxPlaceOutsideParagraphException) { }      // that edit does not fit that block
                     continue;
                 }
@@ -146,7 +164,7 @@ public static class DocxUndoRangeTest
                 if (!document.EstimatedTextLengths().SequenceEqual(Enumerable.Range(0, document.BlockCount).Select(document.EstimatedTextLength)))
                 { wrong = $"step {i}: the text lengths asked for together are not those asked for one by one"; break; }
                 string names = string.Join(", ", (undo ? document.EditSteps(count).Undo : document.EditSteps(count).Redo).Select(step => step.Kind));
-                string[] before = Drawn(document);
+                WordDocumentBlockHtml[] before = Drawn(document);
                 DocxUndoneChange? together = null;
                 for (int step = 0; step < count; step++)
                 {
@@ -156,20 +174,20 @@ public static class DocxUndoRangeTest
                     together = together?.Then(change) ?? change;
                 }
                 List<DocxBlocksChange> changes = [.. together?.Blocks ?? []];
-                string[] after = Drawn(document);
+                WordDocumentBlockHtml[] after = Drawn(document);
                 undos++;
-                string?[] expected = Followed(before, changes);
+                WordDocumentBlockHtml?[] expected = Followed(before, changes);
                 // told whole, and only a few blocks draw otherwise
-                if (changes.Any(change => change.IsWhole) && before.Length == after.Length && before.Zip(after).Count(pair => pair.First != pair.Second) is var differing and <= 3)
+                if (changes.Any(change => change.IsWhole) && before.Length == after.Length && before.Zip(after).Count(pair => Text(pair.First) != Text(pair.Second)) is var differing and <= 3)
                 {
                     needlesslyWhole++;
                     wholeNames[names] = wholeNames.TryGetValue(names, out int n) ? n + 1 : 1;
                 }
-                if (changes.Any(change => change.IsWhole || change.RenumbersFrom is not null))
+                if (changes.Any(change => change.IsWhole || change.Renumbered is not null || change.NotesFrom is not null || change.RenumbersFrom is not null))
                 {
                     wide++;
-                    if (Followed(before, changes.Select(change => change with { RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
-                        && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is null || pair.First == pair.Second)) needlesslyWide++;
+                    if (Followed(before, changes.Select(change => change with { Renumbered = null, NotesFrom = null, RenumbersFrom = null, IsWhole = false }).ToList()) is var narrow
+                        && !changes.Any(change => change.IsWhole) && narrow.Length == after.Length && narrow.Zip(after).All(pair => pair.First is not { } kept || Text(kept) == Text(pair.Second))) needlesslyWide++;
                 }
                 wrong ??= Difference(expected, after);
                 if (wrong is not null) wrong = $"step {i}, {(undo ? "undo" : "redo")} of {names}: {wrong}; told {string.Join(" ", changes)}";
@@ -179,38 +197,39 @@ public static class DocxUndoRangeTest
         Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
         // told whole only where a style others are in or a section's note settings were undone too
         TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other")), $"no other step is told whole for a few blocks (seed {seed})");
-        TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block outside the told ranges draws as before (seed {seed}) {wrong}");
+        TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block not told draws as before, after edits, undos and redos (seed {seed}) {wrong}");
     }
 
-    /// <summary>The drawing as a page follows it: the told blocks unknown (null), the blocks after them moved.</summary>
-    private static string?[] Followed(string?[] before, List<DocxBlocksChange> changes)
+    /// <summary>The drawing as a page follows it: the told blocks unknown (null), the ones it reaches too (<see cref="DocxBlocksChange.Reaches"/>), the blocks after them moved.</summary>
+    internal static WordDocumentBlockHtml?[] Followed(IEnumerable<WordDocumentBlockHtml?> before, IReadOnlyList<DocxBlocksChange> changes)
     {
-        var blocks = before.ToList();
+        List<WordDocumentBlockHtml?> blocks = before.ToList();
         foreach (DocxBlocksChange change in changes)
         {
-            if (change.First < 0 || change.OldLast < change.First || change.NewLast < change.First || change.OldLast >= blocks.Count) return [$"the range {change} is not in the document's {blocks.Count} blocks"];
+            if (change.First < 0 || change.OldLast < change.First || change.NewLast < change.First || change.OldLast >= blocks.Count) return [new WordDocumentBlockHtml(0, WordDocumentBlockKind.Paragraph, $"the range {change} is not in the document's {blocks.Count} blocks", [])];
             if (change.ChangedBlocks is { } pairs)
                 for (int k = 0; k < pairs.Length; k += 2) for (int block = pairs[k]; block <= pairs[k + 1]; block++) blocks[block] = null;
             else
             {
                 blocks.RemoveRange(change.First, change.OldLast - change.First + 1);
-                blocks.InsertRange(change.First, new string?[change.NewLast - change.First + 1]);
+                blocks.InsertRange(change.First, new WordDocumentBlockHtml?[change.NewLast - change.First + 1]);
             }
-            if (change.RenumbersFrom is { } from) for (int block = from; block < blocks.Count; block++) blocks[block] = null;
+            for (int block = 0; block < blocks.Count; block++) if (blocks[block] is { } drawn && change.Reaches(block, drawn)) blocks[block] = null;
         }
         return blocks.ToArray();
     }
 
-    private static string? Difference(string?[] expected, string[] actual)
+    internal static string? Difference(WordDocumentBlockHtml?[] expected, WordDocumentBlockHtml[] actual)
     {
-        if (expected.Length != actual.Length) return $"{actual.Length} blocks, {expected.Length} by what was told ({expected.FirstOrDefault(one => one is not null)})";
+        if (expected.Length != actual.Length) return $"{actual.Length} blocks, {expected.Length} by what was told ({expected.FirstOrDefault(one => one is not null)?.Html})";
         for (int block = 0; block < actual.Length; block++)
-            if (expected[block] is { } known && known != actual[block]) return $"block {block} of {actual.Length} changed untold: {known} -> {actual[block]}";
+            if (expected[block] is { } known && Text(known) != Text(actual[block])) return $"block {block} of {actual.Length} changed untold: {Text(known)} -> {Text(actual[block])}";
         return null;
     }
 
-    private static string[] Drawn(DocxWindowedDocument document) =>
-        document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => "|" + note.Html))).ToArray();
+    internal static WordDocumentBlockHtml[] Drawn(DocxWindowedDocument document) => document.RenderBlocks(0, document.BlockCount).ToArray();
+
+    internal static string Text(WordDocumentBlockHtml block) => block.Html + string.Concat(block.Notes.Select(note => $"|{note.Number} {note.Label} {note.Html}"));
 
     private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
     {

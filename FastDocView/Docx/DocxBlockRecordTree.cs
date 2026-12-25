@@ -22,17 +22,17 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>A subtree's sums (VS Code <c>size_left</c> + <c>lf_left</c>).</summary>
     /// <remarks><c>Footnotes</c> / <c>Endnotes</c> count numbered references; <c>FootnoteReferences</c> every footnote reference.</remarks>
     internal readonly record struct Metrics(int Blocks, long Text, long Bytes, int Headings, int Pages, int Notes, int Footnotes, int Endnotes, int Anchors,
-                                            int FootnoteReferences = 0, int InvalidAnchors = 0,
+                                            int FootnoteReferences = 0,
                                             int Bookmarks = 0, int IndexEntries = 0, int Sections = 0, int OpenFields = 0)
         : IDocxTreeMetrics<Metrics>
     {
         public Metrics Plus(Metrics o) => new(Blocks + o.Blocks, Text + o.Text, Bytes + o.Bytes, Headings + o.Headings, Pages + o.Pages,
                                               Notes + o.Notes, Footnotes + o.Footnotes, Endnotes + o.Endnotes, Anchors + o.Anchors,
-                                              FootnoteReferences + o.FootnoteReferences, InvalidAnchors + o.InvalidAnchors,
+                                              FootnoteReferences + o.FootnoteReferences,
                                               Bookmarks + o.Bookmarks, IndexEntries + o.IndexEntries, Sections + o.Sections, OpenFields + o.OpenFields);
         public Metrics Minus(Metrics o) => new(Blocks - o.Blocks, Text - o.Text, Bytes - o.Bytes, Headings - o.Headings, Pages - o.Pages,
                                                Notes - o.Notes, Footnotes - o.Footnotes, Endnotes - o.Endnotes, Anchors - o.Anchors,
-                                               FootnoteReferences - o.FootnoteReferences, InvalidAnchors - o.InvalidAnchors,
+                                               FootnoteReferences - o.FootnoteReferences,
                                                Bookmarks - o.Bookmarks, IndexEntries - o.IndexEntries, Sections - o.Sections, OpenFields - o.OpenFields);
         public bool IsZero => this == default;
         /// <summary>Numbered references of <paramref name="kind"/>.</summary>
@@ -54,36 +54,11 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     /// <summary>
     /// A span anchor's own facts (<see cref="DocxIndexAnchor"/> without its block and offsets, which are positions): its
-    /// predecessor's kind and style, its list-state delta, and the full list state at it once computed - kept across edits,
-    /// which never change a list state (a local edit holds no list item; anything else scans the body again).
+    /// predecessor's kind and style, and what its span's paragraphs do to their lists (<see cref="DocxListRun"/>) as they were when the anchor was made (null:
+    /// not read yet); from the first change of a list or an anchor on, <see cref="ListSpans"/> has them.
     /// </summary>
-    internal sealed class AnchorFacts(WordDocumentBlockKind previousBlockKind, string? previousStyleId, byte[] listStateDelta, long firstPreviousOffset)
-    {
-        public WordDocumentBlockKind PreviousBlockKind { get; } = previousBlockKind;
-        public string? PreviousStyleId { get; } = previousStyleId;
-        /// <summary>
-        /// The lists whose counters changed in the span before this anchor, with their absolute counters (and the start
-        /// overrides newly applied): <see cref="DocxListCounter.DeltaState"/> of the states at the two anchors. Set again
-        /// when the state at this anchor is folded again after an edit (<see cref="SetRefoldedListState"/>).
-        /// </summary>
-        public byte[] ListStateDelta { get; set; } = listStateDelta;
-        /// <summary>The previous-block offset the index pass recorded for an anchor at block 0 (no block before it).</summary>
-        public long FirstPreviousOffset { get; } = firstPreviousOffset;
-        /// <summary>
-        /// The list state at this anchor, once folded. While <see cref="ListStateInvalid"/>: the state it had before the edit
-        /// (null when unknown, a new anchor), kept to tell when folding again reaches a state that did not change (VS Code
-        /// <c>TokenizationStateStore.setEndState</c> compares with the old end state).
-        /// </summary>
-        public byte[]? ListState { get; set; }
-
-        /// <summary>
-        /// The state here must be folded again from the span before it (an edit changed list items before it): VS Code's
-        /// <c>TrackingTokenizationStateStore</c> invalid end states.
-        /// </summary>
-        public bool ListStateInvalid { get; set; }
-
-        public AnchorFacts Copy() => new(PreviousBlockKind, PreviousStyleId, ListStateDelta, FirstPreviousOffset) { ListState = ListState, ListStateInvalid = ListStateInvalid };
-    }
+    /// <param name="FirstPreviousOffset">The previous-block offset the index pass recorded for an anchor at block 0 (no block before it).</param>
+    internal sealed record AnchorFacts(WordDocumentBlockKind PreviousBlockKind, string? PreviousStyleId, byte[]? ListRun, long FirstPreviousOffset);
 
     internal readonly record struct AnchorRecord(int Record, AnchorFacts Facts);
 
@@ -171,16 +146,10 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     internal readonly record struct NewBlocks(IReadOnlyList<int> TextLengths, IReadOnlyList<long> ByteLengths, IEnumerable<WordDocumentHeading> Headings,
                                               IEnumerable<WordDocumentPageAnchor> Pages, IEnumerable<NoteRecord> Notes, IEnumerable<(int Block, AnchorFacts Facts)> Anchors,
                                               IEnumerable<(int Block, string Name)>? Bookmarks = null, IEnumerable<(int Block, string Code)>? IndexEntries = null,
-                                              IEnumerable<SectionRecord>? Sections = null, IEnumerable<(int Block, string Stack)>? OpenFields = null);
+                                              IEnumerable<SectionRecord>? Sections = null, IEnumerable<(int Block, string Stack)>? OpenFields = null,
+                                              bool ListItems = false);     // ListItems: one of them, or of the blocks they replace, may be a list item
 
     private readonly RecordBuffer[] _buffers = [new RecordBuffer(), new RecordBuffer()];
-
-    // Per buffer, this tree's anchors whose list state waits to be folded again (1 = invalid), by the buffer's anchor index:
-    // a piece's count is two prefix sums, so the count rides the left sums (Metrics.InvalidAnchors) and nothing shifts when
-    // blocks come and go. VS Code keeps these lines in TrackingTokenizationStateStore._invalidEndStatesLineNumbers (a
-    // RangePriorityQueueImpl, an array shifted on every change: O(ranges)); here O(log n). The shared original buffer is
-    // never written: its counts are this tree's own.
-    private readonly DocxFenwickCounts[] _invalid = [new DocxFenwickCounts(), new DocxFenwickCounts()];
 
     /// <summary>Goes up on every change (VS Code's version id): an index made at another version refuses to read the tree.</summary>
     public long Version { get; private set; }
@@ -281,7 +250,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         {
             if (anchor.FirstBlock >= count) throw new InvalidDataException("A span anchor is past the last block.");
             original.Anchors.Add(new AnchorRecord(anchor.FirstBlock,
-                new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListStateDelta, anchor.PreviousBlockOffset)));
+                new AnchorFacts(anchor.PreviousBlockKind, anchor.PreviousStyleId, anchor.ListRun, anchor.PreviousBlockOffset)));
         }
         int Clamp(int block) => Math.Max(0, Math.Min(block, count - 1));
         if (count > 0)
@@ -326,8 +295,6 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         int firstBookmark = b.BookmarksBefore(start), firstIndexEntry = b.IndexEntriesBefore(start), firstSection = b.SectionsBefore(start), firstOpenField = b.OpenFieldsBefore(start);
         sums = sums with { Bookmarks = b.BookmarksBefore(end) - firstBookmark, IndexEntries = b.IndexEntriesBefore(end) - firstIndexEntry, Sections = b.SectionsBefore(end) - firstSection,
                            OpenFields = b.OpenFieldsBefore(end) - firstOpenField };
-        DocxFenwickCounts invalid = _invalid[bufferIndex];
-        if (invalid.Count > 0) sums = sums with { InvalidAnchors = invalid.Prefix(firstAnchor + sums.Anchors) - invalid.Prefix(firstAnchor) };
         return new Piece(bufferIndex, start, count, sums, firstHeading, firstPage, firstNote, firstAnchor, firstBookmark, firstIndexEntry, firstSection, firstOpenField);
     }
 
@@ -449,45 +416,47 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>For tests: original records with facts of this tree's own.</summary>
     internal int OwnOriginalFactsForTest => _ownOriginalFacts.Count;
 
-    private AnchorFacts FactsOf(int bufferIndex, AnchorRecord anchor, bool forChange = false)
+    private AnchorFacts FactsOf(int bufferIndex, AnchorRecord anchor) =>
+        bufferIndex == 1 && _ownOriginalFacts.TryGetValue(anchor.Record, out AnchorFacts? own) ? own : anchor.Facts;
+
+    /// <summary>The <paramref name="ordinal"/>-th anchor as the index lists it.</summary>
+    public DocxIndexAnchor AnchorAt(int ordinal)
     {
-        if (bufferIndex != 1) return anchor.Facts;
-        if (_ownOriginalFacts.TryGetValue(anchor.Record, out AnchorFacts? own)) return own;
-        if (!forChange) return anchor.Facts;
-        AnchorFacts copy = anchor.Facts.Copy();
-        _ownOriginalFacts[anchor.Record] = copy;
-        return copy;
+        var (block, buffer, at) = PlaceOfAnchor(ordinal);
+        return ToAnchor(block, buffer, at);
     }
 
-    /// <summary>The <paramref name="ordinal"/>-th anchor: its block and facts.</summary>
-    public (int Block, AnchorFacts Facts) AnchorAt(int ordinal, bool forChange = false)
+    /// <summary>The block of the <paramref name="ordinal"/>-th anchor.</summary>
+    public int BlockOfAnchor(int ordinal) => PlaceOfAnchor(ordinal).Block;
+
+    // its block, and its place among its buffer's anchors
+    private (int Block, int Buffer, int At) PlaceOfAnchor(int ordinal)
     {
         var (node, remainder, before) = NodeAtItem(ordinal, static m => m.Anchors);
-        AnchorRecord anchor = _buffers[node.Piece.Buffer].Anchors[node.Piece.FirstAnchor + remainder];
-        return (before.Blocks + anchor.Record - node.Piece.Start, FactsOf(node.Piece.Buffer, anchor, forChange));
+        int at = node.Piece.FirstAnchor + remainder;
+        return (before.Blocks + _buffers[node.Piece.Buffer].Anchors[at].Record - node.Piece.Start, node.Piece.Buffer, at);
     }
 
-    /// <summary>The anchor at <paramref name="block"/>'s start, or null.</summary>
-    public AnchorFacts? AnchorFactsAtBlock(int block, bool forChange = false)
+    // the place of the anchor at block's start among its buffer's anchors, or null
+    private (int Buffer, int At)? AnchorPlaceAtBlock(int block)
     {
         if ((uint)block >= (uint)BlockCount) return null;
         var (node, remainder, _) = NodeAtBlock(block);
         RecordBuffer buffer = _buffers[node.Piece.Buffer];
         int at = buffer.AnchorsBefore(node.Piece.Start + remainder);
-        return at < buffer.Anchors.Count && buffer.Anchors[at].Record == node.Piece.Start + remainder ? FactsOf(node.Piece.Buffer, buffer.Anchors[at], forChange) : null;
+        return at < buffer.Anchors.Count && buffer.Anchors[at].Record == node.Piece.Start + remainder ? (node.Piece.Buffer, at) : null;
     }
+
+    /// <summary>The anchor at <paramref name="block"/>'s start, or null.</summary>
+    public AnchorFacts? AnchorFactsAtBlock(int block) => AnchorPlaceAtBlock(block) is { } place ? FactsOf(place.Buffer, _buffers[place.Buffer].Anchors[place.At]) : null;
 
     /// <summary>Replaces the facts of the anchor at <paramref name="block"/>'s start (its record stays).</summary>
     public void SetAnchorFacts(int block, AnchorFacts facts)
     {
-        var (node, remainder, _) = NodeAtBlock(block);
-        RecordBuffer buffer = _buffers[node.Piece.Buffer];
-        int record = node.Piece.Start + remainder, at = buffer.AnchorsBefore(record);
-        if (at >= buffer.Anchors.Count || buffer.Anchors[at].Record != record) throw new InvalidOperationException($"No anchor at block {block}.");
-        bool wasInvalid = FactsOf(node.Piece.Buffer, buffer.Anchors[at]).ListStateInvalid;
-        if (node.Piece.Buffer == 1) _ownOriginalFacts[record] = facts;
-        else buffer.Anchors[at] = new AnchorRecord(record, facts);
-        if (wasInvalid != facts.ListStateInvalid) CountInvalid(node, at, facts.ListStateInvalid ? 1 : -1);
+        (int buffer, int at) = AnchorPlaceAtBlock(block) ?? throw new InvalidOperationException($"No anchor at block {block}.");
+        AnchorRecord anchor = _buffers[buffer].Anchors[at];
+        if (buffer == 1) _ownOriginalFacts[anchor.Record] = facts;
+        else _buffers[0].Anchors[at] = anchor with { Facts = facts };
         Version++;
     }
 
@@ -733,18 +702,24 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// <summary>Every anchor in body order, as the index lists them (offsets from the byte lengths).</summary>
     public DocxIndexAnchor[] Anchors()
     {
-        var blocks = new List<(int Block, AnchorFacts Facts)>(Total.Anchors);
+        var places = new List<(int Block, int Buffer, int At)>(Total.Anchors);
+        VisitAnchors((block, buffer, at) => places.Add((block, buffer, at)));
+        return places.Select(place => ToAnchor(place.Block, place.Buffer, place.At)).ToArray();
+    }
+
+    private void VisitAnchors(Action<int, int, int> visit) =>
         Walk(_root, Total.Anchors, 0, static m => m.Anchors, (piece, blockBase) =>
         {
             List<AnchorRecord> source = _buffers[piece.Buffer].Anchors;
-            for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
-                blocks.Add((blockBase + source[i].Record - piece.Start, FactsOf(piece.Buffer, source[i])));
+            for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) visit(blockBase + source[i].Record - piece.Start, piece.Buffer, i);
         });
-        return blocks.Select(a => ToAnchor(a.Block, a.Facts)).ToArray();
-    }
 
-    public DocxIndexAnchor ToAnchor(int block, AnchorFacts facts) =>
-        new(block, OffsetOf(block), block > 0 ? OffsetOf(block - 1) : facts.FirstPreviousOffset, facts.PreviousBlockKind, facts.PreviousStyleId, facts.ListStateDelta);
+    private DocxIndexAnchor ToAnchor(int block, int buffer, int at)
+    {
+        AnchorFacts facts = FactsOf(buffer, _buffers[buffer].Anchors[at]);
+        return new(block, OffsetOf(block), block > 0 ? OffsetOf(block - 1) : facts.FirstPreviousOffset, facts.PreviousBlockKind, facts.PreviousStyleId,
+                   _listSpans is null ? facts.ListRun : _spans[buffer][at] is { IsUnread: false } span ? span.Run : null);
+    }
 
     /// <summary><see cref="Walk"/> that stops when <paramref name="visit"/> returns true; returns whether it stopped.</summary>
     private bool WalkUntil(Node node, int total, int blockBase, Func<Metrics, int> count, Func<Piece, int, bool> visit)
@@ -792,7 +767,12 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
     /// they follow the last change piece, else one new piece). The anchor at <paramref name="first"/>'s start, if any, stays
     /// on the first new block (the block before it, and so its offset, are unchanged); other anchors of the range go.
     /// </summary>
-    public void Replace(int first, int removed, NewBlocks blocks)
+    public void Replace(int first, int removed, NewBlocks blocks) => Replace(first, removed, blocks, null);
+
+    private static readonly NewBlocks NoNewBlocks = new([], [], [], [], [], []);
+
+    /// <param name="back">Records put back as the pieces that held them (nothing appended), in place of <paramref name="blocks"/>.</param>
+    private void Replace(int first, int removed, NewBlocks blocks, TakenOut? back)
     {
         if (first < 0 || removed < 0 || first + removed > BlockCount) throw new ArgumentOutOfRangeException(nameof(first));
         int added = blocks.TextLengths.Count;
@@ -811,8 +791,11 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         if (newHeadings.Any(h => Outside(h.BlockIndex)) || newPages.Any(p => Outside(p.BlockIndex)) || newNotes.Any(n => Outside(n.Record))
             || newAnchors.Any(a => Outside(a.Block) || a.Block == 0))
             throw new ArgumentException("A heading, page break, note or anchor lies outside the new blocks (or an anchor on the first).");
-        AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first)?.Copy() : null;     // a copy: the original buffer's facts are never written
+        AnchorFacts? kept = removed > 0 && added > 0 ? AnchorFactsAtBlock(first) : null;
         if (kept is not null) newAnchors.Insert(0, (0, kept));
+
+        ListSpanChange? listChange = BeginListSpanChange(first, removed, kept is not null || back is { StartsAtAnchor: true }, newAnchors.Count - (kept is null ? 0 : 1),
+                                                         blocks.ListItems || back is { ListItems: true }, back);
 
         // the pieces this change touches (the node before the range - appendToNode may grow it - through the node after
         // it), kept to put back when it fails halfway (as DocxPieceTree.Replace)
@@ -849,12 +832,7 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
             change.IndexEntries.AddRange(newIndexEntries.OrderBy(e => e.Block).Select(e => (e.Block + start, e.Code)));
             change.Sections.AddRange(newSections.OrderBy(x => x.Record).Select(x => x with { Record = x.Record + start }));
             change.OpenFields.AddRange(newOpenFields.OrderBy(f => f.Block).Select(f => (f.Block + start, f.Stack)));
-            foreach (var (block, facts) in newAnchors.OrderBy(a => a.Block))
-            {
-                // an anchor whose state waits to be folded again (kept, or made so by the caller) counts as invalid
-                if (facts.ListStateInvalid) _invalid[0].Add(change.Anchors.Count, 1);
-                change.Anchors.Add(new AnchorRecord(block + start, facts));
-            }
+            foreach (var (block, facts) in newAnchors.OrderBy(a => a.Block)) change.Anchors.Add(new AnchorRecord(block + start, facts));
             Version++;
             if (removed > 0)
             {
@@ -891,6 +869,19 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
                 FailAfterInsertForTest?.Invoke();
                 _lastChangeBufferPos = start + added;
             }
+            if (back is not null)
+            {
+                // VS Code keeps the pieces of an undone delete's text nowhere (it inserts the text again); LibreOffice moves the nodes themselves back
+                // (sw/source/core/undo/undobj.cxx SwUndoSaveContent::MoveFromUndoNds): so do the records, whose buffers only grow
+                Node? next = SplitBefore(first);
+                Node? at = null;
+                foreach (Piece piece in HeldOf(back)!.Pieces)
+                {
+                    Piece now = CreatePiece(piece.Buffer, piece.Start, piece.Count);
+                    at = at is not null ? RbInsertRight(at, now) : next is not null ? RbInsertLeft(next, now) : RbInsertRight(_root == _sentinel ? null : Righttest(_root), now);
+                }
+                FailAfterInsertForTest?.Invoke();
+            }
         }
         catch
         {
@@ -925,11 +916,103 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         }
         if (_bookmarkCounts is not null)
             foreach (var (_, name) in newBookmarks) _bookmarkCounts[name] = _bookmarkCounts.TryGetValue(name, out int n) ? n + 1 : 1;
-        // the deleted original records' own facts go (a later edit never puts an original record back: undo appends anew)
+        // the deleted original records' own facts go (an undo that puts the records back brings them again: TakenOut.OwnFacts)
         if (_ownOriginalFacts.Count > 0)
             foreach (Piece piece in removedOriginal)
                 for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++) _ownOriginalFacts.Remove(_buffers[1].Anchors[i].Record);
+        if (back is not null)
+        {
+            HeldRecords held = HeldOf(back)!;
+            foreach (Piece piece in held.Pieces) CountBookmarks(piece, 1);
+            foreach (var (record, facts) in held.OwnFacts) _ownOriginalFacts[record] = facts;
+        }
         ComputeTotal();
+        if (listChange is not null) EndListSpanChange(listChange, first, back is null ? added : back.Blocks, back is not null);
+    }
+
+    /// <summary>
+    /// Records an edit takes out, as the pieces that hold them: its undo puts them back (<see cref="PutBack"/>) without reading a block. Only references
+    /// (the buffers are this tree's and only grow), held by the tree for as long as the undo step holds this (<see cref="_taken"/>): an index made anew lets
+    /// go of the old tree and of them, however many edits had cut the records into pieces.
+    /// </summary>
+    internal sealed class TakenOut(Piece[] pieces, int blocks)
+    {
+        public int Blocks { get; } = blocks;
+        public long Bytes { get; } = pieces.Sum(piece => piece.Sums.Bytes);
+        public int Notes { get; } = pieces.Sum(piece => piece.Sums.Notes);
+        /// <summary>The numbered ones.</summary>
+        public int Footnotes { get; } = pieces.Sum(piece => piece.Sums.Footnotes);
+        public int Endnotes { get; } = pieces.Sum(piece => piece.Sums.Endnotes);
+        /// <summary>Whether an anchor stood at the first of them (it stays when they go), and what an anchor right after the last knew of that one (null: none stood there).</summary>
+        public bool StartsAtAnchor { get; init; }
+        public (WordDocumentBlockKind Kind, string? StyleId)? LastBlock { get; init; }
+        /// <summary>Whether one of them, or of the blocks that took their place, may be a list item.</summary>
+        public bool ListItems { get; init; }
+        public bool IsOf(DocxBlockRecordTree tree) => tree.HeldOf(this) is not null;
+    }
+
+    /// <summary>The pieces of a <see cref="TakenOut"/>, and the facts this tree held of its own for original anchors among them.</summary>
+    private sealed record HeldRecords(Piece[] Pieces, List<(int Record, AnchorFacts Facts)> OwnFacts);
+
+    /// <summary>Those of the steps still there: an entry goes with its step, all of them with the tree.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TakenOut, HeldRecords> _taken = new();
+
+    private HeldRecords? HeldOf(TakenOut taken) => _taken.TryGetValue(taken, out HeldRecords? held) ? held : null;
+
+    /// <summary>For tests: the pieces last taken out.</summary>
+    internal static WeakReference? LastHeldForTest;
+
+    /// <summary>The byte lengths of the first and the last block of <paramref name="taken"/>, records of this tree.</summary>
+    public (long First, long Last) EndLengthsOf(TakenOut taken)
+    {
+        Piece[] pieces = HeldOf(taken)!.Pieces;
+        Piece first = pieces[0], last = pieces[pieces.Length - 1];
+        DocxRecordPrefix firsts = _buffers[first.Buffer].BytesBefore, lasts = _buffers[last.Buffer].BytesBefore;
+        return (firsts[first.Start + 1] - firsts[first.Start], lasts[last.Start + last.Count] - lasts[last.Start + last.Count - 1]);
+    }
+
+    /// <summary>The records of blocks [<paramref name="first"/>, first + <paramref name="removed"/>) for <see cref="PutBack"/>, before an edit replaces them.</summary>
+    public TakenOut Take(int first, int removed, bool listItems)
+    {
+        int end = first + removed;
+        AnchorFacts? next = AnchorFactsAtBlock(end);
+        var pieces = new List<Piece>();
+        var own = new List<(int, AnchorFacts)>();
+        var (node, remainder, _) = NodeAtBlock(first);
+        for (int block = first - remainder; node != _sentinel && block < end; block += node.Piece.Count, node = node.Next(_sentinel))
+        {
+            Piece piece = node.Piece;
+            int from = Math.Max(first, block) - block, to = Math.Min(end, block + piece.Count) - block;
+            pieces.Add(from == 0 && to == piece.Count ? piece : CreatePiece(piece.Buffer, piece.Start + from, to - from));
+            piece = pieces[pieces.Count - 1];
+            if (piece.Buffer != 1 || _ownOriginalFacts.Count == 0) continue;
+            for (int i = piece.FirstAnchor; i < piece.FirstAnchor + piece.Sums.Anchors; i++)
+                if (_ownOriginalFacts.TryGetValue(_buffers[1].Anchors[i].Record, out AnchorFacts? facts)) own.Add((_buffers[1].Anchors[i].Record, facts));
+        }
+        var held = new HeldRecords(pieces.ToArray(), own);
+        var taken = new TakenOut(held.Pieces, removed)
+        {
+            StartsAtAnchor = AnchorFactsAtBlock(first) is not null, LastBlock = next is null ? null : (next.PreviousBlockKind, next.PreviousStyleId), ListItems = listItems,
+        };
+        _taken.Add(taken, held);
+        LastHeldForTest = new WeakReference(held.Pieces);
+        return taken;
+    }
+
+    /// <summary>
+    /// Blocks [<paramref name="first"/>, first + <paramref name="removed"/>) replaced by records taken out of there before; false (nothing changed) when they do not
+    /// fit any more: the caller scans the blocks. The spans wholly among them come back with what they do to their lists; the one they start in and the one
+    /// they end in are read again when something after them is asked for.
+    /// </summary>
+    public bool PutBack(int first, int removed, TakenOut taken)
+    {
+        if (!taken.IsOf(this) || taken.StartsAtAnchor != AnchorFactsAtBlock(first) is not null || AnchorsBefore(first + removed) != AnchorsBefore(first + 1)) return false;
+        AnchorFacts? next = AnchorFactsAtBlock(first + removed), kept = AnchorFactsAtBlock(first);
+        if (next is not null && taken.LastBlock is null) return false;
+        Replace(first, removed, NoNewBlocks, taken);
+        if (kept is not null) SetAnchorFacts(first, kept);
+        if (next is not null) SetAnchorFacts(first + taken.Blocks, next with { PreviousBlockKind = taken.LastBlock!.Value.Kind, PreviousStyleId = taken.LastBlock.Value.StyleId });
+        return true;
     }
 
     /// <summary>
@@ -1057,119 +1140,118 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
 
     #endregion
 
-    #region list state
+    #region list spans
 
-    /// <summary>The first anchor whose list state must be folded again, when it is at or before <paramref name="ordinal"/>: O(log n).</summary>
-    public int? FirstInvalidListAnchor(int ordinal)
+    // The order of the anchors' spans with what each does to the lists (DocxListSpans), made from the anchors' facts at the first need and kept by every
+    // change from then on. Per buffer, beside its Anchors: an anchor's span (null: no anchor of the tree reads it yet).
+    private DocxListSpans? _listSpans;
+    private readonly List<DocxListSpans.Span?>[] _spans = [[], []];
+
+    /// <summary>What the anchors' spans do to the lists (from the anchors' facts once, O(anchors)).</summary>
+    private DocxListSpans ListSpans
     {
-        if (Total.InvalidAnchors == 0) return null;
-        int first = FirstInvalidListAnchor();
-        return first <= ordinal ? first : null;
-    }
-
-    /// <summary>
-    /// The first anchor waiting to be folded again (VS Code <c>getFirstInvalidEndStateLineNumber</c>): a descent by the
-    /// invalid counts, then the piece's first invalid anchor in its buffer's counts.
-    /// </summary>
-    private int FirstInvalidListAnchor()
-    {
-        var (node, _, before) = NodeAtItem(0, static m => m.InvalidAnchors);
-        DocxFenwickCounts counts = _invalid[node.Piece.Buffer];
-        int index = counts.IndexOfNext(counts.Prefix(node.Piece.FirstAnchor));
-        return before.Anchors + index - node.Piece.FirstAnchor;
-    }
-
-    /// <summary>Whether any anchor's list state waits to be folded again (VS Code <c>allStatesValid</c>, negated).</summary>
-    public bool HasInvalidListStates => Total.InvalidAnchors > 0;
-
-    /// <summary>Invalid anchors among blocks [<paramref name="first"/>, <paramref name="end"/>).</summary>
-    public int InvalidListAnchorsIn(int first, int end) => CountsBefore(end).InvalidAnchors - CountsBefore(first).InvalidAnchors;
-
-    // An anchor of node's piece (buffer anchor index) became valid or invalid: the piece's sums and the left sums above it.
-    private void CountInvalid(Node node, int bufferAnchor, int delta)
-    {
-        _invalid[node.Piece.Buffer].Add(bufferAnchor, delta);
-        Piece old = node.Piece;
-        node.Piece = old with { Sums = old.Sums with { InvalidAnchors = old.Sums.InvalidAnchors + delta } };
-        UpdateTreeMetadata(node, default(Metrics) with { InvalidAnchors = delta });
-        Total = Total with { InvalidAnchors = Total.InvalidAnchors + delta };
-    }
-
-    // Marks the anchor at block's start valid or invalid (its facts this tree's own).
-    private void SetListStateInvalid(int block, bool invalid)
-    {
-        var (node, remainder, _) = NodeAtBlock(block);
-        RecordBuffer buffer = _buffers[node.Piece.Buffer];
-        int record = node.Piece.Start + remainder, at = buffer.AnchorsBefore(record);
-        if (at >= buffer.Anchors.Count || buffer.Anchors[at].Record != record) throw new InvalidOperationException($"No anchor at block {block}.");
-        AnchorFacts facts = FactsOf(node.Piece.Buffer, buffer.Anchors[at], forChange: true);
-        if (facts.ListStateInvalid == invalid) return;
-        facts.ListStateInvalid = invalid;
-        CountInvalid(node, at, invalid ? 1 : -1);
-    }
-
-    /// <summary>
-    /// Marks the anchor at <paramref name="block"/> for folding again (VS Code <c>invalidateEndStateRange</c> /
-    /// <c>acceptChange</c>), its present state kept as the old one. No version change: the records stay as they were.
-    /// </summary>
-    public void InvalidateListState(int block) => SetListStateInvalid(block, true);
-
-    /// <summary>
-    /// The anchor <paramref name="ordinal"/>'s list state, folded again from the span before it (by the caller, who reads its
-    /// bytes): VS Code <c>TrackingTokenizationStateStore.setEndState</c>. The anchor becomes valid; when the state differs from
-    /// the one before the edit, the next anchor is invalidated (its old state kept first), else folding stops here - every
-    /// state after it is as it was. Returns whether it changed. No version change: a lazily kept fact, like the cache.
-    /// </summary>
-    public bool SetRefoldedListState(int ordinal, byte[] state)
-    {
-        (int block, AnchorFacts facts) = AnchorAt(ordinal, forChange: true);
-        if (!facts.ListStateInvalid || ordinal == 0) throw new InvalidOperationException("Only an invalid anchor after the first is folded again.");
-        if (FirstInvalidListAnchor(ordinal - 1) is not null) throw new InvalidOperationException("The states before it are folded first.");
-        byte[]? old = facts.ListState;
-        bool changed = old is null || !old.AsSpan().SequenceEqual(state);
-        AnchorFacts? next = ordinal + 1 < Total.Anchors ? AnchorAt(ordinal + 1, forChange: true).Facts : null;
-        // the next anchor's old state, while this one's old state still stands (its delta is from the old chain)
-        if (next is { ListState: null, ListStateInvalid: false } && old is not null) next.ListState = DocxListCounter.ApplyDelta(old, next.ListStateDelta);
-        facts.ListStateDelta = DocxListCounter.DeltaState(ListStateOf(ordinal - 1), state);
-        facts.ListState = state;
-        SetListStateInvalid(block, false);
-        if (changed && next is not null) InvalidateListState(AnchorAt(ordinal + 1).Block);
-        return changed;
-    }
-
-    /// <summary>
-    /// The list state at anchor <paramref name="ordinal"/>, folded from the nearest anchor with a known state. Refused while an
-    /// anchor at or before it waits to be folded again (<see cref="FirstInvalidListAnchor(int)"/>; the reader folds it first).
-    /// </summary>
-    public byte[] ListStateOf(int ordinal)
-    {
-        if (FirstInvalidListAnchor(ordinal) is { } invalid)
-            throw new InvalidOperationException($"The list state at anchor {invalid} must be folded again first.");
-        return ListStateBeforeEdit(ordinal)!;
-    }
-
-    /// <summary>
-    /// The state the anchor had before the edits not yet folded: the stored chain as it stands (an invalid anchor's kept
-    /// old state, else its delta over the state before it). Null when unknown (a new anchor). The state found is
-    /// kept on the anchor - this tree's own facts (an original anchor's facts are copied first: the original buffer is
-    /// shared and never written).
-    /// </summary>
-    public byte[]? ListStateBeforeEdit(int ordinal)
-    {
-        var chain = new List<int>();
-        byte[] state = [];
-        for (int i = ordinal; i >= 0; i--)
+        get
         {
-            AnchorFacts facts = AnchorAt(i).Facts;
-            if (facts.ListState is { } known) { state = known; break; }
-            if (facts.ListStateInvalid) return null;      // a new anchor: no state before the edit
-            chain.Add(i);
+            if (_listSpans is { } made) return made;
+            var spans = new DocxListSpans();
+            GrowSpans();
+            DocxListSpans.Span? last = null;
+            VisitAnchors((_, buffer, at) => _spans[buffer][at] = last = spans.Add(last, FactsOf(buffer, _buffers[buffer].Anchors[at]).ListRun));
+            return _listSpans = spans;
         }
-        if (chain.Count == 0) return state;
-        chain.Reverse();
-        state = DocxListCounter.ApplyDeltas(state, chain.Select(i => AnchorAt(i).Facts.ListStateDelta));
-        AnchorAt(ordinal, forChange: true).Facts.ListState = state;
-        return state;
+    }
+
+    private void GrowSpans()
+    {
+        for (int buffer = 0; buffer < _buffers.Length; buffer++)
+            while (_spans[buffer].Count < _buffers[buffer].Anchors.Count) _spans[buffer].Add(null);
+    }
+
+    private DocxListSpans.Span SpanOf(int ordinal)
+    {
+        _ = ListSpans;
+        var (_, buffer, at) = PlaceOfAnchor(ordinal);
+        return _spans[buffer][at]!;
+    }
+
+    /// <summary>What stands before anchor <paramref name="ordinal"/> in the lists; the spans before it are read first (<see cref="FirstUnreadListSpan"/>).</summary>
+    public DocxHtml.IDocxListStart ListStartOf(int ordinal) => ListSpans.StartOf(SpanOf(ordinal));
+
+    /// <summary>The first anchor before <paramref name="ordinal"/> (null: of all) whose span an edit changed and nobody read since; null: none.</summary>
+    public int? FirstUnreadListSpan(int? ordinal) =>
+        (ordinal is { } before ? ListSpans.FirstUnreadBefore(SpanOf(before)) : ListSpans.FirstUnread) is { } unread ? OrdinalOf(unread) : null;
+
+    /// <summary>The first anchor after <paramref name="ordinal"/> by whose span's end every one of <paramref name="levels"/> of a list got a number of its own; null: none.</summary>
+    public int? FirstListSpanSetting(int ordinal, int listId, int levels) =>
+        ListSpans.FirstSetting(SpanOf(ordinal), listId, levels) is { } found ? OrdinalOf(found) : null;
+
+    private int OrdinalOf(DocxListSpans.Span span)
+    {
+        int low = 0, high = Total.Anchors - 1;
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (SpanOf(middle).Order < span.Order) low = middle + 1; else high = middle;
+        }
+        return low;
+    }
+
+    /// <summary>What the span of anchor <paramref name="ordinal"/>, read again, does to the lists. No version change: the records stay as they were.</summary>
+    public void SetListRun(int ordinal, byte[] run) => ListSpans.SetRun(SpanOf(ordinal), run);
+
+    /// <summary>Block <paramref name="block"/> counts otherwise now: its span is read again when something after it is asked for.</summary>
+    public void ListItemsChangedIn(int block)
+    {
+        if (AnchorsBefore(block + 1) is var spans and > 0) ListSpans.SetUnread(SpanOf(spans - 1));
+    }
+
+    /// <summary>The spans a <see cref="Replace"/> changes: the one it starts in (null: before the first anchor), those that start in the blocks it takes out.</summary>
+    private sealed record ListSpanChange(DocxListSpans.Span? At, List<DocxListSpans.Span> TakenOut, bool KeepsFirst, bool ListItems);
+
+    /// <summary>Before the records change; null when no list item and no anchor comes or goes: every span does to the lists what it did.</summary>
+    private ListSpanChange? BeginListSpanChange(int first, int removed, bool keepsFirst, int newAnchors, bool listItems, TakenOut? back)
+    {
+        int from = AnchorsBefore(keepsFirst ? first + 1 : first), end = AnchorsBefore(first + removed);
+        if (Total.Anchors == 0 && newAnchors == 0) return null;
+        bool comesBack = back is not null && HeldOf(back)!.Pieces.Sum(piece => piece.Sums.Anchors) > (keepsFirst ? 1 : 0);
+        // the anchor that stays at the first block gets a new record: its span goes over to it
+        if (!listItems && end <= from && newAnchors == 0 && !comesBack && !(keepsFirst && _listSpans is not null)) return null;
+        _ = ListSpans;
+        var taken = new List<DocxListSpans.Span>();
+        for (int i = from; i < end; i++) taken.Add(SpanOf(i));
+        return new ListSpanChange(from > 0 ? SpanOf(from - 1) : null, taken, keepsFirst, listItems);
+    }
+
+    /// <summary>
+    /// After blocks [<paramref name="first"/>, first + <paramref name="count"/>) came in. Without list items among the blocks that went or came, the span the
+    /// change starts in does what it and the spans taken out did, one after the other (<see cref="DocxListRun.Compose"/>); with new spans that is to be split
+    /// between it and the last of them, which only reading tells. Two spans at most are left to read, whatever the size of the change.
+    /// </summary>
+    private void EndListSpanChange(ListSpanChange change, int first, int count, bool isBack)
+    {
+        DocxListSpans spans = _listSpans!;
+        GrowSpans();
+        DocxListSpans.Span? at = change.At;
+        bool unread = change.ListItems || at is { IsUnread: true } || change.TakenOut.Exists(span => span.IsUnread);
+        byte[] run = at?.Run ?? DocxListRun.Empty;
+        foreach (DocxListSpans.Span span in change.TakenOut)
+        {
+            if (!unread) run = DocxListRun.Compose(run, span.Run);
+            spans.Remove(span);
+        }
+        if (change.KeepsFirst && AnchorPlaceAtBlock(first) is { } kept) _spans[kept.Buffer][kept.At] = at;
+        int from = AnchorsBefore(change.KeepsFirst ? first + 1 : first), end = AnchorsBefore(first + count);
+        DocxListSpans.Span? last = at;
+        for (int i = from; i < end; i++)
+        {
+            var (_, buffer, place) = PlaceOfAnchor(i);
+            if (isBack && _spans[buffer][place] is { } held) spans.PutBack(held, last);
+            else held = spans.Add(last, FactsOf(buffer, _buffers[buffer].Anchors[place]).ListRun);
+            _spans[buffer][place] = last = held;
+        }
+        unread |= end > from && run.Length > 0;
+        if (at is not null) { if (unread) spans.SetUnread(at); else spans.SetRun(at, run); }
+        if (end > from && unread) spans.SetUnread(last!);
     }
 
     #endregion
@@ -1193,7 +1275,21 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         string? error = null;
         Metrics total = CheckNode(_root, ref error, out _);
         if (error is null && total != Total) error = $"total {Total}, tree {total}";
-        return error;
+        return error ?? CheckListSpans();
+    }
+
+    private string? CheckListSpans()
+    {
+        if (_listSpans is not { } spans) return null;
+        string? error = null;
+        DocxListSpans.Span? last = null;
+        VisitAnchors((block, buffer, at) =>
+        {
+            DocxListSpans.Span? span = _spans[buffer][at];
+            if (span is not { IsLinked: true } || !ReferenceEquals(span.Previous, last)) error ??= $"the list span of the anchor at block {block}";
+            last = span;
+        });
+        return error ?? (last?.Next is not null ? "a list span without an anchor" : spans.Check());
     }
 
     private Metrics CheckNode(Node node, ref string? error, out int blackHeight)

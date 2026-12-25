@@ -54,6 +54,51 @@ public sealed class DocxListLabelTable
         }
     }
 
+    /// <summary>The id the next paragraph gets.</summary>
+    internal int End => _length;
+
+    /// <summary>The id after <paramref name="id"/>.</summary>
+    internal int After(int id)
+    {
+        int position = id;
+        ReadPlace(ref position, out _, out _);
+        return position;
+    }
+
+    /// <summary>The list (w:abstractNum) of the paragraph with this id.</summary>
+    internal int? ListOf(int id)
+    {
+        ReadPlace(ref id, out int numId, out _);
+        return _labeller!.ListOf(numId);
+    }
+
+    /// <summary>The levels (a bit each) of list <paramref name="listId"/> the paragraph with this id gives a number of its own: the deeper ones it restarts.</summary>
+    internal int LevelsSetBy(int id, int listId)
+    {
+        ReadPlace(ref id, out int numId, out int level);
+        return _labeller!.ListOf(numId) == listId ? _labeller.LevelsRestartedBy(numId, level) : 0;
+    }
+
+    private void ReadPlace(ref int position, out int numId, out int level)
+    {
+        numId = (int)Read(ref position);
+        level = Unzigzag(Read(ref position));
+        for (uint used = Read(ref position); used > 0; used--) Read(ref position);
+    }
+
+    /// <summary>What the paragraphs with ids [<paramref name="from"/>, <paramref name="end"/>) do to their lists, wherever they stand (<see cref="DocxHtml.DocxListRun"/>).</summary>
+    internal byte[] RunOf(int from, int end)
+    {
+        if (from == end) return DocxHtml.DocxListRun.Empty;
+        DocxHtml.DocxListRun.Builder run = _labeller!.NewRun();
+        for (int position = from; position < end;)
+        {
+            ReadPlace(ref position, out int numId, out int level);
+            run.Count(numId, level);
+        }
+        return run.ToRun();
+    }
+
     private void Append(uint value)
     {
         for (; value >= 0x80; value >>= 7) _records[_length++] = (byte)(value | 0x80);

@@ -38,7 +38,7 @@ for (const [noteLines, paragraphLines] of [[60, 300], [90, 400]]) {
     const before = view.state().measuredPages
     blocks[2] = { html: '<p>short</p>' }
     weights = weigh()
-    await view.blocksChanged(2, 2, 2)
+    await view.blocksChanged(2, 2, 2, {})
     await settled()
     return { before, after: view.state().measuredPages, error: view.state().lastError }
   }, [source, noteLines, paragraphLines]).catch(error => ({ error: String(error).slice(0, 300) }))

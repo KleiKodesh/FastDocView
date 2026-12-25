@@ -10,7 +10,7 @@ namespace FastDocView.Docx;
 /// (positions + all sparse windows in one store), and per <b>span</b> (the blocks from the first block at
 /// or after a checkpoint up to the next span's first block) one <see cref="DocxIndexAnchor"/>: that block's
 /// index and offset, the block before it (so a window starting there needs no rescan of the previous
-/// span), and the list-numbering state at that point. A block's kind, style, list label and
+/// span), and what the span's paragraphs do to their lists. A block's kind, style, list label and
 /// text length are recovered by rescanning its span from its anchor with the same
 /// <see cref="DocxBodyBlockScanner"/> that built the index (<see cref="DocxCompactBlockTable"/>) — a few
 /// ms, and the same bytes the renderer is about to read anyway. Index-time lists that a reader needs
@@ -20,7 +20,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    internal const int FormatVersion = 34;     // 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    internal const int FormatVersion = 35;     // 35: per span, what its paragraphs do to their lists (was: the counters changed before it); 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -147,7 +147,7 @@ public sealed class DocxRandomAccessIndex
     /// <summary>
     /// This index for the same document after a save of run edits (docs/EDITING-PLAN.md, step 4): the new file's stamp and
     /// part locations, the new body checkpoints, every byte position shifted by <paramref name="shift"/>, the given
-    /// text-length group totals, headings and saved page breaks. Every block-level fact (kinds, styles, list state, notes, fields,
+    /// text-length group totals, headings and saved page breaks. Every block-level fact (kinds, styles, lists, notes, fields,
     /// bookmarks, sections, pages) is carried over: run edits change none of them.
     /// </summary>
     internal DocxRandomAccessIndex Rebased(long sourceFileLength, long sourceLastWriteTicksUtc, ZipEntryLocation documentEntry,
@@ -328,15 +328,15 @@ public sealed class DocxRandomAccessIndex
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
-                                                       DocxBlockRecordTree.SectionRecord[]? carriedSections = null)
+                                                       DocxBlockRecordTree.SectionRecord[]? carriedSections = null, Action<DocxBlockRecordTree.TakenOut>? taken = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSections); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSections, taken); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
-                                                           DocxBlockRecordTree.SectionRecord[]? carriedSections)
+                                                           DocxBlockRecordTree.SectionRecord[]? carriedSections, Action<DocxBlockRecordTree.TakenOut>? taken)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -344,61 +344,40 @@ public sealed class DocxRandomAccessIndex
         if (recordsOrNull is not { } records) return null;
         int added = inserted.BlockStartOffsets.Count;
         if (added == 0 || removed <= 0 || first + removed > BlockCount) return null;
-        // list items in the old or new blocks, or an anchor in the range whose state still waits to be folded (its delta is
-        // stale, so is the one it would hand on): the list states after the range are folded again lazily, from the anchor
-        // after it on, until one equals its old state (VS Code TrackingTokenizationStateStore acceptChange). Any other edit
-        // leaves the states (and the anchors still to fold elsewhere, which move with their records) as they are.
-        bool refold = listItems || records.InvalidListAnchorsIn(first + 1, first + removed) > 0;
+        // what the spans' paragraphs do to their lists: the records keep it for every span but the one the range starts in and the last new one
+        taken?.Invoke(records.Take(first, removed, listItems));
         int lastOld = first + removed - 1, delta = added - removed;
         long Shift(long offset) => offset >= oldEnd ? offset + byteDelta : offset;
 
         string? StyleOfInserted(int block) => inserted.BlockStyleIds[block] is var style and >= 0 ? inserted.StyleIdTable[style] : null;
         // Anchors through the records, O((anchors in the range) · log n): those up to the range's first block stay (the
-        // records keep the one at its start), those inside go - their list-state changes (made by blocks before the range)
-        // move on to the next anchor.
-        int kept = records.AnchorsBefore(first + 1), next = records.AnchorsBefore(lastOld + 1);
-        byte[] pending = [];
-        for (int i = kept; i < next; i++) pending = DocxHtml.DocxListCounter.ApplyDelta(pending, records.AnchorAt(i).Facts.ListStateDelta);
-        (int Block, DocxBlockRecordTree.AnchorFacts Facts)? after = next < records.Total.Anchors ? records.AnchorAt(next) : null;
-        // New anchors in the inserted blocks, a span apart, as the index pass places them. Their list state is the one at the
-        // range's start: the changes since the last kept anchor are made by blocks before the range (it holds no list item),
-        // and an anchor right after the range carries exactly those (its delta's values are absolute: applied twice, the same).
-        // Otherwise (no anchor there, or blocks after the range before it) those changes are not known apart: no new anchor.
-        bool knowsStart = !refold && after is { } right && right.Block == lastOld + 1 && kept > 0 && !right.Facts.ListStateInvalid;
-        byte[] carried = knowsStart ? DocxHtml.DocxListCounter.ApplyDelta(pending, after!.Value.Facts.ListStateDelta) : [];
-        long nextAnchorAt = knowsStart || (refold && kept > 0) ? records.OffsetOf(records.AnchorAt(kept - 1).Block) + AnchorSpanBytes : long.MaxValue;
+        // records keep the one at its start), those inside go. New ones in the inserted blocks, a span apart, as the index pass places them.
+        int kept = records.AnchorsBefore(first + 1);
+        long nextAnchorAt = kept > 0 ? records.OffsetOf(records.BlockOfAnchor(kept - 1)) + AnchorSpanBytes : long.MaxValue;
         var newAnchors = new List<(int Block, DocxBlockRecordTree.AnchorFacts Facts)>();
+        int labelled = 0, spanLabels = -1, blocksLabelled = 0;      // the id of the next list paragraph, the first one of the new span under way, the blocks passed for them
+        void EndSpan()
+        {
+            if (newAnchors.Count > 0 && newAnchors[newAnchors.Count - 1] is var last)
+                newAnchors[newAnchors.Count - 1] = (last.Block, last.Facts with { ListRun = inserted.ListLabels.RunOf(spanLabels, labelled) });
+        }
         for (int block = 1; block < added; block++)
         {
             long offset = inserted.BlockStartOffsets[block];
             if (offset < nextAnchorAt) continue;
-            newAnchors.Add((block, new DocxBlockRecordTree.AnchorFacts(inserted.BlockKinds[block - 1], StyleOfInserted(block - 1), carried, -1)
-                               { ListStateInvalid = refold }));     // refold: no state before the edit (ListState null)
-            carried = [];
-            pending = [];
+            // a block's id is its last list paragraph's: those before the next block end there
+            for (; blocksLabelled < block; blocksLabelled++)
+                if (inserted.BlockListLabelIds[blocksLabelled] is var id and >= 0) labelled = inserted.ListLabels.After(id);
+            EndSpan();
+            spanLabels = labelled;
+            newAnchors.Add((block, new DocxBlockRecordTree.AnchorFacts(inserted.BlockKinds[block - 1], StyleOfInserted(block - 1), null, -1)));
             nextAnchorAt = offset + AnchorSpanBytes;
         }
-        // the anchor after the range: its predecessor is the last new block when it follows the range, and it takes the pending changes
-        DocxBlockRecordTree.AnchorFacts? afterFacts = null;
-        if (refold && after is { } invalidated)
-        {
-            // its state before the edit kept as the old one (VS Code acceptChange keeps the last state to compare with)
-            DocxBlockRecordTree.AnchorFacts was = invalidated.Facts;
-            bool adjacent = invalidated.Block == lastOld + 1;
-            afterFacts = new DocxBlockRecordTree.AnchorFacts(adjacent ? inserted.BlockKinds[added - 1] : was.PreviousBlockKind,
-                                                             adjacent ? StyleOfInserted(added - 1) : was.PreviousStyleId, was.ListStateDelta, was.FirstPreviousOffset)
-            { ListState = records.ListStateBeforeEdit(next), ListStateInvalid = true };
-        }
-        else if (after is { } following && (following.Block == lastOld + 1 || pending.Length > 0))
-        {
-            DocxBlockRecordTree.AnchorFacts was = following.Facts;
-            bool adjacent = following.Block == lastOld + 1;
-            afterFacts = new DocxBlockRecordTree.AnchorFacts(adjacent ? inserted.BlockKinds[added - 1] : was.PreviousBlockKind,
-                                                             adjacent ? StyleOfInserted(added - 1) : was.PreviousStyleId,
-                                                             pending.Length > 0 ? DocxHtml.DocxListCounter.ApplyDelta(pending, was.ListStateDelta) : was.ListStateDelta,
-                                                             was.FirstPreviousOffset)
-            { ListState = was.ListState, ListStateInvalid = was.ListStateInvalid };     // the state at it is the same (the range holds no list item); still to fold if it was
-        }
+        labelled = inserted.ListLabels.End;
+        EndSpan();
+        // an anchor right after the range: its predecessor is the last new block
+        DocxBlockRecordTree.AnchorFacts? afterFacts = records.AnchorFactsAtBlock(lastOld + 1) is { } after
+            ? after with { PreviousBlockKind = inserted.BlockKinds[added - 1], PreviousStyleId = StyleOfInserted(added - 1) } : null;
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
         int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
@@ -415,16 +394,30 @@ public sealed class DocxRandomAccessIndex
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
             carriedSections,
-            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside))));
+            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside)), listItems));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
-        if (afterFacts is not null) records.SetAnchorFacts(after!.Value.Block + delta, afterFacts);
-        if (refold)
-        {
-            foreach ((int block, _) in newAnchors) records.InvalidateListState(first + block);
-            if (after is { } moved) records.InvalidateListState(moved.Block + delta);
-        }
+        if (afterFacts is not null) records.SetAnchorFacts(lastOld + 1 + delta, afterFacts);
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, Shift(BodyEndOffset), Checkpoints,
                                          blockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
+        {
+            NoteListToken = notesMoved ? new object() : NoteListToken,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,
+            Records = records,
+        };
+    }
+
+    /// <summary>
+    /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) were replaced by blocks an edit took out before (its undo or redo):
+    /// their records are put back as they were (<see cref="DocxBlockRecordTree.PutBack"/>), nothing scanned. Null (nothing changed) when they do not fit any more.
+    /// </summary>
+    internal DocxRandomAccessIndex? WithBlocksPutBack(int first, int removed, long oldEnd, long byteDelta, DocxBlockRecordTree.TakenOut taken)
+    {
+        if (_records is null || FreshRecords is not { } records || first + removed > BlockCount || taken.Bytes != oldEnd + byteDelta - records.OffsetOf(first)) return null;
+        int notes = records.Total.Notes, before = records.NotesBefore(first), delta = taken.Blocks - removed;
+        bool notesMoved = taken.Notes > 0 || records.NotesBefore(first + removed) > before || (delta != 0 && notes > before);
+        if (!records.PutBack(first, removed, taken)) return null;
+        return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints,
+                                         BlockCount + delta, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
             NoteListToken = notesMoved ? new object() : NoteListToken,
             HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,
@@ -440,14 +433,7 @@ public sealed class DocxRandomAccessIndex
     {
         if (RecordsForEdit() is not { } records) return null;
         records.ChangeTexts(changes, isUndone);
-        // the list states after a block that counts otherwise now are folded again lazily, from the anchor after it on, as after a splice
-        foreach (int block in changes.Recounted)
-        {
-            int next = records.AnchorsBefore(block + 1);
-            if (next >= records.Total.Anchors) break;
-            records.ListStateBeforeEdit(next);       // kept as the state to compare with
-            records.InvalidateListState(records.AnchorAt(next).Block);
-        }
+        foreach (int block in changes.Recounted) records.ListItemsChangedIn(block);
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + (isUndone ? -changes.ByteDelta : changes.ByteDelta),
                                          Checkpoints, BlockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
@@ -557,22 +543,43 @@ public sealed class DocxRandomAccessIndex
         return _bookmarkLookup.TryGetValue(name, out int block) ? block : null;
     }
 
-    private byte[]?[]? _anchorStates;
+    /// <summary>
+    /// What stands before span <paramref name="anchorIndex"/> in the lists: what the span's scan counts on from. The spans <see cref="FirstUnreadListSpan"/>
+    /// names are read first.
+    /// </summary>
+    internal DocxHtml.IDocxListStart ListStartOf(int anchorIndex) =>
+        _records is not null ? FreshRecords!.ListStartOf(anchorIndex) : ListSpansOfArrays.Item1.StartOf(ListSpansOfArrays.Item2[anchorIndex]);
+
+    private Tuple<DocxListSpans, DocxListSpans.Span[]>? _listSpans;      // over the arrays (no records): never changed once made
+
+    private Tuple<DocxListSpans, DocxListSpans.Span[]> ListSpansOfArrays
+    {
+        get
+        {
+            if (_listSpans is { } made) return made;
+            var spans = new DocxListSpans();
+            var each = new DocxListSpans.Span[Anchors.Length];
+            for (int i = 0; i < each.Length; i++) each[i] = spans.Add(i == 0 ? null : each[i - 1], Anchors[i].ListRun);
+            return _listSpans = Tuple.Create(spans, each);
+        }
+    }
 
     /// <summary>
-    /// The list-numbering state at anchor <paramref name="anchorIndex"/> (what the span's scan starts counting from): the
-    /// deltas applied from the nearest known state, the state asked for kept (a few hundred bytes per anchor).
+    /// The first span after <paramref name="anchorIndex"/> by whose end every one of <paramref name="levels"/> (a bit each) of a list was given a number of
+    /// its own, whatever came before; null: none. The spans <see cref="FirstUnreadListSpan"/> names (of all) are read first.
     /// </summary>
-    public byte[] ListStateOf(int anchorIndex)
+    internal int? FirstListSpanSetting(int anchorIndex, int listId, int levels)
     {
-        if (_records is not null) return FreshRecords!.ListStateOf(anchorIndex);
-        _anchorStates ??= new byte[]?[Anchors.Length];
-        if (_anchorStates[anchorIndex] is { } known) return known;
-        int from = anchorIndex;
-        while (from > 0 && _anchorStates[from - 1] is null) from--;
-        byte[] before = from > 0 ? _anchorStates[from - 1]! : [];
-        return _anchorStates[anchorIndex] = DocxHtml.DocxListCounter.ApplyDeltas(before, Anchors.Skip(from).Take(anchorIndex - from + 1).Select(anchor => anchor.ListStateDelta));
+        if (_records is not null) return FreshRecords!.FirstListSpanSetting(anchorIndex, listId, levels);
+        (DocxListSpans spans, DocxListSpans.Span[] each) = ListSpansOfArrays;
+        return spans.FirstSetting(each[anchorIndex], listId, levels) is { } found ? Array.IndexOf(each, found, anchorIndex) : null;
     }
+
+    /// <summary>The first span before <paramref name="anchorIndex"/> (null: of all) an edit changed the list items of and nobody read since (edited records only); null: none.</summary>
+    internal int? FirstUnreadListSpan(int? anchorIndex) => _records is not null ? FreshRecords!.FirstUnreadListSpan(anchorIndex) : null;
+
+    /// <summary>What span <paramref name="anchorIndex"/>, read again, does to the lists (<see cref="DocxHtml.DocxListRun"/>).</summary>
+    internal void SetListRun(int anchorIndex, byte[] run) => FreshRecords!.SetListRun(anchorIndex, run);
 
     /// <summary>The anchor (span) a block belongs to: the last anchor whose first block is ≤ the block.</summary>
     public int AnchorIndexOf(int blockIndex)
@@ -593,15 +600,6 @@ public sealed class DocxRandomAccessIndex
     /// </summary>
     internal int? NumberedNotesBefore(WordDocumentNoteKind kind, int blockIndex) =>
         _records is not null ? FreshRecords!.CountsBefore(blockIndex).Numbered(kind) : null;
-
-    /// <summary>The first anchor at or before <paramref name="anchorIndex"/> whose list state must be folded again (edited records only).</summary>
-    internal int? FirstInvalidListAnchor(int anchorIndex) => _records is not null ? FreshRecords!.FirstInvalidListAnchor(anchorIndex) : null;
-
-    /// <summary>Stores the list state folded again at <paramref name="anchorIndex"/> (<see cref="DocxBlockRecordTree.SetRefoldedListState"/>).</summary>
-    internal bool SetRefoldedListState(int anchorIndex, byte[] state) => FreshRecords!.SetRefoldedListState(anchorIndex, state);
-
-    /// <summary>The list state anchor <paramref name="anchorIndex"/> had before the edits not yet folded (edited records only; null when unknown).</summary>
-    internal byte[]? ListStateBeforeEdit(int anchorIndex) => _records is not null ? FreshRecords!.ListStateBeforeEdit(anchorIndex) : null;
 
     /// <summary>Whether <paramref name="block"/> is one of <see cref="Headings"/>, O(log n): the list is not made for it.</summary>
     internal bool IsHeading(int block)
@@ -639,10 +637,7 @@ public sealed class DocxRandomAccessIndex
     /// <summary>Span anchor <paramref name="anchorIndex"/> (over records: its block, offsets from the bytes before it, O(log n)).</summary>
     public DocxIndexAnchor AnchorAt(int anchorIndex)
     {
-        if (_records is null) return Anchors[anchorIndex];
-        DocxBlockRecordTree records = FreshRecords!;
-        (int block, DocxBlockRecordTree.AnchorFacts facts) = records.AnchorAt(anchorIndex);
-        return records.ToAnchor(block, facts);
+        return _records is null ? Anchors[anchorIndex] : FreshRecords!.AnchorAt(anchorIndex);
     }
 
     /// <summary>The average text length of the block's 64-block group — the scroll weight before the span is scanned.</summary>
@@ -735,7 +730,7 @@ public sealed class DocxRandomAccessIndex
         DeflateCheckpointTable.Write(writer, Checkpoints);
         Section("checkpoints + windows");
         DocxIndexAnchor.WriteAll(writer, Anchors);
-        Section("anchors (list state)");
+        Section("anchors (list runs)");
         IndexBinaryArrays.WriteVarints(writer, TextLengthGroupTotals);
         Section("text-length groups");
 
@@ -1084,10 +1079,11 @@ public sealed class DocxRandomAccessIndex
 /// One span of the compact index: where the rescan of blocks [FirstBlock, next anchor's FirstBlock) starts
 /// (<see cref="Offset"/> = that block's start, at or after a deflate checkpoint), the block just before it
 /// (offset, kind, paragraph style — a window that starts at this span's first block reads its predecessor as a
-/// neighbour without scanning the previous span), and the list numbering state the scan continues from.
+/// neighbour without scanning the previous span), and what the span's paragraphs do to their lists (<see cref="DocxHtml.DocxListRun"/>; null: an
+/// edit changed them and the span was not read since, which an index written to a file never has).
 /// </summary>
 public sealed record DocxIndexAnchor(int FirstBlock, long Offset, long PreviousBlockOffset, WordDocumentBlockKind PreviousBlockKind,
-                                     string? PreviousStyleId, byte[] ListStateDelta)
+                                     string? PreviousStyleId, byte[]? ListRun)
 {
     internal static void WriteAll(BinaryWriter writer, DocxIndexAnchor[] anchors)
     {
@@ -1096,7 +1092,7 @@ public sealed record DocxIndexAnchor(int FirstBlock, long Offset, long PreviousB
         long previousOffset = 0;
         foreach (DocxIndexAnchor anchor in anchors)
         {
-            byte[] delta = anchor.ListStateDelta;
+            byte[] run = anchor.ListRun ?? throw new InvalidOperationException("The span's list items were not read since an edit changed them.");
             var bytes = new List<byte>(24);
             IndexBinaryArrays.AppendVarint(bytes, (uint)(anchor.FirstBlock - previousBlock));
             IndexBinaryArrays.AppendVarint(bytes, (ulong)(anchor.Offset - previousOffset));
@@ -1104,8 +1100,8 @@ public sealed record DocxIndexAnchor(int FirstBlock, long Offset, long PreviousB
             bytes.Add((byte)anchor.PreviousBlockKind);
             writer.Write(bytes.ToArray());
             writer.Write(anchor.PreviousStyleId ?? "");
-            writer.Write(delta.Length);
-            writer.Write(delta);
+            writer.Write(run.Length);
+            writer.Write(run);
             previousBlock = anchor.FirstBlock;
             previousOffset = anchor.Offset;
         }
@@ -1125,9 +1121,9 @@ public sealed record DocxIndexAnchor(int FirstBlock, long Offset, long PreviousB
             long back = (long)DocxRandomAccessIndex.ReadVarint(reader);
             var kind = (WordDocumentBlockKind)reader.ReadByte();
             string style = reader.ReadString();
-            byte[] state = reader.ReadBytes(reader.ReadInt32());
+            byte[] run = reader.ReadBytes(reader.ReadInt32());
             if (firstBlock >= blockCount || (i > 0 && firstBlock <= previousBlock) || (i == 0 && firstBlock != 0)) throw new InvalidDataException("Word index: anchor blocks out of order.");
-            anchors[i] = new DocxIndexAnchor(firstBlock, offset, back == 0 ? -1 : offset - back, kind, style.Length == 0 ? null : style, state);
+            anchors[i] = new DocxIndexAnchor(firstBlock, offset, back == 0 ? -1 : offset - back, kind, style.Length == 0 ? null : style, run);
             previousBlock = firstBlock;
             previousOffset = offset;
         }

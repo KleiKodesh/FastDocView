@@ -35,7 +35,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private WordDocumentBlockRenderGuard? _blockRenderGuardField;
     private WordDocumentBlockRenderGuard _blockRenderGuard => _blockRenderGuardField ??= new WordDocumentBlockRenderGuard(FilePath);
     private readonly object _readLock = new();          // one package stream is shared by the block and note readers (and the on-demand scan)
-    private readonly Dictionary<(WordDocumentNoteKind kind, int id), (string html, bool isProvisional)> _noteHtmlCache = new();
+    private readonly Dictionary<(WordDocumentNoteKind kind, int id), (string html, bool isProvisional, bool readsOtherBlocks)> _noteHtmlCache = new();
     private long _noteHtmlCacheCharacters;
     private const long NoteHtmlCacheCharacterLimit = 2_000_000;   // bounded: a few MB of rendered notes, never the part
     private readonly Dictionary<(WordDocumentNoteKind kind, int id), DocxNoteReference> _noteNumbers = new();
@@ -230,14 +230,23 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _renderer = new DocxBlockHtmlRenderer(_styles, ResolveNoteLabel, parts.HyperlinkTargets, parts.FootnoteHyperlinkTargets, parts.EndnoteHyperlinkTargets, PictureId)
         {
             RelatedPart = ReadRelatedPart, PictureSize = ReadPictureSize, PartPictureId = PartPictureId,
-            FieldContext = DocxFieldProperties.Context(() => new DocxFieldProperties(parts.ReadPartXml, parts.PartNames.Settings), filePath, BookmarkText,
-                                                       new FieldLookups(KnownBookmark, () => _index is not null, block => _blocks.ListLabelOf(block)?.Text is { } text && WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : _blocks.ListLabelOf(block)?.Text, NoteMarkOfBookmark,
-                                                                        StyledParagraph, () => Headings, IndexEntries, block => _blocks.ListLabelOf(block)?.Context)),
+            FieldContext = DocxFieldProperties.Context(() => new DocxFieldProperties(parts.ReadPartXml, parts.PartNames.Settings), filePath, name => OfOtherBlocks(BookmarkText(name)),
+                                                       new FieldLookups(name => OfOtherBlocks(KnownBookmark(name)), () => _index is not null, block => OfOtherBlocks(_blocks.ListLabelOf(block)?.Text is { } text && WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : _blocks.ListLabelOf(block)?.Text), name => OfOtherBlocks(NoteMarkOfBookmark(name)),
+                                                                        (style, from, forward) => OfOtherBlocks(StyledParagraph(style, from, forward)), () => OfOtherBlocks(Headings), () => OfOtherBlocks(IndexEntries()), block => OfOtherBlocks(_blocks.ListLabelOf(block)?.Context))),
         };
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
         if (_renderer.FieldContext is { } fieldContext) fieldContext.IsRightToLeftText = IsRightToLeft;
         if (WordWindowedDocumentOpener.LoadsEverythingAtOpen) { parts.LoadDeferredNow(); _ = Stylesheet; }
+    }
+
+    /// <summary>A field of the block being drawn read other blocks (<see cref="WordDocumentBlockHtml.ReadsOtherBlocks"/>).</summary>
+    private bool _readsOtherBlocks;
+
+    private T OfOtherBlocks<T>(T value)
+    {
+        _readsOtherBlocks = true;
+        return value;
     }
 
     /// <summary>The note numbers by id are out of date (an edit moved references): made again at the next ask.</summary>
@@ -355,16 +364,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     else RecordNewNoteReferences();
                     WordDrawTimes.Add(WordDrawTimes.Step.Scan, from);
                 }
-                // drawing: a span past the first list state still to fold is scanned from a guessed state, never folded up to
-                // synchronously (VS Code tokenizeHeuristically); FoldListNumbering reports the blocks to draw again
-                var table = _blocks as DocxCompactBlockTable;
-                if (table is not null)
-                {
-                    table.FoldForDraw(firstBlockIndex, count);
-                    table.DrawsHeuristically = true;
-                }
-                try { return _blockRenderGuard.Render(firstBlockIndex, count, _blocks.BlockCount, RenderBlocksLocked, _blocks.BlockKindOf); }
-                finally { if (table is not null) table.DrawsHeuristically = false; }
+                return _blockRenderGuard.Render(firstBlockIndex, count, _blocks.BlockCount, RenderBlocksLocked, _blocks.BlockKindOf);
             }
             finally { _releasableFile?.Release(); }
         }
@@ -399,14 +399,21 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
             if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
             _usedUnknownNoteSection = false;
+            _readsOtherBlocks = false;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
             string html;
             _drawingBlock = blockIndex;
-            try { html = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
+            DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
+            try { html = _renderer.Render(element, label, previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
             finally { _drawingBlock = -1; }
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection)
+            {
+                ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
+                ListLevels = label?.CountedLevels ?? 0,
+                ReadsOtherBlocks = _readsOtherBlocks,
+            });
         }
         return result;
     }
@@ -480,14 +487,21 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// (a cached body drawn over the partial index stays provisional; the cache is dropped once the index completes).</summary>
     private (string html, bool isProvisional) RenderNoteBody(DocxNoteReference reference, string label)
     {
-        if (_noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out (string html, bool isProvisional) cached)) return cached;
+        if (_noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out (string html, bool isProvisional, bool readsOtherBlocks) cached))
+        {
+            _readsOtherBlocks |= cached.readsOtherBlocks;
+            return (cached.html, cached.isProvisional);
+        }
+        bool blockReadsOthers = _readsOtherBlocks;
+        _readsOtherBlocks = false;
         // a note made or edited in this session is held by the live body (its part does not have it yet)
         XElement? body = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held)
             ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
         bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }
-        _noteHtmlCache[(reference.Kind, reference.NoteId)] = (html, isProvisional);
+        _noteHtmlCache[(reference.Kind, reference.NoteId)] = (html, isProvisional, _readsOtherBlocks);
+        _readsOtherBlocks |= blockReadsOthers;
         _noteHtmlCacheCharacters += html.Length;
         return (html, isProvisional);
     }

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace FastDocView.Docx;
 
 /// <summary>
-/// An edit of whole paragraphs (a range running through them: format, delete) done once per paragraph shape. Such an edit
+/// An edit of whole paragraphs (a range running through them: format, style) done once per paragraph shape. Such an edit
 /// depends on the paragraph's markup and on which text elements hold text, never on the text itself or the paragraph's ids (no run is split at an
 /// offset inside it), so the paragraph's shape - its XML with each text element's content masked - is edited, and the texts
 /// filled back in (a select-all over 50k paragraphs of a few shapes: a few edits). The edit must be such a whole-paragraph
@@ -33,10 +33,6 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
             string formatted = DocxParagraphFormatter.FormatRange(xml, 0, int.MaxValue, looks, out int nested);
             return (resetParagraphs ? DocxParagraphFormatter.ResetParagraph(formatted) : formatted, nested);
         }, byScript: looks.Format.GrowSteps is not null);
-
-    /// <summary>A memo deleting whole paragraphs' text (their markup kept).</summary>
-    public static DocxParagraphShapeMemo DeletingText() =>
-        new(xml => (DocxParagraphEditor.ReplaceText(xml, 0, DocxParagraphEditor.Text(xml).Length, ""), 0));
 
     /// <summary>
     /// The next match of <see cref="TextElement"/> at or after <paramref name="from"/>, found by hand (the regex was most of a

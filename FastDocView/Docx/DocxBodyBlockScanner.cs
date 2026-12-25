@@ -1038,15 +1038,9 @@ internal sealed class DocxBodyBlockScanner
     private void CountOpenParagraph()
     {
         _isCountPutOff = false;
-#if !NETFRAMEWORK
-        long allocatedBefore = MeasuresAllocationForTest ? GC.GetAllocatedBytesForCurrentThread() : 0;
-#endif
         int numId = _currentNumId, level = _currentLevel;
         if (_listLabeller.Count(_currentStyleId, ref numId, ref level) is { } counters)
             BlockListLabelIds[BlockListLabelIds.Count - 1] = ListLabels.Add(numId, level, counters);
-#if !NETFRAMEWORK
-        if (MeasuresAllocationForTest) CountAllocatedForTest += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
-#endif
     }
 
     /// <summary>Sizes the per-block lists for <paramref name="blocks"/> blocks (a span's count is known): no growth copies.</summary>
@@ -1063,10 +1057,6 @@ internal sealed class DocxBodyBlockScanner
         BlockListLabelIds.Capacity = Math.Max(BlockListLabelIds.Capacity, blocks);
         BlockOpenFieldIds.Capacity = Math.Max(BlockOpenFieldIds.Capacity, blocks);
     }
-
-    /// <summary>For tests: when set, bytes allocated by counting the list paragraphs (net only) are summed in <see cref="CountAllocatedForTest"/>.</summary>
-    internal static bool MeasuresAllocationForTest;
-    internal static long CountAllocatedForTest;
 
     /// <summary>
     /// A section ends at the paragraph whose pPr holds the w:sectPr, or - for the body's own w:sectPr -
