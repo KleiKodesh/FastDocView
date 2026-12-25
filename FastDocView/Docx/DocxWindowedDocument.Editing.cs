@@ -1286,13 +1286,8 @@ public sealed partial class DocxWindowedDocument
         if (_noteIdCeiling[(int)kind] < id) _noteIdCeiling[(int)kind] = id;
     }
 
-    /// <summary>A note's content changed (no block did): its rendered HTML goes, the host is told by <see cref="NoteVersion"/>.</summary>
-    private void NoteContentChangedLocked()
-    {
-        _noteHtmlCache.Clear();
-        _noteHtmlCacheCharacters = 0;
-        _noteVersion++;
-    }
+    /// <summary>A note's content changed (no block did): the host is told by <see cref="NoteVersion"/>, and it is drawn from the XML held now (<see cref="Stands"/>).</summary>
+    private void NoteContentChangedLocked() => _noteVersion++;
 
     /// <summary>
     /// Whether the block is in the list of headings now (O(log n)). Asked before and after typing in it: when it is not, both times, the
@@ -2915,7 +2910,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The live body's index scanned again (one pass over a small body) and every fact taken from the old one dropped:
-    /// note numbers, sections, headings, cached note / header HTML (fields in them read headings and numbers).
+    /// note numbers, sections, headings.
     /// </summary>
     private void ReindexLiveLocked()
     {
@@ -2970,7 +2965,13 @@ public sealed partial class DocxWindowedDocument
         }
         // the note numbers by id are made again only when a reference came, went or moved, and only when asked
         // (a block's own references are read from the index's records while it is drawn: ResolveNoteLabel)
-        if (notesMoved) _noteNumbersStale = true;
+        if (notesMoved)
+        {
+            _noteNumbersStale = true;
+            _noteReferences = null;
+            _firstNoteIndexById = null;
+            _noteReferenceCounts = null;
+        }
         if (sectionsMoved)
         {
             SectionsRemadeForTest++;
@@ -2978,13 +2979,7 @@ public sealed partial class DocxWindowedDocument
             _sections = null;
         }
         _headingsSnapshot = null;
-        _noteReferences = null;
-        _firstNoteIndexById = null;
-        _noteReferenceCounts = null;
-        _noteHtmlCache.Clear();
-        _noteHtmlCacheCharacters = 0;
-        _headerFooterHtmlCache.Clear();
-        _headerFooterHtmlCacheCharacters = 0;
+        _bodyVersion++;      // what was drawn of the notes, headers and footers stays, but for what a field read in the body (Stands)
         _searchFields = null;
     }
 

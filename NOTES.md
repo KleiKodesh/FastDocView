@@ -6836,6 +6836,19 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
 - List items in table cells show no number and are not counted: the scan reads w:numPr of a body paragraph only (DocxBodyBlockScanner.cs `OnTagNameComplete`), so the
   items of the same list after the table are numbered as if the cells were not there. LibreOffice and Word: not looked up here.
 
+Notes, headers and footers as drawn, and the note list, stay through an edit too (every key threw them away, and a key in a paragraph with a note told the host its list anew):
+
+- `DrawnStory`: a note or a story stands until its own XML, its number, its text column, the styles or, when a field in it reads the body, the body changes (`Stands`).
+  LibreOffice does: a frame is told of a change of its own text node alone (txtfrm.cxx, master, `SwTextFrame::SwClientNotify` lines 2204-2888: `rNode` is the node that
+  changed; text put in is `InvalidateRange_( SwCharRange( nPos, nLen ), pInsertText->nLen )` under `IsIdxInside( nPos, nLen )`); the number reaches it as RES_TXTATR_FTN
+  ("the hint may be sent from the anchor node, or from a node in the footnote": `if (IsInFootnote() || ...) Prepare( PrepareHint::FootnoteInvalidation, ... )`), and a changed
+  field as RES_TXTATR_FIELD, for the one character it stands on.
+- Not the same: LibreOffice leaves a field as it is until fields are updated (above); ours is worked out again after any edit of the body, as before.
+- The note list (`NoteListToken`, `NoteVersion`) stays when the changed blocks refer to the same notes in the same places (`HoldSameNotes`: the notes of those blocks). A
+  reference with a mark of its own counts as moved: the mark is text of the paragraph.
+
+Check: `--headers-docx` (how many are drawn again after each edit, and as a fresh open draws them), `--note-edit` (the list's version).
+
 Check: `--told-edits [items]` (a cache kept over random edits, undos and redos against a fresh read; text drawn in the next paragraph; each thing the refresh of everything used to hide, red without its part of the
 telling; where a list counts as before; one Enter in 1,000 and 50,000 items), `--undo-range`, `--section-mark-number`; `node playwright/rowsAfterEditCheck.mjs` ("kept blocks after an edit").
 

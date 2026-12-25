@@ -380,8 +380,8 @@ public sealed class DocxRandomAccessIndex
             ? after with { PreviousBlockKind = inserted.BlockKinds[added - 1], PreviousStyleId = StyleOfInserted(added - 1) } : null;
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
-        int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
-        bool notesMoved = inserted.NoteReferences.Count > 0 || notesThrough > notesBefore || (delta != 0 && notesThrough < records.Total.Notes);
+        bool notesMoved = delta != 0 ? inserted.NoteReferences.Count > 0 || records.NotesBefore(first) < records.Total.Notes
+                                     : !HoldSameNotes(records.NotesInBlocks(first, lastOld), inserted.NoteReferences, first);
         var byteLengths = new long[added];
         for (int block = 0; block < added; block++)
             byteLengths[block] = (block + 1 < added ? inserted.BlockStartOffsets[block + 1] : oldEnd + byteDelta) - inserted.BlockStartOffsets[block];
@@ -407,15 +407,29 @@ public sealed class DocxRandomAccessIndex
     }
 
     /// <summary>
+    /// Whether changed blocks refer to the same notes in the same places (<paramref name="now"/> counts its blocks from <paramref name="firstNow"/>), so that the
+    /// document's note list is what it was. A reference with a mark of its own counts as another: the mark is text of the paragraph.
+    /// </summary>
+    private static bool HoldSameNotes(DocxNoteReference[] were, IReadOnlyList<DocxNoteReference> now, int firstNow)
+    {
+        if (were.Length != now.Count) return false;
+        for (int i = 0; i < were.Length; i++)
+            if (were[i].BlockIndex != firstNow + now[i].BlockIndex || were[i].Kind != now[i].Kind || were[i].NoteId != now[i].NoteId || were[i].Number == 0 || now[i].Number == 0) return false;
+        return true;
+    }
+
+    /// <summary>
     /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) were replaced by blocks an edit took out before (its undo or redo):
     /// their records are put back as they were (<see cref="DocxBlockRecordTree.PutBack"/>), nothing scanned. Null (nothing changed) when they do not fit any more.
     /// </summary>
     internal DocxRandomAccessIndex? WithBlocksPutBack(int first, int removed, long oldEnd, long byteDelta, DocxBlockRecordTree.TakenOut taken)
     {
         if (_records is null || FreshRecords is not { } records || first + removed > BlockCount || taken.Bytes != oldEnd + byteDelta - records.OffsetOf(first)) return null;
-        int notes = records.Total.Notes, before = records.NotesBefore(first), delta = taken.Blocks - removed;
-        bool notesMoved = taken.Notes > 0 || records.NotesBefore(first + removed) > before || (delta != 0 && notes > before);
+        int delta = taken.Blocks - removed;
+        bool notesMoved = delta != 0 && (taken.Notes > 0 || records.NotesBefore(first) < records.Total.Notes);
+        DocxNoteReference[]? were = delta == 0 ? records.NotesInBlocks(first, first + removed - 1) : null;
         if (!records.PutBack(first, removed, taken)) return null;
+        if (were is not null) notesMoved = !HoldSameNotes(were, records.NotesInBlocks(first, first + removed - 1), 0);
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints,
                                          BlockCount + delta, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {

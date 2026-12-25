@@ -117,12 +117,16 @@ public sealed class DocxStyleCascade
             if (((string?)pair.Value.Attribute(W + "type") ?? "paragraph") == "paragraph") yield return (pair.Key, pair.Value);
     }
 
+    /// <summary>Counts the styles added, changed and removed: what was drawn at another version may look otherwise.</summary>
+    internal int Version { get; private set; }
+
     /// <summary>
     /// A style an edit added or changed (in place of the one with its id; the save writes it to the part): known from now on; the resolved
     /// styles are worked out again (a style chain may have looked for it).
     /// </summary>
     public void AddStyle(XElement style)
     {
+        Version++;
         string id = (string?)style.Attribute(W + "styleId") ?? throw new ArgumentException("The style has no w:styleId.", nameof(style));
         _stylesById[id] = style;
         _removedStyles.Remove(id);
@@ -135,6 +139,7 @@ public sealed class DocxStyleCascade
     /// <summary>The style is gone: one <see cref="AddStyle"/> added taken back, or one of the part deleted by an edit.</summary>
     public void RemoveStyle(string styleId)
     {
+        Version++;
         _stylesById.Remove(styleId);
         _removedStyles.Add(styleId);
         _resolvedParagraphStyles.Clear();

@@ -47,12 +47,10 @@ public sealed partial class DocxWindowedDocument
     private static bool ChangesOthers(DocxLiveBody.StyleChange[] changes) =>
         changes.Any(change => change.After is null) || LooksChange(changes.Where(change => change.Before is not null && change.After is not null).ToArray());
 
-    /// <summary>The styles changed: what was drawn from them (notes, headers) is drawn again, the index built again when told.</summary>
+    /// <summary>The styles changed: the host is told the notes look otherwise (what was drawn from them is drawn again: <see cref="Stands"/>), the index built again when told.</summary>
     private void StylesChangedLocked(bool reindex)
     {
         NoteContentChangedLocked();
-        _headerFooterHtmlCache.Clear();
-        _headerFooterHtmlCacheCharacters = 0;
         if (reindex) ReindexLiveLocked();
     }
 

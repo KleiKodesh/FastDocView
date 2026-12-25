@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using FastDocView.Docx;
 
 namespace FastDocView.Tests;
 
@@ -32,6 +33,7 @@ public static class DocxHeadersFootersTest
         OneSection();
         LinkedSections();
         TextThroughObjects();
+        KeptThroughEdits();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
     }
 
@@ -227,6 +229,49 @@ public static class DocxHeadersFootersTest
         TestReport.Check(first is not null && ids.All(id => headers.RenderHeaderFooter(id) is not null), $"{Path.GetFileName(path)}: every referenced story renders");
     }
 
+    /// <summary>
+    /// A key in the body leaves the notes, headers and footers drawn as they are, but for one whose field reads the body. Drawn as a fresh open of the
+    /// saved file draws them, after every edit.
+    /// </summary>
+    private static void KeptThroughEdits()
+    {
+        const string reference = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> REF mark </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        static string Note(int id, string content) => $"<w:footnote w:id=\"{id}\"><w:p>{content}</w:p></w:footnote>";
+        static string Refers(string text, int id) => $"<w:p><w:r><w:t>{text}</w:t></w:r><w:r><w:footnoteReference w:id=\"{id}\"/></w:r></w:p>";
+        string body = "<w:p><w:bookmarkStart w:id=\"0\" w:name=\"mark\"/><w:r><w:t>marked</w:t></w:r><w:bookmarkEnd w:id=\"0\"/></w:p>" + P("plain") + Refers("one", 2) + Refers("two", 3)
+                      + $"<w:sectPr>{Reference("header", "default", "rIdH")}{Reference("footer", "default", "rIdF")}{PageSetup}</w:sectPr>";
+        string path = WritePackage("kept", body,
+        [
+            ("rIdH", "word/header1.xml", Story("header", P("own text")), []),
+            ("rIdF", "word/footer1.xml", Story("footer", $"<w:p>{reference}</w:p>"), []),
+            ("rIdN", "word/footnotes.xml", $"<?xml version=\"1.0\"?><w:footnotes {WordNamespaces}>{Note(2, "<w:r><w:t>own note</w:t></w:r>")}{Note(3, reference)}</w:footnotes>", []),
+        ], null);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string Stories(DocxWindowedDocument of) => string.Join(" | ", Enumerable.Range(1, 2).Select(id => of.RenderHeaderFooter(id)?.Html))
+                                                   + " | " + string.Join(" | ", of.RenderBlocks(0, of.BlockCount).SelectMany(block => block.Notes).Select(note => note.Label + note.Html));
+        string first = Stories(document);
+        TestReport.Check(first.Contains("own text") && first.Contains("own note") && Regex.Matches(first, "marked").Count == 2, "two stories and two notes, a REF to the body in one of each");
+        void After(string what, Action edit, int drawn, Func<string, bool> holds)
+        {
+            edit();
+            int before = document.StoriesDrawnForTest;
+            string now = Stories(document);
+            int again = document.StoriesDrawnForTest - before;
+            string saved = Path.Combine(TestReport.OutputDirectory, "headers-docx-kept-saved.docx");
+            File.Delete(saved);
+            document.SaveEditsAsCopy(saved);
+            using DocxWindowedDocument fresh = DocxWindowedDocument.Open(saved, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            fresh.ScanAhead(int.MaxValue);
+            TestReport.Check(again == drawn && now == Stories(fresh) && holds(now), $"{what}: {again} notes, headers and footers drawn again, as a fresh open draws them");
+        }
+        After("a key in a plain paragraph", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x")), 2, now => now == first);
+        After("a key in the text a REF shows", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X")), 2, now => Regex.Matches(now, "marXked").Count == 2);
+        After("a paragraph with a note deleted: the next note's number", () => document.SpliceBlocksForTest(2, 2, ""), 2, now => now.Contains("marXked"));
+        // the footer, the next note (its number), and the note back in the text: the save above took it out of its part and holds its XML now (DocxLiveBody.Keep)
+        After("its undo", () => document.Undo(), 3, now => Regex.Matches(now, "own note").Count == 1);
+    }
+
     private static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings)
     {
         string path = Path.Combine(TestReport.OutputDirectory, $"headers-docx-{FixtureVersion}-{name}.docx");
@@ -248,7 +293,7 @@ public static class DocxHeadersFootersTest
         Add("_rels/.rels", Relationships([("rId1", "officeDocument", "word/document.xml")]));
         var documentRelationships = new List<(string, string, string)> { ("rIdS", "styles", "styles.xml") };
         if (settings is not null) documentRelationships.Add(("rIdT", "settings", "settings.xml"));
-        foreach (var story in stories) documentRelationships.Add((story.id, story.part.Contains("header") ? "header" : "footer", story.part.Substring("word/".Length)));
+        foreach (var story in stories) documentRelationships.Add((story.id, story.part.Contains("header") ? "header" : story.part.Contains("footnotes") ? "footnotes" : "footer", story.part.Substring("word/".Length)));
         Add("word/_rels/document.xml.rels", Relationships(documentRelationships));
         Add("word/styles.xml", $"<?xml version=\"1.0\"?><w:styles {WordNamespaces}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style></w:styles>");
         if (settings is not null) Add("word/settings.xml", $"<?xml version=\"1.0\"?><w:settings {WordNamespaces}>{settings}</w:settings>");
