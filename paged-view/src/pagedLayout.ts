@@ -76,6 +76,13 @@ export const FOOTNOTE_SEPARATOR_HEIGHT = 18
 /** Footnote layout passes per page before the best consistent one is taken. */
 const MAX_FOOTNOTE_PASSES = 6
 
+/** The pages laid out before an edit that made blocks up to `newLast` of those up to `oldLast`: they bound its passes; `aim`: the pages a pass aims at. */
+interface OldPages { oldLast: number; newLast: number; aim: number }
+
+/** A place numbered as after an edit, by the numbers before it (in blocks the edit added: its last old one). */
+const beforeEdit = (start: PageStart, oldLast: number, newLast: number): PageStart =>
+  newLast === oldLast ? start : { ...start, block: start.block > newLast ? start.block - (newLast - oldLast) : Math.min(start.block, oldLast) }
+
 /**
  * The page index of a paged view: runs of pages in block order, then a gap for what no page was laid out for yet. Two runs
  * stand beside each other after an edit: the pages after it stay where they were, renumbered, and the run before them goes on
@@ -268,7 +275,7 @@ export class PagedLayout {
     const epoch = this.editEpoch
     const inputs = this.inputCount()
     // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
-    const pass = await this.measurePass(start, false, () => this.isBackground() && this.inputCount() !== inputs)
+    const pass = await this.measurePass(start, undefined, () => this.isBackground() && this.inputCount() !== inputs)
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
@@ -357,7 +364,9 @@ export class PagedLayout {
     this.noteFirstLines.clear()
     const restart = this.editRestart(first, oldLast)
     // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
-    const inPlace = newLast === oldLast
+    // ... and an edit that changed it: those after it moved by as much. No more is aimed at than the pages shown need (isEditReplaced): LibreOffice formats
+    // the visible pages and leaves the rest to the idle layout (layact.cxx SwLayAction::IsShortCut)
+    const old: OldPages = { oldLast, newLast, aim: restart && shownEnd && !untilJoined ? this.pagesToShown(restart, shownEnd, oldLast, newLast) : this.pagesPerPass }
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut).
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
@@ -365,10 +374,12 @@ export class PagedLayout {
     if (restart) this.editPasses++
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
-      pass = await this.measurePass(restart.start, inPlace)
+      pass = await this.measurePass(restart.start, old)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
-        const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, inPlace)
+        // past what the pages shown held: one page more is what the check above waits for
+        if (shownEnd && !untilJoined && compareStarts(pass.next, shownEnd) >= 0) old.aim = 1
+        const following: { pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null = await this.measurePass(pass.next, old)
         if (!following) break
         if ((more + 1) % EDIT_PASSES_PER_TURN === 0) await new Promise(resolve => setTimeout(resolve))
         pass = { ...following, pages: [...pass.pages, ...following.pages] }
@@ -477,9 +488,11 @@ export class PagedLayout {
 
   /**
    * The end (exclusive) of the blocks the measured pages from `start` over `pages` pages held: one past the block where the
-   * page after them starts (it holds that page's first lines too). Null when no run holds `start` or the run ends sooner.
+   * page after them starts (it holds that page's first lines too). `start` and the end are numbered as after the edit, the pages as before it. Null when
+   * no run holds `start`, the run ends sooner, or it ends inside the edited blocks.
    */
-  private oldPagesEnd(start: PageStart, pages: number): number | null {
+  private oldPagesEnd(start: PageStart, pages: number, { oldLast, newLast }: OldPages): number | null {
+    start = beforeEdit(start, oldLast, newLast)
     for (const region of this.regions) {
       if (region.kind !== 'run' || region.run.pages.length === 0) continue
       const list = region.run.pages
@@ -490,10 +503,19 @@ export class PagedLayout {
         if (list.compareStartAt(middle, start) <= 0) { at = middle; low = middle + 1 } else high = middle - 1
       }
       const target = at + pages
-      if (target < list.length) return list.blockAt(target) + 1
-      return null
+      if (target >= list.length) return null
+      const block = list.blockAt(target)
+      return newLast === oldLast ? block + 1 : block > oldLast ? block + newLast - oldLast + 1 : null
     }
     return null
+  }
+
+  /** The pages an edit's pass aims at (measurePass takes one more): those from the page it is measured from to `shownEnd`, and one that starts past it. */
+  private pagesToShown({ run, pageIndex }: { run: PagedRun; pageIndex: number }, shownEnd: PageStart, oldLast: number, newLast: number): number {
+    const end = beforeEdit(shownEnd, oldLast, newLast)
+    let pages = 1
+    while (pages < this.pagesPerPass && pageIndex + pages - 1 < run.pages.length && run.pages.compareStartAt(pageIndex + pages - 1, end) < 0) pages++
+    return pages
   }
 
   /** Set while cutAtSection lays its page out again (its passes are counted apart). */
@@ -606,9 +628,9 @@ export class PagedLayout {
    * in the service): when true nothing is measured and INTERRUPTED comes back, as SwLayAction stops at IsInterrupt between
    * frames. An edit's passes never give way.
    */
-  private async measurePass(start: PageStart, boundByOldPages?: boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
-  private async measurePass(start: PageStart, boundByOldPages: boolean, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
-  private async measurePass(start: PageStart, boundByOldPages = false, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
+  private async measurePass(start: PageStart, old?: OldPages): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null>
+  private async measurePass(start: PageStart, old: undefined, isInterrupted: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED>
+  private async measurePass(start: PageStart, old?: OldPages, isInterrupted?: () => boolean): Promise<{ pages: PagedMeasuredPage[]; next: PageStart | null; end: number } | null | typeof INTERRUPTED> {
     // the start's own section must be final before its paper is read
     while (!this.source.isIndexComplete() && this.settledBlockCount <= start.block) {
       const known = this.blockCount
@@ -617,13 +639,14 @@ export class PagedLayout {
       this.refreshBlockCount()
     }
     const baseKey = this.geometryAt(start.block).key
-    let wanted = (this.pagesPerPass + 1) * this.weightPerPage
+    const aim = Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
+    let wanted = (aim + 1) * this.weightPerPage
     let isFirstTry = true
-    // the block count is unchanged: the pages laid out before the edit still say where the aimed-at pages end (as LibreOffice's
+    // an edit: the pages laid out before it still say where the aimed-at pages end (as LibreOffice's
     // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
     // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
     // that comes out short grows past this bound as without it.
-    const oldEnd = boundByOldPages ? this.oldPagesEnd(start, this.pagesPerPass + 1) : null
+    const oldEnd = old ? this.oldPagesEnd(start, aim + 1, old) : null
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -670,7 +693,7 @@ export class PagedLayout {
       if (start.carry?.length) {
         // the page holds at most about the blocks of two pages' weight (it loses room to the continued notes): laid out alone
         // over those, not over the whole pass (the fixpoint lays it out up to MAX_FOOTNOTE_PASSES times)
-        const room = 2 * wanted / (this.pagesPerPass + 1)
+        const room = 2 * wanted / (aim + 1)
         let limit = start.block + 1
         while (limit < end && this.weight(start.block, limit) < room) limit++
         limit = Math.min(end, limit + 3)

@@ -224,6 +224,36 @@ try {
     const { asked, end } = await page.evaluate(async () => { const { asked } = window; return { asked, end: await compare(oneDoc) } })
     tell(`an Enter in view: ${count} layouts by the browser, the reader's text asked ${asked} times`, asked === 0 && end === null ? null : { asked, end })
   }
+  // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
+  if (only.test('an Enter costs the pages shown')) {
+    const costs = []
+    for (const count of [1000, 50000]) costs.push(await page.evaluate(async count => {
+      const doc = await openText(Array.from({ length: count }, () => ({ words: 3 })), [plainSection])
+      await settled(doc.view)
+      await doc.viewport.showRow(0, 0)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      const perPage = Number((await settled(doc.view))[1].split(':')[0]), pages = doc.viewport.box.querySelectorAll('.paged-page').length
+      const measurer = doc.view.layout.measurer, measure = measurer.measure, source = doc.view.cache.source, read = source.renderBlocks
+      const layout = doc.view.layout, plan = layout.planBlocksChanged
+      let laidOut = 0, asked = 0, isEdit = false
+      // (the background layout goes on after the page is drawn: not counted)
+      layout.planBlocksChanged = async function (...args) { isEdit = true; try { return await plan.apply(this, args) } finally { isEdit = false } }
+      measurer.measure = function (...args) { if (isEdit) laidOut += args[3].length; return measure.apply(this, args) }
+      source.renderBlocks = function (first, blocks) { asked += blocks; return read.call(this, first, blocks) }
+      const enters = []
+      for (let k = 0; k < 5; k++) {
+        await settled(doc.view)
+        laidOut = asked = 0
+        await doc.edit(k, k, [{ words: 0 }, { words: 3 }])
+        enters.push([laidOut, asked])
+      }
+      layout.planBlocksChanged = plan; measurer.measure = measure; source.renderBlocks = read
+      return { enters, most: (pages + 4) * perPage, end: await compare(doc) }
+    }, count))
+    const [small, large] = costs
+    const isRight = small.enters.every(([laidOut, asked], k) => asked === large.enters[k][1] && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
+    tell(`an Enter costs the pages shown: [blocks laid out, read] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
+  }
   // the end of the document deleted under the reader (the caret revealed or not): the last pages shown, never a blank view
   await check('the reader on the last page, a stretch before the end deleted, taken back, and all but the start deleted', (`
     const wrong = []

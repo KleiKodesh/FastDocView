@@ -6871,3 +6871,21 @@ The block cache keeps the blocks after such an edit too: "What an edit tells of 
 The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read them any more.
 Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
 Check: `node playwright/rowsAfterEditCheck.mjs`.
+
+## Pages view: a held Enter (2026-12-25)
+
+Measured in the live run 51709537321 (50,000 paragraphs, the caret on the first page, an Enter every 33 ms): the first eight Enters took 45-90 ms each from the key to the page's
+layout; then the keys waited in line, and each of those 51 went through the file (sent, read back, laid out, a frame waited for), 80-120 ms, one after another: 6.6 s after the key was up.
+
+Read: VS Code main src/vs/editor/browser/view/viewLayer.ts, src/vs/editor/common/cursor/cursor.ts; LibreOffice master sw/source/core/layout/layact.cxx.
+
+| Step | VS Code / LibreOffice | Before | Now |
+|---|---|---|---|
+| The blocks after the new one | `RenderedLinesCollection.onLinesInserted`: the line objects stay, the array around them is put together again | `PagedBlockCache.splice` made every block held after the edit again, for its number: 6-9 ms with 50,000 held, and as much again for the garbage | one array, spliced; a block's number is set when it is read. The blocks held are looked at only when the edit names blocks elsewhere, or one held reads others |
+| What is laid out before the page is drawn | `SwLayAction::IsShortCut`: a page below the visible area ends the action | seven pages in a pass, whatever is shown | the pages shown and one past them (`PagedLayout.pagesToShown`), bounded by the pages from before the edit |
+| The caret | `CursorsController._executeEdit`: the edit, the cursor and its reveal in one call | looked for at once, when the pages still had the old numbers, then in the next frame: a key pressed meanwhile waited | put in as the pages' layout ends (`renumbered` in the app's useFastDocViewPagedEditing.ts), in the key's own turn when the blocks are held |
+| An Enter that waited all the same | `CursorsController.type`: every key by the same way | through the file | drawn by the page as the others (`enterReplayedInPage`), when the drawn caret is the model's |
+
+Left as it was: the weights and their sums (`refreshBlockCount`, 1.3-1.7 ms of an Enter with 50,000 blocks, measured locally) are written again whole for an edit that changes the count,
+and the strip goes over the number of pages. Both grow with the document. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
