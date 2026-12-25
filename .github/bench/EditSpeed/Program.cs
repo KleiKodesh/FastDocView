@@ -7,14 +7,14 @@ using FastDocView.Docx;
 
 string label = args[0], folder = args[1];
 Directory.CreateDirectory(folder);
-const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
 static string Run(string text, string look = "") => $"<w:r>{look}<w:t xml:space=\"preserve\">{text}</w:t></w:r>";
 const string Page = "<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>7</w:t></w:r></w:fldSimple>";
 
 void Report(string what, List<double> times)
 {
     times.Sort();
-    Console.WriteLine($"{label,-8} | {what,-52} | {times[times.Count / 2]:0.0000} ms");
+    Console.WriteLine($"{label,-8} | {what,-66} | {times[times.Count / 2]:0.0000} ms");
 }
 List<double> Times(int count, Action action)
 {
@@ -39,28 +39,34 @@ foreach ((string name, string xml, int at) in new[] { ("1 run", one, 30), ("60 r
     Report($"paragraph, {name}: typed over 5", Times(8000, () => DocxParagraphEditor.ReplaceText(xml, at, 5, "x")));
 }
 
-// a document of 50,000 paragraphs, one in ten with a PAGE field, none with a link
-string path = Path.Combine(folder, label + ".docx");
-File.Delete(path);
-using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
+DocxWindowedDocument Opened(string name, int count, Func<int, string> paragraph)
 {
-    void Entry(string name, Action<StreamWriter> write)
+    string path = Path.Combine(folder, $"{label}{name}.docx");
+    File.Delete(path);
+    using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
     {
-        using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
-        write(writer);
+        void Entry(string name, Action<StreamWriter> write)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
+            write(writer);
+        }
+        Entry("[Content_Types].xml", w => w.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"));
+        Entry("_rels/.rels", w => w.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"));
+        Entry("word/document.xml", w =>
+        {
+            w.Write($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
+            for (int i = 0; i < count; i++) w.Write(paragraph(i));
+            w.Write("<w:sectPr/></w:body></w:document>");
+        });
     }
-    Entry("[Content_Types].xml", w => w.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"));
-    Entry("_rels/.rels", w => w.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"));
-    Entry("word/document.xml", w =>
-    {
-        w.Write($"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document {W}><w:body>");
-        for (int i = 0; i < 50_000; i++)
-            w.Write($"<w:p>{Run($"paragraph {i} of ordinary text ", "<w:rPr><w:b/></w:rPr>")}{(i % 10 == 9 ? Page : "")}{Run("with a word in it and some more words after it")}</w:p>");
-        w.Write("<w:sectPr/></w:body></w:document>");
-    });
+    DocxWindowedDocument opened = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+    opened.ScanAhead(int.MaxValue);
+    return opened;
 }
-using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-document.ScanAhead(int.MaxValue);
+
+// a document of 50,000 paragraphs, one in ten with a PAGE field, none with a link
+using DocxWindowedDocument document = Opened("", 50_000, i =>
+    $"<w:p>{Run($"paragraph {i} of ordinary text ", "<w:rPr><w:b/></w:rPr>")}{(i % 10 == 9 ? Page : "")}{Run("with a word in it and some more words after it")}</w:p>");
 int block = 0;
 void Type(int length) => document.ApplyParagraphEdit(block = (block + 7919) % 50_000, new DocxParagraphReplaceText(12, length, "x"));
 Times(300, () => Type(0));
@@ -86,3 +92,42 @@ for (int i = 0; i < 60; i++)
     document.Undo();
 }
 Report("50,000 paragraphs: Replace All, 50,000 matches", replaced);
+
+// a cut over 50,000 paragraphs (asked first, then deleted: the clipboard is written between), all of the document and a third of it, and its undo
+string[] looks = ["<w:rPr><w:rFonts w:ascii=\"Arial\" w:cs=\"David\"/><w:b/><w:sz w:val=\"28\"/><w:rtl/></w:rPr>", "<w:rPr><w:i/><w:color w:val=\"FF0000\"/></w:rPr>", "", "<w:rPr><w:u w:val=\"single\"/></w:rPr>", "<w:rPr><w:rtl/></w:rPr>"];
+var shapes = new (string Name, Func<int, string> Paragraph)[]
+{
+    ("plain", i => $"<w:p>{Run($"paragraph {i} of ordinary text with a word in it and some more words after it")}</w:p>"),
+    ("formatted runs", i => $"<w:p w14:paraId=\"{i:X8}\"><w:pPr><w:pStyle w:val=\"Body\"/><w:bidi/><w:jc w:val=\"both\"/><w:rPr><w:rtl/></w:rPr></w:pPr>{string.Concat(Enumerable.Range(0, 1 + i % 5).Select(run => Run($"run {run} of {i}, some words ", looks[(i / 5 + run * (1 + i % 3)) % looks.Length])))}</w:p>"),
+    ("a bookmark in each", i => $"<w:p><w:bookmarkStart w:id=\"{i}\" w:name=\"b{i}\"/>{Run($"paragraph {i} of ordinary text")}<w:bookmarkEnd w:id=\"{i}\"/>{Run(" with some more words after it")}</w:p>"),
+};
+foreach ((string name, Func<int, string> paragraph) in shapes)
+    foreach ((string where, int count) in new[] { ("all of", 50_002), ("a third of", 150_000) })
+    {
+        using DocxWindowedDocument cut = Opened("-cut", count, paragraph);
+        int from = (count - 50_002) / 2, to = from + 50_001;
+        List<double> asked = [], deleted = [], undone = [], both = [];
+        for (int i = 0; i < 14; i++)
+        {
+            GC.Collect();
+            long start = Stopwatch.GetTimestamp();
+            cut.CheckDelete(from, 3, to, 3);
+            long checkedAt = Stopwatch.GetTimestamp();
+            cut.ApplyParagraphEdit(from, new DocxParagraphReplaceRange(3, to, 3, [""]));
+            long deletedAt = Stopwatch.GetTimestamp();
+            if (cut.BlockCount > count - 50_000) throw new InvalidOperationException($"{cut.BlockCount} blocks left");
+            long undo = Stopwatch.GetTimestamp();
+            cut.Undo();
+            double undoTime = Stopwatch.GetElapsedTime(undo).TotalMilliseconds;
+            if (i < 3) continue;
+            asked.Add(Stopwatch.GetElapsedTime(start, checkedAt).TotalMilliseconds);
+            deleted.Add(Stopwatch.GetElapsedTime(checkedAt, deletedAt).TotalMilliseconds);
+            both.Add(Stopwatch.GetElapsedTime(start, deletedAt).TotalMilliseconds);
+            undone.Add(undoTime);
+        }
+        string what = $"cut 50,000, {where} it, {name}";
+        Report($"{what}: asked", asked);
+        Report($"{what}: deleted", deleted);
+        Report($"{what}: asked + deleted", both);
+        Report($"{what}: undo", undone);
+    }

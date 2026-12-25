@@ -343,14 +343,14 @@ public static class DocxListEditStressTest
         Entry("word/document.xml", body.ToString());
     }
 
-    private static (int numId, int level) LevelOrList(string xml, Random random)
+    internal static (int numId, int level) LevelOrList(string xml, Random random)
     {
         int numId = xml.IndexOf("w:numId w:val=\"", StringComparison.Ordinal) is var at and >= 0 ? xml[at + 15] - '0' : random.Next(1, 4);
         int level = xml.IndexOf("w:ilvl w:val=\"", StringComparison.Ordinal) is var l and >= 0 ? xml[l + 14] - '0' : random.Next(3);
         return (numId, level);
     }
 
-    private static string ListItem(int numId, int level, string text) =>
+    internal static string ListItem(int numId, int level, string text) =>
         $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{numId}\"/></w:numPr></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
 
     private static string Bookmarked(string name, string text) =>
@@ -368,7 +368,8 @@ public static class DocxListEditStressTest
 
     private static string Plain(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text} with some ordinary text to fill the line.</w:t></w:r></w:p>";
 
-    private static void Write(string path, int paragraphs)
+    /// <param name="withHeadings">Headings of two styles and the page breaks of a last drawing among the paragraphs too.</param>
+    internal static void Write(string path, int paragraphs, bool withHeadings = false)
     {
         using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
         void Entry(string name, string text)
@@ -378,7 +379,11 @@ public static class DocxListEditStressTest
         }
         Entry("[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/><Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/></Types>");
         Entry("_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
-        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/></Relationships>");
+        Entry("word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>"
+            + (withHeadings ? "<Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>" : "") + "</Relationships>");
+        if (withHeadings)
+            Entry("word/styles.xml", $"<w:styles {W}>" + string.Concat(new[] { 1, 2 }.Select(level =>
+                $"<w:style w:type=\"paragraph\" w:styleId=\"Heading{level}\"><w:name w:val=\"heading {level}\"/><w:pPr><w:outlineLvl w:val=\"{level - 1}\"/></w:pPr></w:style>")) + "</w:styles>");
         // abstract 0: three levels (deeper levels restart when a higher one is used); abstract 1: one level; num 3 restarts
         // abstract 1 at 10 (w:lvlOverride / w:startOverride)
         Entry("word/numbering.xml", $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:numbering {W}>"
@@ -398,6 +403,12 @@ public static class DocxListEditStressTest
         {
             if (i > 0 && i % 2500 == 0) { body.Append($"<w:p><w:pPr><w:sectPr>{SectionNotes}<w:type w:val=\"continuous\"/></w:sectPr></w:pPr><w:r><w:t>section end</w:t></w:r></w:p>"); continue; }
             int run = i % 40;
+            if (withHeadings && i % 31 == 7)
+            {
+                body.Append($"<w:p><w:pPr><w:pStyle w:val=\"Heading{1 + i % 2}\"/></w:pPr><w:r>{(i % 3 == 0 ? "<w:lastRenderedPageBreak/>" : "")}<w:t>heading {i}</w:t></w:r></w:p>");
+                continue;
+            }
+            if (withHeadings && i % 53 == 11) { body.Append($"<w:p><w:r><w:t>before </w:t><w:lastRenderedPageBreak/><w:t>after a page break {i}</w:t></w:r></w:p>"); continue; }
             if (run is >= 3 and < 9) body.Append(ListItem(1, run % 3 == 0 ? 0 : run % 3, "first list " + i));
             else if (run is >= 20 and < 23) body.Append(ListItem(2, 0, "second list " + i));
             else if (run is >= 30 and < 32) body.Append(ListItem(3, 0, "restarted list " + i));

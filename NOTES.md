@@ -6585,8 +6585,9 @@ What VS Code has no answer for (a line's text is its own; a block's drawing may 
 - A note's text: no body block changed; the range is the block that refers to it.
 - `RenumbersFrom`: the lists in the blocks count otherwise (`DocxListLabelTable.CountsAs`: the list places of the old and the new blocks,
   each scanned alone), a counted footnote or endnote more or less, or other field counters after the range (`OpenFieldsAt`: SEQ). Blocks from
-  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step of more than 1 MB and half
-  the body is not scanned for it: taken as renumbering.
+  there on are read again where they are; nothing moves. Typing or bold in a list item changes none of these. A step over 64 KB
+  that takes blocks out or puts them back is told from the index's records and its two end blocks, not scanned (`ReachOfMany`). Where
+  that cannot tell, one of more than 1 MB and half the body is taken as renumbering.
 - `IsWhole`: a style others are in changed or was deleted; a w:sectPr came, went or changed. A section's properties hold for all the blocks
   before it (ECMA-376 17.6.17) - page size, columns, header references, how notes count - so no range from the step on is enough. The
   header and footer parts themselves are not edited yet; such an edit will be `IsWhole` too.
@@ -6676,3 +6677,34 @@ the file); every block outside what was told is drawn before and after and must 
 Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
 paste, run edits, and the first letter's cost at 1,000 and 50,000 paragraphs; Word's own files in
 test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).
+
+## A delete over many paragraphs, its undo and redo (2026-12-24)
+
+A range delete edits its first and last paragraph; what lies between goes whole. Read: DocumentContentOperationsManager.cxx `DeleteRangeImplImpl`, undel.cxx, undobj.cxx, nodes.cxx, docbm.cxx; pieceTreeBase.ts.
+
+| | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| The two ends | `SwUndoDelete` constructor: `SaveContent`, their text and attributes | `delete`: `deleteNodeTail`, `deleteNodeHead` | `DocxParagraphEditor.ReplaceRange`, as before |
+| Between them | one `MoveNodes` into the undo nodes; no text read | `deleteNodes`; no text read | the bytes gone through once for marks, 256 KB at a time (`TakeOutBlocksLocked`, `DocxTakenOutParagraphs.Pass`). Ours has no list of marks: they stand in the text. A paragraph of anything but runs, notes and marks is read and edited on its own |
+| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | all kept, in order (unchanged) |
+| Emptied runs, their looks, spelling marks | gone with their nodes | none | gone. Before, the joined paragraph kept every run of the range, emptied (550 KB in one paragraph for 50,000 plain ones) |
+| What the change does to blocks after it | `SwNodes::Delete`: the outline list told of outline nodes, the numbering rule only of nodes whose number shows (`HasNumberingWhichNeedsLayoutUpdate`) | line counts in the tree | told by names in the bytes (`HoldsListItemsOnly`: a field, a section break, numbering, a numbered style); a scan only when a field or section break is among them |
+| Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
+
+The records taken out are references into buffers that only grow, kept from 64 blocks on by the tree they belong to for as long as the undo step is there: an index made anew (a save, a style change) lets go of them with its old tree, and the undo scans as before. Measured: 120 bytes a piece, 8.9 MB for a delete of 100,000 blocks after 50,000 scattered edits.
+The first anchor inside blocks put back is folded again for its list state, and what differs goes on from there: the state before it may have changed since.
+What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side a step of as many blocks as before (a format), or of up to 1 MB, is scanned, so it tells the numbers as the edit did;
+a larger one that changes the count of blocks says that the numbers after the range follow, without comparing them (all after it is drawn again anyway).
+
+Not as LibreOffice, unchanged by this: marks with both ends inside stay; a picture, symbol, no-break hyphen, content control, tracked insertion or comment reference inside stays in the joined paragraph;
+a whole field's code or a section break inside refuses the delete, where LibreOffice deletes them.
+A first paragraph without any run takes typed text in its own mark's look, no longer in that of a run from the middle.
+
+A cut asks first (`CheckDelete`) and its delete takes what that made (`_checkedDelete`): the range's bytes are gone through once, not twice. The pass of `DocxTakenOutParagraphs` is what makes it, so neither stands in for the other.
+A step whose blocks hold a section's end keeps no records: its undo scans, and tells the whole document (`SameSections`).
+
+`DocxParagraphShapeMemo` is not for this any more (none of a delete's paragraphs was found in it). Formatting and putting a style keep it: 50,000 formatted paragraphs, 65 edited.
+Paste and typing over a selection go the same way as the delete; Replace All, tables and notes through `DocxParagraphEditor.ReplaceRange`, the same middle.
+
+Fixed on the way: an empty paragraph written as one tag (`<w:p/>`) with white space or a comment after it, as the first of a join, got the joined text outside its tags; the edit was mostly refused.
+Check: `--range-delete` (also in `--editing`). Speed: `.github/bench/EditSpeed`, "cut 50,000".

@@ -58,12 +58,14 @@ internal sealed partial class DocxLiveBody
     /// <param name="ChangedBlocks">The change kept the block count and changed only these blocks ([first, last] pairs, as
     /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
     /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
+    /// <param name="Taken">What the index held of the blocks not in the body at present (an undo's: those the change took out; a redo's: those it put in), when many.</param>
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
-                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null)
+                                           DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null,
+                                           DocxBlockRecordTree.TakenOut? Taken = null)
     {
         /// <summary>The change that takes this one back.</summary>
         public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles };
@@ -243,6 +245,28 @@ internal sealed partial class DocxLiveBody
         bool known = _joinedStep is not { } joined || joined.InsertedBlocks > 0;
         _undo.Push(known ? top with { RemovedBlocks = _joinedStep?.RemovedBlocks ?? removed, InsertedBlocks = inserted }
                          : top with { RemovedBlocks = 0, InsertedBlocks = 0 });
+    }
+
+    /// <summary>
+    /// Keeps on the change just made (<paramref name="undone"/>: just taken back) what the index held of the blocks it took out of the body, for the undo (the redo) that
+    /// puts them back; null: nothing kept.
+    /// </summary>
+    public void KeepTaken(bool undone, DocxBlockRecordTree.TakenOut? taken)
+    {
+        Stack<Splice> steps = undone ? _redo : _undo;
+        if (steps.Count > 0 && (undone || _joinedStep is null) && !ReferenceEquals(steps.Peek().Taken, taken)) steps.Push(steps.Pop() with { Taken = taken });
+    }
+
+    /// <summary>Lets go of what <see cref="KeepTaken"/> kept: the body goes on under another index, which knows none of it.</summary>
+    public void ForgetTaken()
+    {
+        foreach (Stack<Splice> steps in new[] { _undo, _redo })
+        {
+            if (!steps.Any(step => step.Taken is not null)) continue;
+            Splice[] all = steps.ToArray();
+            steps.Clear();
+            for (int i = all.Length - 1; i >= 0; i--) steps.Push(all[i] with { Taken = null });
+        }
     }
 
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>

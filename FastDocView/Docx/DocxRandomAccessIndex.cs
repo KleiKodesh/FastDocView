@@ -328,15 +328,15 @@ public sealed class DocxRandomAccessIndex
     internal static long RecordsForEditTicks, RecordsReplaceTicks;
 
     internal DocxRandomAccessIndex? WithBlocksReplaced(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems = false, string? openFieldsInside = null,
-                                                       DocxBlockRecordTree.SectionRecord[]? carriedSections = null)
+                                                       DocxBlockRecordTree.SectionRecord[]? carriedSections = null, Action<DocxBlockRecordTree.TakenOut>? taken = null)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSections); }
+        try { return WithBlocksReplacedTimed(first, removed, oldEnd, byteDelta, inserted, listItems, openFieldsInside, carriedSections, taken); }
         finally { WithBlocksReplacedTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began; }
     }
 
     private DocxRandomAccessIndex? WithBlocksReplacedTimed(int first, int removed, long oldEnd, long byteDelta, DocxBodyBlockScanner inserted, bool listItems, string? openFieldsInside,
-                                                           DocxBlockRecordTree.SectionRecord[]? carriedSections)
+                                                           DocxBlockRecordTree.SectionRecord[]? carriedSections, Action<DocxBlockRecordTree.TakenOut>? taken)
     {
         long recordsBegan = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxBlockRecordTree? recordsOrNull = RecordsForEdit();
@@ -349,6 +349,7 @@ public sealed class DocxRandomAccessIndex
         // after it on, until one equals its old state (VS Code TrackingTokenizationStateStore acceptChange). Any other edit
         // leaves the states (and the anchors still to fold elsewhere, which move with their records) as they are.
         bool refold = listItems || records.InvalidListAnchorsIn(first + 1, first + removed) > 0;
+        taken?.Invoke(records.Take(first, removed, refold));
         int lastOld = first + removed - 1, delta = added - removed;
         long Shift(long offset) => offset >= oldEnd ? offset + byteDelta : offset;
 
@@ -425,6 +426,25 @@ public sealed class DocxRandomAccessIndex
         }
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, Shift(BodyEndOffset), Checkpoints,
                                          blockCount, null!, null, null, null!, FootnotesPart, EndnotesPart)
+        {
+            NoteListToken = notesMoved ? new object() : NoteListToken,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,
+            Records = records,
+        };
+    }
+
+    /// <summary>
+    /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) were replaced by blocks an edit took out before (its undo or redo):
+    /// their records are put back as they were (<see cref="DocxBlockRecordTree.PutBack"/>), nothing scanned. Null (nothing changed) when they do not fit any more.
+    /// </summary>
+    internal DocxRandomAccessIndex? WithBlocksPutBack(int first, int removed, long oldEnd, long byteDelta, DocxBlockRecordTree.TakenOut taken)
+    {
+        if (_records is null || FreshRecords is not { } records || first + removed > BlockCount || taken.Bytes != oldEnd + byteDelta - records.OffsetOf(first)) return null;
+        int notes = records.Total.Notes, before = records.NotesBefore(first), delta = taken.Blocks - removed;
+        bool notesMoved = taken.Notes > 0 || records.NotesBefore(first + removed) > before || (delta != 0 && notes > before);
+        if (!records.PutBack(first, removed, taken)) return null;
+        return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints,
+                                         BlockCount + delta, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
             NoteListToken = notesMoved ? new object() : NoteListToken,
             HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All,

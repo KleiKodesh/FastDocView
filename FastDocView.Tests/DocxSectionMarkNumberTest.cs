@@ -39,6 +39,7 @@ public static class DocxSectionMarkNumberTest
         RunManySectionEndItems();
         RunSectionEndHeadings();
         RunRangeAndStyle();
+        RunBigDelete();
         RunBlockOverlays();
         RunFirstLetterCost();
     }
@@ -361,6 +362,74 @@ public static class DocxSectionMarkNumberTest
             int scans = DocxWindowedDocument.WholeRescansForTest - rescans;
             TestReport.Check(outcome.RenumbersFrom == from && undoTold == (from is null ? null : back?.NewLast + 1) && !(undoTold < from) && Labels(document) == before && scans == 0, $"{what}: {before} -> {after}, told from {outcome.RenumbersFrom} (undo {undoTold}), {scans} scans of the body");
         }
+    }
+
+    /// <summary>
+    /// A delete of many list items beside an empty one that ends a section, before and after its first letter: no scan, the index's records put back by the undo, the numbers a
+    /// fresh scan's. One over the section's end is refused; blocks that hold it taken out below that, and put back by the undo, leave the numbers a fresh scan's too.
+    /// </summary>
+    private static void RunBigDelete()
+    {
+        const int End = 201;
+        var body = new StringBuilder();
+        for (int i = 0; i < 420; i++) body.Append(i == End ? Mark() : Item($"item {i} {new string('x', 1500)}"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("section-mark-big-delete.docx", Styles, body.ToString(), List), InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
+        string before = Labels(document), problems = "";
+        int rescans = DocxWindowedDocument.WholeRescansForTest, back = DocxWindowedDocument.BlocksPutBackForTest;
+        void Fresh(string what) { if (!document.LiveIndexMatchesFreshScan(out string problem)) problems += $" {what}: {problem}"; }
+
+        DocxUndoneChange? cutUndone = null;
+        document.ApplyParagraphEdit(End, new DocxParagraphReplaceText(0, 0, "a"));
+        string lettered = Labels(document);
+        document.ApplyParagraphEdit(10, new DocxParagraphReplaceRange(0, End - 1, 0, [""]));
+        Fresh("deleted");
+        string deleted = Labels(document);
+        document.Undo(out cutUndone);
+        Fresh("undone");
+        bool isBack = Labels(document) == lettered;
+        document.Undo();
+        Fresh("the letter undone");
+        isBack &= Labels(document) == before;
+        document.Redo();
+        document.Redo();
+        Fresh("both redone");
+        isBack &= Labels(document) == deleted;
+        document.Undo();
+        document.Undo();
+        Fresh("both undone");
+        isBack &= Labels(document) == before;
+        int scans = DocxWindowedDocument.WholeRescansForTest - rescans, put = DocxWindowedDocument.BlocksPutBackForTest - back;
+        DocxBlocksChange? told = cutUndone?.Blocks[0];
+        TestReport.Check(problems.Length == 0 && isBack && lettered != before && scans == 0 && put == 2 && told is { IsWhole: false } && told?.RenumbersFrom == told?.NewLast + 1,
+                         $"191 items deleted before a section's end, its first letter before them, undone and redone: {scans} scans of the body, records put back {put} times, told {told}{problems}");
+
+        DocxEditOutcome bold = document.ApplyParagraphEdit(10, new DocxParagraphFormatRange(0, 150, 3, new DocxRunFormat(Bold: true)));
+        document.Undo(out DocxUndoneChange? boldUndone);
+        Fresh("a format undone");
+        TestReport.Check(problems.Length == 0 && bold is { Changed: true, RenumbersFrom: null } && boldUndone?.Blocks[0].RenumbersFrom is null && Labels(document) == before,
+                         $"141 items made bold: no numbers move, by the edit ({bold.RenumbersFrom}) nor by its undo ({boldUndone?.Blocks[0].RenumbersFrom}){problems}");
+
+        int refused = 0;
+        try { document.CheckDelete(10, 0, End + 4, 0); } catch (DocxEditRefusedException) { refused++; }
+        try { document.ApplyParagraphEdit(10, new DocxParagraphReplaceRange(0, End + 4, 0, [""])); } catch (DocxEditRefusedException) { refused++; }
+        Fresh("refused");
+        TestReport.Check(refused == 2 && Labels(document) == before && problems.Length == 0, $"a delete over the section's end is refused, asked first and made ({refused} of 2), nothing changed{problems}");
+
+        document.SpliceBlocksForTest(10, End + 4, Item("left"));
+        Fresh("the section's end taken out");
+        string without = Labels(document);
+        document.Undo(out DocxUndoneChange? endUndone);
+        Fresh("put back");
+        isBack = Labels(document) == before;
+        document.Redo();
+        Fresh("taken out again");
+        isBack &= Labels(document) == without;
+        document.Undo();
+        Fresh("put back again");
+        TestReport.Check(problems.Length == 0 && isBack && Labels(document) == before && !without.Contains('-', StringComparison.Ordinal) && endUndone?.Blocks[0].IsWhole == true,
+                         $"196 blocks with the item that ends a section taken out, put back, and both again: told whole {endUndone?.Blocks[0].IsWhole}{problems}");
     }
 
     /// <summary>
