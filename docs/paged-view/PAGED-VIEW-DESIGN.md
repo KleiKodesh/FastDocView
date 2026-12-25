@@ -197,7 +197,7 @@ which only the paged view loads, maps them to CSS:
 | Table row cantSplit | `tr { break-inside: avoid }` | Fixed-height rows and repeated header rows never split; a `cantSplit` row taller than the page is force-split (tabfrm.cxx:5921-5942, 1222-1233) | honoured [EXP] |
 | Repeated header row (tblHeader) | JS, not CSS: Chromium repeats a `thead` only if it has `break-inside: avoid` and is at most 1/4 of the column height, and its rects come back wrong [EXP] | If the header rows don't fit, repetition is turned off for the table (tabfrm.cxx:1275-1296) | JS: subtract the header height on continuation pages and draw a copy (§2.9) |
 | Widows and orphans in table cells | `td { orphans: 1; widows: 1 }` when the row may split | LO turns widow control off in rows that may split (widorp.cxx:365-377) | ok |
-| Row keep | row `break-after: avoid` when the first paragraph of its first cell has keepNext (TABLE_ROW_KEEP, all three Word formats); skipped for tables of more than 64 rows (tabfrm.cxx:2455) | tabfrm.cxx:5943-5954 | ok |
+| Row keep | row `break-after: avoid` when the first paragraph of its first cell has keepNext (TABLE_ROW_KEEP, all three Word formats); the keep of the whole table with what follows it is skipped above 64 rows (tabfrm.cxx:2462-2465) | tabfrm.cxx:5943-5954 | ok |
 
 Zero-progress guard: if a pass would make a page with no content (for example a monolithic image
 taller than the page), the page takes that one block and overflows. Chromium already does this for
@@ -441,6 +441,7 @@ footnote area). Its body is a clipping box:
   header doesn't fit on a page (tabfrm.cxx:1275-1296 [LO]).
 - Very tall single tables (thousands of rows in one .docx block): the block must be renderable by
   row range, or a pass would hold the whole table. This is a library change (§3, item 10).
+  Design: [TABLE-ROWS-DESIGN.md](TABLE-ROWS-DESIGN.md).
 
 ### 2.10 Page numbers, page fields and the TOC
 
@@ -537,7 +538,7 @@ Each item comes from the repo inventory: what is missing today, with file:line w
 9. **Page- and margin-relative float offsets kept in the HTML** (now set to 0,
    DocxBlockHtmlRenderer.cs:1181-1194; DocBinaryFloatingPictures.cs:143-150).
 10. **Row-range rendering for a .docx / .odt table block**, so a pass never needs a whole
-    thousand-row table.
+    thousand-row table. Design: [TABLE-ROWS-DESIGN.md](TABLE-ROWS-DESIGN.md).
 
 Per CLAUDE.md, each item needs its own LibreOffice-source check, harness check, NOTES.md entry and
 feature-list update when it is built.
