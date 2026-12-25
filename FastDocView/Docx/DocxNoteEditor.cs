@@ -42,9 +42,9 @@ public sealed record DocxNoteProperties(string Position, string Format, int Star
 /// in body order, from 0) becomes <paramref name="Lines"/>, one note paragraph per line, as plain text: the note's own mark
 /// stays first. A note's own formatting is not kept. One undo step; the body is not touched.
 /// </summary>
-/// <paramref name="ExpectedNoteId"/> (not journaled): the note the editor was opened on; refused when the reference now
-/// points at another note (an edit elsewhere moved the references meanwhile). -1: not checked.
-public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, int ExpectedNoteId = -1) : DocxParagraphEdit;
+/// <paramref name="ExpectedNote"/> (not journaled): the note the editor was opened on; refused when the reference now
+/// points at another note (an edit elsewhere moved the references meanwhile). Its kind with it: footnotes and endnotes count their ids apart. Null: not checked.
+public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, (WordDocumentNoteKind Kind, int NoteId)? ExpectedNote = null) : DocxParagraphEdit;
 
 /// <summary>
 /// Edits inside the note referenced <paramref name="Ordinal"/>-th in the paragraph, made in order, one undo step: each is a
@@ -52,8 +52,8 @@ public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, int E
 /// whose blocks are the note's own paragraphs, from 0. Everything they do not touch keeps its formatting; the note's own mark
 /// stays first whatever is deleted or typed at its start (Word does not let it be typed into). The body is not touched.
 /// </summary>
-/// <paramref name="ExpectedNoteId"/>: as in <see cref="DocxParagraphSetNoteText"/> (not journaled).
-public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, int ExpectedNoteId = -1) : DocxParagraphEdit;
+/// <paramref name="ExpectedNote"/>: as in <see cref="DocxParagraphSetNoteText"/> (not journaled).
+public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, (WordDocumentNoteKind Kind, int NoteId)? ExpectedNote = null) : DocxParagraphEdit;
 
 /// <summary>One edit of <see cref="DocxParagraphEditNote"/>, from the note's paragraph <paramref name="Paragraph"/> on.</summary>
 public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit);

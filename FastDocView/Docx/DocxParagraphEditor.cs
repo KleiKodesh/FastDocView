@@ -787,9 +787,11 @@ public static class DocxParagraphEditor
         if (properties.Length == 0) return properties;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return properties;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, 0);
+        foreach (int child in children)
         {
             if (tags[child].LocalName != "sectPr") continue;
+            if (children.Count == 1) return "";      // Word writes no empty w:pPr
             int end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
             return properties.Substring(0, tags[child].Start) + properties.Substring(end);
         }

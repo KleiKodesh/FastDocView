@@ -91,8 +91,12 @@ function Invoke-Op($word, $doc, $op) {
     'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }
     'enter'  { $s.TypeParagraph() }
     'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
-    # wdPasteText; a text of line ends alone it refuses ("Command failed", run 51739203831): pasted as it is, there is nothing but text to paste
-    'paste'  { Set-Clipboard -Value ($op.lines -join "`r`n"); if (($op.lines -join '') -eq '') { $s.Paste() } else { $s.PasteSpecial($false, $false, 0, $false, 2) } }
+    # wdPasteText. Of a text of one line end alone Word says "Command failed", to Paste too (runs 51739203831, 51743615676): it puts nothing in, and its file is
+    # the document as it was
+    'paste'  {
+      Set-Clipboard -Value ($op.lines -join "`r`n")
+      try { $s.PasteSpecial($false, $false, 0, $false, 2) } catch { if (($op.lines -join '') -ne '' -or $op.lines.Count -ne 2) { throw }; "     Word pastes nothing of one line end: $($_.Exception.Message)" }
+    }
     'format' {
       $f = $op.format; $font = $s.Font
       if ($f.clear) { $font.Reset() }

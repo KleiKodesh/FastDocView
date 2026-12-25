@@ -12,7 +12,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome EditNoteLocked(DocxLiveBody live, int blockIndex, DocxParagraphEditNote edit)
     {
         DocxNoteReference reference = NoteReferenceLocked(blockIndex, edit.Ordinal);
-        if (edit.ExpectedNoteId >= 0 && reference.NoteId != edit.ExpectedNoteId)
+        if (edit.ExpectedNote is { } expected && expected != (reference.Kind, reference.NoteId))
             throw new DocxEditRefusedException("The note moved since it was opened: the edit is not made there.");
         string before = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
         string edited = before;
