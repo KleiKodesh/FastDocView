@@ -7241,4 +7241,8 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 - An edit that changes nothing (a paragraph centered already) adds none; right after a save it takes the history of before the save in,
   whose last step keeps its own name and places (`ApplyNamedEditLocked`; test `RunNothingChanged`).
 - Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo (in a table: of the rows it changed).
+- In the Pages view the caret goes to the page that shows the place (app: useFastDocViewPagedEditing `showCaret`, `isShownOnPage`), that page brought in where it is not drawn (`revealBlock` with `pageOffset` and
+  `sideOf`). The scroller's landing on the page ends after the page is drawn, at the page's start, so the caret's line is brought into view once more when it ended (useFastDocViewEditor `bringIn`); a jump or a wheel
+  since stands. VS Code moves the view once, to the line itself, whose place it knows undrawn (viewLines.ts `onRevealRangeRequest`, `_computeScrollTopToRevealRange`). Check: the app's
+  e2e-hosted/page-edge/cells-over-pages.mjs ("an undo's ...").
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).
