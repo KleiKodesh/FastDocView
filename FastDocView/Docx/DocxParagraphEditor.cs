@@ -107,14 +107,15 @@ public static class DocxParagraphEditor
     public static string Text(string paragraphXml) => Text(paragraphXml, keepsCodes: false);
 
     /// <summary>The same. <paramref name="keepsCodes"/>: a field's code and a tracked deletion have no text (for an edit of the look), else refused.</summary>
-    public static string Text(string paragraphXml, bool keepsCodes) => string.Concat(DocxRunEditor.Runs(paragraphXml, keepsCodes).Select(run => run.text));
+    public static string Text(string paragraphXml, bool keepsCodes) => DocxNoteFields.TakenFrom(ref paragraphXml) is not null ? DocxNoteFields.TextOfStands(paragraphXml, keepsCodes) : string.Concat(DocxRunEditor.Runs(paragraphXml, keepsCodes).Select(run => run.text));
 
     /// <summary>
     /// The run and offset in it for <paramref name="textOffset"/> of the paragraph's text: the run the place ends (the one
-    /// typing there continues), at the paragraph's start the first run. (0, 0) for a paragraph without runs.
+    /// typing there continues), at the paragraph's start the first run. (0, 0) for a paragraph without runs. A field that is one character is one run, as <see cref="Split"/> counts them.
     /// </summary>
     public static (int runIndex, int offset) RunAt(string paragraphXml, int textOffset)
     {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
         IReadOnlyList<string> runs = DocxRunEditor.RunTexts(paragraphXml);
         int total = runs.Sum(r => r.Length);
         if (textOffset < 0 || textOffset > total) throw new DocxPlaceOutsideParagraphException(nameof(textOffset), $"Offset {textOffset} is outside the paragraph's {total} characters.");
@@ -152,6 +153,9 @@ public static class DocxParagraphEditor
     /// <param name="typedOver">The text takes the place of a selection already deleted (<see cref="DocxLinks.OutsideAt"/>); with a length it always does.</param>
     internal static string ReplaceText(string paragraphXml, int offset, int length, string text, DocxRangePart? part, bool typedOver = false, List<DocxRangeContent.Mark>? marks = null)
     {
+        if (DocxNoteFields.Replaced([paragraphXml], offset, offset + length, [text], part is { IsOpenBefore: true }, part is { IsOpenAfter: true }, (stands, from, to, lines) =>
+                // (a second replacement over the same stands puts text where the first deleted: nothing more to take there)
+                [ReplaceText(stands[0], from, to - from, lines[0], from == to && length > 0 ? null : part, typedOver, marks)]) is { } withFields) return withFields[0];
         bool removedReference = false, removedAny = false;
         if (part is { } taken)
         {
@@ -184,6 +188,20 @@ public static class DocxParagraphEditor
     internal static string ReplaceEach(string paragraphXml, IReadOnlyList<(int From, int To, string Text)> changes)
     {
         if (changes.Count == 0) return paragraphXml;
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is { } fields)
+        {
+            if (!fields.HasRanges) return fields.Edited(paragraphXml, stands, xml => ReplaceEach(xml, changes));
+            // what a deletion leaves of a field that is a range is told for one place at a time
+            for (int i = changes.Count - 1; i >= 0; i--)
+            {
+                if (i > 0 && changes[i].From < changes[i - 1].To)
+                    throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {changes[i].From}..{changes[i].To} is out of order.");
+                (int from, int to, string with) = changes[i];
+                paragraphXml = DocxNoteFields.Replaced([paragraphXml], from, to, [with], false, false, (held, start, end, lines) => [ReplaceEach(held[0], [(start, end, lines[0])])])![0];
+            }
+            return paragraphXml;
+        }
         bool removedReference = false;
         if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) >= 0)
         {
@@ -377,10 +395,26 @@ public static class DocxParagraphEditor
         return Regex.IsMatch(properties, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$") ? null : properties;
     }
 
-    /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
+    /// <summary>The paragraph's two halves at <paramref name="offset"/> of its text (<see cref="RunAt"/>, <see cref="Split"/>), a field whole in one of them.</summary>
     /// <param name="textGoesOn">Text put in goes on after the place: an empty second half has the look of the text before it, plain too, not the mark's as after an Enter alone (`paste-bold-mark-end`, `mark-enter-end-type`).</param>
+    public static (string first, string second) SplitAt(string paragraphXml, int offset, bool textGoesOn = false)
+    {
+        if (DocxNoteFields.Replaced([paragraphXml], offset, offset, ["", ""], false, false, (stands, from, _, _) => SplitAt(stands[0], from, textGoesOn) is var halves ? [halves.first, halves.second] : []) is { } withFields)
+            return (withFields[0], withFields[1]);
+        (int run, int within) = RunAt(paragraphXml, offset);
+        return Split(paragraphXml, run, within, textGoesOn);
+    }
+
+    /// <summary>The paragraph's two halves: the text before the place (<see cref="RunAt"/>), and the text from it on.</summary>
     public static (string first, string second) Split(string paragraphXml, int runIndex, int offset, bool textGoesOn = false)
     {
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is not null)
+        {
+            int at = DocxRunEditor.RunTexts(stands).Take(runIndex).Sum(run => run.Length) + offset;
+            if (DocxNoteFields.Replaced([paragraphXml], at, at, ["", ""], false, false, (held, _, _, _) => Split(held[0], runIndex, offset, textGoesOn) is var halves ? [halves.first, halves.second] : []) is { } withFields)
+                return (withFields[0], withFields[1]);
+        }
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
         int boundaryRun;                    // the first run of the second half
@@ -502,6 +536,20 @@ public static class DocxParagraphEditor
     internal static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, IEnumerable<string> between, ref string gaps, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn, bool runsOut,
         Func<string, string>? afterEnd, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0)
     {
+        // the fields out of the range's paragraphs, those between with their own (WhatStays); the text of a second replacement goes where the first deleted
+        string leftGaps = gaps;
+        bool isDeleted = false;
+        if (DocxNoteFields.Replaced(paragraphs, offset, endOffset, lines, runsIn, runsOut, (stands, from, to, with) =>
+            {
+                List<string> made = isDeleted ? ReplaceRange(stands, [], ref leftGaps, from, to, with, false, false, afterEnd, default, keepsObjects, noteMarksBefore)
+                    : ReplaceRange(stands, between, ref leftGaps, from, to, with, runsIn, runsOut, afterEnd, items, keepsObjects, noteMarksBefore);
+                isDeleted = true;
+                return made;
+            }) is { } withFields)
+        {
+            gaps = leftGaps;
+            return withFields;
+        }
         if (noteMarksBefore > 0 && paragraphs.Count > 0)
         {
             string left = gaps;

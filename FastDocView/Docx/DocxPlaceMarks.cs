@@ -26,6 +26,8 @@ internal static class DocxPlaceMarks
     public static List<string>? BehindNoteMarks(string xml, int offset, int noteMarks, Func<string, List<string>> edit)
     {
         if (noteMarks <= 0) return null;
+        string stands = xml;
+        if (DocxNoteFields.TakenFrom(ref stands) is { } fields) return BehindNoteMarks(stands, offset, noteMarks, edit) is { } withoutFields ? fields.Restored(withoutFields) : null;
         List<(int start, int end, int position, int length)> here = DocxNoteEditor.ReferenceRuns(xml, DocxRunEditor.Runs(xml)).FindAll(mark => mark.length == 0 && mark.position == offset);
         if (here.Count == 0) return null;
         (int start, int end, _, _) = here[Math.Min(noteMarks, here.Count) - 1];

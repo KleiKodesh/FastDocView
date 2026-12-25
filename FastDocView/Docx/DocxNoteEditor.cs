@@ -133,6 +133,8 @@ public static class DocxNoteEditor
     /// </summary>
     public static string InsertReference(string paragraphXml, int offset, WordDocumentNoteKind kind, int noteId, string? style = null, Func<string, XElement?>? lookOfStyle = null)
     {
+        string stands = paragraphXml;
+        if (DocxNoteFields.TakenFrom(ref stands) is { } fields) return fields.Edited(paragraphXml, stands, xml => InsertReference(xml, offset, kind, noteId, style, lookOfStyle));
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p" || tags[0].Kind == DocxEditXmlTagKind.Close)
             throw new DocxEditRefusedException("Notes are put into paragraphs only.");

@@ -28,6 +28,7 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
         DocxParagraphSetFormat { Format.List: not null } => new(DocxEditStepKind.List),
         DocxParagraphSetFormat => new(DocxEditStepKind.Paragraph),
         DocxParagraphSort => new(DocxEditStepKind.Sort),
+        DocxParagraphRemoveField => new(DocxEditStepKind.Delete),
         DocxParagraphInsertNote => new(DocxEditStepKind.InsertNote),
         DocxParagraphDeleteNote => new(DocxEditStepKind.DeleteNote),
         DocxParagraphSetNoteText or DocxParagraphEditNote or DocxSetNoteProperties => new(DocxEditStepKind.Note),

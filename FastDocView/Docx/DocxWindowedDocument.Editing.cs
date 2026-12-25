@@ -1235,6 +1235,13 @@ public sealed partial class DocxWindowedDocument
                 });
                 return new DocxEditOutcome(changed, Replaced: replaced);
             }
+            case DocxParagraphRemoveField remove:
+                return new DocxEditOutcome(ReplaceParagraphsLocked(live, blockIndex, blockIndex, (_, xml) => DocxNoteFields.WithoutFieldBeside(xml, remove.Offset, remove.Backward), countTable: () => { }, inTable: (remove.Offset, remove.Offset), editTable: (_, table, textStart) =>
+                {
+                    int at = remove.Offset - textStart;
+                    DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(at)];
+                    return table.Xml.Substring(0, paragraph.Start) + DocxNoteFields.WithoutFieldBeside(table.XmlOf(paragraph), at - paragraph.TextStart, remove.Backward) + table.Xml.Substring(paragraph.End);
+                }));
             case DocxParagraphInsertNote insert:
             {
                 WordDocumentNoteKind kind = insert.Kind;
