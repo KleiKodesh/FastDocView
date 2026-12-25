@@ -1,4 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
+import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type FlowItem, type PageStart } from './pagedFlow'
@@ -12,7 +13,6 @@ import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_B
  */
 const COLUMN_GAP = 2 * 22 * 96
 
-import type { BlockHeight } from './pagedKeptHeights'
 
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
@@ -100,6 +100,12 @@ export class PagedMeasurer {
   /** Fonts that came later draw every height anew. */
   private fontsLoaded = 0
   private readonly fontsCame = () => { this.fontsLoaded++ }
+  /** The faces a text may show now: one is used from the moment it is loaded, `loadingdone` is told a task later. */
+  private facesLoaded(): string {
+    let loaded = 0
+    this.box.ownerDocument.fonts.forEach(face => { if (face.status === 'loaded') loaded++ })
+    return `${this.fontsLoaded}/${loaded}`
+  }
 
   /** The browser's layout units in a CSS pixel here: 1/64 of a device pixel (Chromium LayoutUnit), the zooms included. */
   unitsPerPixel(): number {
@@ -109,7 +115,7 @@ export class PagedMeasurer {
 
   /** What a block's height depends on beside its own text and its neighbours: the page, its section's rules, the zoom, the fonts. */
   heightKey(geometry: PageGeometry, section: PagedSection): string {
-    return `${geometry.bodyWidth}|${geometry.bodyHeight}|${section.columnCount}|${section.usesLargerParagraphSpacing}|${section.isRightToLeft}|${this.unitsPerPixel()}|${this.fontsLoaded}`
+    return `${geometry.bodyWidth}|${geometry.bodyHeight}|${section.columnCount}|${section.usesLargerParagraphSpacing}|${section.isRightToLeft}|${this.unitsPerPixel()}|${this.facesLoaded()}`
   }
 
   /**

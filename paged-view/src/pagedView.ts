@@ -1018,9 +1018,9 @@ export class PagedView {
       measureMilliseconds: Math.round(this.layout.measureMilliseconds * 10) / 10,
       passes: this.layout.passes,
       keptBodyHeight: Math.round(this.layout.keptBodyHeight),
-      // page starts whose y0 was found without the probe and checked against it (verifyY0), and how many differed
       // flows laid out with kept heights: compared with the whole flow, different (verifyKept), and how many there were
       keptChecks: { checked: this.layout.keptChecks[0], different: this.layout.keptChecks[1], ...this.layout.keptCounts },
+      // page starts whose y0 was found without the probe and checked against it (verifyY0), and how many differed
       y0Checks: { checked: this.measurer.y0Checks[0], different: this.measurer.y0Checks[1] },
       // content laid out per page kept (1 = once), by cause: pass, fixpoint, lastLineGap, sectionCut, splitProbe, note; and with
       // every pass's last column counted whole

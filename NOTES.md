@@ -6952,7 +6952,12 @@ Work for each Enter: the shown pages and one more (about 240 blocks laid out at 
 Differences, by choice:
 - LibreOffice stops a pass between two frames. A pass here is one Chromium layout and cannot stop inside; it is short instead.
 - An Enter in a paragraph with a note, or one that makes a list item with no label yet, is read at once as before: the page cannot draw those itself.
-- If the file made something else of an Enter than the page drew, it shows only after the rest.
+- A letter typed after an Enter pushes the 200 ms read on as well: the rest is counted from the last edit or key.
+- What the second half has otherwise than the first is drawn at once, by what the paragraph's HTML says of it (`DocxBlockHtmlRenderer.AfterEnterAttributes`, the app's `splitDrawnParagraph`): the page break before,
+  keep with next and keep lines the paragraph says itself stay with the first half (LibreOffice ndtxt.cxx `SwTextNode::MakeNewTextNode`; ours `DocxParagraphEditor.Split`), what its style says does not;
+  contextual spacing takes the space between the two; an empty half has the line of the run it was cut in. The second half was a plain copy before: a new page at every Enter after a direct page break before,
+  lines of no height in text larger than its paragraph, both until the rest.
+- Where only the file can tell (a box over both halves, automatic spacing, an initial, a break in the paragraph, an empty line after a heading: the style's next one) the Enter is read as soon as it is in the file.
 Check: `node playwright/keptPagesCheck.mjs` ("a held Enter": 45 at 33 ms, every read 150 ms away; no read asked, no pass thrown away, every one drawn).
 
 ### Two pages that depended on where a pass began (2026-12-25; PAGED_LAYOUT_VERSION 43)
@@ -6999,7 +7004,8 @@ Difference, by choice: heights are kept only for blocks in the block cache; a bl
 
 Checks: `node playwright/keptPagesCheck.mjs`, "kept heights" (random edits; every shortened flow beside the whole one: page starts, y0, note lines; zoom 1, 0.937, 1.25; `--scale 1.25` for a screen at 125 %) and
 "an Enter costs the pages shown" (counts); `node playwright/layoutGolden.mjs <corpus> --kept` (real documents, every page shifted). In 20 random documents: 1,800 flows compared, none different; the first
-page's end not foretold in 7 of 3,030 passes, every block laid out in none.
+page's end not foretold in 7 of 3,030 passes, every block laid out in none. "kept heights, late" (a face, pictures without a size and zooms coming between edits) found one: a face is used from the moment it is
+loaded and `loadingdone` is told a task later; heights now go by the faces loaded too (`PagedMeasurer.facesLoaded`). A picture without a size takes no room in the pass that first asks for it, whole or shortened.
 
 ### What else a press of a held Enter costs (2026-12-25)
 

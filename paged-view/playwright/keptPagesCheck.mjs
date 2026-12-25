@@ -682,6 +682,41 @@ try {
     tell(`kept heights, zoom ${zoom}${scale > 0 ? `, screen ${scale}` : ''}: ${JSON.stringify(sum)}`, bad.length === 0 && sum.checked > 20 * rounds ? null : { count: bad.length, first: bad.slice(0, 2) })
     await page.evaluate(() => { document.getElementById('pages').style.zoom = '' })
   }
+  // what changes a height with no edit telling: a face that comes late, a picture that says no size, the zoom - never a height from before it beside one from after
+  if (only.test('kept heights, late')) {
+    const picture = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="130"><rect width="60" height="130"/></svg>')
+    await page.route('**/late-picture-*.svg', async route => { await new Promise(resolve => setTimeout(resolve, 60)); await route.fulfill({ contentType: 'image/svg+xml', body: picture }) })
+    for (const withPictures of [false, true]) {
+    const seen = await page.evaluate(async withPictures => {
+      const next = random(9), host = document.getElementById('pages'), wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+      let pictures = 0
+      const one = () => ({ html: `<p style="margin:0 0 8px;font:16px/1.3 LateFace, Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(1 + Math.floor(next() * 40))}${withPictures && next() < 0.06 ? `<img src="/late-picture-${++pictures}.svg">` : ''}</p>` })
+      const doc = await openText(Array.from({ length: 400 }, one), [plainSection], { verifyKept: !withPictures })
+      const edits = async count => { for (let k = 0; k < count; k++) { const at = Math.floor(next() * 60); await doc.edit(at, at, [doc.blocks[at], one()]); if (next() < 0.5) await wait(20) } }
+      await edits(10)
+      const before = doc.view.state().keptChecks
+      const width = () => { const span = document.createElement('span'); span.style.font = '100px LateFace, Arial'; span.textContent = 'lorem ipsum'; host.append(span); const { width } = span.getBoundingClientRect(); span.remove(); return width }
+      const arial = width(), face = new FontFace('LateFace', ['Courier New', 'Liberation Mono', 'DejaVu Sans Mono'].map(name => `local("${name}")`).join(', '))
+      document.fonts.add(face)
+      await face.load()
+      const isLate = Math.abs(width() - arial) > 1
+      await edits(10)
+      for (const zoom of [1.25, 0.9, 1]) { host.style.zoom = String(zoom); await edits(6) }
+      for (const zoom of [1.3, 0.8, 1]) { doc.view.setZoom(zoom); await edits(6) }
+      await wait(100)
+      await edits(6)
+      const { keptChecks } = doc.view.state()
+      // (a whole layout at the same moment has the picture not there yet, so it is not what to compare with: a height that holds holds the picture)
+      const heights = withPictures ? [...doc.view.cache.heldBlocks()].filter(([, { html }]) => html.includes('<img')).map(([index]) => doc.view.cache.heightOf(index)).filter(height => height?.isExact) : []
+      doc.dispose()
+      document.fonts.delete(face)
+      host.style.zoom = ''
+      return { isLate, pictures, held: heights.length, without: heights.filter(({ key, units }) => units / key.split('|')[5] < 130).length, checkedBefore: before.checked, ...keptChecks }
+    }, withPictures)
+    const isRight = withPictures ? seen.pictures > 5 && seen.held > 3 && seen.without === 0 : seen.checkedBefore > 5 && seen.checked > 30 && seen.different === 0
+    tell(`kept heights, late: a face, the zooms${withPictures ? ', pictures without a size' : ''}: ${JSON.stringify(seen)}`, seen.isLate && isRight ? null : seen)
+    }
+  }
   tell(`random edits among columns, footnotes and tables: ${steps} in ${rounds} rounds from seed ${firstSeed}, the pages of a fresh layout`, wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 3) })
   tell('random edits: one row more shown at most than pages came in', grown.length === 0 ? null : { count: grown.length, first: grown.slice(0, 3) })
 } finally {
