@@ -21,3 +21,6 @@ jobs:
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         run: node playwright/noteEditCheck.mjs
+      # blocks changed while the layout reads them: the pass is made again
+      - name: A layout pass overtaken by a change
+        run: node playwright/overtakenPassCheck.mjs

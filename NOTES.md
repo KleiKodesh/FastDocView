@@ -6132,6 +6132,8 @@ Differences from LibreOffice, by choice:
   is in view - the wheel scrolled past the laid-out end - the layout goes on and does not drop its pass. LibreOffice formats the
   visible area in the non-idle action (`SwLayAction::InternalAction` / `IsShortCut`), which input does not interrupt.
   `playwright/pagedViewCheck.mjs` (run by paged-layout-golden.yml) checks that pages wheeled to show within 1 s.
+- A pass whose blocks changed while they were read (the host's `staleFetch`) is made again at once, and is no error: before, it stopped the background layout until the
+  next edit was laid out and stayed as the view's `lastError` (`PagedView.pump`; check: `playwright/overtakenPassCheck.mjs`).
 
 ## Replace All in the service: less work a paragraph, whole batches to the workers (2026-12-22)
 
