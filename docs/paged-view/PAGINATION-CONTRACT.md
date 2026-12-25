@@ -39,6 +39,7 @@ Block-level elements (`p`, heading elements, `table`, `tr`) may carry these attr
 | `data-keep-lines` | `w:keepLines`, sprmPFKeep, `\keep`, `fo:keep-together="always"` | `break-inside: avoid` |
 | `data-widow-control="0"` | widow control off: `w:widowControl w:val=0`, sprmPFWidowControl 0, no `\widctlpar` (RTF's default is off), `fo:widows`/`fo:orphans` = 0 | `orphans: 1; widows: 1` (on is the CSS default, 2) |
 | `data-page-break-before` | `w:pageBreakBefore`, sprmPFPageBreakBefore, `\pagebb`, `fo:break-before="page"` | `break-before: column` |
+| `data-enter-pagination`, `data-enter-space`, `data-enter-read` | .docx: what the second half of the paragraph has otherwise after an Enter (`DocxBlockHtmlRenderer.AfterEnterAttributes`) | none: for a host that draws the Enter before the file has it |
 | `data-cant-split` (on `tr`) | `w:cantSplit`, sprmTFCantSplit, `\trkeep`, `style:may-break-between-rows`/`fo:keep-together` on rows | `break-inside: avoid` |
 | `data-header-row` (on `tr`) | `w:tblHeader`, sprmTTableHeader, `\trhdr`, `table:table-header-rows` | repeated by the paginator |
 
