@@ -399,7 +399,8 @@ public static class DocxUndoAcrossSaveTest
             DocxWindowedDocument document = Opened(path, Policy(isBig), journals, null);
             try
             {
-                var states = new List<string> { saved = TextOf(document) };
+                saved = TextOf(document);
+                var states = new List<string> { saved };
                 int at = 0;
                 for (int i = 0; i < 300 && wrong is null; i++)
                 {
