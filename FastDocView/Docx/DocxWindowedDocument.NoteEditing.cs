@@ -85,6 +85,7 @@ public sealed partial class DocxWindowedDocument
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
                 string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
+                DrawAtBlockLocked(blockIndex);
                 return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId);
             }
             finally { _releasableFile?.Release(); }

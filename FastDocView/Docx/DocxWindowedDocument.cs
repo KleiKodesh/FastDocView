@@ -417,11 +417,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
             string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
-            if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
+            if (_renderer.FieldContext is { } fieldContext) fieldContext.UsedIncompleteIndex = false;
             _usedUnknownNoteSection = false;
             _readsOtherBlocks = false;
-            _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
-            _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            DrawAtBlockLocked(blockIndex);
             string html;
             _drawingBlock = blockIndex;
             DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
@@ -436,6 +435,15 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             });
         }
         return result;
+    }
+
+    /// <summary>What is drawn next stands at block <paramref name="blockIndex"/> (a note: its reference does): in its section's text column, its fields read from there.</summary>
+    private void DrawAtBlockLocked(int blockIndex)
+    {
+        if (_renderer.FieldContext is { } fieldContext) fieldContext.CurrentBlock = blockIndex;
+        IReadOnlyList<WordDocumentSection> sections = Sections;
+        _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
+        _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
     }
 
     /// <summary>Notes [firstNoteIndex, +count) of the known references, each read on demand from its part (the same bounded cache as the blocks' notes).</summary>
@@ -453,6 +461,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 for (int i = first; i < end; i++)
                 {
                     DocxNoteReference reference = references[i];
+                    DrawAtBlockLocked(reference.BlockIndex);
                     notes.Add(RenderNote(reference));
                 }
                 return notes;

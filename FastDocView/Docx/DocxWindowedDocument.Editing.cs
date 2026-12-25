@@ -2972,8 +2972,9 @@ public sealed partial class DocxWindowedDocument
         int sections = index.Records?.Total.Sections ?? index.SectionLastBlocks.Length;     // a rescanned index: its own count (the next splice compares to it)
         bool sectionsMoved = _index is null || index.Records is null || sections != _sectionsInRecords || _index.BlockCount != index.BlockCount
                              || carriedSectionMoved;
+        // the notes are numbered by their section: one that came, went, ends elsewhere or has other note settings now (an undo of them too) gives them other labels
+        if (notesMoved || carriedSectionMoved || _sectionsInRecords >= 0 && sections != _sectionsInRecords) _noteVersion++;
         _sectionsInRecords = sections;
-        if (notesMoved) _noteVersion++;
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;

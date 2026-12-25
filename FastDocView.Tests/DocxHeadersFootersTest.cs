@@ -34,6 +34,8 @@ public static class DocxHeadersFootersTest
         LinkedSections();
         TextThroughObjects();
         KeptThroughEdits();
+        FollowAStyle();
+        FollowTheirSection();
         foreach (string path in realPaths.Where(path => File.Exists(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))) RealDocument(path);
     }
 
@@ -248,23 +250,9 @@ public static class DocxHeadersFootersTest
         ], null);
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
-        string Stories(DocxWindowedDocument of) => string.Join(" | ", Enumerable.Range(1, 2).Select(id => of.RenderHeaderFooter(id)?.Html))
-                                                   + " | " + string.Join(" | ", of.RenderBlocks(0, of.BlockCount).SelectMany(block => block.Notes).Select(note => note.Label + note.Html));
         string first = Stories(document);
         TestReport.Check(first.Contains("own text") && first.Contains("own note") && Regex.Matches(first, "marked").Count == 2, "two stories and two notes, a REF to the body in one of each");
-        void After(string what, Action edit, int drawn, Func<string, bool> holds)
-        {
-            edit();
-            int before = document.StoriesDrawnForTest;
-            string now = Stories(document);
-            int again = document.StoriesDrawnForTest - before;
-            string saved = Path.Combine(TestReport.OutputDirectory, "headers-docx-kept-saved.docx");
-            File.Delete(saved);
-            document.SaveEditsAsCopy(saved);
-            using DocxWindowedDocument fresh = DocxWindowedDocument.Open(saved, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-            fresh.ScanAhead(int.MaxValue);
-            TestReport.Check(again == drawn && now == Stories(fresh) && holds(now), $"{what}: {again} notes, headers and footers drawn again, as a fresh open draws them");
-        }
+        void After(string what, Action edit, int drawn, Func<string, bool> holds) => DrawnAfter(document, what, edit, drawn, holds);
         After("a key in a plain paragraph", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x")), 2, now => now == first);
         After("a key in the text a REF shows", () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X")), 2, now => Regex.Matches(now, "marXked").Count == 2);
         After("a paragraph with a note deleted: the next note's number", () => document.SpliceBlocksForTest(2, 2, ""), 2, now => now.Contains("marXked"));
@@ -272,7 +260,78 @@ public static class DocxHeadersFootersTest
         After("its undo", () => document.Undo(), 3, now => Regex.Matches(now, "own note").Count == 1);
     }
 
-    private static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings)
+    /// <summary>Headers / footers 1 and 2 and every note, as drawn.</summary>
+    private static string Stories(DocxWindowedDocument document) => string.Join(" | ", Enumerable.Range(1, 2).Select(id => document.RenderHeaderFooter(id)?.Html))
+        + " | " + string.Join(" | ", document.RenderBlocks(0, document.BlockCount).SelectMany(block => block.Notes).Select(note => note.Label + note.Html));
+
+    /// <summary>After <paramref name="edit"/>: <paramref name="drawn"/> stories are drawn again, all as a fresh open of the saved file draws them, and the note list draws the notes as the text does.</summary>
+    private static void DrawnAfter(DocxWindowedDocument document, string what, Action edit, int drawn, Func<string, bool> holds)
+    {
+        edit();
+        int before = document.StoriesDrawnForTest;
+        string now = Stories(document);
+        int again = document.StoriesDrawnForTest - before;
+        string saved = Path.Combine(TestReport.OutputDirectory, "headers-docx-kept-saved.docx");
+        File.Delete(saved);
+        document.SaveEditsAsCopy(saved);
+        using DocxWindowedDocument fresh = DocxWindowedDocument.Open(saved, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        fresh.ScanAhead(int.MaxValue);
+        TestReport.Check(again == drawn && now == Stories(fresh) && holds(now), $"{what}: {again} notes, headers and footers drawn again ({drawn} expected), as a fresh open draws them");
+        string listed = string.Join(" | ", document.RenderNotes(0, 100).Select(note => note.Label + note.Html));
+        TestReport.Check(now.EndsWith(" | " + listed, StringComparison.Ordinal) && document.StoriesDrawnForTest - before == drawn, $"{what}: the note list has the notes as the text has them, none drawn again");
+    }
+
+    /// <summary>A header and a note in a style: the style updated from a paragraph of the body changes them, and so do its undo and redo.</summary>
+    private static void FollowAStyle()
+    {
+        const string heading = "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:rPr><w:b/></w:rPr></w:style>";
+        const string styled = "<w:pStyle w:val=\"Heading1\"/>";
+        string body = P("plain") + $"<w:p><w:pPr>{styled}</w:pPr><w:r><w:rPr><w:color w:val=\"C00000\"/></w:rPr><w:t>coloured</w:t></w:r></w:p>"
+                      + $"<w:p><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id=\"2\"/></w:r></w:p><w:sectPr>{Reference("header", "default", "rIdH")}{PageSetup}</w:sectPr>";
+        string path = WritePackage("follow-style", body,
+        [
+            ("rIdH", "word/header1.xml", Story("header", P("head", styled)), []),
+            ("rIdN", "word/footnotes.xml", $"<?xml version=\"1.0\"?><w:footnotes {WordNamespaces}><w:footnote w:id=\"2\">{P("note", styled)}</w:footnote></w:footnotes>", []),
+        ], null, heading);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string first = Stories(document);
+        static int Coloured(string stories) => Regex.Matches(stories, "c00000", RegexOptions.IgnoreCase).Count;
+        TestReport.Check(first.Contains("head") && first.Contains("note") && Coloured(first) == 0, "a header and a note in the style, not coloured yet");
+        DrawnAfter(document, "their style updated from a paragraph of the body", () => document.ApplyParagraphEdit(1, new DocxParagraphUpdateStyle(1, "heading 1", 0, 8)), 2, now => Coloured(now) == 2);
+        DrawnAfter(document, "its undo", () => document.Undo(), 2, now => now == first);
+        DrawnAfter(document, "its redo", () => document.Redo(), 2, now => Coloured(now) == 2);
+    }
+
+    /// <summary>
+    /// Two sections of different widths with one header, and a note in each: a picture nearer the narrow column's right edge is nearer the wide one's left. The
+    /// break between them deleted, undone and made again: the header and the first section's note are drawn in the column they are in now.
+    /// </summary>
+    private static void FollowTheirSection()
+    {
+        // 150 points from the column's start, 20 wide: past the middle of 234 points, before that of 468
+        string picture = InlinePicture.Replace("<wp:inline ", "<wp:anchor behindDoc=\"0\" ").Replace("</wp:inline>", "</wp:anchor>")
+            .Replace("<wp:extent", "<wp:positionH relativeFrom=\"column\"><wp:posOffset>1905000</wp:posOffset></wp:positionH><wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent")
+            .Replace("<wp:docPr", "<wp:wrapSquare wrapText=\"bothSides\"/><wp:docPr");
+        string narrow = PageSetup.Replace("w:w=\"12240\"", "w:w=\"7560\""), header = Reference("header", "default", "rIdH");
+        static string Refers(string text, int id) => $"<w:p><w:r><w:t>{text}</w:t></w:r><w:r><w:footnoteReference w:id=\"{id}\"/></w:r></w:p>";
+        string Note(int id) => $"<w:footnote w:id=\"{id}\"><w:p>{picture}<w:r><w:t>note {id}</w:t></w:r></w:p></w:footnote>";
+        string path = WritePackage("follow-section", Refers("one", 2) + P("", $"<w:sectPr>{header}{narrow}</w:sectPr>") + Refers("two", 3) + $"<w:sectPr>{header}{PageSetup}</w:sectPr>",
+        [
+            ("rIdH", "word/header1.xml", Story("header", $"<w:p>{picture}<w:r><w:t>head</w:t></w:r></w:p>"), [("rIdLogo", "image", "media/logo.png")]),
+            ("rIdN", "word/footnotes.xml", $"<?xml version=\"1.0\"?><w:footnotes {WordNamespaces}>{Note(2)}{Note(3)}</w:footnotes>", [("rIdLogo", "image", "media/logo.png")]),
+        ], null);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string first = Stories(document);
+        static int OnTheRight(string stories) => Regex.Matches(stories, "float:right").Count;
+        TestReport.Check(document.Sections.Count == 2 && OnTheRight(first) == 2, $"the header's and the first note's picture on the narrow column's right, the second note's not ({OnTheRight(first)})");
+        DrawnAfter(document, "the section break deleted", () => document.SpliceBlocksForTest(1, 1, ""), 2, now => document.Sections.Count == 1 && OnTheRight(now) == 0);
+        DrawnAfter(document, "its undo", () => document.Undo(), 2, now => document.Sections.Count == 2 && now == first);
+        DrawnAfter(document, "its redo", () => document.Redo(), 2, now => document.Sections.Count == 1 && OnTheRight(now) == 0);
+    }
+
+    private static string WritePackage(string name, string body, List<(string id, string part, string xml, (string id, string type, string target)[] relationships)> stories, string? settings, string styles = "")
     {
         string path = Path.Combine(TestReport.OutputDirectory, $"headers-docx-{FixtureVersion}-{name}.docx");
         if (File.Exists(path)) File.Delete(path);
@@ -295,7 +354,7 @@ public static class DocxHeadersFootersTest
         if (settings is not null) documentRelationships.Add(("rIdT", "settings", "settings.xml"));
         foreach (var story in stories) documentRelationships.Add((story.id, story.part.Contains("header") ? "header" : story.part.Contains("footnotes") ? "footnotes" : "footer", story.part.Substring("word/".Length)));
         Add("word/_rels/document.xml.rels", Relationships(documentRelationships));
-        Add("word/styles.xml", $"<?xml version=\"1.0\"?><w:styles {WordNamespaces}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style></w:styles>");
+        Add("word/styles.xml", $"<?xml version=\"1.0\"?><w:styles {WordNamespaces}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>{styles}</w:styles>");
         if (settings is not null) Add("word/settings.xml", $"<?xml version=\"1.0\"?><w:settings {WordNamespaces}>{settings}</w:settings>");
         foreach (var story in stories)
         {

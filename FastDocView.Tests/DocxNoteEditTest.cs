@@ -614,6 +614,33 @@ public static class DocxNoteEditTest
                              $"two sections: both w:sectPr set (the old upperRoman replaced in order), drawn in Hebrew, no whole rescan: {Labels(document)} {first}");
         }
 
+        // the note settings undone and redone: the list of the notes has other labels, so the host is told each time (a note in the block that ends the section, and none there)
+        foreach (int lastNote in new[] { 29, 20 })
+        {
+            string settings = Path.Combine(folder, $"note-settings-undo-{lastNote}-v1.docx");
+            var three = new System.Text.StringBuilder();
+            for (int i = 0; i < 30; i++)
+                three.Append($"<w:p><w:r><w:t xml:space=\"preserve\">line {i}</w:t></w:r>{(i == 3 || i == 9 || i == lastNote ? $"<w:r><w:footnoteReference w:id=\"{(i == 3 ? 2 : i == 9 ? 3 : 4)}\"/></w:r>" : "")}</w:p>");
+            WritePackage(settings, three.ToString());
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(settings, policy);
+            document.ScanAhead(int.MaxValue);
+            void Told(string what, Action step, string labels)
+            {
+                int version = document.NoteVersion;
+                step();
+                TestReport.Check(document.NoteVersion != version && Labels(document) == labels && Labels(document) == string.Join(",", FreshLabels(document)),
+                                 $"{what}, a note in block {lastNote}: the note list is told as new ({version} -> {document.NoteVersion}), {Labels(document)}");
+            }
+            string arabic = $"3:f1,9:f2,{lastNote}:f3", roman = $"3:fI,9:fII,{lastNote}:fIII";
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));
+            int typed = document.NoteVersion;
+            document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x"));
+            TestReport.Check(document.NoteVersion == typed, "typing beside a note tells nothing");
+            Told("the note settings", () => document.ApplyParagraphEdit(0, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "pageBottom", "upperRoman", 1, WordDocumentNoteRestart.Continuous)), roman);
+            Told("their undo", () => document.Undo(), arabic);
+            Told("their redo", () => document.Redo(), roman);
+        }
+
         // Hebrew note numbers as Word's list formats: hebrew1 gematria (15 = טו), hebrew2 letters
         string many = Path.Combine(folder, "hebrew-numbers-v1.docx");
         var refs = new System.Text.StringBuilder();
