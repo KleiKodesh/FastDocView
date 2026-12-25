@@ -216,7 +216,8 @@ public sealed partial class DocxWindowedDocument
         DocxCaret caret = (undo ? step.Carets?.Undone : step.Carets?.Redone) ?? endOfChange();
         // to the text's end (int.MaxValue: a range of whole paragraphs, or on to the document's end): its length now
         _undoRedoCaret = caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLengthLocked(caret.Block) } : caret;
-        _undoRedoSelectedFrom = undo ? step.Carets?.SelectedFrom : step.Carets?.RedoneFrom;
+        DocxCaret? from = undo ? step.Carets?.SelectedFrom : step.Carets?.RedoneFrom;
+        _undoRedoSelectedFrom = from == _undoRedoCaret ? null : from;      // (to a text's end that holds nothing)
     }
 
     /// <summary>

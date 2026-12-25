@@ -7016,5 +7016,8 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
   journal has it as bytes alone (`DocxEditJournalBodyChange`), so its next redo or undo may give another place than before the crash.
 - Named differences. A selection made backward comes back forward (LibreOffice's `SetPaM` too: start to end; VS Code keeps the direction). LibreOffice selects what a single
   key deleted too; VS Code and ours do not. LibreOffice selects a sort's paragraphs again (unsort.cxx `SwUndoSort::UndoImpl` / `RedoImpl`); ours names no place (above). A Tab over list items selects to the last of them, not on to the start of the paragraph after them.
+- A range replaced by the same bytes ("" over an empty range) still adds an undo step, one that does nothing.
+- An edit that changes nothing (a paragraph centered already) adds none; right after a save it takes the history of before the save in,
+  whose last step keeps its own name and places (`ApplyNamedEditLocked`; test `RunNothingChanged`).
 - Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo (in a table: of the rows it changed).
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).

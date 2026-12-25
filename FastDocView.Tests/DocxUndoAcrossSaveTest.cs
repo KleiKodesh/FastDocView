@@ -14,6 +14,7 @@ public static class DocxUndoAcrossSaveTest
         TestReport.Step("Undo across a save: big documents");
         RunBigPaste();
         RunTypingGoesOn();
+        RunNothingChanged();
         RunIsHeadingBlock();
         RunDeletedText();
         RunDeletedBlocks();
@@ -26,6 +27,42 @@ public static class DocxUndoAcrossSaveTest
         RunChangedOutside();
         RunWrittenAgainAsItWas();
         RunAutosaveCost();
+    }
+
+    /// <summary>
+    /// The first thing after a save is an edit that changes nothing (a paragraph centered already): it makes no step, and the last step of before the save keeps
+    /// its name and its caret.
+    /// </summary>
+    private static void RunNothingChanged()
+    {
+        const string centered = "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:t>paragraph 1 of the text</w:t></w:r></w:p>";
+        foreach (bool big in new[] { true, false })
+        {
+            string of = big ? "big" : "held", path = DocxFormatEditTest.WritePackage("undo-nothing-changed-v1.docx", "", Paragraphs(1) + centered + Paragraphs(3000));
+            string journals = Fresh("undo-nothing-changed-journals");
+            var policy = new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Fresh("undo-nothing-changed-index") };
+            DocxEditHistory? history;
+            using (DocxWindowedDocument document = Opened(path, policy, journals, null))
+            {
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(5, 0, "XYZ"));
+                document.SaveEdits();
+                history = document.TakeEditHistory();
+            }
+            using DocxWindowedDocument saved = Opened(path, policy, journals, history);
+            bool isChanged = saved.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" })).Changed;
+            DocxEditStep[] steps = saved.EditSteps(10).Undo;
+            saved.Undo(out DocxUndoneChange? change);
+            TestReport.Check(!isChanged && steps is [{ Kind: DocxEditStepKind.Typing, Text: "XYZ" }] && change?.Caret == new DocxCaret(0, 5) && change.SelectedFrom is null,
+                $"{of}: centered already, right after a save: the step before it is still the typing ({string.Join(", ", steps)}; undone, the caret at {change?.Caret})");
+            // a selection to the document's end that holds nothing
+            int last = saved.BlockCount - 1;
+            while (saved.BlockXml(last).StartsWith("<w:sectPr", StringComparison.Ordinal)) last--;
+            int end = saved.ParagraphText(last).Length;
+            saved.ApplyParagraphEdit(last, new DocxParagraphReplaceRange(end, last, DocxParagraphReplaceRange.DocumentEdge, ["x"]) { OfSelection = true });
+            saved.Undo(out change);
+            TestReport.Check(change?.Caret == new DocxCaret(last, end) && change.SelectedFrom is null, $"{of}: typed over nothing at the document's end, undone: a bare caret ({change?.SelectedFrom}-{change?.Caret})");
+            saved.DiscardJournal();
+        }
     }
 
     /// <summary>

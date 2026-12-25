@@ -3129,7 +3129,8 @@ public sealed partial class DocxWindowedDocument
     {
         long? last = _live?.NextUndo?.Id;
         DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
-        if (_live is { } live && live.NextUndo is { } made && made.Id != last)
+        // (an edit that changes nothing makes no step, and yet takes the steps of before the last save in: the last of those keeps its own name)
+        if (outcome.Changed && _live is { } live && live.NextUndo is { } made && made.Id != last)
         {
             DocxEditStep step = DocxEditStep.Of(edit);
             if (step.Kind == DocxEditStepKind.Other && outcome.JournalAs is { } journaled) step = DocxEditStep.Of(journaled);
