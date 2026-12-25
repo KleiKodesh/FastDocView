@@ -264,13 +264,23 @@ jobs:
           try {
             $word.Visible = $false; $word.DisplayAlerts = 0
             foreach ($file in $files) {
-              $saved = Count-Fields (Read-Part $file.FullName)
-              $again = Join-Path $file.DirectoryName "by-word-$($file.Name)"
-              $doc = $word.Documents.Open($file.FullName, $false, $true, $false)
-              try { $fields = $doc.Fields.Count; $text = $doc.Content.Text -replace "`r", ' | '; $doc.SaveAs2($again, 16) } finally { $doc.Close(0) }
-              $kept = Count-Fields (Read-Part $again)
-              "Word: $($file.Name): $saved field(s) in our file, $fields in Word, $kept in Word's save; text '$text'"
-              if ($kept -ne $saved) { $wrong += $file.Name }
+              # Word saves some fields as something else (a HYPERLINK field as w:hyperlink): the file before our edits tells which
+              $counts = @()
+              foreach ($path in (Join-Path $file.DirectoryName "before-$($file.Name)"), $file.FullName) {
+                $saved = Count-Fields (Read-Part $path)
+                $again = Join-Path $file.DirectoryName "by-word-$(Split-Path $path -Leaf)"
+                try {
+                  $doc = $word.Documents.Open($path, $false, $true, $false)
+                  try { $fields = $doc.Fields.Count; $text = $doc.Content.Text -replace "`r", ' | '; $doc.SaveAs2($again, 16) } finally { $doc.Close(0) }
+                } catch { "Word: $(Split-Path $path -Leaf): NOT OPENED: $_"; $wrong += (Split-Path $path -Leaf); break }
+                $counts += $saved, (Count-Fields (Read-Part $again))
+              }
+              if ($counts.Count -ne 4) { continue }
+              $was, $wasKept, $saved, $kept = $counts
+              "Word: $($file.Name): $saved field(s) in our file, $fields in Word, $kept in Word's save (before the edits: $was, $wasKept); text '$text'"
+              if ($wasKept -ne $was) { "  Word's save of it before the edits: $([regex]::Match((Read-Part (Join-Path $file.DirectoryName "by-word-before-$($file.Name)")), '(?s)<w:body>.*?</w:p>').Value)" }
+              # as many of ours stay fields as of the unedited file's: all of them, or (that kind) none
+              if ($kept * $was -ne $saved * $wasKept) { $wrong += $file.Name }
             }
           } finally { $word.Quit(0) }
           if ($wrong) { throw "Word: fields lost or added: $($wrong -join ', ')" }

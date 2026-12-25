@@ -42,6 +42,7 @@ internal static class DocxFieldTypingTest
         if (Directory.Exists(journals)) Directory.Delete(journals, true);
         if (edits.Any(edit => edit.Edit is DocxParagraphSetStyle or DocxParagraphCreateStyle)) path = DocxFormatEditTest.WritePackage(Path.GetFileName(path), "", body);      // with a styles part
         else DocxNoteEditTest.WritePackage(path, body);
+        File.Copy(path, Path.Combine(Folder, "before-" + Path.GetFileName(path)), overwrite: true);      // what Word makes of it unedited (docx-package-save.yml)
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         static string TextsOf(DocxWindowedDocument document) => string.Join("|", Enumerable.Range(0, document.BlockCount - 1).Select(document.ParagraphText));
         static string HtmlOf(DocxWindowedDocument document) => string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
@@ -137,7 +138,9 @@ internal static class DocxFieldTypingTest
         Check(entry.Texts == $"TitleX\t{Object}|" && entry.Xml.Contains(Field("PAGEREF Mark \\h", T("7"))), "a link holding a page number: typed in its text", entry);
         foreach (string revision in new[] { "ins", "del" })
         {
-            string tracked = $"<w:{revision} w:id=\"9\" w:author=\"a\">{caption}</w:{revision}>";
+            // a deletion as Word writes it: w:delText and w:delInstrText (Word calls a file with w:t in w:del corrupted)
+            string content = revision == "ins" ? caption : caption.Replace("w:instrText", "w:delInstrText").Replace("w:t>", "w:delText>").Replace("<w:t ", "<w:delText ");
+            string tracked = $"<w:{revision} w:id=\"9\" w:author=\"a\">{content}</w:{revision}>";
             Made made = Edited($"w:{revision}", P(T("ab") + tracked + T("cd")) + P(""), (0, Type(2, "X")));
             Check(made.Texts == "abXcd|" && made.Xml.Contains(tracked), $"a field in w:{revision} stays as it is, its text not counted, as any there", made);
         }
