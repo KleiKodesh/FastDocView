@@ -4,8 +4,9 @@
 #           w:tblGrid beside the widths Word gives by COM and those it shows (how far apart two cells' texts start); then a long word typed by us into a cell and saved
 #   bands : a table style with row bands of other sizes; a row put in by us with the rows below left as they were in the file (their w:cnfStyle too), beside the row put in by Word
 #   edge  : which rows Word keeps with the next when the first cell's paragraph asks, when only the second's does, and when all do; the borders at a page's edge (PDF in the artifact)
-# WIDTHS / BANDS / KEEP lines are the answers; a difference is an answer, never a failure.
-param([ValidateSet('all', 'widths', 'bands', 'edge')][string]$Part = 'all')
+#   room  : the room a thick line takes: where the text of the cells beside and under it stands, across and down
+# WIDTHS / BANDS / KEEP / ROOM lines are the answers; a difference is an answer, never a failure.
+param([ValidateSet('all', 'widths', 'bands', 'edge', 'room')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -183,6 +184,22 @@ if ($Part -in 'all', 'edge') {
       $t.Rows.Item(1).HeadingFormat = if ($header) { -1 } else { 0 }
       "pages of the rows: $((Get-RowPages $doc) -join ' ')"
       $doc.ExportAsFixedFormat((Join-Path $folder "border-header-$header.pdf"), 17) }
+  }
+}
+if ($Part -in 'all', 'room') {
+  # where each cell's text starts on the page, across / down, in points
+  function Get-TextPlaces($table) {
+    foreach ($row in $table.Rows) { "  row $($row.Index): " + (($row.Cells | ForEach-Object { $at = $_.Range; $at.Collapse(1); '{0:0.00} / {1:0.00}' -f [double]$at.Information(5), [double]$at.Information(6) }) -join ' | ') }
+  }
+  function Set-Line($borders, [int]$side, [int]$width, [int]$style = 1, [int]$color = 0) { $b = $borders.Item($side); $b.LineStyle = $style; if ($style -eq 1) { $b.LineWidth = $width }; $b.Color = $color }
+  foreach ($case in 'thin', 'thick everywhere', 'thick under one cell', 'thick over one cell', 'thick beside one cell') {
+    Invoke-WordCase "room $case" { param($doc)
+      $t = Add-Table $doc 5 3
+      foreach ($side in -1, -2, -3, -4, -5, -6) { Set-Line $t.Borders $side $(if ($case -eq 'thick everywhere') { 48 } else { 4 }) }
+      if ($case -like '*under*') { Set-Line $t.Cell(2, 2).Borders -3 48 }
+      if ($case -like '*over*') { Set-Line $t.Cell(3, 2).Borders -1 48 }
+      if ($case -like '*beside*') { Set-Line $t.Cell(2, 2).Borders -4 48 }
+      $doc.Repaginate(); "ROOM ${case}: (6 pt where thick, else 0.5)"; Get-TextPlaces $t }
   }
 }
 Complete-WordCases
