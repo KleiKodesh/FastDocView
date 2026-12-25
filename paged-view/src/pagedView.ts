@@ -1064,11 +1064,17 @@ export class PagedView {
           this.apply(() => { this.layout.refreshBlockCount(); return true })
           continue
         }
-        let change: PagedChange | null = null
-        try { change = await task() } catch (error) { this.lastError = error }
+        let change: PagedChange | null = null, isOvertaken = false
+        const { realEdits } = this
+        try { change = await task() } catch (error) {
+          // the pass's blocks changed while they were read (the host's staleFetch, or a real edit's splice): no failure, the pass is
+          // made again (as planBlocksChanged does; layact.cxx SwLayIdle::SwLayIdle goes on until no page is invalid)
+          isOvertaken = (error as { staleFetch?: unknown } | null)?.staleFetch === true || (isSupersededFetchError(error) && realEdits !== this.realEdits)
+          if (!isOvertaken) this.lastError = error
+        }
         if (this.isDisposed) return
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
-        if (!change || !this.apply(change)) this.isStalled = true
+        if (!isOvertaken && (!change || !this.apply(change))) this.isStalled = true
         await new Promise(resolve => this.document.defaultView!.requestAnimationFrame(resolve))
       }
     } finally {
