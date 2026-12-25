@@ -15,6 +15,7 @@ public static class DocxUndoRangeTest
     {
         TestReport.Step("Undo and redo tell the blocks they changed");
         RunExact();
+        RunCarets();
         RunComposed();
         RunRandom(20261223, 500);
         RunRandom(7, 500);
@@ -64,6 +65,67 @@ public static class DocxUndoRangeTest
         }
     }
 
+    /// <summary>
+    /// The caret an undo and a redo leave: where the step was, also after the document is recovered from its journal and after a save.
+    /// LibreOffice: unspnd.cxx SwUndoSplitNode, unins.cxx SwUndoInsert, undel.cxx SwUndoDelete (undobj.cxx SwUndRng::SetPaM: the end of the range).
+    /// </summary>
+    private static void RunCarets()
+    {
+        const int table = 8;
+        (string What, int Block, DocxParagraphEdit[] Edits, DocxCaret Undone, DocxCaret Redone)[] steps =
+        [
+            ("an Enter", Plain, [new DocxParagraphSplit(0, 4)], new(Plain, 4), new(Plain + 1, 0)),
+            ("an Enter as a range", Plain, [new DocxParagraphReplaceRange(4, Plain, 4, ["", ""])], new(Plain, 4), new(Plain + 1, 0)),
+            ("a join", Plain, [new DocxParagraphJoinNext()], new(Plain + 1, 0), new(Plain, PlainText)),
+            ("a letter", Plain, [new DocxParagraphReplaceText(4, 0, "x")], new(Plain, 4), new(Plain, 5)),
+            ("a letter beside its like", Plain, [new DocxParagraphReplaceText(3, 0, "a")], new(Plain, 3), new(Plain, 4)),      // "par|agraph"
+            ("typing", Plain, [new DocxParagraphReplaceText(4, 0, "x"), new DocxParagraphReplaceText(5, 0, "yz", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 7)),
+            ("a Backspace", Plain, [new DocxParagraphReplaceText(3, 1, "")], new(Plain, 4), new(Plain, 3)),
+            ("Backspace held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(2, 1, "", ContinuesUndoStep: true)], new(Plain, 4), new(Plain, 2)),
+            ("Delete held", Plain, [new DocxParagraphReplaceText(3, 1, ""), new DocxParagraphReplaceText(3, 1, "", ContinuesUndoStep: true)], new(Plain, 5), new(Plain, 3)),
+            ("typing over a selection", Plain, [new DocxParagraphReplaceText(2, 5, "x")], new(Plain, 7), new(Plain, 3)),
+            ("a delete over paragraphs", 20, [new DocxParagraphReplaceRange(3, 22, 5, [""])], new(22, 5), new(20, 3)),
+            ("a paste of lines", 20, [new DocxParagraphReplaceRange(1, 22, 2, ["a", "b", "cde"])], new(22, 2), new(22, 3)),
+            ("bold", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true))], new(21, 6), new(21, 6)),
+            ("a style to the paragraph's end", Plain, [new DocxParagraphSetStyle(Plain, "heading 1")], new(Plain, PlainText), new(Plain, PlainText)),
+            ("a table", Plain, [new DocxInsertTable(3, 2, 2)], new(Plain, 3), new(Plain + 1, 0)),
+            ("two lines in a cell", table, [new DocxParagraphReplaceRange(3, table, 3, ["ab", "c"])], new(table, 3), new(table, 7)),
+            ("Replace All: the end of what changed", Plain, [new DocxParagraphReplacePlain(0, Plain, PlainText, new DocxPlainFind("graph", false, false), 5, "x")], new(Plain, 9), new(Plain, 5)),
+        ];
+        foreach (bool big in new[] { false, true })
+        foreach (string after in new[] { "", ", recovered", ", after a save" })
+        {
+            string where = (big ? "over the file" : "held") + after;
+            var wrong = new List<string>();
+            foreach (var step in steps)
+            {
+                string path = WriteDocument($"undo-caret-{big}.docx", 400), journals = Fresh("undo-caret-journals");
+                DocxWindowedDocument document = Opened(path, big, journals, null);
+                try
+                {
+                    foreach (DocxParagraphEdit edit in step.Edits) document.ApplyParagraphEdit(step.Block, edit);
+                    if (after == ", after a save")
+                    {
+                        document.SaveEdits();
+                        DocxEditHistory? history = document.TakeEditHistory();
+                        document.Dispose();
+                        document = Opened(path, big, journals, history);
+                    }
+                    else if (after.Length > 0)
+                    {
+                        document.Dispose();
+                        document = Opened(path, big, journals, null);
+                    }
+                    document.Undo(out DocxUndoneChange? undo);
+                    document.Redo(out DocxUndoneChange? redo);
+                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone) wrong.Add($"{step.What}: undo {undo?.Caret}, redo {redo?.Caret}");
+                }
+                finally { document.Dispose(); }
+            }
+            TestReport.Check(wrong.Count == 0, $"the caret after an undo and a redo of {steps.Length} steps ({where}) {string.Join("; ", wrong)}");
+        }
+    }
+
     /// <summary>Several steps as one report: together where they touch or keep the count, apart where they do not.</summary>
     private static void RunComposed()
     {
@@ -82,7 +144,7 @@ public static class DocxUndoRangeTest
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 
-    private const int Plain = 40, Item = 43, Note = 45, DropCap = 49, Bordered = 51, SectionEnd = 133;
+    private const int Plain = 40, PlainText = 24, Item = 43, Note = 45, DropCap = 49, Bordered = 51, SectionEnd = 133;
 
     /// <summary>
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the

@@ -842,7 +842,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, first + second);
-                return new DocxEditOutcome(true);
+                // unspnd.cxx SwUndoSplitNode::UndoImpl: where the paragraphs meet; RedoImpl: the new paragraph's start
+                return new DocxEditOutcome(true) { Carets = new(new(blockIndex, DocxParagraphEditor.Text(first, keepsCodes: true).Length), new(blockIndex + 1, 0)) };
             case DocxParagraphJoinNext:
                 // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
                 // blocks of their own, kind Other), which is kept, after the joined paragraph.
@@ -855,11 +856,13 @@ public sealed partial class DocxWindowedDocument
                     next++;
                 }
                 ThrowUnlessParagraph(next);
-                string joined = DocxParagraphEditor.Join(CurrentBlockXmlLocked(blockIndex), CurrentBlockXmlLocked(next));
+                string before = CurrentBlockXmlLocked(blockIndex);
+                string joined = DocxParagraphEditor.Join(before, CurrentBlockXmlLocked(next));
                 long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
                 string gap = live.ReadString(gapStart, gapEnd - gapStart);
                 SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
-                return new DocxEditOutcome(true);
+                // the paragraph end taken out comes back: the caret past it, at the next one's start (SwUndRng::SetPaM: the range's end)
+                return new DocxEditOutcome(true) { Carets = new(new(next, 0), new(blockIndex, DocxParagraphEditor.Text(before, keepsCodes: true).Length)) };
             case DocxParagraphReplaceRangeFormatted formatted:
             {
                 // the journal gets each style it brings with the id it was given here, so a replay gives it the same
@@ -2792,7 +2795,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditStep step = DocxEditStep.Of(edit);
             if (step.Kind == DocxEditStepKind.Other && outcome.JournalAs is { } journaled) step = DocxEditStep.Of(journaled);
-            live.MarkLastStep(step);
+            live.MarkLastStep(step, outcome.Carets ?? DocxStepCarets.Of(blockIndex, edit, outcome, IsTableLocked(blockIndex)));
         }
         return outcome;
     }
@@ -2812,7 +2815,7 @@ public sealed partial class DocxWindowedDocument
     private int? UndoLocked()
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
-        if (_live is not { } live) return ToldAlone(_edits.Undo());
+        if (_live is not { } live) return ToldAlone(_edits.NextUndoBlock, _edits.Undo);
         return UndoOrRedoToldLocked(live, live.NextUndo, undo: true, live.Undo);
     }
 
@@ -2826,7 +2829,7 @@ public sealed partial class DocxWindowedDocument
     private int? RedoLocked()
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
-        if (_live is not { } live) return ToldAlone(_edits.Redo());
+        if (_live is not { } live) return ToldAlone(_edits.NextRedoBlock, _edits.Redo);
         return UndoOrRedoToldLocked(live, live.NextRedo, undo: false, live.Redo);
     }
 
@@ -2867,7 +2870,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = UndoLocked();
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret } : null;
                 Stage("undo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalUndo()), () => RedoLocked());
                 Stage("journal");
@@ -2894,7 +2897,7 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 int? block = RedoLocked();
-                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) : null;
+                change = _undoRedoChange is { } made ? new DocxUndoneChange([made], []) { Caret = _undoRedoCaret } : null;
                 Stage("redo");
                 if (block is not null) JournalOrTakeBack(UndoRedoRecord(new DocxEditJournalRedo()), () => UndoLocked());
                 Stage("journal");

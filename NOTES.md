@@ -6457,3 +6457,23 @@ the file); every block outside what was told is drawn before and after and must 
 Check: `--section-mark-number` (also first in `--editing`): numbers, stored indexes of the version before, the search without an index, edits (told, undone, random), Enter, joins and
 paste, run edits, and the first letter's cost at 1,000 and 50,000 paragraphs; Word's own files in
 test-data/word-section-mark (`--quick-search ../test-data/word-section-mark`).
+
+## The caret an undo and a redo leave (2026-12-25)
+
+Before: an undo told the block only, and the page put the caret at the end of what differed in its text, so an undone Enter left it at the
+paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Carets`, told as `DocxUndoneChange.Caret`).
+
+| Undo of | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| any step | the action holds node and content index: undobj.hxx `SwUndRng`, unspnd.cxx `SwUndoSplitNode` | the step holds the cursors before and after: editStack.ts `SingleModelEditStackElement` | the step holds two places read from the edit |
+| typing | where the text began: unins.cxx `SwUndoInsert::UndoImpl` | the cursor before it | where the text began |
+| Enter | where the paragraphs meet: `SwUndoSplitNode::UndoImpl`; redone: `RedoImpl` splits at the caret, which goes to the new paragraph | the cursor before / after | the same places |
+| a delete | the restored text selected, the caret at its end: undel.cxx `SwUndoDelete::UndoImpl` -> undobj.cxx `SwUndRng::AddUndoRedoPaM` -> `SetPaM` | the selection before it; a bare caret for one key | the end of the restored text, nothing selected |
+| typing that joined a step | - | the first cursor kept: `SingleModelEditStackElement.append` | the first place, past what a held Delete took (`DocxStepCarets.Continued`) |
+
+- Word: not checked. The journal is unchanged: its records hold the edits, so a replay reads the same places from them.
+- A step that names no place (Replace All, a sort, styles renamed or deleted, a note's own text) leaves the caret at the end of what
+  changed in its block (`EndOfChange`). So does a step from before the last save that was undone or redone and then recovered: the
+  journal has it as bytes alone (`DocxEditJournalBodyChange`), so its next redo or undo may give another place than before the crash.
+- Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo.
+- Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).

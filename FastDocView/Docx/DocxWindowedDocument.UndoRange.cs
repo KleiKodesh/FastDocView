@@ -5,6 +5,8 @@ public sealed partial class DocxWindowedDocument
 {
     /// <summary>What the last undo / redo changed (set under the lock, read by its caller there); null: nothing.</summary>
     private DocxBlocksChange? _undoRedoChange;
+    /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>).</summary>
+    private DocxCaret _undoRedoCaret;
 
     /// <summary>
     /// Undoes / redoes <paramref name="splice"/>, and keeps what it changed in <see cref="_undoRedoChange"/>. The range is read from the
@@ -30,8 +32,13 @@ public sealed partial class DocxWindowedDocument
         if (reachesBefore && first > 0) first--;
         if (reachesAfter) oldLast = JoinedAfter(Math.Min(oldLast + 1, countBefore - 1));
         string? fieldsBefore = OpenFieldsAfter(oldLast);
+        DocxCaret? kept = undo ? step.Carets?.Undone : step.Carets?.Redone;
+        string? textBefore = kept is null ? CaretTextLocked(step.CaretBlock) : null;
         int? result = UndoOrRedoLocked(live, splice, undo, apply);
-        if (result is null) return null;
+        if (result is not { } caretBlock) return null;
+        // to the text's end (int.MaxValue: a range of whole paragraphs): its length now
+        _undoRedoCaret = kept is not { } caret ? EndOfChange(caretBlock, textBefore)
+                       : caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLocked(caret.Block)?.Length ?? 0 } : caret;
         int newLast = oldLast + tree.BlockCount - countBefore;
         // blocks taken out reach the ones beside them (ReachOf), so the range holds one on both sides, unless the document is empty now
         if (newLast < first) newLast = first;
@@ -56,10 +63,36 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A step of block overlays (no edited body yet): one block, its texts.</summary>
-    private int? ToldAlone(int? block)
+    private int? ToldAlone(int? next, Func<int?> apply)
     {
-        _undoRedoChange = block is { } changed ? new DocxBlocksChange(changed, changed, changed) : null;
+        _undoRedoChange = null;
+        if (next is not { } block) return null;
+        string? textBefore = CaretTextLocked(block);
+        apply();
+        _undoRedoChange = new DocxBlocksChange(block, block, block);
+        _undoRedoCaret = EndOfChange(block, textBefore);
         return block;
+    }
+
+    /// <summary>
+    /// The caret of a step that keeps no place (<see cref="DocxStepCarets.Of"/>: null): the end of what differs in its block's text.
+    /// </summary>
+    private DocxCaret EndOfChange(int block, string? before)
+    {
+        if (CaretTextLocked(block) is not { } after) return new(block, 0);
+        before ??= "";
+        int shorter = Math.Min(before.Length, after.Length), prefix = 0, suffix = 0;
+        while (prefix < shorter && before[prefix] == after[prefix]) prefix++;
+        while (suffix < shorter - prefix && before[before.Length - 1 - suffix] == after[after.Length - 1 - suffix]) suffix++;
+        return new(block, after.Length - suffix);
+    }
+
+    /// <summary>The text a caret's offset counts in; null: a block without one, or one the editor does not model.</summary>
+    private string? CaretTextLocked(int block)
+    {
+        if (block < 0 || block >= _blocks.BlockCount || _blocks.BlockKindOf(block) is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)) return null;
+        try { return TextOfBlock(CurrentBlockXmlLocked(block), keepsCodes: true); }
+        catch (DocxEditRefusedException) { return null; }
     }
 
     /// <summary>Past this many bytes, and most of the body, a step's blocks are not scanned for what they number: taken as renumbering.</summary>
