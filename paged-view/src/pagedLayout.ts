@@ -430,7 +430,7 @@ export class PagedLayout {
         const run = region.run
         if (cut !== null && cut.run === run) {
           const oldNext = run.next
-          const after = run.pages.pagesAfter(first, oldLast, move)
+          const after = run.pages.pagesAfter(first, oldLast, delta)
           run.pages.truncate(cut.pageIndex)
           run.next = cut.start
           cutIndex = regions.length
@@ -441,7 +441,7 @@ export class PagedLayout {
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
         // its pages after the edited blocks stay, renumbered; the run before it goes on over the others
-        const after = run.pages.pagesAfter(first, oldLast, move)
+        const after = run.pages.pagesAfter(first, oldLast, delta)
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
       this.regions = regions
@@ -599,8 +599,7 @@ export class PagedLayout {
     while (pages.length > 0 && (pages.compareStartAt(0, start) < 0 || (pages.compareStartAt(0, start) === 0 && !isSamePage(pages.startAt(0), start)))) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it
-      const { blanksBefore: _, ...joined } = pages.startAt(0)
-      pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      pages.setBlanksBefore(0, start.blanksBefore ?? 0)
       run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, 1)

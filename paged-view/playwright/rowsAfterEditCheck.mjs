@@ -232,9 +232,9 @@ try {
       await doc.edit(at, at, [{ lines: 1, text: 'one' }, { lines: 1, text: 'two' }])
       // (all in one task: the layout does not go on meanwhile)
       const seam = view.strip.seams[0]?.entry ?? -1
-      if (seam > 0 && view.strip.y[seam] === view.strip.y[seam - 1]) {
+      if (seam > 0 && view.strip.yAt(seam) === view.strip.yAt(seam - 1)) {
         second++
-        const row = view.rowList.rowAt(view.strip.y[seam])
+        const row = view.strip.rowAt(view.strip.yAt(seam))
         // the row above it at the top: its own row is the last in view
         void doc.viewport.showRow(row - 1, 0)
         if (view.shownSeam() !== seam) problems.push(`an Enter at ${at}: page ${seam + 1}, the second of its row, is not seen as the place not laid out yet (${view.shownSeam()})`)

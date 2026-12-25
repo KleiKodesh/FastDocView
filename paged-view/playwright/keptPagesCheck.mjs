@@ -37,7 +37,7 @@ try {
       content.style.position = 'relative'
       box.append(content)
       host.append(box)
-      let start = 0, end = 0, tops = [0], isAsked = false, held = null
+      let start = 0, end = 0, tops = [0], sizes = [], isAsked = false, held = null
       const count = () => view()?.rowCount ?? 0
       const indexAt = y => { let low = 0, high = tops.length - 2, found = 0; while (low <= high) { const middle = (low + high) >> 1; if (tops[middle] <= y) { found = middle; low = middle + 1 } else high = middle - 1 } return found }
       const patch = () => {
@@ -46,7 +46,7 @@ try {
         end = Math.min(end, count())
         start = Math.min(start, end)
         tops = [0]
-        for (const size of view().rowSizes) tops.push(tops[tops.length - 1] + size)
+        for (const size of sizes) tops.push(tops[tops.length - 1] + size)
         content.style.height = `${tops[tops.length - 1]}px`
         for (const [index, row] of rows) if (index < start || index >= end) { view().detachRow(row); row.remove(); rows.delete(index) }
         for (let index = start; index < end; index++) {
@@ -64,7 +64,7 @@ try {
       const showAround = () => { start = Math.max(0, indexAt(box.scrollTop) - 1); end = Math.min(count(), indexAt(box.scrollTop + box.clientHeight) + 2); ask() }
       box.addEventListener('scroll', () => { showAround(); view()?.pageInfo() })     // the app asks for the page in view at each scroll
       return { box, rows, dispose: () => box.remove(),
-        firstVisible: () => { if (count() === 0 || tops.length < 2) return null; const row = indexAt(box.scrollTop); return { row, offset: box.scrollTop - tops[row] } },
+        firstVisible: () => { if (sizes.length === 0 || tops.length < 2) return null; const row = indexAt(box.scrollTop); return { row, offset: box.scrollTop - tops[row] } },
         size: () => ({ width: box.clientWidth, height: box.clientHeight }),
         // as the scroller's landing: the row's number is kept while its rows are asked for, whatever comes and goes meanwhile
         landsIn: 0, landing: 0,
@@ -77,7 +77,12 @@ try {
         },
         isRowShown: row => rows.has(row),
         scrollAcross() {},
-        rowsChanged({ at, removed, inserted }) {
+        /** The rows' sizes as told, a change at a time. */
+        get sizes() { return sizes },
+        /** How many sizes were told as changed, in all. */
+        sizesTold: 0,
+        rowsChanged({ at, removed, inserted, sizes: changes }) {
+          for (const change of changes) { sizes.splice(change.at, change.removed, ...change.added); this.sizesTold += change.removed + change.added.length }
           const delta = inserted - removed
           // the reader's row stays where it is on the screen, as the scroller's anchor holds it
           held ??= { ...this.firstVisible(), scrollTop: box.scrollTop }
@@ -97,7 +102,7 @@ try {
         // another view of the document has the focus and makes the edits (set by a check)
         isOther: false,
         holdsText() { return this.isOther },
-        rowsReplaced() { showAround() } }
+        rowsReplaced(_, whole) { sizes = whole; showAround() } }
     }
     const lines = n => Array.from({ length: n }, (_, i) => `line ${i}`).join('<br>')
     const htmlOf = block => block.table
@@ -143,7 +148,8 @@ try {
       return null
     }
     window.compare = async doc => {
-      const now = await settled(doc.view), wrong = wrongPages(doc), { blocks, sections } = doc
+      const now = await settled(doc.view), told = doc.viewport.sizes, whole = doc.view.rowSizes(), { blocks, sections } = doc
+      const wrong = wrongPages(doc) ?? (told.length === whole.length && told.every((size, i) => size === whole[i]) ? null : `the sizes told: ${told.length}, are: ${whole.length}`)
       doc.dispose()
       const fresh = await openText(blocks, sections), wanted = await settled(fresh.view)
       fresh.dispose()
@@ -237,6 +243,8 @@ try {
       const layout = doc.view.layout, plan = layout.planBlocksChanged
       const { cache } = doc.view, { weights } = doc.view.layout
       let laidOut = 0, asked = 0, walked = 0, weighed = 0, isEdit = false
+      // pages written to a list, pages read for the strip, rows read to tell what changed, sizes told
+      const strips = () => [layout.regions[0].run.pages.constructor.written, doc.view.stripBuilder.pagesRead, doc.view.rowList.rowsRead, doc.viewport.sizesTold]
       // (the background layout goes on after the page is drawn: not counted)
       layout.planBlocksChanged = async function (...args) { isEdit = true; try { return await plan.apply(this, args) } finally { isEdit = false; walked = cache.walked - walked; weighed = weights.touched - weighed } }
       measurer.measure = function (...args) { if (isEdit) laidOut += args[3].length; return measure.apply(this, args) }
@@ -250,16 +258,40 @@ try {
         laidOut = asked = 0
         walked = cache.walked
         weighed = weights.touched
+        const before = strips()
         await doc.edit(k, k, [{ words: 0 }, { words: 3 }])
-        enters.push([laidOut, asked, held, walked, weighed])
+        enters.push([laidOut, asked, held, walked, weighed, ...strips().map((count, i) => count - before[i])])
       }
       layout.planBlocksChanged = plan; measurer.measure = measure; source.renderBlocks = read
       return { enters, most: (pages + 4) * perPage, end: await compare(doc) }
     }, count))
     const [small, large] = costs
-    const isRight = small.enters.every(([laidOut, asked, held, walked, weighed], k) => asked === large.enters[k][1] && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
-    tell(`an Enter costs the pages shown: [blocks laid out, read, held, held ones walked, weights read] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
+    const isRight = small.enters.every(([laidOut, asked, held, walked, weighed, ...strips], k) => strips.every((count, i) => count === large.enters[k][5 + i] && count <= 150) && asked === large.enters[k][1] && held === large.enters[k][2] && walked === large.enters[k][3] && walked <= 2 * held && Math.max(weighed, large.enters[k][4]) <= 25000 && Math.abs(laidOut - large.enters[k][0]) <= 10) && costs.every(one => one.end === null && one.enters.every(([laidOut]) => laidOut <= one.most))
+    tell(`an Enter costs the pages shown: [blocks laid out, read, held, held ones walked, weights read, pages written, pages read for the strip, rows read, sizes told] of 1,000 ${JSON.stringify(small.enters)}, of 50,000 ${JSON.stringify(large.enters)} (at most ${large.most})`, isRight ? null : costs)
   }
+  // the arrangements, at a zoom that is no whole pixel: the sizes told a change at a time are the rows', each row holds its pages, and they are in it
+  await check('side by side, the first page alone, wrapped, sideways: the rows after edits and a zoom', (`
+    const told = []
+    for (const [mode, spread] of [['vertical', 'pair-first'], ['vertical', 'single-first'], ['wrapped', 'none'], ['horizontal-rtl', 'none'], ['horizontal-ltr', 'none'], ['vertical', 'none']]) {
+      doc.view.setArrangement(mode, spread)
+      doc.view.setZoom(0.43)
+      await doc.viewport.showRow(20, 0)
+      await settled(doc.view)
+      const block = Number(doc.viewport.box.querySelector('.paged-block[data-block]').dataset.block) + 3
+      const undo = await doc.edit(block, block, Array.from({ length: 25 }, () => ({ words: 20 })))
+      for (const step of ['pasted', 'zoomed', 'taken back']) {
+        await settled(doc.view)
+        await new Promise(resolve => setTimeout(resolve, 60))
+        const now = doc.viewport.sizes, whole = doc.view.rowSizes(), pages = doc.view.totalPages()
+        const drawn = [...doc.viewport.rows.values()].map(row => [...row.querySelectorAll('.paged-page')].every(page => { const p = page.getBoundingClientRect(), r = row.getBoundingClientRect(); return p.top >= r.top - 1 && p.bottom <= r.bottom + 1 && p.left >= r.left - 1 && p.right <= r.right + 1 }) && row.querySelector('.paged-page') !== null)
+        const strip = doc.view.strip, perRow = strip.arrangement.perRow, rows = strip.arrangement.isFirstLone ? 1 + Math.ceil((pages - 1) / perRow) : Math.ceil(pages / perRow)
+        if (now.length !== whole.length || now.some((size, i) => size !== whole[i]) || whole.length !== rows || drawn.includes(false)) told.push({ mode, spread, step, now: now.length, whole: whole.length, rows, drawn })
+        if (step === 'pasted') doc.view.setZoom(0.57)
+        if (step === 'zoomed') await undo()
+      }
+    }
+    const end = await compare(doc)
+    return told.length === 0 && end === null ? null : { told, end }`))
   // the end of the document deleted under the reader (the caret revealed or not): the last pages shown, never a blank view
   await check('the reader on the last page, a stretch before the end deleted, taken back, and all but the start deleted', (`
     const wrong = []

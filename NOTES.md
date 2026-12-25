@@ -6866,7 +6866,7 @@ Differences, by choice:
 - Several edits overtaken by a later one are laid out as one range from the first to the last of them (`composedEdit`), as before: the pages between them are dropped, and those after stay.
 
 What an Enter costs: measured, the pages from the one before it to the last one shown (more only until the starts meet, a bounded number of passes). Moving the starts after it, building the
-strip and comparing the rows go over the number of pages, in typed arrays, as before; no block is read for it. That part grows with the document.
+strip and comparing the rows go by pieces of pages: "Pages view: a held Enter" (2026-12-25).
 The block cache keeps the blocks after such an edit too: "What an edit tells of the blocks it did not change" (2026-12-25).
 The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read them any more.
 Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
@@ -6895,7 +6895,30 @@ The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/comm
 
 The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
 
-Still growing with the document: an edit that changes the block count goes over the number of pages - `PagedPageList.pagesAfter`, the strip (`rebuildStrip`), the rows and their sizes
-(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. Measured 2026-12-25 on a development machine, not a speed number: 1.1 ms an
-Enter for the strip with the rows and 0.28 ms for `pagesAfter` at 50,000 paragraphs, 0.28 and 0.05 ms at 1,000. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+The page list, the strip and the rows (2026-12-25), read VS Code main src/vs/editor/common/viewLayout/linesLayout.ts, lineHeights.ts, viewLayout.ts; LibreOffice master sw/source/core/layout/pagechg.cxx,
+trvlfrm.cxx, layact.cxx:
+
+| | VS Code | LibreOffice | Before | Now |
+|---|---|---|---|---|
+| What is after what was put in | `LinesLayout.onLinesInserted`: the line count, and the line number of each view zone after it; `LineHeightsManager.onLinesInserted`: the lines with a height of their own | `SwPageFrame::Paste` / `Cut`: each page after gets its physical number moved | the block of every page after it, in new columns (`pagesAfter`) | pieces of up to 16 pages (`PagedPageList`), each with one number to add to its blocks; the piece the edit is in is written again |
+| Where each is | sums from the first changed zone on (`getWhitespacesAccumulatedHeight`, `_prefixSumValidIndex`), the default height for the rest | `SwRootFrame::CheckViewLayout`: over all pages, row by row | over all pages (`rebuildStrip`, `placeEntries`) | a piece knows its own entries, their places and numbers (`StripPart`, kept with the piece); the strip adds up the pieces (`PagedStripBuilder.build`, `PagedStrip.arrange`), and an entry is found by a binary search |
+| Page numbers | - | worked out when asked, from the last page before that has a number of its own (`SwFrame::GetVirtPageNum`) | each page's written | counted from the number before the piece, up to a section that numbers its pages anew |
+| An odd or even section start | - | `SwFrame::CheckPageDescs` puts an empty page in or takes it out as the pages move | looked at for every page | the piece it is in is made again when the number before the piece changes between odd and even |
+| Several pages a row | - | `CheckViewLayout`: the row's height is its tallest page's; in book mode the first page is alone | the same, over all pages | the same, worked out by piece: how many of its pages end the row before it, then whole rows |
+| Which rows changed | the lines told (`onLinesInserted`) | - | every row compared with the one published | the pieces that are the same at both ends are passed over, the rows between them compared (`PagedRows.publish`) |
+| The scroll bar | one number, the content's height (`ViewLayout._updateHeight`) | the document's size | the sizes of all rows, added up by the scroller | the sizes that changed (`PagedRowsChange.sizes`), put in the scroller's sums, in pieces of 32 rows (vue-windowed-scroller, `WindowedScrollerRowSizes.replaced`) |
+
+Differences, by choice:
+- A page can have any size, so there is no default height to multiply: pieces hold the sums. What still follows the document is one step for each piece (a sixteenth of the pages, a thirty-second of the
+  rows), an addition or a comparison, no page read; VS Code's is one for each view zone or line with its own height after the edit, LibreOffice's one for each page.
+- A row's size is its own extent at the zoom, rounded, wherever it is. Before, its start and end were rounded, so at most zooms rows far after an edit changed by a pixel. A place is a row and the px into it, so
+  the sizes need not add up to the strip's length.
+- Two pages side by side and an odd number of pages more: every page after them changes sides, and every row there starts at another page. The rows that came are put in near the edit, and the rows after it keep
+  their elements, drawn again when shown. Sizes change only where papers of different heights meet, or in a piece that has several.
+
+An Enter near the start, at 1,000 paragraphs and at 50,000, the same: 10-17 pages written, 16-32 read for the strip, 68-124 rows read, no size told unless a page came in or its size changed.
+Checks: `node playwright/stripCheck.mjs` (no browser: random edits, seams, sections, blank pages, papers of three sizes, in six arrangements, against a plain walk over all pages; a page more in 120 and in
+6,000 pages; a zoom that is no whole pixel, two side by side, odd and even starts), and the counts in `node playwright/keptPagesCheck.mjs`.
+
+A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
