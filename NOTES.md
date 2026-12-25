@@ -7098,3 +7098,33 @@ longer exists" and the new file keeps its own name; the save then deleted that o
   every "start" (an opening, a save): one listing of the document's folder, which grows with the files in it, not with the document; no other step lists it there, so there is none to join.
 LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
 
+## The caret an undo and a redo leave (2026-12-25)
+
+Before: an undo told the block only, and the page put the caret at the end of what differed in its text, so an undone Enter left it at the
+paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Carets`, told as `DocxUndoneChange.Caret`).
+
+| Undo of | LibreOffice | VS Code | Ours |
+|---|---|---|---|
+| any step | the action holds node and content index: undobj.hxx `SwUndRng`, unspnd.cxx `SwUndoSplitNode` | the step holds the cursors before and after: editStack.ts `SingleModelEditStackElement` | the step holds two places read from the edit |
+| typing | where the text began: unins.cxx `SwUndoInsert::UndoImpl` | the cursor before it | where the text began |
+| Enter | where the paragraphs meet: `SwUndoSplitNode::UndoImpl`; redone: `RedoImpl` splits at the caret, which goes to the new paragraph | the cursor before / after | the same places |
+| a delete | the restored text selected, the caret at its end: undel.cxx `SwUndoDelete::UndoImpl` -> undobj.cxx `SwUndRng::AddUndoRedoPaM` -> `SetPaM` | the selection before it (`beforeCursorState`); a bare caret for one key | a deleted or replaced selection is selected again (`DocxParagraphEdit.OfSelection`, told by the host; `DocxStepCarets.SelectedFrom`), the caret at its end; a Backspace or Delete key: a bare caret at the end of what came back |
+| a format, a style, a list or an alignment on a selection | its range selected again, undone and redone: unattr.cxx `SwUndoAttr::UndoImpl` / `RedoImpl`, unfmco.cxx `SwUndoFormatColl`, unnum.cxx `SwUndoInsNum`, `SwUndoNumUpDown`, all `AddUndoRedoPaM` | the selection before it / after it | its range selected again both ways (`DocxStepCarets.SelectedFrom`, `RedoneFrom`), read from the edit; given at a caret: a bare caret |
+| typing that joined a step | - | the first cursor kept: `SingleModelEditStackElement.append` | the first place, past what a held Delete took (`DocxStepCarets.Continued`) |
+
+- Word: not checked. The journal's records hold the edits, so a replay reads the same places from them; a byte before an edit's type says that its range was a selection
+  (`ParagraphOfSelection`; `DocxEditJournal.FormatVersion` 9, so another version's journal is told, not replayed).
+- In a table (`UndoOrRedoInTableLocked`) the same places, told by the one `TellCaretLocked`; a step without a place compares the rows the undo read, not the table's text.
+- A step that names no place (Replace All, a sort, styles renamed or deleted, a note's own text) leaves the caret at the end of what
+  changed in its block (`EndOfChange`). So does a step from before the last save that was undone or redone and then recovered: the
+  journal has it as bytes alone (`DocxEditJournalBodyChange`), so its next redo or undo may give another place than before the crash.
+- Named differences. A selection made backward comes back forward (LibreOffice's `SetPaM` too: start to end; VS Code keeps the direction). LibreOffice selects what a single
+  key deleted too; VS Code and ours do not. LibreOffice selects a sort's paragraphs again (unsort.cxx `SwUndoSort::UndoImpl` / `RedoImpl`); ours names no place (above). A Tab over list items selects to the last of them, not on to the start of the paragraph after them.
+- Enter with a look chosen at the caret (`DocxParagraphEnter`) leaves the places an Enter leaves, in a cell past the mark between the two paragraphs. A deletion that begins or ends in a table: the range's
+  two ends, as any other. A place is an offset alone, so beside a picture, a symbol or a note's mark, which count no text, it is the place before them all; a picture or symbol deleted by itself comes back
+  with a bare caret there (LibreOffice: selected, the caret after it, `SetPaM`).
+- A range replaced by the same bytes ("" over an empty range) still adds an undo step, one that does nothing.
+- An edit that changes nothing (a paragraph centered already) adds none; right after a save it takes the history of before the save in,
+  whose last step keeps its own name and places (`ApplyNamedEditLocked`; test `RunNothingChanged`).
+- Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo (in a table: of the rows it changed).
+- Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).

@@ -37,6 +37,10 @@ public sealed class DocxBodyEdits
         return edited;
     }
 
+    /// <summary>The block the next <see cref="Undo"/> / <see cref="Redo"/> changes; null: none.</summary>
+    public int? NextUndoBlock => _undo.Count > 0 ? _undo.Peek().blockIndex : null;
+    public int? NextRedoBlock => _redo.Count > 0 ? _redo.Peek().blockIndex : null;
+
     /// <summary>Takes back the last edit; returns its block, or null when there is nothing to undo.</summary>
     public int? Undo() => Swap(_undo, _redo);
 
