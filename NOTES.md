@@ -6480,6 +6480,20 @@ Ours differs because the document is not held in memory: a step names bytes, and
 - Typing in a paragraph that is no heading leaves the host's outline as it is: `IsHeadingBlock`, asked before and after the edit, says so in O(log n).
 Check: `--undo-across-save` (also in `--editing`); the note, style and format history tests run over a big and a held body.
 
+### Save As, and a file another program changed (2026-12-25)
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Save As | textFileService.ts `doSaveAsTextFile`: the target is a model of its own and gets the text; undo is not taken along | objstor.cxx `SfxObjectShell::DoSaveCompleted`: `pMedium = pNewMed`, another file under the same document, so undo goes on | as LibreOffice (a document command): `CopyEditHistory` makes the new file's history, back past earlier saves too. The document it was made from keeps its own edits and steps, as another view may go on in it |
+| The file changed outside, nothing unsaved | textFileEditorModelManager.ts `onDidFilesChange`: `isDirty` is skipped, any other model is queued to be resolved again | not looked at | `ThrowIfChangedOutsideUnedited`, asked before an edit, undo or redo: the host opens the file again. Nothing watches the file, so it is not drawn again before the user does something |
+
+- Save As costs O(pieces of the body and the steps) and one read and write of the old text the new file lacks: no text is shared between the two documents, so either
+  may close first. The new file is saved at the step it was written at (`CompleteCopied`), whatever the old one's saved step is.
+- Undo does not reach over a file changed outside. VS Code's does (the new text comes in as one edit); a step here changes document.xml alone, while the
+  changed file may have other styles, notes, lists and pictures, so a body from before it would name parts the file does not have.
+- An edit and its undo leave records in the journal with nothing unsaved: they go with the reopen, else the next open would tell of lost edits.
+- A history is refused to a copy opened before the file was written over too (`AdoptHistory`: the stamp the copy was opened with, not only the file's now).
+
 ## Pages view: which page a piece of text counts to, and what starts a page after a break (2026-12-23; PAGED_LAYOUT_VERSION 42)
 
 - The measurer lays the pages of a pass out as columns and reads a piece's page from its place across. The columns stood 48 px apart, so a line

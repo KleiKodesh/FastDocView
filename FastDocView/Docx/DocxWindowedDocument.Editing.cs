@@ -2094,6 +2094,25 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
+    /// With nothing unsaved, a file another program changed since it was opened is <see cref="WordDocumentSourceChangedException"/>: the host opens it
+    /// again and edits that. Called before an edit, undo or redo: a body held in memory reads nothing from the file, so nothing else would notice.
+    /// VS Code: textFileEditorModelManager.ts <c>onDidFilesChange</c> resolves a model again that is not dirty, never a dirty one. A file that is gone is
+    /// not a changed one. The journal goes: its records come back to the text of the file that was, which is no unsaved work.
+    /// </summary>
+    public void ThrowIfChangedOutsideUnedited()
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (HasEdits || (_openedIndex ?? _index) is not { } opened) return;
+            var file = new FileInfo(FilePath);
+            if (!file.Exists || (file.Length, file.LastWriteTimeUtc.Ticks) == (opened.SourceFileLength, opened.SourceLastWriteTicksUtc)) return;
+            if (_journal is { State: not DocxEditJournalState.ChangedOutside } journal) journal.Discard();      // (that one's edits wait for the host's answer)
+            throw new WordDocumentSourceChangedException(FilePath);
+        }
+    }
+
+    /// <summary>
     /// The rescue for a big document whose file changed outside while edited: the text of the blocks the edits wrote (the
     /// pieces of the edited body that are not the file's) goes into a plain new .docx <paramref name="copyPath"/>
     /// (paragraphs, tabs, breaks, right-to-left kept; formatting not). Only the edits are read - nothing from the file.
@@ -3197,7 +3216,9 @@ public sealed partial class DocxWindowedDocument
             if (_live is not null || _journal is not null || _carried is not null) throw new InvalidOperationException("The document is already being edited.");
             if (history.Live is not { } held || _index is null || _blockReader.Body is not { } body)
             {
-                if (CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                // (also when this copy was opened before the file was written over: its body is the old one)
+                bool isOlder = _index is { } opened && (opened.SourceFileLength, opened.SourceLastWriteTicksUtc) != history.SavedStamp;
+                if (isOlder || CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
                 try { _carried = history.CarriedSteps(); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { throw new DocxEditRefusedException("The undo history's old text could not be written out: " + e.Message); }      // the disk is full
@@ -3392,6 +3413,33 @@ public sealed partial class DocxWindowedDocument
                 DocxPlainTextPackage.Write(copyPath, _live!.Body, _defaultRightToLeft);      // gone while it was read
                 return true;
             }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>
+    /// The edit history for the file <see cref="SaveEditsAsCopy"/> just wrote (<paramref name="copyPath"/>: where it is now), for the document the host opens
+    /// on it (<see cref="AdoptEditHistory"/>): a Save As goes on in the new file with its undo, back past earlier saves too. LibreOffice: objstor.cxx
+    /// <c>SfxObjectShell::DoSaveCompleted</c>, <c>pMedium = pNewMed</c>, another file under the same document. This document keeps its own edits and history:
+    /// another view may go on in it. Null when there is nothing to undo or redo, or when the old text could not be written out (a full disk).
+    /// Not for a copy of plain text only: its body is another. O(pieces of the body and the steps), and one read of the text the body no longer has.
+    /// </summary>
+    public DocxEditHistory? CopyEditHistory(string copyPath)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            if (!CanUndo && !CanRedo) return null;
+            try
+            {
+                if (LiveLocked() is not { } live) return null;
+                var copy = new FileInfo(copyPath);
+                (long Length, long LastWriteTicksUtc) stamp = (copy.Length, copy.LastWriteTimeUtc.Ticks);
+                DocxCarriedHistory carried = live.Carry(OpenHistoryFile, isCopy: true);
+                live.CompleteCopied(carried);
+                return new DocxEditHistory(null, carried, stamp);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
             finally { _releasableFile?.Release(); }
         }
     }
