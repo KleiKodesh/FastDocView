@@ -243,7 +243,10 @@ export function buildFlow(container: HTMLElement, items: { index: number; html: 
     // (what the next paragraph's space before loses by it, above, it loses all the same: lcl_PartiallyCollapseUpper there, and Word:
     // hon-yosef.doc's heading after the break stands 6.75 pt down, 16.8 less the 10 after the break's paragraph)
     previousParagraph = isParagraph ? { afterPt: Math.max(0, pointsOf(root.style.marginBottom) ?? 0), element: root } : null
-    if (isParagraph && block.classList.contains('paged-break-only') && (pointsOf(root.style.marginBottom) ?? 0) !== 0) setSpace(root, 'marginBottom', '0pt')
+    // Nor its space before: with no line above its break Chromium carried that over the break too, when a pass ran on through it (8.5 px in a random
+    // document), and not when one began at the next page
+    if (isParagraph && block.classList.contains('paged-break-only')) for (const side of ['marginTop', 'marginBottom'] as const)
+      if ((pointsOf(root.style[side]) ?? 0) !== 0) setSpace(root, side, '0pt')
     previousEndsWithBreak = rootEndsWithBreak
     previousIsBreakOnly = block.classList.contains('paged-break-only')
     const isSectionStart = sectionIndex > 0 && section.firstBlockIndex === item.index && item.index !== start.block

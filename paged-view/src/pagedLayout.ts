@@ -357,9 +357,9 @@ export class PagedLayout {
     return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
   }
 
-  /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
+  /** A page after the block after the edited ones (PagedPageList.pagesAfter) starts at `start` (by the new numbering) already: the new pages join the old ones there. */
   private isKeptStart(start: PageStart, first: number, oldLast: number, newLast: number): boolean {
-    if (start.block <= newLast) return false
+    if (start.block <= newLast + 1) return false
     const before = (block: number) => block > newLast ? block - (newLast - oldLast) : block
     const old: PageStart = { ...start, block: before(start.block) }
     if (start.carry) old.carry = start.carry.map(carry => ({ ...carry, block: before(carry.block) }))

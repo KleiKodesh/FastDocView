@@ -160,16 +160,17 @@ export class PagedPageList {
   }
 
   /**
-   * The pages starting after block `last` as a new list, the blocks after it renumbered by `delta` - an edit replaced blocks [first, last]. Not a page on which a
+   * The pages starting after the block after `last` as a new list, the blocks after it renumbered by `delta` - an edit replaced blocks [first, last]. Not a page
+   * that starts in the block right after them: its space before goes by the paragraph before it (pagedFlow.ts buildFlow). Not a page on which a
    * footnote of the edited blocks goes on: the note, its length or its reference may be gone, so the page is laid out again.
    */
   pagesAfter(first: number, last: number, delta: number): PagedPageList {
     const after = new PagedPageList()
-    // the first page that starts after the block (the starts are in order)
+    // the first page that starts after the block after it (the starts are in order)
     let low = 0, high = this.count
     while (low < high) {
       const middle = (low + high) >> 1
-      if (this.blockAt(middle) <= last) low = middle + 1
+      if (this.blockAt(middle) <= last + 1) low = middle + 1
       else high = middle
     }
     // pages a footnote from before the edit's end goes on over: only what is after the edit moves in them. No page after them has one, a note going on from page to page

@@ -6944,3 +6944,13 @@ Differences, by choice:
 - An Enter in a paragraph with a note, or one that makes a list item with no label yet, is read at once as before: the page cannot draw those itself.
 - If the file made something else of an Enter than the page drew, it shows only after the rest.
 Check: `node playwright/keptPagesCheck.mjs` ("a held Enter": 45 at 33 ms, every read 150 ms away; no read asked, no pass thrown away, every one drawn).
+
+### Two pages that depended on where a pass began (2026-12-25; PAGED_LAYOUT_VERSION 43)
+
+Found by random documents laid out after edits and afresh (`node playwright/keptPagesCheck.mjs`, "kept heights"); both were there before.
+- A paragraph of a page break alone with a space before (6.4 pt): when a pass ran on through it, Chromium carried the space over the break and the next page's text stood 8.5 px lower than when a pass began
+  at that page. The space is the paragraph's own page's (LibreOffice flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: the space of a frame belongs to that frame), so it is taken out, as its space after was.
+- A page that starts in the paragraph right after an edit was kept as it was. That paragraph's space before goes by the one before it (the larger of the two, contextual spacing), which the edit changed: the
+  page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
+
+Still open, there before too: in a section of several columns, a page's end can depend on where the pass began (2 random documents of 36 with columns and tables). Not looked into.
