@@ -30,6 +30,7 @@ internal static class DocxFieldTypingTest
         RunDrawn();
         RunAsNotes();
         RunFind();
+        RunReplaceEach();
         RunCost();
     }
 
@@ -284,15 +285,40 @@ internal static class DocxFieldTypingTest
         document.ScanAhead(int.MaxValue);
         DocxFindTexts read = document.FindTexts(0, 3);
         TestReport.Check(read.Texts[0] == $"one {Object} one" && read.Texts[1] == $"a{Object}b", "find reads a field as one character");
-        var any = new System.Text.RegularExpressions.Regex(".");
-        TestReport.Check(DocxParagraphFind.Matches(any, read.Texts[1]!, false, read.Marks[1]).Count == 2 && DocxParagraphFind.Matches(new("a.b"), read.Texts[1]!, false, read.Marks[1]).Count == 0, "no match takes it");
+        int Found(string query) => new DocxPlainFind(query, matchCase: true, wholeWord: false).StartsIn(read.Texts[1]!, read.Marks[1], 0, int.MaxValue)?.Count ?? 0;
+        TestReport.Check(Found("a") == 1 && Found("b") == 1 && Found($"a{Object}b") == 0 && Found($"{Object}") == 0, "no match takes it");
         string xml = document.BlockXml(0);
-        (string replaced, int count) = DocxParagraphFind.Replace(xml, new System.Text.RegularExpressions.Regex("one"), new DocxFindOptions("one"), "two");
-        TestReport.Check(count == 2 && replaced.Contains(Field("SEQ Figure", T("one"))) && DocxParagraphEditor.Text(replaced) == $"two {Object} two", "a replace beside it, its own text left");
-        TestReport.Check(document.SelectionText(0, 0, 0, 9) == "one one one", $"copied: the text it shows: \"{document.SelectionText(0, 0, 0, 9)}\"");
+        string replaced = DocxParagraphSearch.ReplacePlaces(xml, [0, 3, 6, 3], "two");
+        TestReport.Check(replaced.Contains(Field("SEQ Figure", T("one"))) && DocxParagraphEditor.Text(replaced) == $"two {Object} two", "a replace beside it, its own text left");
+        TestReport.Check(document.SelectionText(0, 0, 0, 9) == "one 1 one" && document.SelectionHtml(0, 0, 0, 9).Contains("one 1 one") && document.SelectionText(1, 0, 1, 3) == "a2b" && document.SelectionText(2, 0, 2, 4) == "one7" && document.SelectionText(2, 1, 2, 4) == "ne7", $"copied: the text it shows: \"{document.SelectionText(0, 0, 0, 9)}\"");
     }
 
     /// <summary>A letter and an Enter in a paragraph with 100 fields beside one with as many plain runs (the times are told; only an absurd one fails here).</summary>
+    /// <summary>Many places of one paragraph replaced at once: a range whose text goes whole stays, empty, one a change runs past goes, and the text stands where the first character replaced was.</summary>
+    private static void RunReplaceEach()
+    {
+        string Cited(string text) => Field("ADDIN Zotero", text.Length == 0 ? "" : T(text));
+        string line = P(T("ab") + Cited("cd") + T("ef") + Cited("gh") + T("ij"));
+        string Made(params (int, int, string)[] changes) => DocxParagraphEditor.ReplaceEach(line, changes);
+        TestReport.Check(Made((0, 1, "x"), (3, 4, "y"), (4, 5, "z"), (9, 10, "w")) == P(T("xb") + Cited("cy") + T("zf") + Cited("gh") + T("iw")), "places in and beside ranges: " + Made((0, 1, "x"), (3, 4, "y"), (4, 5, "z"), (9, 10, "w")));
+        TestReport.Check(Made((2, 4, ""), (5, 9, "")) is var emptied && emptied.Contains("ADDIN") && emptied.IndexOf("ADDIN", StringComparison.Ordinal) == emptied.LastIndexOf("ADDIN", StringComparison.Ordinal) && DocxParagraphEditor.Text(emptied) == "abej",
+                         "one emptied stays, one run past goes: " + emptied);
+        TestReport.Check(Made((5, 8, "n")) == P(T("ab") + Cited("cd") + T("en") + Cited("") + T("ij")), "from before a range to its end: the text where the first character was: " + Made((5, 8, "n")));
+
+        string path = Path.Combine(Folder, "field-typing-refused.docx");
+        DocxNoteEditTest.WritePackage(path, string.Concat(Enumerable.Range(0, 4).Select(i => P(T("one ")))) + line.Replace("ab", "one") + Cell(P(T("ab"))) + P(""));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        int block = -2;
+        try { document.ApplyParagraphEdit(0, new DocxParagraphReplaceEach(4, [new(0, 0, 0, 1, "a\nb"), new(4, 3, 4, 4, "a\nb")])); }
+        catch (DocxEditRefusedException exception) { block = exception.Block; }
+        TestReport.Check(block == 4 && !document.CanUndo, $"a Replace All with a line break refused for one place in a range tells the block ({block})");
+        // a Backspace asks for the field first (the service), then takes a letter: with no field beside, the asking is no edit
+        TestReport.Check(!document.ApplyParagraphEdit(4, new DocxParagraphRemoveField(4, true)).Changed && !document.CanUndo && !document.HasEdits && document.ApplyParagraphEdit(4, new DocxParagraphRemoveField(5, true)).Changed, "no field beside the place: no edit, no undo step");
+        document.Undo();
+        TestReport.Check(!document.ApplyParagraphEdit(5, new DocxParagraphRemoveField(1, true)).Changed && !document.CanUndo, "in a cell too");
+    }
+
     private static void RunCost()
     {
         string plain = P(string.Concat(Enumerable.Range(0, 500).Select(_ => T("word ")))), fields = P(string.Concat(Enumerable.Range(0, 100).Select(_ => T("word ") + Field("SEQ Figure", T("7")))));
@@ -308,5 +334,32 @@ internal static class DocxFieldTypingTest
         for (int i = 0; i < 20; i++) DocxNoteFields.ForDrawing(fields, false);
         draw = drawing.Elapsed.TotalMilliseconds / 20;
         TestReport.Check(letter < 100 && enter < 100, $"100 fields: a letter {letter:0.00} ms, Enter {enter:0.00} ms, marked for drawing {draw:0.00} ms; 500 plain runs: {Time(plain, "x"):0.00}, {Time(plain, "", ""):0.00} ms");
+
+        // one go over the paragraph however many fields it has: ten times the fields, ten times the time (the square of it would be a hundred)
+        foreach (string code in new[] { "ADDIN Zotero", "HYPERLINK \"http://a.b\"", "SEQ Figure" })
+        {
+            (double Letter, double Draw, double Each) Of(int count)
+            {
+                string paragraph = P(string.Concat(Enumerable.Range(0, count).Select(_ => T("word ") + Field(code, T("7")))));
+                int length = DocxParagraphEditor.Text(paragraph).Length;
+                (int, int, string)[] each = [.. Enumerable.Range(0, count).Select(i => (i * 6, i * 6 + 4, "text"))];
+                double Best(Action work)
+                {
+                    double best = double.MaxValue;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var watch = System.Diagnostics.Stopwatch.StartNew();
+                        work();
+                        best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+                    }
+                    return best;
+                }
+                return (Best(() => DocxParagraphEditor.ReplaceRange([paragraph], length, length, ["x"])), Best(() => DocxNoteFields.ForDrawing(paragraph, false)), Best(() => DocxParagraphEditor.ReplaceEach(paragraph, each)));
+            }
+            Of(40);
+            var (few, many) = (Of(100), Of(1000));
+            TestReport.Check(many.Letter < 40 * few.Letter + 5 && many.Draw < 40 * few.Draw + 5 && many.Each < 40 * few.Each + 5,
+                $"{code}: 100 and 1,000 fields: a letter {few.Letter:0.00}, {many.Letter:0.00} ms; read {few.Draw:0.00}, {many.Draw:0.00} ms; Replace All {few.Each:0.00}, {many.Each:0.00} ms");
+        }
     }
 }

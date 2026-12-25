@@ -191,16 +191,8 @@ public static class DocxParagraphEditor
         string stands = paragraphXml;
         if (DocxNoteFields.TakenFrom(ref stands) is { } fields)
         {
-            if (!fields.HasRanges) return fields.Edited(paragraphXml, stands, xml => ReplaceEach(xml, changes));
-            // what a deletion leaves of a field that is a range is told for one place at a time
-            for (int i = changes.Count - 1; i >= 0; i--)
-            {
-                if (i > 0 && changes[i].From < changes[i - 1].To)
-                    throw new DocxPlaceOutsideParagraphException(nameof(changes), $"Range {changes[i].From}..{changes[i].To} is out of order.");
-                (int from, int to, string with) = changes[i];
-                paragraphXml = DocxNoteFields.Replaced([paragraphXml], from, to, [with], false, false, (held, start, end, lines) => [ReplaceEach(held[0], [(start, end, lines[0])])])![0];
-            }
-            return paragraphXml;
+            fields.KeepEmptiedBy(stands, changes);
+            return fields.Edited(paragraphXml, stands, xml => ReplaceEach(xml, changes));
         }
         bool removedReference = false;
         if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) >= 0)

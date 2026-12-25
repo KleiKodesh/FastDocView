@@ -192,7 +192,7 @@ internal static class DocxLinkEditTest
         Same(DocxParagraphEditor.ReplaceText(line, 11, 0, "x"), P(T("see ") + Link(T("Title ") + field) + "<w:r><w:t>x</w:t></w:r>" + T(" now")), "typed after its number: outside the link");
         Same(DocxParagraphEditor.ReplaceText(line, 10, 1, ""), P(T("see ") + Link(T("Title ")) + T(" now")), "the number deleted alone");
         TestReport.Check(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 3, 9, "") is var gone && !gone.Contains("hyperlink") && !gone.Contains("PAGEREF") && DocxParagraphEditor.Text(gone) == "seenow", "a deletion over all of it takes the link: " + gone);
-        TestReport.Check(DocxParagraphFind.Replace(line, new System.Text.RegularExpressions.Regex("Title"), new DocxFindOptions("Title"), "Name").Xml is var found && found.Contains(field) && DocxParagraphEditor.Text(found) == $"see Name {number} now", "its title is found and replaced: " + found);
+        TestReport.Check(DocxParagraphSearch.ReplacePlaces(line, [4, 5], "Name") is var found && new DocxParagraphSearch("Title").SpansIn(line).Count == 1 && found.Contains(field) && DocxParagraphEditor.Text(found) == $"see Name {number} now", "its title is found and replaced: " + found);
         foreach ((int from, int to, string taken) in new[] { (4, 11, "Title 7"), (10, 11, "7"), (11, 15, " now"), (0, 4, "see "), (0, 15, "see Title 7 now") })
         {
             var html = new DocxClipboardHtml(_ => 0, (_, _, _) => default, _ => false);
@@ -405,7 +405,7 @@ internal static class DocxLinkEditTest
         Same(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 2, 2, ""), P(T("se") + coded + T(" now")), "one that ends at it does not");
         Same(DocxParagraphEditor.ReplaceTextDeletingNotes(line, 4, 1, ""), P(T("see ") + coded + T("now")), "one that starts at it does not");
         Same(DocxParagraphEditor.ReplaceRange([line], 3, 5, [""])[0], P(T("see") + T("now")), "the same as a range");
-        TestReport.Check(DocxParagraphFind.Replace(line, new System.Text.RegularExpressions.Regex("see  now"), new DocxFindOptions("see  now"), "x").Xml is var found && found.Contains(coded) && DocxParagraphEditor.Text(found) == "x", "a find's match over it: its text is not the match's, it stays");
+        TestReport.Check(DocxParagraphSearch.ReplacePlaces(line, [0, 8], "x") is var found && found.Contains(coded) && DocxParagraphEditor.Text(found) == "x", "a find's match over it: its text is not the match's, it stays");
         string plain = P(T("one two")), lastLine = P(T("three ") + coded + T(" four"));
         TestReport.Check(DocxParagraphEditor.ReplaceRange([plain, line, plain], 3, 3, [""])[0] is var over && !over.Contains("hyperlink") && !over.Contains("delText") && DocxParagraphEditor.Text(over) == "one two", "over paragraphs: the one between goes with its link: " + over);
         TestReport.Check(!DocxParagraphEditor.ReplaceRange([plain, line, P(coded), plain], 3, 3, ["", "x"]).Any(one => one.Contains("delText")), "and typed over");
@@ -438,7 +438,7 @@ internal static class DocxLinkEditTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
         document.ScanAhead(int.MaxValue);
         TestReport.Check(Found(document) == "see one  now one", "the document's find");
-        DocxEditOutcome replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplaceMatches(1, new DocxFindOptions("one"), "two"));
+        DocxEditOutcome replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplaceFound(1, new DocxParagraphSearch("one"), "two"));
         TestReport.Check(replaced.Replaced == 2 && document.ParagraphText(0) == "see two  now two" && document.BlockXml(0).Contains(coded, StringComparison.Ordinal), "Replace All beside it, the link byte for byte");
         document.Undo();
         TestReport.Check(document.ParagraphText(0) == "see one  now one", "undone");

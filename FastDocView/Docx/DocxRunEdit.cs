@@ -50,9 +50,14 @@ public enum DocxEditRefusal
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>
-public sealed class DocxEditRefusedException(string message, DocxEditRefusal reason = DocxEditRefusal.Other) : InvalidOperationException(message)
+public sealed class DocxEditRefusedException(string message, DocxEditRefusal reason = DocxEditRefusal.Other, int block = -1) : InvalidOperationException(message)
 {
     public DocxEditRefusal Reason { get; } = reason;
+    /// <summary>The block that refused an edit of many (a Replace All), so the user can be shown it; -1: not told.</summary>
+    public int Block { get; } = block;
+
+    /// <summary>The same refusal, told with its block.</summary>
+    internal DocxEditRefusedException AtBlock(int blockIndex) => new(Message, Reason, blockIndex);
 }
 
 /// <summary>

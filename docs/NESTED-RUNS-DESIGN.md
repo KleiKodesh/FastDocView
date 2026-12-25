@@ -13,7 +13,7 @@ C# (FastDocView/Docx)
  - DocxParagraphEditor.Text and every function that takes an offset there (RunAt, ReplaceText, ReplaceRange, ReplaceEach, Split, Join)
  - DocxParagraphFormatter (run offsets of FormatRange, in three places), DocxParagraphMark, DocxPlaceMarks (two), DocxParagraphShapeMemo, DocxWordAt
  - DocxNoteEditor.ReferenceRuns, InsertReference; DocxNoteFields (note text places)
- - DocxStyleFromText.RunAt / the first text of a range; DocxClipboardHtml; DocxParagraphSearch; DocxParagraphFind (kept only for old journals)
+ - DocxStyleFromText.RunAt / the first text of a range; DocxClipboardHtml; DocxParagraphSearch; DocxParagraphFind (what no match runs across)
  - DocxTableText (cell paragraphs), DocxTableEditor (split at a place)
  - DocxWindowedDocument: Editing.cs (ParagraphText, range ends), FindReplace.cs (two), Styles.cs, Tables.cs (two), NextStyle.cs, Paragraphs.cs
  ALREADY COUNT inserted and control text: DocxSearchTextScanner, WordXmlSearchBytes / WordDocumentQuickSearch (whole-file search), DocxParagraphText. So the search and the editor disagree today.
@@ -49,6 +49,6 @@ WORD, STILL TO BE MEASURED (docx-package-save cases; nothing of this is known)
 4. OLD JOURNALS
  Records hold offsets and (Enter: DocxParagraphSplit) run indexes in today's counting; undo records hold byte offsets of the body. The rule at DocxEditJournal.FormatVersion covers it: "raised by every change ... to
  how a paragraph's places are counted"; another version's journal is not replayed and not deleted, its state is ChangedOutside. So raise the version (the coordinator's number) and an old journal shifts nothing,
- but its unsaved edits are not recovered either. To recover them, the old counting would have to stay for old records under other record numbers, as DocxParagraphFind stays; that is two countings through every
+ but its unsaved edits are not recovered either. To recover them, the old counting would have to stay for old records under other record numbers; that is two countings through every
  function of point 1, so I advise the version. Undo history kept over a save (DocxCarriedHistory) is pieces of bytes, no offsets of text: not concerned.
 ```

@@ -370,7 +370,7 @@ public sealed partial class DocxWindowedDocument
                     (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
                     foreach ((int current, int start, int length) in blocks)
                     {
-                        string xml = Encoding.UTF8.GetString(bytes, start, length);
+                        string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
                         bool startsPast = current == block && startsPastNested;
@@ -395,6 +395,29 @@ public sealed partial class DocxWindowedDocument
         int kept = text.Length;
         while (kept > 0 && text[kept - 1] == '\n') kept--;
         return text.ToString(0, kept);
+    }
+
+    /// <summary>
+    /// A block to copy, its fields that are one character with the text the page shows for each, which may not be the saved result (a caption's number counted anew): LibreOffice copies the shown
+    /// text (ndtxt.cxx SwTextNode::GetExpandText, ExpandMode::ExpandFields). A block with such a field is drawn for it; any other costs one search.
+    /// </summary>
+    private string WithShownFieldsLocked(int block, string xml)
+    {
+        if (!DocxNoteFields.MayHold(xml)) return xml;
+        try
+        {
+            return DocxNoteFields.WithShown(xml, IsTableXml(xml), () =>
+            {
+                _renderer.ShownFields = [];
+                try
+                {
+                    _blockRenderGuard.Render(block, 1, _blocks.BlockCount, RenderBlocksLocked, _blocks.BlockKindOf);
+                    return _renderer.ShownFields;
+                }
+                finally { _renderer.ShownFields = null; }
+            });
+        }
+        catch (DocxEditRefusedException) { return xml; }      // not edited: copied as its paragraphs' plain text
     }
 
     /// <summary>
@@ -425,7 +448,7 @@ public sealed partial class DocxWindowedDocument
                     (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
                     foreach ((int current, int start, int length) in blocks)
                     {
-                        string xml = Encoding.UTF8.GetString(bytes, start, length);
+                        string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
                         bool startsPast = current == block && startsPastNested;
@@ -1236,20 +1259,6 @@ public sealed partial class DocxWindowedDocument
                 }, texts: texts);
                 return new DocxEditOutcome(changed, Replaced: replaced);
             }
-            case DocxParagraphReplaceMatches replace:      // an older journal's record only
-            {
-                System.Text.RegularExpressions.Regex pattern = DocxParagraphFind.Pattern(replace.Find);
-                int endBlock = replace.Occurrence >= 0 ? blockIndex : replace.EndBlock;
-                int replaced = 0;
-                // one splice of the range, paragraphs without a match kept byte for byte: one undo step, one index update
-                bool changed = ReplaceParagraphsLocked(live, blockIndex, endBlock, (_, xml) =>
-                {
-                    (string edited, int count) = DocxParagraphFind.Replace(xml, pattern, replace.Find, replace.Replacement, replace.Occurrence);
-                    replaced += count;
-                    return edited;
-                });
-                return new DocxEditOutcome(changed, Replaced: replaced);
-            }
             case DocxParagraphRemoveField remove:
                 return new DocxEditOutcome(ReplaceParagraphsLocked(live, blockIndex, blockIndex, (_, xml) => DocxNoteFields.WithoutFieldBeside(xml, remove.Offset, remove.Backward), countTable: () => { }, inTable: (remove.Offset, remove.Offset), editTable: (_, table, textStart) =>
                 {
@@ -1741,6 +1750,7 @@ public sealed partial class DocxWindowedDocument
                 string current = Encoding.UTF8.GetString(bytes), edited;
                 try { edited = table ? editTable!(block, DocxTableText.Read(current, keepsCodes: true), 0) : edit(block, current); }
                 catch (DocxEditRefusedException) when (table && (firstBlock != lastBlock || inTable is null)) { countTable!(); edited = current; }
+                catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
                 if (!string.Equals(current, edited, StringComparison.Ordinal))
                 {

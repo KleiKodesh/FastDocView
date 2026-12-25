@@ -15,7 +15,6 @@ public static class DocxFindReplaceTest
     {
         TestReport.Step("Docx find / replace: matching, find steps, Replace one / All, undo, journal, save");
         RunSearchChecks();
-        RunOlderJournalPatternChecks();
         RunDocumentChecks();
         RunReplaceEachChecks();
         RunReplaceEachInParagraphChecks();
@@ -497,36 +496,6 @@ public static class DocxFindReplaceTest
         TestReport.Check(refused, "a replacement with a line end is refused");
     }
 
-    private static void RunOlderJournalPatternChecks()
-    {
-        int Count(DocxFindOptions options, string text) => DocxParagraphFind.Matches(DocxParagraphFind.Pattern(options), text, options.WholeWord).Count;
-        TestReport.Check(Count(new("cat"), "Cat cat CAT") == 3 && Count(new("cat", MatchCase: true), "Cat cat CAT") == 1, "match case");
-        TestReport.Check(Count(new("cat", WholeWord: true), "cat cats concat cat. (cat)") == 3, "whole word (VS Code's separators)");
-        TestReport.Check(Count(new("ספר", WholeWord: true), "ספר ספרים הספר ספר.") == 2, "whole word in Hebrew");
-        TestReport.Check(Count(new("ספר", WholeWord: true), "ספרֹ ספר_") == 0, "a point or underscore after the word is part of the word (not a separator)");
-        TestReport.Check(Count(new(".a", IsRegex: true, WholeWord: true), "x.a") == 1, "a match starting with a separator is bounded there (isValidMatch)");
-        TestReport.Check(Count(new("a.c"), "abc a.c") == 1 && Count(new("a.c", IsRegex: true), "abc a.c") == 2, "plain text is not a regex");
-        TestReport.Check(Count(new("x*", IsRegex: true), "abc") == 4 && Count(new("^", IsRegex: true), "") == 1, "empty matches count, as VS Code's Searcher");
-        var cases = new DocxFindOptions(@"(\w+) (\w+)", IsRegex: true);
-        string q = $"<w:p {W}><w:r><w:t>one two</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphEditor.Text(DocxParagraphFind.Replace(q, DocxParagraphFind.Pattern(cases), cases, @"\u$2 \U$1 $$ $3").Xml) == "Two ONE $ $3",
-                         "VS Code replace string: case operators, $$, a missing group");
-        bool invalid = false;
-        try { DocxParagraphFind.Pattern(new("(", IsRegex: true)); } catch (ArgumentException) { invalid = true; }
-        TestReport.Check(invalid, "an invalid regex is refused with ArgumentException");
-        string p = $"<w:p {W}><w:r><w:t>one </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>two one</w:t></w:r></w:p>";
-        var find = new DocxFindOptions("one");
-        (string all, int replaced) = DocxParagraphFind.Replace(p, DocxParagraphFind.Pattern(find), find, "1");
-        TestReport.Check(replaced == 2 && DocxParagraphEditor.Text(all) == "1 two 1", "Replace All in one paragraph, across runs");
-        (string second, int one) = DocxParagraphFind.Replace(p, DocxParagraphFind.Pattern(find), find, "1", occurrence: 1);
-        TestReport.Check(one == 1 && DocxParagraphEditor.Text(second) == "one two 1" && second.Contains("<w:b/>"), "Replace one takes the run's formatting");
-        var regex = new DocxFindOptions(@"(\w+) (\w+)", IsRegex: true);
-        TestReport.Check(DocxParagraphEditor.Text(DocxParagraphFind.Replace(p, DocxParagraphFind.Pattern(regex), regex, "$2-$1").Xml) == "two-one one", "regex groups expanded");
-        bool refused = false;
-        try { DocxParagraphFind.Replace(p, DocxParagraphFind.Pattern(find), find, "a\nb"); } catch (DocxEditRefusedException) { refused = true; }
-        TestReport.Check(refused, "a replacement with a line end is refused");
-    }
-
     private static void RunDocumentChecks()
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "find-replace");
@@ -563,15 +532,13 @@ public static class DocxFindReplaceTest
             TestReport.Check(document.ParagraphText(299) == "line 299 apple pie, apple" && document.ParagraphText(7) == "line 7 apple pie, pear", "one undo takes all of Replace All back");
             document.Redo();
             TestReport.Check(document.FindInParagraphs(0, 10000, find).HitBlocks.Length == 0, "redo: nothing left to find");
-            // an older journal's record (its find options): written and replayed as it was made
-            document.ApplyParagraphEdit(5, new DocxParagraphReplaceMatches(5, new DocxFindOptions(@"LINE (\d+)", IsRegex: true), "row $1"));
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.AttachJournal(journals) == DocxEditJournalState.Recoverable && document.ParagraphText(42) == "line 42 pear pie, pear",
                              "the journal replays Replace All");
-            TestReport.Check(document.ParagraphText(7) == "line 7 pear pie, pear" && document.ParagraphText(5) == "row 5 pear pie, pear", "and Replace one, and an older journal's regex replace");
+            TestReport.Check(document.ParagraphText(7) == "line 7 pear pie, pear", "and Replace one");
             document.SaveEdits();
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))

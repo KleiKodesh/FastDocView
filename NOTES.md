@@ -473,7 +473,7 @@ so the host lists the notes of the visible blocks without a second round trip.
 - Find / replace (`DocxParagraphSearch`) matches as the in-document search does (`WordDocumentSearchMatcher`, or the host's query
   language through `IWordSearchSpanQuery`), each match a place in the paragraph's edit offsets. The page draws the places
   the library gives (`FindPlacesInParagraphs`, the blocks it shows only). The journal keeps a replace as its places (type 25), so a
-  replay never depends on a query language; type 8 (match case / whole word / regex, before 2026-12-15) is only replayed (`DocxParagraphFind`).
+  replay never depends on a query language.
 - Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
   (not content), but here a replace across the mark would have to move or drop the note.
 - A new footnotes part also writes settings.xml `w:footnotePr` with `w:footnote w:id="0"` and `"1"` (the separators), as
@@ -6545,6 +6545,9 @@ A body or cell paragraph that holds a field (a caption Word typed) is edited by 
 |---|---|---|
 | Backspace right after a field mark's end, Delete right before its start, nothing selected | the mark goes, its text stays: `delete.cxx` SwWrtShell::DelLeft, DelRight ask getFieldmarkAt and call the fieldmark deletion (`docbm.cxx` deleteFieldmarkAt). Hidden or shown codes are not asked about | the same (`WithoutFieldBeside`, edit `DocxParagraphRemoveField`): the outermost of several that end together. Not for HYPERLINK, an attribute there |
 | The caret at a mark's edge | two places, inside and outside its end character | one, taken as outside: the last letter INSIDE the field is taken by Delete, by a selection, or after the field's own removal |
+| The look of text typed right after a field | the character's before the caret: an attribute that ends at the place grows over the text, unless it is marked not to (`ndtxt.cxx` SwTextNode::InsertText, Update: `*pEnd >= nChangePos`, DontExpand) | the field's own look, the field being that character |
+| A copy | the text shown: `ndtxt.cxx` SwTextNode::GetExpandText, ExpandMode::ExpandFields | the text the page shows (`WithShown`), a page's number (which the page alone knows) by its saved result |
+| Text replaced from before a mark over its start or end | the parts after each mark's character are deleted, the text replaces the first part (`DocumentContentOperationsManager.cxx` ReplaceRange) | the text goes to the first character replaced; a field stays, empty, unless the replaced text runs past both its ends (`KeepEmptiedBy`) |
 | Left / Right, Shift, over a text field | one character: the raw text goes to the break iterator (`swcrsr.cxx` LeftRight) | one step (page: `drawnCharacterStepHere`) |
 | Double click on it, Ctrl+arrows | `swcrsr.cxx` SelectWordWT, GoNextWordWT: the raw text goes to the break iterator, the field a character of its own | a word of its own (`fastDocViewWordOperations.ts`) |
 | Find | the field's character is a separator, its text not found (`findtxt.cxx` lcl_CleanStr) | text beside a field is found and replaced; what is shown of a field is not, while editing (`DocxParagraphFind.FieldMark`: no match takes a field) |
@@ -6553,7 +6556,9 @@ A body or cell paragraph that holds a field (a caption Word typed) is edited by 
 
 - An offset counts such a field as one character; a `w:fldSimple` had none before. So `DocxEditJournal.FormatVersion` is 8. A journal of another version is kept beside, as every one,
   and never made again with these places.
-- Checks: `--field-typing` (DocxFieldTypingTest).
+- Cost: a paragraph's fields go out in one go over its tags and come back in one (`TakeOut`, `RangesRestored`, `OthersRestored`), so an edit, a read (`ForDrawing`) and a Replace All (`ReplaceEach`) cost what the
+  paragraph's length does. Until 2026-12-25 each field that is a range read the paragraph again: 400 took 0.6 s a letter.
+- Checks: `--field-typing` (DocxFieldTypingTest; RunCost: 100 and 1,000 fields).
 
 ## Undo across a save, for big documents (2026-12-23)
 

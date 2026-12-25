@@ -97,6 +97,7 @@ public sealed class DocxBlockHtmlRenderer
         _fields = NewFieldStack(counts: true);
         _fields.Restore(neighbours.OpenFields);
         _drawnFields.Clear();
+        _drawnBlock = block;
         // code notes per open field, as the RTF renderer: a restored field past its separator has none left, one in its code starts empty
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
@@ -105,6 +106,7 @@ public sealed class DocxBlockHtmlRenderer
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabel = null;
+        _drawnBlock = null;
         _paragraphEndOf = null;                                    // keep no element of the rendered block alive
         _paragraphEndTexts.Clear();
         return html.ToString();
@@ -442,6 +444,7 @@ public sealed class DocxBlockHtmlRenderer
                 {
                     // (one whose drawing is not whole elements gets none: the page does not type in that paragraph)
                     (int start, string drawnClass) = _drawnFields.Pop();
+                    if (ShownFields is { } shown && drawnClass == Docx.DocxNoteFields.DrawnClass && child.Ancestors().Contains(_drawnBlock)) shown.Add(ShownText(html.ToString(start, html.Length - start)));
                     if (!Docx.DocxNoteFields.IsWholeElements(html.ToString(start, html.Length - start))) break;
                     html.Insert(start, $"<span class=\"{drawnClass}\">").Append("</span>");
                     break;
@@ -551,6 +554,13 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>Where the fields that have an element of their own (their class with it) began in the HTML (<see cref="Docx.DocxNoteFields.ForDrawing"/>).</summary>
     private readonly Stack<(int Start, string Class)> _drawnFields = new();
+    /// <summary>The block <see cref="Render"/> draws (a paragraph joined to it by a deleted mark is another).</summary>
+    private XElement? _drawnBlock;
+    /// <summary>Asked for (a copy): gets the text each field of the block that is one character shows, in order; null for a page's number, which the page alone knows.</summary>
+    internal List<string?>? ShownFields { get; set; }
+
+    private static string? ShownText(string fieldHtml) => fieldHtml.IndexOf("field-page-placeholder", StringComparison.Ordinal) >= 0 ? null
+        : System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(fieldHtml, "<br\\b[^>]*>", "\n"), "<[^>]+>", ""));
 
     /// <summary>
     /// w:fldSimple (17.16.19): the instruction in w:instr, its runs the cached result; w:dirty / w:fldLock as on w:fldChar.

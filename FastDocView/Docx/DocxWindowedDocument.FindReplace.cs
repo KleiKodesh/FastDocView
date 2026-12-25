@@ -455,6 +455,7 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(PutRowsLocked(live, firstBlock, read, edited, joinable: false), Replaced: changes.Length);
             }
             catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
+            catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
         }
         var run = new ReplaceRun(this, live, firstBlock);
         for (int at = 0; at < changes.Length;)
@@ -586,22 +587,24 @@ public sealed partial class DocxWindowedDocument
             List<string> made;
             if (IsTableBlock(bytes))
             {
-                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.");
+                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.", block: block);
                 try { made = [ReplaceInTable(held[0], here)]; }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
+                catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
             else
             {
-                if (!IsParagraphBlock(bytes)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+                if (!IsParagraphBlock(bytes)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.", block: block);
                 for (int next = block + 1; next <= lastBlock; next++)
                 {
                     byte[] more = BytesOf(next);
-                    if (!IsParagraphBlock(more)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+                    if (!IsParagraphBlock(more)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.", block: next);
                     held.Add(Encoding.UTF8.GetString(more));
                     heldBytes.Add(more);
                 }
                 try { made = ReplaceInParagraphs(held, here, block); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
+                catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
             _changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
             if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges.Drop(); }
@@ -811,6 +814,7 @@ public sealed partial class DocxWindowedDocument
                 List<string> parts;
                 try { parts = ReplaceInParagraph(made[from], changes.Slice(first, i - first + 1).ToArray()); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(change.Block); }
+                catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(change.Block); }
                 made.RemoveAt(from);
                 made.InsertRange(from, parts);
                 i = first - 1;
