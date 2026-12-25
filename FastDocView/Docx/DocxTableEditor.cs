@@ -58,7 +58,7 @@ internal static partial class DocxTableEditor
     /// <paramref name="afterEnd"/>: as there.
     /// </summary>
     public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false,
-        Func<string, string>? afterEnd = null, int noteMarksBefore = 0)
+        Func<string, string>? afterEnd = null, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
@@ -81,9 +81,11 @@ internal static partial class DocxTableEditor
                 group.Add(table.XmlOf(table.Paragraphs[i]));
                 if (i < to) gaps.Append(tableXml, table.Paragraphs[i].End, table.Paragraphs[i + 1].Start - table.Paragraphs[i].End);
             }
-            List<string> made = DocxParagraphEditor.ReplaceRange(group, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd, isFirst ? noteMarksBefore : 0);
+            string between = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
+            List<string> made = DocxParagraphEditor.ReplaceRange(group, ref between, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd,
+                new DocxRangeItems(isFirst ? items.Start : null, isLast ? items.End : null), keepsObjects, isFirst ? noteMarksBefore : 0);
             if (takesText) formatNew?.Invoke(made, startOffset);
-            replacements.Add((start.Start, end.End, string.Concat(made) + (string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString())));
+            replacements.Add((start.Start, end.End, string.Concat(made) + between));
             from = to + 1;
         }
         return Splice(tableXml, replacements);

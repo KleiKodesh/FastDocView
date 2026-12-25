@@ -6802,7 +6802,7 @@ A range delete edits its first and last paragraph; what lies between goes whole.
 |---|---|---|---|
 | The two ends | `SwUndoDelete` constructor: `SaveContent`, their text and attributes | `delete`: `deleteNodeTail`, `deleteNodeHead` | `DocxParagraphEditor.ReplaceRange`, as before |
 | Between them | one `MoveNodes` into the undo nodes; no text read | `deleteNodes`; no text read | the bytes gone through once for marks, 256 KB at a time (`TakeOutBlocksLocked`, `DocxTakenOutParagraphs.Pass`). Ours has no list of marks: they stand in the text. A paragraph of anything but runs, notes and marks is read and edited on its own |
-| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | all kept, in order (unchanged) |
+| Marks | `MarkManager::deleteMarks` goes over its list: both ends inside, deleted; one end, moved to the range's edge | none | the same (`DocxRangeContent.Paired`); by the numbers in the bytes, no text read |
 | Emptied runs, their looks, spelling marks | gone with their nodes | none | gone. Before, the joined paragraph kept every run of the range, emptied (550 KB in one paragraph for 50,000 plain ones) |
 | What the change does to blocks after it | `SwNodes::Delete`: the outline list told of outline nodes, the numbering rule only of nodes whose number shows (`HasNumberingWhichNeedsLayoutUpdate`) | line counts in the tree | told by names in the bytes (`HoldsListItemsOnly`: a field, a section break, numbering, a numbered style); a scan only when a field or section break is among them |
 | Undo | `MoveFromUndoNds`: the nodes moved back | the text inserted again, its line starts read again | the bytes' pieces, and the index's records as the pieces that held them (`DocxBlockRecordTree.TakenOut`, `PutBack`); nothing scanned |
@@ -6812,8 +6812,7 @@ The spans wholly inside blocks put back come back with what they do to their lis
 What an undo tells the host (`ReachOfMany`) comes from the records and the two end blocks. With list items on either side a step of as many blocks as before (a format), or of up to 1 MB, is scanned, so it tells the numbers as the edit did;
 a larger one that changes the count of blocks says that the numbers after the range follow, without comparing them (all after it is drawn again anyway).
 
-Not as LibreOffice, unchanged by this: marks with both ends inside stay; a picture, symbol, no-break hyphen, content control, tracked insertion or comment reference inside stays in the joined paragraph;
-a whole field's code or a section break inside refuses the delete, where LibreOffice deletes them.
+Not as LibreOffice: a whole field's code or a section break inside refuses the delete, a tracked insertion and a comment's marks inside stay. LibreOffice deletes them.
 A first paragraph without any run takes typed text in its own mark's look, no longer in that of a run from the middle.
 
 A cut asks first (`CheckDelete`) and its delete takes what that made (`_checkedDelete`): the range's bytes are gone through once, not twice. The pass of `DocxTakenOutParagraphs` is what makes it, so neither stands in for the other.
@@ -7000,3 +6999,47 @@ Still growing with the document: an edit that changes the block count goes over 
 (`publishRows`, `PagedRows.publish`), and the scroller's own sizes. Measured 2026-12-25 on a development machine, not a speed number: 1.1 ms an
 Enter for the strip with the rows and 0.28 ms for `pagesAfter` at 50,000 paragraphs, 0.28 and 0.05 ms at 1,000. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
 does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.
+
+### What a deletion takes beside the text
+
+Which content goes is what the command does: LibreOffice decides. How what stays is written is Word's. LibreOffice: undobj.cxx `DelContentIndex` (bookmarks from line 1140), `IsDestroyFrameAnchoredAtChar` (1693); docbm.cxx
+`deleteMarks` (1094); ndtxt.cxx `EraseText`; DocumentContentOperationsManager.cxx `CalcBreaks` (549); formatcontentcontrol.hxx. Word: 16.0.17932, scripts/word-delete-content-probe.ps1, run 51555235206. Ours: `DocxRangeContent`.
+
+| In or at the range | LibreOffice | Word | Ours before | Ours |
+|---|---|---|---|---|
+| Picture in the line, symbol, no-break or soft hyphen, aligned tab, formula | a character: goes | goes | stayed | goes |
+| Object anchored inside | goes | goes | stayed | goes |
+| Object anchored at the range's edge | stays; goes when its paragraph is taken whole up to there and the range is over paragraphs | stays | stayed | LibreOffice's |
+| Whole content control, smart tag, direction run | goes | goes | stayed | goes |
+| Locked content control | goes (the lock is "mostly just remembered") | refuses the whole delete | stayed | LibreOffice's |
+| Control of whole paragraphs between the ends | goes | goes | refused | goes |
+| A range that ends inside a control | the rest of the control stays (`CalcBreaks` leaves out its end's character) | the same | refused | refused: a control is one thing in the text |
+| Bookmark with an end inside, the other inside or at the edge | goes | goes | stayed | goes |
+| Bookmark over exactly the range | goes when the range is whole paragraphs, else stays as a point | goes | stayed | LibreOffice's |
+| Bookmark with one end inside | stays, that end where the range was | the same | the same | the same |
+| Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
+| Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
+| Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
+| Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
+| Whole field | goes | not measured here | refused | refused: its own piece |
+| Comment's marks | the comment goes when its end is in the range | not measured | stay | stay: the comments' piece |
+| Bookmark with its ends in two cells of a table that stays | not read | not measured | stays | stays |
+
+The locked control, in LibreOffice's source: the file's `w:lock` becomes the control's `m_aLock` (writerfilter SdtHelper.cxx `SetLock`; DomainMapper_Impl.cxx:1213 sets the property "Lock"; unocontentcontrol.cxx:476), a word
+kept to be written again (docxattributeoutput.cxx:2766) - attrcontentcontrol.cxx:500: "call SetReadWrite separately to implement true (un)locking ... the lock state is mainly kept for round-tripping". What a deletion asks is
+eddel.cxx `SwEditShell::Delete` (135): `HasReadonlySel`, then pam.cxx `SwPaM::HasReadonlySel` (669). Its rule for controls looks at one place, the selection's START: inside a check box, picture or drop-down list whose
+`GetReadWrite()` is false (false for every control unless set) it refuses, whatever the lock; a selection that starts before the control is not asked about it, nor is any other kind. Then ndtxt.cxx `EraseText` drops
+the control with its first character. (The callers of `GetLock(bool)` outside the files opened were not searched for.)
+A cut that begins or ends in a table reads, edits and writes that table's covered rows; the rest of the table goes in by reference (`AddRowsLocked`). Still by the table's size: the index looks through the bytes of a table that
+was cut into (`SpliceRunLocked`), and its rows are read whole once when they are not held.
+
+LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
+heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
+The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
+
+An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
+edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+Find and replace leaves what its match runs over: the match does not show it.
+Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
+The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
+run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.

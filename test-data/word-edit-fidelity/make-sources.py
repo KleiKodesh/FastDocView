@@ -13,9 +13,11 @@ based-v1.docx     : styles bold, italic and in capitals, one through the style i
 tables-v1.docx    : paragraphs of several looks a table is put in, a table of uneven columns, one as a share of the page; tables14-v1.docx: the same in Word 2010's layout.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
+objects-v1.docx   : what counts no text in a selection that is deleted: pictures in the line and anchored, symbols, content controls (locked ones too), a formula,
+                    a smart tag, marks inside, across and beside the range (scripts/word-delete-content-probe.ps1 deletes over them in Word).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
-import os, re, zipfile, sys
+import base64, os, re, zipfile, sys
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
       'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
@@ -362,6 +364,53 @@ def ends_body():
     ])
 
 
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==')
+
+
+def picture(number, anchored=False):
+    graphic = (f'<wp:docPr id="{number}" name="Picture {number}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+               f'<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="{number}" name="Picture {number}"/><pic:cNvPicPr/></pic:nvPicPr>'
+               '<pic:blipFill><a:blip r:embed="rId9"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="360000" cy="180000"/></a:xfrm>'
+               '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>')
+    if not anchored:
+        return f'<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="360000" cy="180000"/>{graphic}</wp:inline></w:drawing></w:r>'
+    return ('<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+            '<wp:positionH relativeFrom="column"><wp:posOffset>4000000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+            '<wp:extent cx="360000" cy="180000"/><wp:wrapNone/>%s</wp:anchor></w:drawing></w:r>') % (251660000 + number, graphic)
+
+
+def objects_body():
+    """Each paragraph's words begin with its own tag; a fence stands between."""
+    def held(number, text, more=''): return f'<w:sdt><w:sdtPr><w:id w:val="{number}"/>{more}</w:sdtPr><w:sdtContent>{r(text)}</w:sdtContent></w:sdt>'
+    def mark(number, name, content): return f'<w:bookmarkStart w:id="{number}" w:name="{name}"/>{content}<w:bookmarkEnd w:id="{number}"/>'
+    lines = [
+        p(r('pica one') + picture(11) + r(' pica two')),
+        p(r('flob one') + picture(12, True) + r(' flob two')),
+        p(picture(13, True) + r('lead one lead two')),
+        p(r('trail one trail two') + picture(14, True)),
+        p(picture(15)),
+        p(picture(16, True)),
+        p(r('symb one') + '<w:r><w:sym w:font="Wingdings" w:char="F04A"/></w:r>' + r(' symb two') + '<w:r><w:noBreakHyphen/></w:r>' + r(' symb three') + '<w:r><w:softHyphen/></w:r>' + r(' symb four')
+          + '<w:r><w:ptab w:relativeTo="margin" w:alignment="right" w:leader="none"/></w:r>' + r(' symb five')),
+        p(r('ctla one ') + held(5001, 'ctla held') + r(' ctla two')),
+        p(r('ctlb one ') + held(5002, 'ctlb held', '<w:lock w:val="sdtLocked"/>') + r(' ctlb two')),
+        p(r('ctlc one ') + held(5003, 'ctlc held', '<w:lock w:val="sdtContentLocked"/>') + r(' ctlc two')),
+        p(r('mrka one ') + mark(21, 'Exact', r('mrka held')) + r(' mrka two')),
+        p(r('mrkb o') + mark(22, 'Point', '') + r('ne mrkb two')),
+        p(r('mrkc one ') + mark(23, '_Ref445566', r('mrkc held')) + r(' mrkc two')),
+        p(mark(24, '_Toc445577', r('mrkd one mrkd two'))),
+        p(r('span one ') + '<w:bookmarkStart w:id="25" w:name="Cross"/>' + r('span held')),
+        p(r('spam held') + '<w:bookmarkEnd w:id="25"/>' + r(' spam two')),
+        p(r('math one ') + '<m:oMath><m:r><m:t>x+2</m:t></m:r></m:oMath>' + r(' math two')),
+        p(r('smart one ') + f'<w:smartTag w:uri="urn:sample" w:element="place">{r("smart held")}</w:smartTag>' + r(' smart two')),
+        p(r('bidi one ') + f'<w:bdo w:val="rtl">{r("bidi held")}</w:bdo>' + r(' bidi two')),
+        p(r('perm one ') + '<w:permStart w:id="31" w:edGrp="everyone"/>' + r('perm held') + '<w:permEnd w:id="31"/>' + r(' perm two')),
+        p(TEXTBOX + r('boxa one boxa two')),
+        f'<w:sdt><w:sdtPr><w:id w:val="5004"/></w:sdtPr><w:sdtContent>{p(r("blka one"))}{p(r("blka two"))}</w:sdtContent></w:sdt>',
+    ]
+    return ''.join(p(r(f'fence{i:02d} here')) + line for i, line in enumerate(lines)) + p(r('fence99 here')) + p(r('last of objects')) + f'<w:sectPr>{PAGE}</w:sectPr>'
+
+
 def levels():
     out = ''
     for level in range(9):
@@ -399,7 +448,7 @@ def package(name, document, parts):
     entries += [(part, xml) for part, (xml, _, _, _) in parts.items()]
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for entry, xml in entries:
-            z.writestr(zipfile.ZipInfo(entry, (1980, 1, 1, 0, 0, 0)), (HEAD + xml).encode('utf-8'), zipfile.ZIP_DEFLATED)
+            z.writestr(zipfile.ZipInfo(entry, (1980, 1, 1, 0, 0, 0)), xml if isinstance(xml, bytes) else (HEAD + xml).encode('utf-8'), zipfile.ZIP_DEFLATED)
 
 
 package('mixed-v1.docx', f'<w:document {NS}><w:body>{mixed_body()}</w:body></w:document>', {
@@ -475,6 +524,12 @@ package('marks-v1.docx', f'<w:document {NS}><w:body>{marks_body()}</w:body></w:d
                                        '<w:style w:type="paragraph" w:customStyle="1" w:styleId="BodyA"><w:name w:val="Body A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:firstLine="400"/></w:pPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
     'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+_para[0] = 0x73000000
+package('objects-v1.docx', f'<w:document {NS}><w:body>{objects_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    'word/media/image1.png': (PNG, 'image/png', 'image', 'rId9'),
 })
 MINIMAL_STYLES = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'
 _para[0] = 0x20000000

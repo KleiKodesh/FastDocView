@@ -8,7 +8,7 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
-  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `ends-v1` (an empty line and an empty cell a selection comes to), `links-v1` (links at a paragraph's start, middle and end, alone, of two looks, in a note), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
+  properties, links and notes at a paragraph's edges), `bold-v1` (a style that is bold itself), `ends-v1` (an empty line and an empty cell a selection comes to), `links-v1` (links at a paragraph's start, middle and end, alone, of two looks, in a note), `objects-v1` (what counts no text: pictures, symbols, content controls, a formula, marks), `cells-v1` (two paragraphs in a cell, a table style with a size, an empty last line), `looks-v1` (direct looks a style or a clearing meets), each as made by
   `make-sources.py` and again as saved by Word (`-word`, made in the run).
 - Run: docx-package-save.yml, job `edit-fidelity` (every push to master that touches the editing; by hand input `only_fidelity`, `fidelity_cases` =
   a regular expression over the names).
@@ -120,6 +120,11 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 - The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
   none (`note-new-minimal`), Default Paragraph Font with them.
 - The mark in the text has the look of the text it is put in, its character style's too, as its own (`note-new-bold`, `note-new-hebrew`, `note-new-styled`, `note-new-link-middle`), of the paragraph's mark in an empty one (`note-new-empty`).
+
+## What a delete takes beside the text
+
+`delete-object-*`, on `objects-v1` (pictures, symbols, content controls, bookmarks and other things without text): the table is in NOTES.md, "What a deletion takes beside the text". LibreOffice decides
+what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-anchored-whole-paragraph`. A locked control has no case: Word refuses the delete, ours takes it as LibreOffice does.
 
 ## Font sizes (Grow / Shrink Font)
 

@@ -36,6 +36,7 @@ public static class DocxTableEditTest
         RunBigTable();
         RunTableOver4MB();
         RunRowsReadPerKey();
+        RunSmallCutAtTableEdge();
         RunRowsReadPerCommand();
         RunWrappedRowsFirst();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed, hasWrappedFirst: false);
@@ -210,6 +211,49 @@ public static class DocxTableEditTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "b"));
             TestReport.Check(!document.HoldsTableRowsForTest, "an edit of another block lets go of them");
         }
+    }
+
+    /// <summary>
+    /// A small cut out of a table's last cell into the paragraph after it, or out of a paragraph into a table's first row: the same rows read and the same bytes written in a table of 10 rows
+    /// as in one of 2,000, what the whole table's way gives, undone and made again; the next key in the table the cut began in reads its row, not the table.
+    /// </summary>
+    private static void RunSmallCutAtTableEdge()
+    {
+        var costs = new Dictionary<bool, (int Rows, long Bytes)>();
+        foreach (int rows in new[] { 10, 2000 })
+            foreach (bool startsInTable in new[] { true, false })
+            {
+                string what = $"{rows} rows, a cut {(startsInTable ? "from the last cell into the paragraph after" : "from the paragraph before into the first row")}";
+                using DocxWindowedDocument document = OpenTable(rows, out _);
+                string text = document.ParagraphText(1), original = Body(document);
+                (int block, DocxParagraphReplaceRange cut) = startsInTable
+                    ? (1, new DocxParagraphReplaceRange(text.Length - 2, 2, 2, [""]))
+                    : (0, new DocxParagraphReplaceRange(2, 1, 1, [""]));
+                document.ParagraphText(1);      // the caret in the table: its rows are held
+                (int read, long written, int tables) = (document.TableRowsReadForTest, document.BytesWrittenForTest, document.TablesReadForTest);
+                document.ApplyParagraphEdit(block, cut);
+                (int Rows, long Bytes) cost = (document.TableRowsReadForTest - read, document.BytesWrittenForTest - written);
+                string made = Body(document);
+                TestReport.Check(made != original && document.TablesReadForTest == tables, $"{what}: made, the table read whole {document.TablesReadForTest - tables} times");
+                if (!costs.TryGetValue(startsInTable, out (int Rows, long Bytes) small)) costs[startsInTable] = cost;
+                else TestReport.Check(cost.Rows == small.Rows && Math.Abs(cost.Bytes - small.Bytes) <= 16, $"{what}: {cost.Rows} rows read and {cost.Bytes} bytes written, as in 10 rows ({small.Rows}, {small.Bytes})");
+                CheckIndex(document, what);
+                document.Undo();
+                TestReport.Check(Body(document) == original, $"{what}, undone: the bytes as they were");
+                document.Redo();
+                TestReport.Check(Body(document) == made, $"{what}, made again: the same");
+                document.Undo();
+                DocxWindowedDocument.ReadsAllRowsForTest = true;
+                try { document.ApplyParagraphEdit(block, cut); } finally { DocxWindowedDocument.ReadsAllRowsForTest = false; }
+                TestReport.Check(Body(document) == made, $"{what}: from the whole table the same");
+                document.Undo();
+                if (!startsInTable) continue;
+                document.ParagraphText(1);
+                document.ApplyParagraphEdit(block, cut);
+                (read, tables) = (document.TableRowsReadForTest, document.TablesReadForTest);
+                document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(text.Length - 2, 0, "b"));
+                TestReport.Check(document.TablesReadForTest == tables && document.TableRowsReadForTest - read <= 1 && document.TableRowsMatchFreshRead(1, out _), $"{what}: the next key there reads {document.TableRowsReadForTest - read} row, the table {document.TablesReadForTest - tables} times");
+            }
     }
 
     /// <summary>
