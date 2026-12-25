@@ -854,7 +854,7 @@ public static class DocxEditJournalTest
             string older = DocxEditJournal.OriginalPathFor(DocxEditJournal.PathFor(journals, path), 1);
             File.WriteAllText(older, "an older original");
             string made = DocxSetAside.TempPathFor(path);        // the new version, until it moves in
-            document.BeforeOriginalStepForTest = step => { if (step == "look") { File.WriteAllText(made, "new"); File.Move(path, DocxSetAside.OriginalPathFor(path)); } };
+            document.BeforeOriginalStepForTest = step => { if (step == "look" && File.Exists(path)) { File.WriteAllText(made, "new"); File.Move(path, DocxSetAside.OriginalPathFor(path)); } };
             string error = "";
             try { document.KeepOriginal(); }
             catch (IOException exception) { error = exception.GetType().Name; }

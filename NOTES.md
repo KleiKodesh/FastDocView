@@ -7068,7 +7068,12 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - The original has three names, taken upwards, for while one is held (what error Windows gives for a held backup name: `--swap-crash` prints it): the highest is the
   newest, whatever its time. The last held: error 32, tried again. 1175 (both files keep their names) is error 32 too.
 - An original put back has its edits in the journal, and the whole new version beside it as `.fdvdue`: deleted once the journal made every edit again, else kept for the
-  user. The journal is forced to the disk before a swap begins, as the new version is.
+  user. Not made again: a journal whose end was cut off, and a new version that is not the one this journal's save wrote (its length and time are noted beside the journal, `.saving`,
+  before the swap): another program's.
+- The journal is forced to the disk before a swap begins, as the new version is. A disk that refuses fails the save, the edits still held: records lost at the journal's end cannot be
+  told later. Appending to such a journal already refuses the edit itself.
+- Deleted while it is swapped is said only by a listing of the folder that has the new version and neither the document nor its original: a share gone in the middle has no file
+  either, and there the new version is kept.
 - A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.
 - An original whose length or time is not that of the file the save checked was written by another program in between: kept, not deleted.
 - A rename does not ask for the read-only attribute; the renames ask for it themselves.
@@ -7081,5 +7086,8 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - A document missing at an opening costs five file checks, one that is there four; the folder is listed only when one of them finds something.
 - Who acts on a missing document takes the same lock as the swap (`DocxSetAside.InPlace`). Between processes it is a lock file, held with the gate and gone with its
   process; an opening asks for it only when something lies beside. Held for over three seconds: a save is told as in use, an opening leaves things as they are.
+- Known, left so. A replaced original that could not be deleted is remembered in memory only: after a restart it is kept as a document and told, one file too many. Files of an
+  application from before this (`~fdv` with 32 letters, `.tmp`) belong to no document's mark and are not swept: the cost is their room on the disk. The host asks for the kept versions at
+  every "start" (an opening, a save): one listing of the document's folder, which grows with the files in it, not with the document; no other step lists it there, so there is none to join.
 LibreOffice (`SfxMedium::TransactedTransferForFS_Impl`): a backup copy, the original written over in place, put back only within the same save. Checks: `--swap-crash`.
 

@@ -419,7 +419,40 @@ public sealed partial class DocxEditJournal : IDisposable
         Interlocked.Exchange(ref _changesOnDisk, Interlocked.Read(ref _changesWritten));     // no records left to flush
         if (File.Exists(_journalPath)) File.Delete(_journalPath);   // the next edit writes a new header
         DeleteOriginals(_journalPath);
+        ForgetNewVersion();
     }
+
+    private string NewVersionPath => _journalPath + ".saving";
+
+    /// <summary>
+    /// The new version a save is about to swap in (its length and write time): should the save be cut short, the next opening knows by it that the new version
+    /// found beside the document holds this journal's edits, not another program's. Not written: that version is kept for the user, no more.
+    /// </summary>
+    public void NoteNewVersion((long Length, long LastWriteTicksUtc) made)
+    {
+        try { File.WriteAllText(NewVersionPath, made.Length + " " + made.LastWriteTicksUtc); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The one noted by <see cref="NoteNewVersion"/> of a save that did not end; null: none.</summary>
+    public (long Length, long LastWriteTicksUtc)? NotedNewVersion()
+    {
+        try
+        {
+            string[] noted = File.Exists(NewVersionPath) ? File.ReadAllText(NewVersionPath).Split(' ') : [];
+            return noted.Length == 2 && long.TryParse(noted[0], out long length) && long.TryParse(noted[1], out long ticks) ? (length, ticks) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void ForgetNewVersion()
+    {
+        try { if (File.Exists(NewVersionPath)) File.Delete(NewVersionPath); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }      // it fits no other file
+    }
+
+    /// <summary>The found file went on after its last whole change (a power cut, or a program ended while writing): edits may be missing.</summary>
+    public bool IsCutShort { get; private set; }
 
     /// <summary>
     /// Drops the journal and its records (the user chose not to recover them). Those of other versions stay beside, unless
@@ -610,7 +643,7 @@ public sealed partial class DocxEditJournal : IDisposable
     private void ReadExisting()
     {
         if (!File.Exists(_journalPath) && !TakeUpOwnVersion()) return;
-        uint salt; long length, ticks; long end; int count = 0;
+        uint salt; long length, ticks; long end; int count = 0; bool isCutShort;
         using (var file = new FileStream(_journalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
         {
             bool ours = TryReadHeader(file, out ushort version, out salt, out length, out ticks, out string path)
@@ -647,9 +680,11 @@ public sealed partial class DocxEditJournal : IDisposable
                     count = read;
                     end = file.Position;
                 }
+                isCutShort = end < file.Length;
             }
             else { file.Dispose(); File.Delete(_journalPath); return; }   // not a journal of this document (or its header is torn)
         }
+        IsCutShort = isCutShort;
         _foundCount = count;
         _foundSalt = salt;
         if (count == 0) { File.Delete(_journalPath); return; }

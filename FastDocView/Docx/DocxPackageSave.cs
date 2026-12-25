@@ -28,10 +28,9 @@ public static class DocxPackageSave
     /// </summary>
     public static (long Length, long LastWriteTicksUtc) Save(string documentPath, IReadOnlyDictionary<string, Stream> replacedParts,
                                                               long expectedLength, long expectedLastWriteTicksUtc,
-                                                              IReadOnlyDictionary<string, Stream>? addedParts = null)
+                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, Action<(long Length, long LastWriteTicksUtc)>? written = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
-        PutBackUnfinished(fullPath, expectedLength, expectedLastWriteTicksUtc);
         DocxSetAside.DeleteLeftoverCopies(Path.GetDirectoryName(fullPath)!);
         string tempPath = DocxSetAside.TempPathFor(fullPath);
         bool isSwapBegun = false;
@@ -44,10 +43,11 @@ public static class DocxPackageSave
                 DocxPackageWriter.Write(source, target, replacedParts, addedParts);
                 target.Flush(flushToDisk: true);
             }
+            var made = new FileInfo(tempPath);
+            written?.Invoke((made.Length, made.LastWriteTimeUtc.Ticks));
             // The check again right before the swap (in it): Word may have saved while the package was written.
             Swap(tempPath, fullPath, (expectedLength, expectedLastWriteTicksUtc), ref isSwapBegun);
         }
-        catch (FileNotFoundException) { isSwapBegun = false; throw; }      // the document deleted meanwhile: kept, the new version would bring it back
         finally { DocxSetAside.DropOrKeep(tempPath, fullPath, isSwapBegun); }
         var saved = new FileInfo(fullPath);
         return (saved.Length, saved.LastWriteTimeUtc.Ticks);
@@ -55,13 +55,13 @@ public static class DocxPackageSave
 
     /// <summary>
     /// Before a save: one before it lost its disk halfway (a network drive gone, back since), the document is missing. Its original is put back; the
-    /// edits the new version held are those the caller still has.
+    /// edits the new version held are those the caller still has, when it is the caller's (<paramref name="ownNewVersion"/>): another program's is kept.
     /// </summary>
-    internal static void PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc)
+    internal static void PutBackUnfinished(string fullPath, long expectedLength, long expectedLastWriteTicksUtc, (long Length, long LastWriteTicksUtc)? ownNewVersion)
     {
         if (!DocxSetAside.PutBack(fullPath)) return;
         ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
-        DocxSetAside.EndDue(fullPath, isMadeAgain: true);
+        DocxSetAside.EndDue(fullPath, ownNewVersion);
     }
 
     /// <summary>

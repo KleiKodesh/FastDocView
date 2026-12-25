@@ -143,7 +143,7 @@ namespace FastDocView.Docx
                 if (!File.Exists(fullPath))
                 {
                     string? claimant = ClaimantOf(fullPath);
-                    if (claimant is null) EndDue(fullPath, isMadeAgain: false);
+                    if (claimant is null) EndDue(fullPath, madeAgain: null);
                     else
                         try
                         {
@@ -169,7 +169,7 @@ namespace FastDocView.Docx
                 string made = NewPathFor(fullPath);
                 string? whole = File.Exists(made) ? made : TempFilesOf(fullPath).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
                 if (whole is null) return;
-                EndDue(fullPath, isMadeAgain: false);
+                EndDue(fullPath, madeAgain: null);
                 File.Move(whole, DuePathFor(fullPath));
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }
@@ -179,15 +179,21 @@ namespace FastDocView.Docx
         /// The new version of a save cut short is not needed when the edits were made again on the original (the journal, or the document that still
         /// held them saves again); else it is all there is of them: kept for the user.
         /// </summary>
-        internal static void EndDue(string documentPath, bool isMadeAgain)
+        /// <param name="madeAgain">Length and write time (a rename keeps both) of the new version whose edits the caller has; null: it has none. Another one is another
+        /// program's, of edits only that one has.</param>
+        internal static void EndDue(string documentPath, (long Length, long Ticks)? madeAgain)
         {
             string fullPath = Path.GetFullPath(documentPath), due = DuePathFor(fullPath);
             if (!File.Exists(due)) return;
             try
             {
                 using (Enter(fullPath, amongProcesses: true))
-                    if (isMadeAgain) File.Delete(due);
-                    else if (File.Exists(due)) File.Move(due, KeptPathFor(fullPath));
+                {
+                    var file = new FileInfo(due);
+                    if (!file.Exists) return;
+                    if (madeAgain is { } own && own == (file.Length, file.LastWriteTimeUtc.Ticks)) file.Delete();
+                    else file.MoveTo(KeptPathFor(fullPath));
+                }
             }
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { }      // held: the next swap keeps it
         }
@@ -302,15 +308,16 @@ namespace FastDocView.Docx
                 verify();
                 if (!File.Exists(newFile)) throw Busy(fullPath);      // swept by another process's save while this one waited for it
                 EndClaims(fullPath);
-                EndDue(fullPath, isMadeAgain: false);
+                EndDue(fullPath, madeAgain: null);
                 SweepTempFiles(fullPath, newFile);
                 string aside = NextOriginalPath(fullPath) ?? throw Busy(fullPath);
                 isBegun = true;
                 try { replace(newFile, fullPath, aside); }
                 catch (IOException exception) when ((exception.HResult & 0xFFFF) == 1175) { throw Busy(fullPath); }       // both files keep their names
                 // whatever it answered: the user deleted the document at that moment (1176, 1177 are its own ways to leave the name empty)
-                catch (Exception exception) when (!File.Exists(fullPath) && !File.Exists(aside) && !((exception.HResult & 0xFFFF) is 1176 or 1177))
+                catch (Exception exception) when (!((exception.HResult & 0xFFFF) is 1176 or 1177) && IsDeletedMeanwhile(newFile, fullPath, aside))
                 {
+                    isBegun = false;      // the new version goes: kept, it would bring the document back
                     throw new FileNotFoundException("The document is no longer there.", fullPath, exception);
                 }
                 catch (Exception exception) when (GoesOnByMoves(exception, fullPath, aside))
@@ -327,6 +334,21 @@ namespace FastDocView.Docx
                 step?.Invoke("in");
                 DeleteReplaced(aside, fullPath, original);
             }
+        }
+
+        /// <summary>
+        /// Only the folder can say so: a drive or share that went away in the middle has no file either, and there the new version is all that may be left.
+        /// One listing, the new version in it: asked file by file, a share coming back in between would answer half and half.
+        /// </summary>
+        private static bool IsDeletedMeanwhile(string newFile, string fullPath, string aside)
+        {
+            if (File.Exists(fullPath) || File.Exists(aside)) return false;
+            try
+            {
+                var there = new HashSet<string>(Directory.GetFileSystemEntries(FolderOf(fullPath)).Select(Path.GetFileName)!, StringComparer.OrdinalIgnoreCase);
+                return there.Contains(Path.GetFileName(newFile)) && !there.Contains(Path.GetFileName(fullPath)) && !there.Contains(Path.GetFileName(aside));
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException) { return false; }
         }
 
         /// <summary>After every one taken, so that the highest is always the newest; null: the last is taken.</summary>

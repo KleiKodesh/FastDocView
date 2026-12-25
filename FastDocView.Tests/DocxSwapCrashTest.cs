@@ -116,9 +116,12 @@ public static class DocxSwapCrashTest
             Kill(path, journals, "aside");
             string[] left2 = Beside();
             TestReport.Check(!File.Exists(path) && left2.Length == 2, "ended between the moves: no document, the original and the new file beside: " + Told());
-            foreach (string file in left2) File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddHours(file.EndsWith(".tmp", StringComparison.Ordinal) ? -2 : 0));
+            string madeLeft = left2.Single(file => file.EndsWith(".tmp", StringComparison.Ordinal));
+            DateTime madeAt = File.GetLastWriteTimeUtc(madeLeft);
+            File.SetLastWriteTimeUtc(madeLeft, madeAt.AddHours(-2));
             Edit(other, null, "again ");
             TestReport.Check(left2.All(File.Exists), "another document saved two hours later: both are still there");
+            File.SetLastWriteTimeUtc(madeLeft, madeAt);      // its own time again: by it the journal knows its new version
             TestReport.Check(!DocxSetAside.PutBack(Path.Combine(folder, "document.docx.more.docx")) && !DocxSetAside.PutBack(other), "nothing put back for a document that is there, or that none was set aside for");
             string opened = "";
             try { opened = FirstText(path); }
@@ -421,6 +424,69 @@ public static class DocxSwapCrashTest
             foreach (string file in beside()) File.Delete(file);
         }
 
+        // the journal's last record cut off by a power cut: what came after it cannot be told, so the new version is no less needed
+        string torn = at("due-torn"), itsJournals = Path.Combine(journals, "due");
+        Kill(torn, itsJournals, "aside");
+        using (FileStream tail = File.Open(DocxEditJournal.PathFor(itsJournals, torn), FileMode.Append)) tail.Write([1, 2, 3, 4, 5], 0, 5);
+        using (DocxWindowedDocument open = Open(torn))
+        {
+            DocxEditJournalState state = open.AttachJournal(itsJournals);
+            TestReport.Check(state == DocxEditJournalState.Recoverable && open.ParagraphText(0) == "edited first" && KeptText(torn) == "edited first", "a journal cut short: its edits made again, the new version kept all the same: " + KeptText(torn));
+            open.DiscardJournal();
+        }
+        foreach (string file in beside()) File.Delete(file);
+
+        // two programs have the document open: the save of one is cut short, the other saves its own edits
+        string shared = at("due-of-another-program");
+        using (DocxWindowedDocument open = Open(shared))
+        {
+            open.AttachJournal(Path.Combine(journals, "other-program"));
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "mine "));
+            Kill(shared, itsJournals, "aside");
+            open.SaveEdits();
+        }
+        TestReport.Check(FirstText(shared) == "mine first" && KeptText(shared) == "edited first", "another program's new version is kept, not taken for this one's: " + KeptText(shared));
+        foreach (string file in beside()) File.Delete(file);
+
+        // the disk refuses the journal: the save does not begin, the edits stay held
+        string refused = at("journal-refused");
+        using (DocxWindowedDocument open = Open(refused))
+        {
+            open.AttachJournal(itsJournals);
+            open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "held "));
+            open.JournalForTest!.BeforeDiskFlushForTest = () => throw new IOException("Test: the disk refuses.");
+            bool told = false;
+            try { open.SaveEdits(); }
+            catch (IOException) { told = true; }
+            bool isUntouched = FirstText(refused) == "first" && open.HasEdits;
+            open.JournalForTest!.BeforeDiskFlushForTest = null;
+            open.SaveEdits();
+            TestReport.Check(told && isUntouched && FirstText(refused) == "held first" && beside().Length == 0, "a journal the disk refuses: the save is told as failed, the file untouched, the next one saves");
+        }
+
+        // the share goes away in the middle of ReplaceFileW, the original already under its other name, and comes back later: nobody deleted anything
+        string dropped = at("share-dropped"), away = Path.Combine(folder, "away");
+        Directory.CreateDirectory(away);
+        DocxPackageSave.ReplaceForTest = (made, replaced, name) =>
+        {
+            File.Move(replaced, name);
+            foreach (string file in new[] { made, name }) File.Move(file, Path.Combine(away, Path.GetFileName(file)));
+            throw Error(64);
+        };
+        string dropError = "";
+        try { Edit(dropped, itsJournals, "edited "); }
+        catch (IOException exception) { dropError = exception.GetType().Name + " " + (exception.HResult & 0xFFFF); }
+        DocxPackageSave.ReplaceForTest = NoReplace;
+        foreach (string file in Directory.GetFiles(away)) File.Move(file, Path.Combine(folder, Path.GetFileName(file)));
+        Directory.Delete(away);
+        TestReport.Check(dropError == "IOException 64" && Comes(dropped) && FirstText(dropped) == "first" && beside().Length == 1, $"a share gone in the middle is no deletion: the original comes back, the new version is there ({dropError}, {beside().Length} beside)");
+        using (DocxWindowedDocument open = Open(dropped))
+        {
+            open.AttachJournal(itsJournals);
+            TestReport.Check(open.ParagraphText(0) == "edited first" && beside().Length == 0, "and its edits are made again, the new version not needed then");
+            open.DiscardJournal();
+        }
+
         // several at once, each under a name of its own
         string two = at("two-kept");
         for (int i = 0; i < 3; i++)
@@ -485,6 +551,8 @@ public static class DocxSwapCrashTest
         TestReport.Check(error == 32 && !isBegun && File.Exists(aside) && File.Exists(made) && beside().Length == 2, $"a swap whose document is missing touches nothing beside it (error {error})");
         foreach (string file in beside()) File.Delete(file);
     }
+
+    private static string KeptText(string path) => string.Join(", ", DocxSetAside.KeptFilesOf(path).Select(FirstText));
 
     private static bool Comes(string path)
     {

@@ -89,10 +89,14 @@ public sealed partial class DocxWindowedDocument
                     if (_live is null) CaptureDefaultDirectionLocked();      // else taken when the editing began
                 }
                 _live?.MarkJournalStart();      // a history taken over across a save: its changes are not the journal's
-                bool isMadeAgain = journal.State == DocxEditJournalState.Recoverable && !journal.KeptOtherVersions;
+                bool isMadeAgain = journal.State == DocxEditJournalState.Recoverable && !journal.KeptOtherVersions && !journal.IsCutShort;
                 if (journal.State == DocxEditJournalState.Recoverable) isMadeAgain &= ReplayLocked(journal);
                 KeepDirectoryLocked();
-                if (_originalOf is null) DocxSetAside.EndDue(FilePath, isMadeAgain);      // a save cut short wrote a whole new version: needed only without these edits
+                if (_originalOf is null)
+                {
+                    DocxSetAside.EndDue(FilePath, isMadeAgain ? journal.NotedNewVersion() : null);      // a save cut short wrote a whole new version: needed only without these edits
+                    journal.ForgetNewVersion();
+                }
                 return journal.State;
             }
             finally { _releasableFile?.Release(); }
@@ -3471,15 +3475,17 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
+                // before any look at the file: a save cut short may have left it missing
+                DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc, _newVersion);
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
-                DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 // the stamp first: a file saved again after the part check fails the save's own stamp check
                 (long Length, long Ticks) expected = overwriteChangedFile ? CurrentStamp() : (index.SourceFileLength, index.SourceLastWriteTicksUtc);
                 if (overwriteChangedFile) ThrowIfOverwriteUnsafe(index);
                 ThrowIfBigBodyChangedOutside();
-                // a power cut inside the swap puts the original back with the journal's edits: they are on the disk before it begins
-                try { _journal?.FlushToDisk(); }
-                catch (IOException) { }       // the save tells of real trouble with the disk
+                // a power cut inside the swap puts the original back with the journal's edits: they are on the disk before it begins. A disk that refuses
+                // fails the save, the edits still held: records lost at the end of the journal cannot be told by the next opening, which would take the
+                // edits as made again and delete the only file that has them. An edit the journal cannot take is refused in the same way (JournalOrTakeBack)
+                _journal?.FlushToDisk();
                 if (_carried is not null && _edits.HasEdits) LiveLocked();      // run edits alone: saved with the history that waits
                 if (_live is { } live) return SaveLiveLocked(live, _openedIndex!, overwriteChangedFile ? expected : null);
                 IDocxBlockTable table = _blocks;
@@ -3489,7 +3495,7 @@ public sealed partial class DocxWindowedDocument
                 List<EditedBlockShape> shapes = EditedBlockShapesLocked();
                 using var part = new DocxEditedPartStream(_blockReader.DocumentXmlView, index.DocumentEntry.UncompressedSize, editedRanges);
                 var saved = DocxPackageSave.Save(FilePath, new Dictionary<string, Stream> { [index.DocumentEntry.Name] = part },
-                                                 expected.Length, expected.Ticks);
+                                                 expected.Length, expected.Ticks, written: NoteNewVersionLocked);
                 _edits.Clear();
                 _savedOver = true;
                 // a history that waits, nothing edited since: the body is as it was, so its steps go on to the next copy as they are
@@ -3510,6 +3516,15 @@ public sealed partial class DocxWindowedDocument
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>The new version this document's last save wrote (<see cref="DocxEditJournal.NoteNewVersion"/>), known here without a journal too.</summary>
+    private (long Length, long LastWriteTicksUtc)? _newVersion;
+
+    private void NoteNewVersionLocked((long Length, long LastWriteTicksUtc) made)
+    {
+        _newVersion = made;
+        _journal?.NoteNewVersion(made);
     }
 
     /// <summary>
@@ -3690,7 +3705,7 @@ public sealed partial class DocxWindowedDocument
         try
         {
             saved = DocxPackageSave.Save(FilePath, parts,
-                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added);
+                                         expected?.Length ?? opened.SourceFileLength, expected?.Ticks ?? opened.SourceLastWriteTicksUtc, notes.Added, NoteNewVersionLocked);
         }
         catch { carried?.Written?.Dispose(); throw; }       // the history stays with this document
         _savedOver = true;
