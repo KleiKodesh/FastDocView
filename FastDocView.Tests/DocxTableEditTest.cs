@@ -55,11 +55,11 @@ public static class DocxTableEditTest
         return text.ToString();
     }
 
-    private static DocxWindowedDocument OpenTable(int rows, out string table)
+    private static DocxWindowedDocument OpenTable(int rows, out string table, int fillerLength = 0)
     {
         table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
-                + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P("אב " + row)}</w:tc><w:tc>{P("aaaa")}</w:tc></w:tr>")) + "</w:tbl>";
-        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
+                + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P("אב " + row + new string('x', fillerLength))}</w:tc><w:tc>{P("aaaa")}</w:tc></w:tr>")) + "</w:tbl>";
+        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows{(fillerLength > 0 ? "-long" : "")}-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
         document.ScanAhead(int.MaxValue);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));      // the live body made
         document.Undo();
@@ -100,8 +100,9 @@ public static class DocxTableEditTest
         string original = Body(document), text = document.ParagraphText(1);
         long before = document.BytesWrittenForTest;
         var random = new Random(20261224);
-        int runs = 0;
+        int runs = 0, places = 0, lastEnd = -1;
         List<double> common = [], whole = [];       // ms of a key, and of one that writes the table whole
+        var wholeAt = new List<int>();
         for (int done = 0; done < typed; runs++)
         {
             int at = text.IndexOf('a', random.Next(text.Length / 2)) + random.Next(4);
@@ -112,8 +113,15 @@ public static class DocxTableEditTest
                 long writtenBefore = document.BytesWrittenForTest;
                 var watch = Stopwatch.StartNew();
                 document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, letter, ContinuesUndoStep: goesOn));
-                (document.BytesWrittenForTest - writtenBefore > table.Length ? whole : common).Add(watch.Elapsed.TotalMilliseconds);
+                bool isWhole = document.BytesWrittenForTest - writtenBefore > table.Length;
+                (isWhole ? whole : common).Add(watch.Elapsed.TotalMilliseconds);
+                if (isWhole) wholeAt.Add(done + 1);
                 goesOn = true;
+                // where the bytes differ first: a letter typed before the same letter reads as typed after it, a place of its own
+                int changed = at;
+                while (changed < text.Length && text[changed] == letter[0]) changed++;
+                if (changed != lastEnd) places++;
+                lastEnd = changed + 1;
                 text = text.Insert(at, letter);
             }
         }
@@ -122,8 +130,12 @@ public static class DocxTableEditTest
         static string Times(List<double> ms) => ms.Count == 0 ? "none" : FormattableString.Invariant($"{ms.OrderBy(time => time).ElementAt(ms.Count / 2):0.0} ms (longest {ms.Max():0.0}, {ms.Count} keys)");
         TestReport.Step($"a key in a table of 2,000 rows, median: {Times(common)}; a key that writes the table whole: {Times(whole)}");
         TestReport.Check(document.ParagraphText(1) == text, $"{typed} letters typed in {runs} places of a table of {table.Length / 1024} KB are where they were typed");
-        // a new place cuts a piece in two and adds one: past 64 pieces more than a whole write makes, the table is written whole
-        TestReport.Check(written < (runs / 25 + 1L) * Encoding.UTF8.GetByteCount(table), $"they write {written / 1024} KB: the table whole once in about 30 places, not once a letter");
+        // A new place cuts a piece in two and adds one: 2 pieces more, as does the letter after a whole write. A letter typed on adds none, or 1 when the
+        // search ends at the piece after it (NodeAt). Past 64 pieces more than a whole write makes the table is written whole; the other keys write
+        // their letter (5 bytes at most).
+        int mostAdded = 2 * places + (typed - places) + 2 * whole.Count;
+        TestReport.Check(whole.Count > 0 && whole.Count <= mostAdded / 64 && written <= whole.Count * (Encoding.UTF8.GetByteCount(table) + typed * 5L) + typed * 5,
+                         $"they write {written / 1024} KB in {places} changed places: the table whole {whole.Count} times (at letters {string.Join(" ", wholeAt)}), {mostAdded / 64} at most");
         CheckIndex(document, "a big table typed in");
         int undone = 0;
         while (document.CanUndo) { document.Undo(); undone++; }
@@ -136,18 +148,20 @@ public static class DocxTableEditTest
     /// <summary>A whole write of a table over 4 MB makes more than 64 pieces itself: the keys after it write what they change again, not the table each.</summary>
     private static void RunTableOver4MB()
     {
-        const int places = 40;
-        using DocxWindowedDocument document = OpenTable(20000, out string table);
+        // 1 piece, 2 more a place: written whole past 64 + 73 pieces, at the 70th place; then 74 pieces, so not again before 32 more
+        const int places = 90;
+        using DocxWindowedDocument document = OpenTable(2000, out string table, fillerLength: 2300);
         string text = document.ParagraphText(1);
         int bytes = Encoding.UTF8.GetByteCount(table);
-        long before = document.BytesWrittenForTest;
+        var wholeAt = new List<int>();
         for (int i = 0, at = 0; i < places; i++)
         {
             at = text.IndexOf("aaaa", at + 1, StringComparison.Ordinal);
+            long before = document.BytesWrittenForTest;
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at + 2 + i, 0, "b"));       // each letter before moved the text by one
+            if (document.BytesWrittenForTest - before >= bytes) wholeAt.Add(i + 1);
         }
-        long written = document.BytesWrittenForTest - before;
-        TestReport.Check(bytes > 4 << 20 && written > bytes && written < bytes * 3L / 2, $"{places} places typed in, in a table of {bytes >> 10} KB: written whole once ({written >> 10} KB in all)");
+        TestReport.Check(bytes > 4 << 20 && wholeAt.Count == 1, $"{places} places typed in, in a table of {bytes >> 10} KB: written whole once (at places {string.Join(" ", wholeAt)})");
     }
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
