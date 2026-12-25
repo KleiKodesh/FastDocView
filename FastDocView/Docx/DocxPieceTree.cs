@@ -268,6 +268,27 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         return first;
     }
 
+    /// <summary>Runs of this tree one after another as one; pieces that go on in the same buffer are one piece again.</summary>
+    internal DocxPieceRun Joined(DocxPieceRun first, DocxPieceRun second, DocxPieceRun third)
+    {
+        if (first.Length == 0 && third.Length == 0) return second;
+        var pieces = new List<Piece>(first.Pieces.Length + second.Pieces.Length + third.Pieces.Length);
+        foreach (DocxPieceRun run in new[] { first, second, third })
+            foreach (Piece piece in run.Pieces)
+                if (pieces.Count > 0 && pieces[pieces.Count - 1] is var last && last.BufferIndex == piece.BufferIndex && last.End == piece.Start)
+                    pieces[pieces.Count - 1] = CreatePiece(last.BufferIndex, last.Start, last.Length + piece.Length);
+                else pieces.Add(piece);
+        return NewRun(pieces.ToArray());
+    }
+
+    /// <summary>New bytes in which no block starts or ends, written into this tree's buffers.</summary>
+    internal DocxPieceRun RunOfNew(byte[] bytes)
+    {
+        var builder = new DocxPieceRunBuilder(this);
+        builder.AddRaw(bytes, [], []);
+        return builder.Finish();
+    }
+
     /// <summary>A run of pieces of this tree's own buffers, one after another.</summary>
     internal DocxPieceRun RunOf(Piece[] pieces) => NewRun(pieces);
 

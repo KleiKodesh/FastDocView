@@ -18,6 +18,7 @@ public static class DocxUndoAcrossSaveTest
         RunDeletedText();
         RunDeletedBlocks();
         RunRandom();
+        foreach (int seed in new[] { 1, 2, 3 }) RunRandomInBlocks(seed);
         RunRefusals();
         RunMemory();
         RunUntouched();
@@ -369,6 +370,94 @@ public static class DocxUndoAcrossSaveTest
             TestReport.Check(wrong is null && saves > 20 && grew > 3 && shrank > 3, $"random edits, undos and redos over {saves} saves ({grew} from held to over the file, {shrank} back) match a model {wrong}");
             TestReport.Check(BodyOf(path).AsSpan().SequenceEqual(original), "all undone and saved: the first document.xml, byte for byte");
             TestReport.Check(HistoryFiles(journals) == 0, "no history file is left");
+        }
+        finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
+    }
+
+    /// <summary>
+    /// Random edits inside a table and a paragraph, whose undo steps name only what changed: typing that goes on in the step before (at another place of the block too),
+    /// deletes, formats, undo, redo and saves. After each step the text is a model's and the index what a fresh scan gives; then the document is let go of unsaved, and
+    /// its journal gives the same text back, and all of it undone the saved file's.
+    /// </summary>
+    private static void RunRandomInBlocks(int seed)
+    {
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                       + string.Concat(Enumerable.Range(0, 12).Select(row => $"<w:tr><w:tc>{Paragraphs(1)}</w:tc><w:tc>{Paragraphs(1 + row % 3)}</w:tc></w:tr>")) + "</w:tbl>";
+        string path = DocxFormatEditTest.WritePackage("undo-random-in-blocks-v1.docx", "", Paragraphs(60) + table + Paragraphs(60));
+        string journals = Fresh("undo-random-in-blocks-journals"), index = Fresh("undo-random-in-blocks-index");
+        var random = new Random(seed);
+        int memoryBefore = DocxCarriedHistory.HeldInMemoryBytes, saves = 0, joins = 0;
+        DocxCarriedHistory.HeldInMemoryBytes = 200;
+        string? wrong = null;
+        string problem = "";
+        static string TextOf(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+        WordIndexPolicy Policy(bool big) => new() { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = index };
+        try
+        {
+            bool isBig = seed % 2 == 0;
+            string saved, last;
+            DocxWindowedDocument document = Opened(path, Policy(isBig), journals, null);
+            try
+            {
+                var states = new List<string> { saved = TextOf(document) };
+                int at = 0;
+                for (int i = 0; i < 300 && wrong is null; i++)
+                {
+                    bool isLast = i >= 298, changed = false;       // the last two end unsaved: the journal has something to give back
+                    int choice = isLast ? 0 : random.Next(20), block = random.Next(3) == 0 ? 30 : 60;
+                    string text = document.ParagraphText(block);
+                    int from = random.Next(text.Length + 1), length = Math.Min(text.Length - from, random.Next(6));
+                    if (choice < 13)
+                    {
+                        // the same letter as beside it, two bytes, a pair, an entity: where the bytes differ is not always where it was typed
+                        string typed = random.Next(6) switch { 0 => "a", 1 => "\u05d2", 2 => "\U0001d11e", 3 => "&", 4 => "", _ => text.Length > from ? text.Substring(from, 1) : "p" };
+                        if (typed.Length == 1 && (char.IsSurrogate(typed[0]) || typed[0] is '\r' or '\x07')) typed = "p";
+                        if (isLast) (typed, length) = ("z", 0);
+                        while (from > 0 && from < text.Length && char.IsLowSurrogate(text[from])) from--;
+                        length = Math.Min(length, text.Length - from);
+                        if (from + length < text.Length && char.IsLowSurrogate(text[from + length])) length++;
+                        if (choice < 10 || length == 0) document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(from, random.Next(2) * length, typed, ContinuesUndoStep: random.Next(3) > 0));
+                        else document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(from, block, from + length, new DocxRunFormat(Bold: random.Next(2) == 0)));
+                        string now = TextOf(document);
+                        int steps = document.EditSteps(int.MaxValue).Undo.Length;
+                        changed = now != states[at] || steps > at;
+                        if (changed)
+                        {
+                            states.RemoveRange(at + 1, states.Count - at - 1);
+                            if (steps > at) { states.Add(now); at++; }
+                            else { states[at] = now; joins++; }
+                        }
+                    }
+                    else if (choice < 16 && document.CanUndo) { document.Undo(); at--; changed = true; }
+                    else if (choice < 19 && document.CanRedo) { document.Redo(); at++; changed = true; }
+                    else if (choice == 19 && document.HasEdits)
+                    {
+                        saved = states[at];
+                        document.SaveEdits();
+                        DocxEditHistory? history = document.TakeEditHistory();
+                        document.Dispose();
+                        document = Opened(path, Policy(isBig = random.Next(2) == 0), journals, history);
+                        saves++;
+                    }
+                    if (at < 0 || at >= states.Count || TextOf(document) != states[at]) wrong = $"step {i} (choice {choice}, block {block}, big {isBig}, {saves} saves): not the model's text";
+                    else if (changed && !document.LiveIndexMatchesFreshScan(out problem)) wrong = $"step {i} (choice {choice}): {problem}";
+                }
+                last = TextOf(document);
+                document.FlushJournalToDisk();
+            }
+            finally { document.Dispose(); }
+            TestReport.Check(wrong is null && saves > 3 && joins > 10, $"seed {seed}: random edits inside a table and a paragraph over {saves} saves, {joins} joined steps, match a model {wrong}");
+            using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, Policy(isBig));
+            recovered.ScanAhead(int.MaxValue);
+            DocxEditJournalState state = recovered.AttachJournal(journals);
+            bool isReplayed = TextOf(recovered) == last && recovered.LiveIndexMatchesFreshScan(out problem);
+            int undone = 0;
+            while (recovered.CanUndo) { recovered.Undo(); undone++; }
+            bool isSaved = TextOf(recovered) == saved && recovered.LiveIndexMatchesFreshScan(out problem);
+            for (int i = 0; i < undone; i++) recovered.Redo();
+            TestReport.Check(state == DocxEditJournalState.Recoverable && isReplayed && isSaved && TextOf(recovered) == last,
+                $"seed {seed}: the journal gives the text back ({state}, {isReplayed}), its {undone} steps undone the saved file's ({isSaved}), redone the same again {problem}");
+            recovered.DiscardJournal();
         }
         finally { DocxCarriedHistory.HeldInMemoryBytes = memoryBefore; }
     }

@@ -229,11 +229,16 @@ List numbers from what each span does (2026-12-25; replaces the list states kept
 told by `FoldListNumbering`, all deleted): every anchor keeps the function its span's paragraphs apply to their lists (`DocxListFunction`), so an edit
 changes one or two of them and every number after it is right when asked for. NOTES.md, "List numbers from what each span does to its lists".
 
-A key in a long block writes what it changed, not the block (2026-12-25, `DocxLiveBody.KeptEnds`): a table is one block, and each letter in a cell put the whole
-table into the append-only change buffer again. VS Code: pieceTreeBase.ts `insert` writes the typed text only. A block under 1 KB is written whole (it stays one
-piece). Past 64 pieces more than a whole write makes, about every 32 new places typed in, the block is written whole once: an undo step names its whole block, a reference to
-each piece of it, so without a bound the steps would grow with the square of the places. An open breach, to end: NOTES.md, "Editing tables". Check: `--table-edit`, bytes written by each key in tables of 10 and of 2,000 rows. A formatting command still writes its blocks
-whole (`DocxPieceRunBuilder`).
+A change inside one block writes, and its undo step names, only the bytes that changed (2026-12-25, `DocxLiveBody.Put`, `KeptEnds`): a table is one block, and a letter in a
+cell used to put the table into the append-only buffer, or every piece of it into the undo step. VS Code: pieceTreeTextBuffer.ts `_doApplyEdits` deletes and inserts the
+operation's own range, `applyEdits` keeps that range's old and new text (`TextChange`), and typing that goes on is joined into one step (editStack.ts `append`,
+textChange.ts `compressConsecutiveTextChanges`). Ours: `Splice.Start` / `Removed` / `Inserted` are the changed range, `KeptFirst` / `KeptLast` the block's bytes before and
+after it; typing joins the last step when that changed the same block alone, and the step then spans both places (VS Code keeps two changes in one step: ours has one
+range, the bytes between by reference). The index reads whole blocks: `OfWholeBlocks` gives it the step so, by piece references. A journal's body change may lie inside a
+block (an undo of a step from before the save). The buffer now grows by what was typed or changed; as VS Code's `_buffers`, it is not given back while the document is open.
+Still by the block: the edit's string is compared with the old bytes to find the range, and the index scans the block (NOTES.md, "Editing tables"). Checks: `--table-edit`
+(bytes a key writes and its step names, in 10 and 2,000 rows), `--undo-across-save` (random edits inside a table and a paragraph, joined steps, saves, journal).
+A formatting command over a range of blocks still writes its blocks whole (`DocxPieceRunBuilder`).
 
 Next: (3) readers + `IDocxBlockTable` metadata through the tree, drop
 `ReindexLiveLocked` and the sidecar refusal; (4) save writer streaming pieces; journal replay through the

@@ -75,11 +75,14 @@ public static class DocxTableEditTest
             using DocxWindowedDocument document = OpenTable(rows, out _);
             int cell = document.ParagraphText(1).IndexOf("aaaa", StringComparison.Ordinal);
             var keys = new List<long>();
+            string named = "";
             void Key(DocxParagraphEdit edit)
             {
                 long before = document.BytesWrittenForTest;
                 document.ApplyParagraphEdit(1, edit);
                 keys.Add(document.BytesWrittenForTest - before);
+                (long removed, long inserted) = document.LastChangeBytesForTest;
+                if (removed + inserted > 32) named = $"{removed} + {inserted} bytes";
             }
             for (int i = 0; i < 6; i++) Key(new DocxParagraphReplaceText(cell + 2 + i, 0, "b", ContinuesUndoStep: i > 0));
             Key(new DocxParagraphReplaceText(cell + 7, 1, "", ContinuesUndoStep: true));      // Backspace
@@ -88,11 +91,12 @@ public static class DocxTableEditTest
             CheckIndex(document, $"typed in a table of {rows} rows");
             written.Add(string.Join(" ", keys));
             TestReport.Check(keys.All(bytes => bytes <= 16), $"no key writes more than a few bytes in a table of {rows} rows");
+            TestReport.Check(named == "", $"and its undo step names no more than it changed {named}");
         }
         TestReport.Check(written[0] == written[1], $"bytes written by each key in a table of 10 rows ({written[0]}) and of 2,000 ({written[1]}): the same");
     }
 
-    /// <summary>Typing in the cells of a table of about 500 KB, in many places: the bytes are right, a run of typing is one undo step, and the table is written whole seldom.</summary>
+    /// <summary>Typing in the cells of a table of about 500 KB, in many places: the bytes are right, a run of typing is one undo step, and only the letters are written.</summary>
     private static void RunBigTable()
     {
         const int typed = 300;
@@ -100,9 +104,8 @@ public static class DocxTableEditTest
         string original = Body(document), text = document.ParagraphText(1);
         long before = document.BytesWrittenForTest;
         var random = new Random(20261224);
-        int runs = 0, places = 0, lastEnd = -1;
-        List<double> common = [], whole = [];       // ms of a key, and of one that writes the table whole
-        var wholeAt = new List<int>();
+        int runs = 0;
+        var times = new List<double>();
         for (int done = 0; done < typed; runs++)
         {
             int at = text.IndexOf('a', random.Next(text.Length / 2)) + random.Next(4);
@@ -110,32 +113,18 @@ public static class DocxTableEditTest
             for (int letters = random.Next(1, 6); letters > 0 && done < typed; letters--, done++, at++)
             {
                 string letter = random.Next(3) switch { 0 => "a", 1 => "ג", _ => "&" };      // the letter beside it, two bytes, an entity
-                long writtenBefore = document.BytesWrittenForTest;
                 var watch = Stopwatch.StartNew();
                 document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, letter, ContinuesUndoStep: goesOn));
-                bool isWhole = document.BytesWrittenForTest - writtenBefore > table.Length;
-                (isWhole ? whole : common).Add(watch.Elapsed.TotalMilliseconds);
-                if (isWhole) wholeAt.Add(done + 1);
+                times.Add(watch.Elapsed.TotalMilliseconds);
                 goesOn = true;
-                // where the bytes differ first: a letter typed before the same letter reads as typed after it, a place of its own
-                int changed = at;
-                while (changed < text.Length && text[changed] == letter[0]) changed++;
-                if (changed != lastEnd) places++;
-                lastEnd = changed + 1;
                 text = text.Insert(at, letter);
             }
         }
         long written = document.BytesWrittenForTest - before;
         string edited = Body(document);
-        static string Times(List<double> ms) => ms.Count == 0 ? "none" : FormattableString.Invariant($"{ms.OrderBy(time => time).ElementAt(ms.Count / 2):0.0} ms (longest {ms.Max():0.0}, {ms.Count} keys)");
-        TestReport.Step($"a key in a table of 2,000 rows, median: {Times(common)}; a key that writes the table whole: {Times(whole)}");
+        TestReport.Step(FormattableString.Invariant($"a key in a table of 2,000 rows, median: {times.OrderBy(time => time).ElementAt(times.Count / 2):0.0} ms (longest {times.Max():0.0}, {times.Count} keys)"));
         TestReport.Check(document.ParagraphText(1) == text, $"{typed} letters typed in {runs} places of a table of {table.Length / 1024} KB are where they were typed");
-        // A new place cuts a piece in two and adds one: 2 pieces more, as does the letter after a whole write. A letter typed on adds none, or 1 when the
-        // search ends at the piece after it (NodeAt). Past 64 pieces more than a whole write makes the table is written whole; the other keys write
-        // their letter (5 bytes at most).
-        int mostAdded = 2 * places + (typed - places) + 2 * whole.Count;
-        TestReport.Check(whole.Count > 0 && whole.Count <= mostAdded / 64 && written <= whole.Count * (Encoding.UTF8.GetByteCount(table) + typed * 5L) + typed * 5,
-                         $"they write {written / 1024} KB in {places} changed places: the table whole {whole.Count} times (at letters {string.Join(" ", wholeAt)}), {mostAdded / 64} at most");
+        TestReport.Check(written <= typed * 5, $"they write {written} bytes: the letters, 5 bytes at most each");
         CheckIndex(document, "a big table typed in");
         int undone = 0;
         while (document.CanUndo) { document.Undo(); undone++; }
@@ -145,23 +134,23 @@ public static class DocxTableEditTest
         CheckIndex(document, "a big table typed in, undone and redone");
     }
 
-    /// <summary>A whole write of a table over 4 MB makes more than 64 pieces itself: the keys after it write what they change again, not the table each.</summary>
+    /// <summary>A table over 4 MB typed in at more places than it has pieces: each key writes its letter, at the last place as at the first.</summary>
     private static void RunTableOver4MB()
     {
-        // 1 piece, 2 more a place: written whole past 64 + 73 pieces, at the 70th place; then 74 pieces, so not again before 32 more
-        const int places = 90;
+        const int places = 100;
         using DocxWindowedDocument document = OpenTable(2000, out string table, fillerLength: 2300);
-        string text = document.ParagraphText(1);
-        int bytes = Encoding.UTF8.GetByteCount(table);
-        var wholeAt = new List<int>();
+        string text = document.ParagraphText(1), original = Body(document);
+        long before = document.BytesWrittenForTest;
         for (int i = 0, at = 0; i < places; i++)
         {
             at = text.IndexOf("aaaa", at + 1, StringComparison.Ordinal);
-            long before = document.BytesWrittenForTest;
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at + 2 + i, 0, "b"));       // each letter before moved the text by one
-            if (document.BytesWrittenForTest - before >= bytes) wholeAt.Add(i + 1);
         }
-        TestReport.Check(bytes > 4 << 20 && wholeAt.Count == 1, $"{places} places typed in, in a table of {bytes >> 10} KB: written whole once (at places {string.Join(" ", wholeAt)})");
+        long written = document.BytesWrittenForTest - before;
+        TestReport.Check(Encoding.UTF8.GetByteCount(table) > 4 << 20 && written <= places, $"{places} places typed in, in a table of {Encoding.UTF8.GetByteCount(table) >> 10} KB: {written} bytes written");
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(Body(document) == original, "all undone: the bytes as they were");
+        CheckIndex(document, "a table over 4 MB typed in and undone");
     }
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));

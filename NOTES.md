@@ -6058,12 +6058,9 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
 - Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
-- OPEN BREACH of "a small change costs a small change" (2026-12-25): a key in a cell writes only what it changed (`DocxLiveBody.KeptEnds`), but a table is one block, so
-  - every key reads, compares and scans the whole table;
-  - about every 32 new places typed in, one key writes the whole table again into the append-only buffer, which is memory and is never given back while the document is
-    open: an undo step names every piece of its block, and this bounds them.
-  VS Code: neither (pieceTreeBase.ts `insert` writes the typed text, the step in editStack.ts holds the change). To end both: the edit hands over the changed range and the
-  undo step names only that. Time: to be measured in GitHub Actions (`--table-edit` prints a common key and a whole-write key in a table of 2,000 rows).
+- OPEN BREACH of "a small change costs a small change" (2026-12-25): a table is one block, and every key in a cell reads, compares and scans the whole of it. What it
+  writes and what its undo step names is only the change (docs/PIECE-TREE-DESIGN.md). To end it: an index of the caret's table by rows, so a key reads its row alone.
+  Time: `--table-edit` prints a key in a table of 2,000 rows (24 ms, one local run).
 
 ## Paged view: page backgrounds and watermarks in headers / footers (2026-12-15; PAGED_LAYOUT_VERSION 27)
 

@@ -2514,10 +2514,13 @@ public sealed partial class DocxWindowedDocument
         long newLength = blockEnd - blockStart - change.RemovedLength + insertedLength;
         bool local = inside && IsLocalLocked(live, first, last, blockEnd - blockStart, newLength, out oldLists, out openFields, out oldSections);
         DocxLiveBody.NoteChange? noteChange = change.Note is { } note ? new DocxLiveBody.NoteChange(note.Kind, note.Id, null, note.Xml) : null;
-        if (partsRun is null) live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock, noteChange);
+        // a change inside one block (a step names only what it changed): no block starts or ends in its bytes
+        long changeEnd = change.Start + (long)change.RemovedLength;
+        (long First, long Last) kept = inside && first == last && blockStart < change.Start && changeEnd < blockEnd ? (change.Start - blockStart, blockEnd - changeEnd) : default;
+        if (partsRun is null) live.ReplayChange(change.Start, change.RemovedLength, change.Inserted, change.CaretBlock, noteChange, kept);
         else
         {
-            live.ReplayChangeRun(change.Start, change.RemovedLength, RunOfPartsLocked(live, partsRun), change.CaretBlock, noteChange);
+            live.ReplayChangeRun(change.Start, change.RemovedLength, kept.First == 0 ? RunOfPartsLocked(live, partsRun) : partsRun.Finish(), change.CaretBlock, noteChange, kept);
             ReplayedChangesInPartsForTest++;
         }
         if (styles is not null) live.AddStylesToLast(styles);
@@ -3032,7 +3035,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Undo());
-        return UndoOrRedoToldLocked(live, live.NextUndo, undo: true, live.Undo);
+        return UndoOrRedoToldLocked(live, live.NextUndo is { } step ? live.OfWholeBlocks(step, isDone: true) : null, undo: true, live.Undo);
     }
 
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
@@ -3046,7 +3049,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Redo());
-        return UndoOrRedoToldLocked(live, live.NextRedo, undo: false, live.Redo);
+        return UndoOrRedoToldLocked(live, live.NextRedo is { } step ? live.OfWholeBlocks(step, isDone: false) : null, undo: false, live.Redo);
     }
 
     /// <summary>The step being undone / redone kept the block count and changed only these blocks (set under the lock, read by its caller there).</summary>
@@ -3128,7 +3131,9 @@ public sealed partial class DocxWindowedDocument
             yield return record;
             yield break;
         }
-        foreach (DocxEditJournalNotesHeld held in NotesHeldFor(change.Inserted)) yield return held;
+        // read in whole blocks: a change inside one may cut a reference in two
+        DocxPieceRun blocks = change.KeptFirst > 0 ? _live.Slice(change.Start - change.KeptFirst, change.Start + change.Inserted.Length + change.KeptLast) : change.Inserted;
+        foreach (DocxEditJournalNotesHeld held in NotesHeldFor(blocks)) yield return held;
         // the change's bytes read from its pieces a part at a time (windowed): one record per part, none over the part size
         DocxPieceRun inserted = change.Inserted;
         int parts = (int)Math.Max(0, (inserted.Length - 1) / JournalPartBytes);
