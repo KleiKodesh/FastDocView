@@ -155,6 +155,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// <summary>A table edit: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
     public int CaretBlock { get; init; }
     public int CaretOffset { get; init; }
+    /// <summary>Where an undo and a redo of it leave the caret, when the edit made tells more than the edit asked; null: <see cref="DocxStepCarets.Of"/>.</summary>
+    internal DocxStepCarets? Carets { get; init; }
     /// <summary>Paragraph properties over a range: it holds a list item (one already at its last level too).</summary>
     public bool HasListItem { get; init; }
     /// <summary>

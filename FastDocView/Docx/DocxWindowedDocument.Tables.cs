@@ -434,12 +434,19 @@ public sealed partial class DocxWindowedDocument
         if (ChangeOfRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
         HoldRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before);
         _undoRedoChangedBlocks = null;
+        bool isToEnd = last == rows.RowCount - 1;
+        int textStart = rows.TextStartOf(first);
         block = apply();
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
         _undoRedoChange = new DocxBlocksChange(blockIndex, blockIndex, blockIndex);
+        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, TextOfRows(rows, isToEnd, before), TextOfRows(rows, isToEnd, after), textStart));
         return true;
     }
+
+    /// <summary>The text of rows read, as the table's text has it; <paramref name="isToEnd"/>: its last row is among them.</summary>
+    private static string TextOfRows(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>
+        DocxTableText.Read(AsTable(rows, isToEnd ? rows.RowCount - 1 : -1, Encoding.UTF8.GetString(bytes)), keepsCodes: true).Text;
 
     /// <summary>For tests: whether a table's rows are held and are what a fresh read of it gives, and the bytes held for each.</summary>
     internal bool TableRowsMatchFreshRead(int blockIndex, out double bytesPerRow)

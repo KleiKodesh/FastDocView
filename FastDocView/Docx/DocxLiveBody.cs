@@ -59,6 +59,7 @@ internal sealed partial class DocxLiveBody
     /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
     /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
     /// <param name="Taken">What the index held of the blocks not in the body at present (an undo's: those the change took out; a redo's: those it put in), when many.</param>
+    /// <param name="Carets">Where the caret goes when it is undone or redone; null: the edit names no place (or the change was replayed as bytes).</param>
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
@@ -68,7 +69,7 @@ internal sealed partial class DocxLiveBody
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
                                            DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null,
-                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0)
+                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null)
     {
         /// <summary>Where the change starts, from the start of the block it is in (whole blocks: of the first).</summary>
         public long BlockStart => Start - KeptFirst;
@@ -285,10 +286,16 @@ internal sealed partial class DocxLiveBody
     /// </summary>
     public void MarkLastChangedBlocks(int[] blocks) => _undo.Push(_undo.Pop() with { ChangedBlocks = blocks });
 
-    /// <summary>Names the change on top of the undo stack for the host's undo list; typing that joined the step before goes on in its text.</summary>
-    public void MarkLastStep(DocxEditStep step)
+    /// <summary>Names the change on top of the undo stack for the host's undo list, with its caret's places; typing that joined the step before goes on in both.</summary>
+    public void MarkLastStep(DocxEditStep step, DocxStepCarets? carets)
     {
-        if (_undo.Count > 0) _undo.Push(_undo.Pop() with { Step = _joinedStep is { } joined ? joined.Step.Continued(step) : step });
+        if (_undo.Count == 0) return;
+        if (_joinedStep is { } joined)
+        {
+            step = joined.Step.Continued(step);
+            carets = carets is { } next ? joined.Carets?.Continued(next) : null;
+        }
+        _undo.Push(_undo.Pop() with { Step = step, Carets = carets });
     }
 
     /// <summary>What the next undos take back and the next redos make again, the next one first, at most <paramref name="max"/> each.</summary>

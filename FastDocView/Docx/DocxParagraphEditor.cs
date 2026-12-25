@@ -4,7 +4,17 @@ using System.Text.RegularExpressions;
 namespace FastDocView.Docx;
 
 /// <summary>An edit that changes the paragraphs themselves (docs/EDITING-PLAN.md, step 2b): the block count changes.</summary>
-public abstract record DocxParagraphEdit;
+public abstract record DocxParagraphEdit
+{
+    /// <summary>
+    /// Its range was selected by the user, not beside the caret of a Backspace or Delete key, nor a caret's own paragraph: its undo selects
+    /// it again, and so does the redo of a format or a style (<see cref="DocxStepCarets"/>). Read of <see cref="DocxParagraphReplaceText"/>,
+    /// <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphFormatRange"/>,
+    /// <see cref="DocxParagraphSetStyle"/>, <see cref="DocxParagraphCreateStyle"/>, <see cref="DocxParagraphUpdateStyle"/> and
+    /// <see cref="DocxParagraphSetFormat"/>.
+    /// </summary>
+    public bool OfSelection { get; init; }
+}
 
 /// <summary>
 /// Enter: the paragraph is split at <paramref name="Offset"/> of run <paramref name="RunIndex"/> (addressed as in
