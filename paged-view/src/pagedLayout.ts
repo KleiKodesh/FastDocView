@@ -510,9 +510,11 @@ export class PagedLayout {
     return null
   }
 
-  /** The pages an edit's pass aims at (measurePass takes one more): those from the page it is measured from to `shownEnd`, and one that starts past it. */
+  /** The pages an edit's pass aims at (measurePass takes one more): those from the page it is measured from to `shownEnd`, and one that starts past it. An edit after the
+   * pages shown (another view's, an undo) needs none of them: a pass as long as the background layout's, so its paragraph is on pages up to its end, or 6 pages of it. */
   private pagesToShown({ run, pageIndex }: { run: PagedRun; pageIndex: number }, shownEnd: PageStart, oldLast: number, newLast: number): number {
     const end = beforeEdit(shownEnd, oldLast, newLast)
+    if (run.pages.compareStartAt(pageIndex, end) >= 0) return this.pagesPerPass
     let pages = 1
     while (pages < this.pagesPerPass && pageIndex + pages - 1 < run.pages.length && run.pages.compareStartAt(pageIndex + pages - 1, end) < 0) pages++
     return pages
