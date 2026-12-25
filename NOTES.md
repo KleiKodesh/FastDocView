@@ -6079,6 +6079,7 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   | rows put in or deleted, cells merged or split | those of the range, one above and one below, further while a merged cell goes on (LibreOffice looks at a merged cell's lines the same way, swnewtable.cxx) |
   | columns put in or deleted; a split that adds a column; a merge in a table whose w:tblGrid does not name all columns; a table style with row or cell marks to renew | all: each row has the column, or may have the mark |
   | undo and redo of any of them | the rows the step changed |
+  The first table put in a document without the "Table Grid" style adds it: undoing that makes the index anew, and the next edit in the table reads it once.
   A range over more than the table reads the tables it touches whole: its cost is the range's. Rows that came or went move the numbers of the rows after them (9 bytes a row,
   nothing read of them). A note reference, a field, a bookmark or a saved page break that came or went: only the changed bytes are written, but the index reads the block again and the
   next key its rows. Differences from an edit made from the whole table: rows in a content control, and field codes, refuse a command only when they are among the rows read.

@@ -14,6 +14,8 @@ public static class DocxTableEditTest
 {
     private static readonly XNamespace W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private const string RtlDefaults = "<w:docDefaults><w:pPrDefault><w:pPr><w:bidi/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"H1\"><w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+    /// <summary>Known to the document, a table put in adds no style. (The first one in a document without it does; its undo makes the index anew.)</summary>
+    private const string GridStyle = "<w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/></w:style>";
     private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
 
     public static void Run()
@@ -64,7 +66,7 @@ public static class DocxTableEditTest
     {
         table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
                 + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P("אב " + row + new string('x', fillerLength))}</w:tc><w:tc>{P("aaaa")}</w:tc></w:tr>")) + "</w:tbl>";
-        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows{(fillerLength > 0 ? "-long" : "")}-v1.docx", RtlDefaults, P("before") + table + P("after")), policy ?? InMemory);
+        DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"table-{rows}-rows{(fillerLength > 0 ? "-long" : "")}-v1.docx", RtlDefaults + GridStyle, P("before") + table + P("after")), policy ?? InMemory);
         document.ScanAhead(int.MaxValue);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));      // the live body made
         document.Undo();
@@ -331,7 +333,7 @@ public static class DocxTableEditTest
                 0 or 1 => new DocxParagraphReplaceRange(from, 1, to, ["", ""]),
                 2 => new DocxParagraphReplaceRange(from, 1, to, ["one", "two", "three"]),
                 3 => new DocxParagraphReplaceRange(from, 1, to, [""]),
-                4 => new DocxParagraphReplaceRangeFormatted(from, 1, to, [new DocxPastedParagraph([new DocxPastedRun("rich", new DocxRunFormat(Bold: true))]), new DocxPastedParagraph([new DocxPastedRun("paste", new DocxRunFormat())])]),
+                4 => new DocxParagraphReplaceRangeFormatted(from, 1, to, [new DocxPastedParagraph([new DocxPastedRun("rich", new DocxRunFormat(Bold: true))]), new DocxPastedParagraph([new DocxPastedRun("paste")])]),
                 5 or 6 => new DocxParagraphFormatRange(from, 1, to, new DocxRunFormat(Bold: random.Next(2) == 0)),
                 7 => new DocxParagraphFormatRange(from, 1, random.Next(3) == 0 ? int.MaxValue : to, new DocxRunFormat { GrowSteps = 1 }),
                 8 => new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = random.Next(2) == 0 ? "center" : "right" }, from, random.Next(5) == 0 ? int.MaxValue : to),
@@ -362,7 +364,15 @@ public static class DocxTableEditTest
                 (DocxEditOutcome? outcome, Exception? no) = Applied(byRows, edit, whole: false);
                 (DocxEditOutcome? expected, Exception? noWhole) = Applied(byWhole, edit, whole: true);
                 // a command is refused for rows in a content control only when it reads them
-                if (hasWrappedRows && outcome is not null && noWhole is DocxEditRefusedException && noWhole.Message.Contains("content control")) { wrapped++; if (outcome.Value.Changed) byRows.Undo(); continue; }
+                if (hasWrappedRows && outcome is not null && noWhole is DocxEditRefusedException && noWhole.Message.Contains("content control")) 
+                {
+                    wrapped++;
+                    if (!outcome.Value.Changed) continue;
+                    // taken back; what could be redone is gone in this one only, so the same letter is typed in both: nothing to redo in either
+                    byRows.Undo();
+                    foreach (DocxWindowedDocument document in new[] { byRows, byWhole }) document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "r"));
+                    continue;
+                }
                 if (outcome is null || expected is null) { refused++; if (no?.GetType() != noWhole?.GetType()) wrong = $"step {step} ({what}): refused by rows '{no?.Message}', whole '{noWhole?.Message}'"; }
                 else
                 {
@@ -393,6 +403,7 @@ public static class DocxTableEditTest
             int at = text.IndexOf("aaaa", text.Length / 2, StringComparison.Ordinal), next = text.IndexOf("aaaa", at + 1, StringComparison.Ordinal), tables = document.TablesReadForTest;
             var counts = new List<string>();
             var times = new List<string>();
+            string readBy = "";
             foreach ((string name, DocxParagraphEdit edit) in new (string, DocxParagraphEdit)[]
             {
                 ("Enter", new DocxParagraphReplaceRange(at + 2, 1, at + 2, ["", ""])),
@@ -419,11 +430,14 @@ public static class DocxTableEditTest
                 document.Undo();
                 document.Redo();
                 document.Undo();
+                if (document.TablesReadForTest != tables) (readBy, tables) = ($"{readBy} {name}", document.TablesReadForTest);
+                if (document.BlockXml(1) != original) readBy += $" ({name}: not undone)";
                 counts.Add($"{name} {done}+{document.TableRowsReadForTest - before - done}{(outcome.Changed ? "" : " nothing done")}");
                 times.Add(FormattableString.Invariant($"{name} {time:0.0}"));
             }
             read.Add(string.Join(", ", counts));
-            TestReport.Check(document.TablesReadForTest == tables && document.TableRowsMatchFreshRead(1, out _) && document.BlockXml(1) == original, $"{rows} rows: no command, undo or redo reads the table ({document.TablesReadForTest - tables} times), and undone it is as it was");
+            TestReport.Check(readBy == "", $"{rows} rows: no command, undo or redo reads the table, and undone it is as it was {readBy}");
+            TestReport.Check(document.TableRowsMatchFreshRead(1, out _), $"{rows} rows: and the rows held are a fresh read's");
             CheckIndex(document, $"{rows} rows, every command undone");
             TestReport.Step($"{rows} rows, ms: {string.Join(", ", times)}");
         }
