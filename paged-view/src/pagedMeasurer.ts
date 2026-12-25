@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { BREAKING, buildFlow, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, endPagesInColumns, blockStart, isBreakOnly, innerWidth, LEAF_OFFSET_BASE, SPLIT_OFFSET_BASE, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -175,6 +175,7 @@ export class PagedMeasurer {
     for (const part of [box, this.probe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     buildFlow(box, items, sections, start, previousHtml)
     this.decorate(box)
+    endPagesInColumns(box)
 
     const boxLeft = this.columnsLeft(box)
     const boxTop = this.rectOf(box).top
@@ -209,7 +210,9 @@ export class PagedMeasurer {
       if (last >= column && (isKept(at) || isKept(at - 1) || isKept(at + 1) || isKept(at + 2))) { undecidedAt = index; break }
       // ...unless it starts a section or breaks before itself: that page start carries the section's restart and parity
       const breakOnly = isBreakOnly(block)
-      if (breakOnly && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
+      // ...nor where its break moves on to the next column of the page: the page begins with it, its first column empty
+      const breaksColumn = breakOnly && block.parentElement?.classList.contains('paged-columns') === true && block.querySelector('.column-break') !== null
+      if (breakOnly && !breaksColumn && !sections.some((section, i) => i > 0 && section.firstBlockIndex === index)
           && !block.classList.contains('paged-break-before')) continue
       if (first >= column) {
         // columns left empty (two forced breaks in a row) are empty pages, as Word prints them
@@ -569,12 +572,12 @@ export class PagedMeasurer {
     }
     if (best) return withTableCut(best)
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
-        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header'))
+        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
       return withTableCut({ block: index, offset: LEAF_OFFSET_BASE + leaf, y0: y0 ?? 0 })

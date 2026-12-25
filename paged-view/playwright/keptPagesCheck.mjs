@@ -650,6 +650,7 @@ try {
           if (kind < 0.45) return { html: p('', `<span style="float:left;width:90px;height:${of(20, 77.7, 300)}px"></span>` + words(some)) }
           if (kind < 0.47) return { html: p('', words(2) + `<svg style="width:50px;height:${of(33.3, 120)}px"></svg>` + words(some)) }
           if (kind < 0.49 && hasColumns) return { table: 2 + Math.floor(next() * 40) }
+          if (kind < 0.55 && hasColumns) { const mark = `<span class="${of('page', 'column')}-break"${of('', ' data-break-waits=""')}></span>`; return { html: p('', of(mark, mark + words(some), words(some) + mark, words(3) + mark + words(9))) } }
           return { html: p('', words(some)) }
         }
         const many = n => Array.from({ length: n }, rich), count = 150 + Math.floor(next() * 250), third = Math.floor(count / 3)
@@ -672,7 +673,7 @@ try {
           if (next() < 0.5) await settled(doc.view)
         }
         await settled(doc.view)
-        const kept = doc.view.state().keptChecks, end = await compare(doc), difference = hasColumns ? end?.wrong : end
+        const kept = doc.view.state().keptChecks, end = await compare(doc), difference = end
         return { kept, difference, log }
       }, [firstSeed + round, zoom])
       sum.edits += result.log.length

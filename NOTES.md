@@ -6539,7 +6539,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 | In a table | the import drops both kinds, but not from .rtf (`deferBreak`: `nTableDepth && !IsRTFImport()`); there the layout ignores the page break (`IsPageBreak`: `IsInTab`), while `IsColBreak` has no such test | both ignored, in every format (`PAGED_FLOW_CSS`: td, th) | a column break in an .rtf cell of a section with columns; what LibreOffice shows there: not checked |
 | In a note, a header, a footer | nothing (`DomainMapper.cxx` lcl_text: `IsInFootOrEndnote`; lcl_utext: `GetFootnoteContext`, `IsInHeaderFooter`) | nothing (`PAGED_FLOW_CSS`: .paged-note, .paged-story); it drew the flow view's dashed rule before | none |
 | Column break, one column | a page break where the document asks for it (`TREAT_SINGLE_COLUMN_BREAK_AS_PAGE_BREAK`), else nothing (`IsColBreak`: no column frame) | a page break; nothing in .odt | none |
-| Page break, several columns | the next page | the next column only | open (break-end-columns-page-v1.docx; the Layout tab's branch cures it). Until then a .docx's breaks are not joined in several columns (`joinsBreaks`; to be removed with the cure) |
+| Page break, several columns | the next page, its first column | the same (below, version 44) | none; a page break beside a column break in an .rtf: one in LibreOffice, two here and in Word |
 
 - What a page adds to a block's drawing is the page's, never the document's: a host keeps the drawing of a block typed into and lays every page out
   from it. So whatever `buildFlow` adds inside a block is taken off by `removePageDrawing` (`pagedFlow.ts`), and a space it changes is noted on the
@@ -6968,7 +6968,23 @@ Found by random documents laid out after edits and afresh (`node playwright/kept
 - A page that starts in the paragraph right after an edit was kept as it was. That paragraph's space before goes by the one before it (the larger of the two, contextual spacing), which the edit changed: the
   page ended at another line in a fresh layout. Such a page is laid out again (`PagedPageList.pagesAfter`, `PagedLayout.isKeptStart`); the pages after it join as before.
 
-Still open, there before too: in a section of several columns, a page's end can depend on where the pass began (2 random documents of 36 with columns and tables). Not looked into.
+### A page break in a section of columns (2026-12-25; PAGED_LAYOUT_VERSION 44)
+
+In a section of several columns a page's end depended on where the pass began (2 random documents of 36). The cause: a page break moved on to the next column, not to the next page. A page of
+"break, break, text" then had its text in the second column when a pass ran on into it, and in the first when a pass began there, since a page is named by its first text.
+
+| | LibreOffice | Before | Now |
+|---|---|---|---|
+| A page break in columns | flowfrm.cxx `SwFlowFrame::CheckMoveFwd`: `IsPageBreak` -> `while ( MoveFwd( rbMakePage, true ) )`, until the paragraph stands on another page: its first column | the next column | the paragraph after it opens a new box of columns on a new page (`buildFlow`, `isPageDue`) |
+| ... at a paragraph's start, page break before | the same | the next column | the same: this paragraph opens the box |
+| ... inside a paragraph | the text after it at the top of the next page's first column (24.2's PDF) | the next column | the paragraph stays one element here; the columns passed over are put before the break once it is known in which column it stands (`endPagesInColumns`: one layout more for each such break) |
+| A column break | `IsColBreak`: the next column, once; not when the paragraph before is in another column already | the same | the same; a paragraph of a column break alone at a page's top starts that page now |
+| Several breaks with nothing between | by the import, as in one column (24.2's PDFs of one and of two columns have the same pages) | counted in another way in columns | one rule (`joinWaitingBreaks`) |
+| The columns above the break | filled one after the other, not balanced (24.2's PDF) | the same | the same (`paged-columns-unbalanced`) |
+
+Differences: after a page break inside a paragraph the rest of the section's columns are not balanced at its end (one box holds both); LibreOffice balances them.
+Checks: `node playwright/keptPagesCheck.mjs` ("kept heights": random documents, half of them with columns, tables, and page and column breaks alone, before, after and inside text; every page's start against a fresh layout),
+`node playwright/breakEndCheck.mjs columns` (LibreOffice's pages).
 
 ### Kept heights (2026-12-25)
 
