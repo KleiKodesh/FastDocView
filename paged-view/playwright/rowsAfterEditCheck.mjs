@@ -179,18 +179,19 @@ try {
 
   // a section among them that numbers its pages anew: the numbers after it, on no page yet, count from it
   report('a paste of 10,000 paragraphs, a section in it starting again at page 1', await page.evaluate(async () => {
-    const line = i => ({ lines: 1, text: `${i} text` }), asked = [3000, 6000, 9000]
+    const line = i => ({ lines: 1, text: `${i} text` }), asked = [3000, 6000, 9000, 12000]
     const doc = await open(Array.from({ length: 6000 }, (_, i) => line(i))), { view } = doc
     await doc.edit(3, 3, Array.from({ length: 10000 }, (_, i) => line(i)), { at: 5000, of: numberedAnew })
     const numbers = () => asked.map(block => view.numberAtBlock(block).number)
     const right = numbers(), exact = asked.map(block => view.numberAtBlock(block).isExact)
     await doc.settled()
     const settled = numbers()
-    if (exact.includes(true)) doc.problems.push('a block asked for was on its page already: nothing was tested')
+    // (3000, before the section, may be on its page already: the edit lays pages out until they pass the shown ones, pagedLayout.ts MAX_MORE_EDIT_PASSES)
+    if (exact[2]) doc.problems.push(`block ${asked[2]}, after the section, was on its page already: nothing was tested`)
     asked.forEach((block, i) => { if (Math.abs(right[i] - settled[i]) > settled[i] * 0.02 + 1) doc.problems.push(`block ${block}: page ${right[i]} right after the paste, ${settled[i]} in the end`) })
     if (!(settled[1] < settled[0])) doc.problems.push(`the section does not number its pages anew: ${settled}`)
     doc.dispose()
-    return { right, settled, problems: doc.problems }
+    return { right, exact, settled, problems: doc.problems }
   }))
 
   // the rows of deleted pages are told as gone, though blocks after them have their numbers now; those after the deletion are not
