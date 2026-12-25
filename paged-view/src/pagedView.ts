@@ -1746,8 +1746,10 @@ export class PagedView {
 
   private pageKey(entry: number): string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndexAt(entry)
-    // mirrored margins: a page whose number changes parity (an estimate made exact) is built again on its other side
-    const side = this.layout.sections[this.entrySection(entry)]?.hasMirrorMargins ? `:${this.strip.numberAt(entry) % 2}` : ''
+    // mirrored margins, headers of odd and even pages: a page whose number changes parity (an estimate made exact, a page more before it) is drawn again, on its other side and
+    // with its other header (its blocks stand where they still fit: pagesDrawnAgain)
+    const section = this.layout.sections[this.entrySection(entry)]
+    const side = section?.hasMirrorMargins || section?.hasEvenAndOddHeaders ? `:${this.strip.numberAt(entry) % 2}` : ''
     return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
   }
 
