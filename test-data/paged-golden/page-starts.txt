@@ -443,7 +443,7 @@ test-data/libreoffice/sw/qa/core/layout/data/floattable-nested.odt	complete	0,0,
 test-data/libreoffice/sw/qa/core/layout/data/floattable-no-footer-overlap.doc	complete	0,0,0,0,0,957.5602083333333 36,0,0,0,0,1026.53
 test-data/libreoffice/sw/qa/core/layout/data/floattable-then-table.doc	complete	0,0,0,0,0,933.6 9,500000106,0,0,106.265625,933.6 20,1000000005,0,0,90.921875,933.6 25,500000483,0,0,483.265625,933.6 32,0,0,0,0,933.6
 test-data/libreoffice/sw/qa/core/layout/data/fly-rel-width-rounding.odt	complete	0,0,0,0,0,971.33
-test-data/libreoffice/sw/qa/core/layout/data/ignore-top-margin-fly.odt	complete	0,0,0,0,0,864 5,0,0,0,0,864
+test-data/libreoffice/sw/qa/core/layout/data/ignore-top-margin-fly.odt	complete	0,0,0,0,0,864 2,0,0,0,0,864
 test-data/libreoffice/sw/qa/core/layout/data/inline-endnote-and-columns.doc	complete	0,0,0,0,0,971.33
 test-data/libreoffice/sw/qa/core/layout/data/inline-endnote-and-footnote.doc	complete	0,0,0,0,0,451.958125|n3.0.0.
 test-data/libreoffice/sw/qa/core/layout/data/inline-endnote-and-section.odt	complete	0,0,0,0,0,933.6
@@ -905,10 +905,10 @@ test-data/paged-breaks/break-end-blanks-v1.doc	complete	0,0,0,0,0,930.53 0,3,0,0
 test-data/paged-breaks/break-end-blanks-v1.docx	complete	0,0,0,0,0,930.53 0,3,0,0,21.46875,930.53
 test-data/paged-breaks/break-end-blanks-v1.odt	complete	0,0,0,0,0,930.53 1,0,0,0,0,930.53
 test-data/paged-breaks/break-end-blanks-v1.rtf	complete	0,0,0,0,0,930.53 0,3,0,0,21.46875,930.53
-test-data/paged-breaks/break-end-columns-mixed-v1.doc	complete	0,0,0,0,0,930.53 0,4,0,0,49.71875,930.53 1,4,0,0,49.71875,930.53
-test-data/paged-breaks/break-end-columns-mixed-v1.docx	complete	0,0,0,0,0,930.53 0,4,0,0,42.9375,930.53 1,4,0,0,42.9375,930.53
-test-data/paged-breaks/break-end-columns-mixed-v1.rtf	complete	0,0,0,0,0,930.53 0,4,0,0,42.9375,930.53 1,4,0,0,42.9375,930.53
-test-data/paged-breaks/break-end-columns-page-v1.docx	complete	0,0,0,0,0,930.53 1,3,0,0,21.46875,930.53
+test-data/paged-breaks/break-end-columns-mixed-v1.doc	complete	0,0,0,0,0,930.53 0,3,0,0,24.859375,930.53 1,3,0,0,24.859375,930.53 1,4,0,0,49.71875,930.53
+test-data/paged-breaks/break-end-columns-mixed-v1.docx	complete	0,0,0,0,0,930.53 0,3,0,0,21.46875,930.53 1,3,0,0,21.46875,930.53
+test-data/paged-breaks/break-end-columns-mixed-v1.rtf	complete	0,0,0,0,0,930.53 0,3,0,0,21.46875,930.53 1,3,0,0,21.46875,930.53 1,4,0,0,42.9375,930.53
+test-data/paged-breaks/break-end-columns-page-v1.docx	complete	0,0,0,0,0,930.53 0,3,0,0,21.46875,930.53 2,0,0,0,0,930.53
 test-data/paged-breaks/break-end-field-v1.docx	complete	0,0,0,0,0,930.53 0,7,0,0,21.46875,930.53
 test-data/paged-breaks/break-end-leading-v1.docx	complete	0,0,0,0,0,930.53 0,1,0,0,0,930.53 1,3,0,0,21.46875,930.53 4,0,0,0,0,930.53
 test-data/paged-breaks/break-end-leading-v1.rtf	complete	0,0,0,0,0,930.53 0,1,0,0,0,930.53 1,3,0,0,21.46875,930.53 2,0,0,0,0,930.53 4,0,0,0,0,930.53 4,1,0,0,0,930.53
