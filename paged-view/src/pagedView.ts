@@ -449,9 +449,9 @@ export class PagedView {
     if (entry >= 0) await this.showY(this.strip.y[entry]!)
   }
 
-  /** Resolves once the layout reaches `block` (the page holding it and the one after are laid out) or the whole document is. */
+  /** Resolves once `block` is on a page and so is the one after it, or the whole document is laid out. */
   private whenLaidOut(block: number): Promise<void> {
-    return this.waitUntil(() => this.isLaidOutTo(block))
+    return this.waitUntil(() => this.layout.isComplete || this.layout.isLaidOutTo(block))
   }
 
   /** Resolves when `isReady` holds (checked after every layout pass); at once if it does now; also when the view ends or stalls. */
@@ -466,12 +466,6 @@ export class PagedView {
   /** Lets every waiting jump go on (the view ended, or the layout stalled and will not advance on its own). */
   private releaseWaiters(): void {
     for (const waiter of this.waiters.splice(0)) waiter.resolve()
-  }
-
-  private isLaidOutTo(block: number): boolean {
-    if (this.layout.isComplete) return true
-    const first = this.layout.regions[0]
-    return first?.kind === 'run' && (first.run.next === null || first.run.next.block > block + 1)
   }
 
   /** Reports the layout's progress to the host and releases the jumps that wait for the layout. */
@@ -503,7 +497,7 @@ export class PagedView {
   /** True when a snapshot was given, so its position, not the host's block, is where to open. */
   get hasSnapshotPosition(): boolean { return this.startAnchor !== null }
 
-  /** Shows block `block` at the top, once the pages up to it are laid out (else they would change after the jump). */
+  /** Shows block `block` at the top, once it is on a page (after an edit that may be a page from before it: the reader stays at it as those above change). */
   async jumpToBlock(block: number): Promise<void> {
     await this.showAnchor({ block, offset: 0, delta: 0 })
   }
@@ -544,9 +538,11 @@ export class PagedView {
    * the pages from the edited one on are measured again (PagedLayout.planBlocksChanged), and only the mounted pages that
    * show an edited or renumbered block are drawn again - except `keep`, the page the reader typed into, while its start
    * and size stay (the browser drew the typing there already; drawing it again would take the caret and the input method).
-   * Edits run one after another, in their order.
+   * Edits run one after another, in their order. Several blocks changed in place keep their pages until they are laid out
+   * again (blocksChangedInPlace); `keep` and `drawnHtml` are for the one block typed into.
    */
   blocksChanged(first: number, oldLast: number, newLast: number, keep: HTMLElement | null = null, drawnHtml?: string): Promise<{ fromPage: number; toPage: number } | null> {
+    if (newLast === oldLast && newLast > first) return this.blocksChangedInPlace([first, newLast])
     return this.layOutBlocks(first, oldLast, newLast, keep, drawnHtml, 'edit')
   }
 
@@ -646,6 +642,7 @@ export class PagedView {
           this.mounted.delete(key)
         }
         const pagesBefore = this.strip.length
+        this.rowList.renumber(oldLast, delta)
         this.apply(change)
         // a page more or less: every page after it has another number
         const pages = this.strip.length === pagesBefore ? this.layout.lastEditPages : null
@@ -795,20 +792,30 @@ export class PagedView {
   private endPumpWait: (() => void) | null = null
 
   /**
-   * The layout is nobody's wait: no jump waits for pages and every page in view is laid out. Only then does it give way to
-   * input - scrolling past the laid-out end (a gap in view) or a jump keeps it going, so the pages scrolled to lay out at once.
+   * The layout is nobody's wait: no jump waits for pages and every block in view is on a page. Only then does it give way to
+   * input - scrolling past the laid-out end or to blocks on no page yet (isGapShown), or a jump, keeps it going, so they are laid out at once.
    */
   private isBackgroundLayout(): boolean {
     return this.waiters.length === 0 && !this.isGapShown()
   }
 
-  /** A gap (pages not laid out yet) is in view, or nothing is laid out. */
+  /** A gap (pages not laid out yet) is in view, or the place where an edit's pages have not met those after them, or nothing is laid out. */
   private isGapShown(): boolean {
     this.rebuildStrip()
-    if (this.strip.length === 0) return true
+    if (this.strip.length === 0 || this.shownSeam() >= 0) return true
     const [top, bottom] = this.viewRange()
     for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isGap(entry)) return true
     return false
+  }
+
+  /** The first page in view that follows another run (PagedStrip.isSeam): blocks before it are on no page yet; -1: none. */
+  private shownSeam(): number {
+    if (this.layout.regions.length < 2) return -1
+    this.rebuildStrip()
+    if (this.strip.length === 0) return -1
+    const [top, bottom] = this.viewRange()
+    for (let entry = this.entryAt(top), last = this.entryAt(bottom); entry <= last; entry++) if (this.strip.isSeam(entry)) return entry
+    return -1
   }
 
   /** The watch ends once no idle step is wanted and the background layout is done. */
@@ -1071,8 +1078,8 @@ export class PagedView {
   }
 
   /**
-   * Applies a measured change in one synchronous step. The pages already laid out never move (only pages after them are
-   * added): the rows are published again and the host's scroller keeps the reader where they were.
+   * Applies a measured change in one synchronous step. The pages before it never move (pages after them are added, or replace
+   * those an edit left): the rows are published again and the host's scroller keeps the reader where they were.
    */
   private apply(change: PagedChange): boolean {
     const changed = change()
@@ -1080,12 +1087,18 @@ export class PagedView {
     return changed
   }
 
-  /** The next pass of the run that starts at block 0 (the canonical page cuts); null when the layout is done or waits for the index. */
+  /**
+   * The next pass of the run that starts at block 0 (the canonical page cuts) - or, while the place of blocks on no page yet is in
+   * view, of the run that reaches them (as SwLayAction::InternalAction starts at the first visible page); null when the layout is done or
+   * waits for the index.
+   */
   private nextTask(): ((() => Promise<PagedChange | null>) & { label?: string }) | null {
     const first = this.layout.regions[0]
     if (!first || this.editsPending > 0) return null
-    if (first.kind === 'gap') return first.gap.first === 0 ? Object.assign(() => this.layout.planIsland(0), { label: 'start' }) : null
-    const run = first.run
+    if (first.kind === 'gap') return Object.assign(() => this.layout.planStart(), { label: 'start' })
+    const seam = this.shownSeam()
+    const before = seam < 0 ? first : this.layout.regions[this.strip.region[seam]! - 1]!
+    const run = before.kind === 'run' ? before.run : first.run
     if (run.next === null) return null
     // the index is still growing and the layout caught up with it: wait for more blocks (the loop scans)
     if (run.next.block >= this.layout.blockCount && !this.source.isIndexComplete()) return null
@@ -1581,10 +1594,10 @@ export class PagedView {
     const count = rows.count
     const sizes = new Float64Array(count)
     if (count > 0) {
-      // the last row ends with its tallest page (and the gap after the strip once the document is laid out whole)
+      // the last row ends with its tallest page (and the gap after the strip when that page is the document's last)
       let lastEnd = 0
       for (let i = rows.first[count - 1]!; i < end; i++) lastEnd = Math.max(lastEnd, strip.y[i]! + this.entryHeight(i))
-      if (end === strip.length && this.layout.isComplete) lastEnd += gap
+      if (this.layout.isLaidOutToEnd) lastEnd += gap
       // sizes from rounded ends: the rows' sum is the strip's length at the zoom, each row where the strip has it
       for (let row = 0; row < count; row++) {
         const rowEnd = row + 1 < count ? rows.start[row + 1]! : lastEnd
@@ -1629,9 +1642,9 @@ export class PagedView {
     await this.viewport.showRow(row, offset)
   }
 
-  /** Resolves once there are `end` rows, or the whole document is laid out (the host's scroller asks for rows past the last). */
+  /** Resolves once there are `end` rows, or no more are to come (the host's scroller asks for rows past the last). */
   whenRows(end: number): Promise<void> {
-    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isComplete })
+    return this.waitUntil(() => { this.rebuildStrip(); return this.rowList.count >= end || this.layout.isLaidOutToEnd })
   }
 
   // ── pages: only the pages of the rows the host shows are in the DOM ──────────────────────────────────────

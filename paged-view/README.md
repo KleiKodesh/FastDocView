@@ -19,7 +19,7 @@ progress, not in the rows; a jump past the laid-out pages waits for the layout.
 | `src/pagedGeometry.ts` | Section page setup (twips) to page and text area (CSS px) |
 | `src/pagedFlow.ts` | Page starts; the flow builder and pagination CSS shared by the measurer and the displayed pages |
 | `src/pagedMeasurer.ts` | Chromium multicol measurer: one column = one page, many pages per layout |
-| `src/pagedLayout.ts` | The page index: measured runs and estimated gaps; one pass at a time; runs join where starts meet |
+| `src/pagedLayout.ts` | The page index: runs of measured pages, then the estimated rest; one pass at a time; after an edit the pages after it stay and the runs join where starts meet |
 | `src/pagedView.ts` | The viewer: page strip, transform zoom, reading positions, page fields filled; drawn into the rows of the host's scroller (`PagedViewport`) |
 | `src/pagedRows.ts` | The rows the host's scroller shows (a page, a pair, a wrapped row): exact sizes, and which rows a rebuild changed |
 | `src/pagedHeaders.ts` | Header / footer stories: fetched once, measured, the body they push down |

@@ -53,6 +53,15 @@ export class PagedRows {
   }
 
   /**
+   * An edit moved the blocks after `last` by `delta`: the rows published that start in them are the same rows, by their new numbers -
+   * as VS Code's linesLayout.ts onLinesInserted moves what stands after the inserted lines and drops nothing.
+   */
+  renumber(last: number, delta: number): void {
+    if (delta === 0) return
+    for (let row = 0; row < this.publishedCount; row++) if (this.publishedBlock[row]! > last) this.publishedBlock[row]! += delta
+  }
+
+  /**
    * Sets the rows' sizes at the zoom (CSS px, `count` long) and publishes the rebuild: returns the run of rows that are not
    * the rows published before (none: `at` = the row count, nothing removed or inserted). Rows that kept their identity
    * but changed size or content (a row of wrapped pages gaining one) are not in the run: they are the same rows, drawn again.

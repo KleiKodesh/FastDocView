@@ -17,8 +17,8 @@ const INITIAL_CAPACITY = 64
  * - region (Int32): the entry's run or gap, an index into `regions` (the layout's regions when the strip was built).
  * - pageIndex (Int32): the page in its run (a blank: the page it stands before; a gap: STRIP_NONE).
  * Everything else is derived by the view from these and the layout (start, section, height, x, a blank's paper). Few
- * entries need more: which of the empty pages before a page a blank is sits in a side table; an entry is exact up to and
- * including the first gap. Multi-page rows keep where each row starts (4 bytes a row). The buffers are kept between
+ * entries need more: which of the empty pages before a page a blank is sits in a side table; the first run's entries are exact,
+ * and the one after them. Multi-page rows keep where each row starts (4 bytes a row). The buffers are kept between
  * rebuilds and grow by doubling; `length` entries are valid.
  */
 export class PagedStrip {
@@ -30,7 +30,7 @@ export class PagedStrip {
   number = new Int32Array(INITIAL_CAPACITY)
   region = new Int32Array(INITIAL_CAPACITY)
   pageIndex = new Int32Array(INITIAL_CAPACITY)
-  /** The first gap entry (-1: none): entries up to it are exact. */
+  /** The gap entry (-1: none): the pages not laid out yet, after all that are. */
   firstGap = -1
   /** Where each row of a multi-page arrangement starts (rowCount valid); empty for one page a row. */
   rowStarts = new Int32Array(INITIAL_CAPACITY)
@@ -83,8 +83,10 @@ export class PagedStrip {
   isPage(i: number): boolean { return this.kinds[i] === STRIP_PAGE }
   isGap(i: number): boolean { return this.kinds[i] === STRIP_GAP }
   isBlank(i: number): boolean { return this.kinds[i] === STRIP_BLANK }
-  /** True when no gap (estimated pages) is above the entry. */
-  isExact(i: number): boolean { return this.firstGap < 0 || i <= this.firstGap }
+  /** True when every page above the entry is laid out, with nothing between them: a page after an edit's is not, until they have met. */
+  isExact(i: number): boolean { return this.region[i] === 0 || (i === this.firstGap && this.region[i] === 1) }
+  /** The first page of a run after another run: the blocks between the two are on no page yet. */
+  isSeam(i: number): boolean { return i > 0 && this.kinds[i] !== STRIP_GAP && this.region[i] !== this.region[i - 1] }
   /** Which of the empty pages before a page a blank entry is; STRIP_NONE for the parity blank and other entries. */
   blankIndex(i: number): number { return this.blankIndexes.get(i) ?? STRIP_NONE }
   /** The run of a page or blank entry (a blank's: the run of the page it stands before). */
