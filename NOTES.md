@@ -7096,3 +7096,17 @@ anew on its new page, by choice: it is one paragraph a page, and its space above
 
 An Enter puts 2 blocks on the pages (4 when a page more is reached, 30 in two columns), at 1,000 paragraphs and at 50,000. Checks: `node playwright/keptPagesCheck.mjs`: "drawn pages" (random edits in documents with
 sections, columns, notes, breaks, headers of three kinds: the HTML of every page against a fresh drawing of it), and the blocks put on the pages in "an Enter costs the pages shown".
+
+### The caret's line on a page that is not drawn, or stands high in its line (2026-12-25)
+
+Tab from the last row of a page to the first of the next selected the copy the first page holds hidden (live runs 51756602843 and before: 20 frames waited, then the hidden copy).
+The page was drawn; its first line was taken for hidden, because letters taller than their line begin above the page's text area. A line is on the page that shows its middle now
+(app: useFastDocViewPagedDrag.ts `isShownOnPage`).
+
+| Step | LibreOffice | Before | Now |
+|---|---|---|---|
+| Tab in a table | edtwin.cxx KEY_TAB -> `GoNextCell`, trvltbl.cxx `GotoNextTab`: the next cell, on whatever page it is | the same cell; its page looked for by scrolling half a window a frame, 20 frames | the same cell; its page brought in by where the pages start (`revealBlock`) |
+| The caret's line in view | crsrsh.cxx `SwCursorShell::UpdateCursor` -> `MakeSelVisible` | a caret in a hidden copy: that copy's box scrolled to | its page brought in, the caret moved there, its own line scrolled to |
+
+`revealBlock` counts letters, as page starts do; the editor's offsets count the marks between cells and breaks too, so for a table it asked for a page further on. The app turns
+one into the other (useFastDocViewPagedEditing.ts `pageOffset`, over the paginator's own `textNodes`). Check: app `e2e-hosted/page-edge/cells-over-pages.mjs`.
