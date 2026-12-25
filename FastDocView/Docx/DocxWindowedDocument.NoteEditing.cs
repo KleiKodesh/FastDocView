@@ -48,7 +48,7 @@ public sealed partial class DocxWindowedDocument
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
                     nested += nestedHere;
-                    return format.ResetParagraphs && !(i > 0 && to == 0) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 })).ToList()));
                 unformatted += nested;
                 return formatted;

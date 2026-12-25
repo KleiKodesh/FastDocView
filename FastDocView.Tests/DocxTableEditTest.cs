@@ -23,10 +23,12 @@ public static class DocxTableEditTest
         TestReport.Step("Docx tables: insert, type and format in cells, rows, delete, undo, journal, save");
         RunInsertAndType();
         RunPlaces();
+        RunCellsOfThePlace();
         RunExistingTable();
         RunRanges();
         RunCellContents();
         RunRowsAndColumns();
+        RunDeletedColumnWidths();
         RunMergedRowsAndColumns();
         RunMergeAndSplit();
         RunBigDocument();
@@ -90,21 +92,22 @@ public static class DocxTableEditTest
             int cell = document.ParagraphText(1).IndexOf("aaaa", StringComparison.Ordinal);
             var keys = new List<long>();
             string named = "";
-            void Key(DocxParagraphEdit edit)
+            void Key(DocxParagraphEdit edit, bool turns = false)
             {
                 long before = document.BytesWrittenForTest;
                 document.ApplyParagraphEdit(1, edit);
                 keys.Add(document.BytesWrittenForTest - before);
                 (long removed, long inserted) = document.LastChangeBytesForTest;
-                if (removed + inserted > 32) named = $"{removed} + {inserted} bytes";
+                // a letter of the other direction than its run's gets a run of its own (DocxTextDirection), written with it
+                if (removed + inserted > (turns ? 100 : 32)) named = $"{removed} + {inserted} bytes";
             }
             for (int i = 0; i < 6; i++) Key(new DocxParagraphReplaceText(cell + 2 + i, 0, "b", ContinuesUndoStep: i > 0));
             Key(new DocxParagraphReplaceText(cell + 7, 1, "", ContinuesUndoStep: true));      // Backspace
-            Key(new DocxParagraphReplaceText(1, 0, "ג"));                                     // another cell
-            Key(new DocxParagraphReplaceText(2, 0, "&", ContinuesUndoStep: true));
+            Key(new DocxParagraphReplaceText(1, 0, "ג"), turns: true);                                     // another cell
+            Key(new DocxParagraphReplaceText(2, 0, "&", ContinuesUndoStep: true), turns: true);      // (joined to the letter's step)
             CheckIndex(document, $"typed in a table of {rows} rows");
             written.Add(string.Join(" ", keys));
-            TestReport.Check(keys.All(bytes => bytes <= 16), $"no key writes more than a few bytes in a table of {rows} rows");
+            TestReport.Check(keys.Where((_, key) => key != 7).All(bytes => bytes <= 16) && keys[7] <= 100, $"no key writes more than a few bytes, a letter of the other direction its run, in a table of {rows} rows");
             TestReport.Check(named == "", $"and its undo step names no more than it changed {named}");
         }
         TestReport.Check(written[0] == written[1], $"bytes written by each key in a table of 10 rows ({written[0]}) and of 2,000 ({written[1]}): the same");
@@ -118,7 +121,7 @@ public static class DocxTableEditTest
         string original = Body(document), text = document.ParagraphText(1);
         long before = document.BytesWrittenForTest;
         var random = new Random(20261224);
-        int runs = 0;
+        int runs = 0, turned = 0;
         var times = new List<double>();
         for (int done = 0; done < typed; runs++)
         {
@@ -131,6 +134,7 @@ public static class DocxTableEditTest
                 document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, letter, ContinuesUndoStep: goesOn));
                 times.Add(watch.Elapsed.TotalMilliseconds);
                 goesOn = true;
+                if (letter == "ג") turned++;
                 text = text.Insert(at, letter);
             }
         }
@@ -138,7 +142,7 @@ public static class DocxTableEditTest
         string edited = Body(document);
         TestReport.Step(FormattableString.Invariant($"a key in a table of 2,000 rows, median: {times.OrderBy(time => time).ElementAt(times.Count / 2):0.0} ms (longest {times.Max():0.0}, {times.Count} keys)"));
         TestReport.Check(document.ParagraphText(1) == text, $"{typed} letters typed in {runs} places of a table of {table.Length / 1024} KB are where they were typed");
-        TestReport.Check(written <= typed * 5, $"they write {written} bytes: the letters, 5 bytes at most each");
+        TestReport.Check(turned > 0 && written <= typed * 5 + turned * 180, $"they write {written} bytes: the letters, 5 bytes at most each, and for {turned} of the other direction than their run a run each and the rest of the one cut");
         CheckIndex(document, "a big table typed in");
         int undone = 0;
         while (document.CanUndo) { document.Undo(); undone++; }
@@ -590,6 +594,42 @@ public static class DocxTableEditTest
     private static XElement Table(DocxWindowedDocument document, int block) =>
         XElement.Parse(new Regex("<w:tbl").Replace(document.BlockXml(block).Trim(), $"<w:tbl xmlns:w=\"{W.NamespaceName}\"", 1));
 
+    /// <summary>What a new table takes from the paragraph it is put in, as Word writes it (word-edit-fidelity, `table-in-*`).</summary>
+    private static void RunCellsOfThePlace()
+    {
+        const string Styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/></w:style>";
+        string[] bodies =
+        [
+            P("headed words", "<w:pStyle w:val=\"Heading1\"/>"),
+            P("indented words", "<w:pageBreakBefore/><w:spacing w:before=\"120\" w:after=\"200\"/><w:ind w:left=\"720\" w:firstLine=\"200\"/>"),
+            P("turned words", "<w:bidi/>"),
+            "<w:p><w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>heavy words</w:t></w:r></w:p>",
+            P("plain words"),
+        ];
+        string[] cells = ["<w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>", "<w:pPr><w:spacing w:before=\"120\" w:after=\"200\"/></w:pPr>", "<w:pPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>",
+                          "<w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:pPr>", ""];
+        string path = DocxFormatEditTest.WritePackage("table-place-v1.docx", Styles, string.Concat(bodies));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string original = Body(document);
+        int full = 0;
+        for (int i = bodies.Length - 1; i >= 0; i--)
+        {
+            document.ApplyParagraphEdit(i, new DocxInsertTable(3, 2, 2));
+            string xml = document.BlockXml(i + 1);
+            string[] made = Regex.Matches(xml, "<w:p>(<w:pPr>.*?</w:pPr>)?<w:r>").Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
+            TestReport.Check(made.Length == 4 && made.All(found => found == cells[i]), $"the cells of a table in paragraph {i} have its properties and look: {string.Join(" ", made.Take(1))}");
+            int width = Table(document, i + 1).Element(W + "tblGrid")!.Elements().Sum(c => (int)c.Attribute(W + "w")!);
+            if (i == bodies.Length - 1) full = width;
+            TestReport.Check(xml.Contains("<w:tblInd w:w=\"720\" w:type=\"dxa\"/><w:tblLook") == (i == 1) && xml.Contains("tblInd") == (i == 1) && width == full - (i == 1 ? 720 : 0), $"the left indent of paragraph {i} is the table's: {width} of {full}");
+            document.ApplyParagraphEdit(i + 1, new DocxParagraphReplaceText(0, 0, "typed"));
+            TestReport.Check(document.BlockXml(i + 1).Contains("<w:b/><w:bCs/></w:rPr><w:t>typed") == (i == 3), $"text typed in it has the look of the place: paragraph {i}");
+            document.Undo();
+            document.Undo();
+        }
+        TestReport.Check(Body(document) == original, "undone");
+    }
+
     private static void RunInsertAndType()
     {
         string path = DocxFormatEditTest.WritePackage("table-insert-v1.docx", RtlDefaults, P("before after") + P("next") + P("Head", "<w:pStyle w:val=\"H1\"/>"));
@@ -608,7 +648,7 @@ public static class DocxTableEditTest
             int[] grid = table.Element(W + "tblGrid")!.Elements().Select(c => (int)c.Attribute(W + "w")!).ToArray();
             TestReport.Check(table.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblPr", "tblGrid", "tr", "tr"])
                              && table.Element(W + "tblPr")!.Elements().Select(e => e.Name.LocalName).SequenceEqual(["tblStyle", "bidiVisual", "tblW", "tblLook"])
-                             && grid.Length == 3 && grid.Sum() == 9360, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width: " + string.Join("+", grid));
+                             && grid.Length == 3 && grid.Sum() == 9360 + 2 * 108, "w:tblPr in CT_TblPrBase order, right-to-left as the paragraph, columns over the text width and, before Word 2013's layout, the cells' margins: " + string.Join("+", grid));
             string html = document.RenderBlocks(1, 1)[0].Html;
             TestReport.Check(html.Contains("dir=\"rtl\"") && Regex.Matches(html, "<td").Count == 6 && html.Contains("border"), "drawn at once: six cells with lines, right-to-left: " + html.Substring(0, Math.Min(300, html.Length)));
             CheckIndex(document, "insert table");
@@ -668,6 +708,12 @@ public static class DocxTableEditTest
             using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
             using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
                 TestReport.Check(Regex.Matches(reader.ReadToEnd(), "w:val=\"Table Grid\"").Count == 1, "one Table Grid style written");
+            using (System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path))
+            using (var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open()))
+            {
+                string styles = reader.ReadToEnd();
+                TestReport.Check(Regex.Matches(styles, "w:val=\"Normal Table\"").Count == 1 && Regex.IsMatch(styles, "<w:basedOn w:val=\"TableNormal\" ?/>"), "with the Normal Table it is based on, which the document lacked");
+            }
             saved.ApplyParagraphEdit(3, new DocxInsertTable(0, 1, 1));
             TestReport.Check(!Body(saved).Contains("TableGrid1"), "a second table uses the style the file has");
         }
@@ -698,7 +744,7 @@ public static class DocxTableEditTest
         TestReport.Check(!document.BlockXml(3).Contains("bidiVisual") && document.BlockXml(3).Contains("<w:pPr><w:bidi w:val=\"0\"/><w:jc w:val=\"center\"/></w:pPr>") && document.ParagraphText(4) == "", "at a paragraph's end, left-to-right: the table so too, a paragraph after it");
         document.Undo();
         document.ApplyParagraphEdit(3, new DocxInsertTable(4, 1, 1));
-        TestReport.Check(!document.BlockXml(4).Contains("H1"), "in a heading: the cells are no headings");
+        TestReport.Check(Regex.Matches(document.BlockXml(4), "<w:pStyle w:val=\"H1\"/>").Count == 1, "in a heading: the cell is one, as Word writes it");
         // nested: a table in a cell
         document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(0, 0, "xy"));
         DocxEditOutcome nested = document.ApplyParagraphEdit(4, new DocxInsertTable(1, 1, 2));
@@ -715,6 +761,17 @@ public static class DocxTableEditTest
         TestReport.Check(Body(document) == original, "all undone: the first body");
         while (document.CanRedo) document.Redo();
         CheckIndex(document, "all redone");
+
+        string brokenPath = DocxFormatEditTest.WritePackage("table-page-break-v1.docx", RtlDefaults, P("one") + P("two", "<w:pageBreakBefore/><w:ind w:left=\"300\" w:right=\"400\"/>") + P("three", "<w:pageBreakBefore w:val=\"0\"/>"));
+        using DocxWindowedDocument broken = DocxWindowedDocument.Open(brokenPath, InMemory);
+        broken.ScanAhead(int.MaxValue);
+        broken.ApplyParagraphEdit(1, new DocxInsertTable(0, 2, 2));
+        string table = broken.BlockXml(1);
+        TestReport.Check(Regex.IsMatch(table, "^<w:tbl>.*?</w:tcPr><w:p><w:pPr><w:pageBreakBefore/><w:ind w:right=\"400\"/>") && Regex.Matches(table, "pageBreakBefore").Count == 1 && Regex.Matches(table, "<w:ind w:right=\"400\"/>").Count == 4
+                         && broken.ParagraphText(2) == "two" && !broken.BlockXml(2).Contains("pageBreakBefore"), "a page break before the paragraph is the table's put there, on its first paragraph alone; the cells keep the right indent");
+        broken.Undo();
+        broken.ApplyParagraphEdit(2, new DocxInsertTable(0, 1, 1));
+        TestReport.Check(!broken.BlockXml(2).Contains("pageBreakBefore") && broken.BlockXml(3).Contains("<w:pageBreakBefore w:val=\"0\"/>"), "one turned off stays where it is");
         TestReport.Check(Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 0, 2))) && Throws(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 2, 64))), "no rows, or more than 63 columns, are refused");
     }
 
@@ -861,8 +918,8 @@ public static class DocxTableEditTest
             Check(DocxTableCommand.InsertColumnsBefore, 0, 8, "||a|b|c/||d|e|f/||g|h|i", 0, true, "two columns selected: two before");
             Check(DocxTableCommand.DeleteRows, 8, 8, "a|b|c/g|h|i", 8, true, "the caret's row deleted");
             Check(DocxTableCommand.DeleteRows, 8, 12, "a|b|c", 0, true, "the last two rows deleted");
-            Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, false, "the caret's column deleted");
-            Check(DocxTableCommand.DeleteColumns, 2, 10, "a/d/g", 0, false, "the last two columns deleted");
+            Check(DocxTableCommand.DeleteColumns, 8, 8, "a|c/d|f/g|i", 6, true, "the caret's column deleted");
+            Check(DocxTableCommand.DeleteColumns, 2, 10, "a/d/g", 0, true, "the last two columns deleted");
             foreach (DocxTableCommand command in new[] { DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns })
             {
                 document.ApplyParagraphEdit(1, new DocxTableEdit(0, 16, command));
@@ -883,6 +940,37 @@ public static class DocxTableEditTest
         recovered.ScanAhead(int.MaxValue);
         TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Body(recovered) == expected, "every row and column edit replays from the journal to the same body");
         recovered.SaveEdits();
+    }
+
+    /// <summary>A deleted column's room goes to its neighbours, half each, at the table's edge to the one (swnewtable.cxx PrepareDeleteCol): the grid, the cells, spans, a share of the page and automatic widths.</summary>
+    private static void RunDeletedColumnWidths()
+    {
+        static string Cell(string text, string width, int span = 1) => $"<w:tc><w:tcPr>{width}{(span > 1 ? $"<w:gridSpan w:val=\"{span}\"/>" : "")}</w:tcPr>{P(text)}</w:tc>";
+        static string Twips(int width) => $"<w:tcW w:w=\"{width}\" w:type=\"dxa\"/>";
+        static string Grid(string tableWidth, string rows) => $"<w:tbl><w:tblPr>{tableWidth}</w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>{rows}</w:tbl>";
+        string first = "<w:tr>" + Cell("a", Twips(2000)) + Cell("b", Twips(3000)) + Cell("c", Twips(1000)) + Cell("d", Twips(4000)) + "</w:tr>";
+        string rows = first + "<w:tr>" + Cell("e", Twips(5000), 2) + Cell("f", Twips(5000), 2) + "</w:tr><w:tr>" + Cell("g", Twips(10000), 4) + "</w:tr>";
+        void Deleted(string tableWidth, string table, int from, int to, string expected, string what)
+        {
+            string path = DocxFormatEditTest.WritePackage("table-delete-column-v1.docx", RtlDefaults, Grid(tableWidth, table) + P("after"));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxTableEdit(from, to, DocxTableCommand.DeleteColumns));
+            XElement made = Table(document, 0);
+            string Width(XElement? of) => of is null ? "-" : (string?)of.Attribute(W + "type") == "dxa" ? (string)of.Attribute(W + "w")! : (string)of.Attribute(W + "type")!;
+            string found = Width(made.Element(W + "tblPr")!.Element(W + "tblW")) + ":" + string.Join(",", made.Element(W + "tblGrid")!.Elements().Select(column => (string)column.Attribute(W + "w")!)) + ":"
+                + string.Join("/", made.Elements(W + "tr").Select(row => string.Join("|", row.Elements(W + "tc").Select(cell => cell.Value + Width(cell.Element(W + "tcPr")?.Element(W + "tcW"))))));
+            TestReport.Check(found == expected, $"{what}: {found}");
+        }
+        const string Fixed = "<w:tblW w:w=\"10000\" w:type=\"dxa\"/>", Auto = "<w:tblW w:w=\"0\" w:type=\"auto\"/>", Share = "<w:tblW w:w=\"5000\" w:type=\"pct\"/>", CellAuto = "<w:tcW w:w=\"0\" w:type=\"auto\"/>";
+        Deleted(Fixed, rows, 2, 2, "10000:3500,2500,4000:a3500|c2500|d4000/e3500|f6500/g10000", "one between: half to each side");
+        Deleted(Fixed, rows, 0, 0, "10000:5000,1000,4000:b5000|c1000|d4000/e5000|f5000/g10000", "the first: all to the next");
+        Deleted(Fixed, rows, 6, 6, "10000:2000,3000,5000:a2000|b3000|c5000/e5000|f5000/g10000", "the last: all to the one before");
+        Deleted(Fixed, rows, 2, 4, "10000:4000,6000:a4000|d6000/e4000|f6000/g10000", "two between, under two spans");
+        Deleted(Fixed, rows, 0, 4, "10000:10000:d10000/f10000/g10000", "one left: as wide as the table was");
+        Deleted(Auto, rows, 2, 2, "auto:3500,2500,4000:a3500|c2500|d4000/e3500|f6500/g10000", "an automatic table width stays");
+        Deleted(Share, first, 2, 2, "pct:3500,2500,4000:a3500|c2500|d4000", "a share of the page stays");
+        Deleted(Auto, first.Replace(Twips(2000), CellAuto).Replace(Twips(1000), CellAuto), 2, 2, "auto:3500,2500,4000:aauto|cauto|d4000", "an automatic cell width stays");
     }
 
     /// <summary>Every command from every cell to every later one of a table with spans, cells merged down and skipped columns: what holds for any table after it.</summary>

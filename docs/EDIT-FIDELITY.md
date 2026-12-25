@@ -3,6 +3,8 @@
 What the editor saves must show the same in Word, open without repair, and keep everything Word wrote. This audit makes every edit
 twice from the same file, by the service and by real Word (COM), lets Word save both, and compares the two files.
 
+- What decides: what is kept and written in the file is Word's; what a command or a key does is LibreOffice's (its source, cited). A case where Word's command does
+  something else is "open" with LibreOffice's rule as its reason; what ours wrote there must still be read and kept by Word as it is (step 5).
 - Cases: `test-data/word-edit-fidelity/cases.json`. Sources: `mixed-v1` (tracked change, comment, bookmark over two paragraphs, content
   control, equation, text box in mc:AlternateContent, footnote, list, field, merged table, section with a header, custom XML, w14
   attributes), `minimal-v1` (nothing but styles), `marks-v1` (marks and properties unlike their neighbours'), `edges-v1` (tracked marks and
@@ -14,6 +16,9 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   2. `FastDocView.SchemaCheck`: Open XML SDK validation (Microsoft 365), errors the source has too left out.
   3. `scripts/word-edit-fidelity.ps1`: Word's own edit; Word opens ours (DisplayAlerts 0: a file to repair makes Open throw); pages compared.
   4. `--edit-fidelity-compare`: both files as Word wrote them, part by part, without session ids (rsid, paraId, nsid) and with runs of one look joined.
+  5. Back and forth, on Word's own files: Word opens the service's file, edits it again and saves; the service edits that (`--edit-fidelity-trip`, `trip.json`; nothing but
+     the document's text may change); Word opens and saves it (`-Step trips`). Then (`--edit-fidelity-trip-compare`) every file of ours is the same after Word saved it, and the document edited in turns is as
+     one with all the edits made by Word: text, looks, styles, notes, settings, parts, pictures, and as the service draws it. The "open" cases are held to the first alone.
 - The edits are the ones the page sends (`useFastDocViewEditor.ts`, `FastDocViewOpenDocuments.Editing.cs`): Enter is a split (in a table a replace), made
   as a replace too, which must give the same document; a note's text is typed into it.
 - `"open"` in a case: a known difference with its reason, listed below. What it is, is held in `open-differences.json` (the number and hash of its lines, the lines to read, the pages of
@@ -34,8 +39,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Join (`JoinNext`) | `DocxParagraphEditor.Join` | one `w:p` | `join-*` | fixed |
 | Plain paste, typing over paragraphs (`ReplaceRange`) | `DocxParagraphEditor.ReplaceRange`, `WithNextStyleLocked` | as above | `paste-*`, `type-from-*`, `delete-from-*` | fixed |
 | Rich paste (`ReplaceRangeFormatted`) | `FormatPastedLocked` | runs, styles, lists | none | gap: no case |
-| Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | marks marks and Grow Font fixed; open: runs inside a tracked insertion |
-| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: a character style stays |
+| Character formatting (`FormatRange`) | `DocxParagraphFormatter.FormatRange` | `w:rPr`, the mark's `w:pPr/w:rPr` | `bold*`, `size-*`, `format-*`, ... | fixed; Grow Font as LibreOffice |
+| Clear formatting | the same + `ResetParagraph` | `w:rPr`, `w:pPr` | `clear-*` | open: LibreOffice's rule |
 | Paragraph formatting (`SetFormat`) | `DocxParagraphPropertyXml.Apply` | `w:pPr` | `align-*`, `indent*`, `hanging-*`, `shading-border`, `direction-rtl` | same as Word |
 | Lists (`SetFormat.List`) | `DocxWindowedDocument.Paragraphs.cs` | `w:numPr`, numbering.xml | `list-*` | open: List Paragraph style |
 | Paragraph style (`SetStyle`) | `DocxParagraphFormatter.SetStyle` | `w:pStyle` | `style-*` | fixed (`DocxStylePut`); open: below |
@@ -43,9 +48,9 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 | Sort | `DocxWindowedDocument.Paragraphs.cs` | paragraphs moved | `sort` | same as Word |
 | Replace All (`ReplacePlain`) | `DocxWindowedDocument.FindReplace.cs` | as typing | `replace-*` | open: a match partly in a tracked insertion |
 | Replace (`ReplaceEach`, `ReplaceFound`, `ReplaceSpans`) | the same | as typing | none | gap: no case |
-| Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | open: the notes' styles |
+| Notes (`InsertNote`, `SetNoteText`, `DeleteNote`) | `DocxNoteEditor` | footnotes.xml / endnotes.xml, the reference | `note-*` | as Word but `note-new-styled` |
 | Note text edits, numbering (`EditNote`, `SetNoteProperties`) | `DocxWindowedDocument.NoteEditing.cs` | the note; `w:footnotePr` | none | gap: no case |
-| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | rows, delete, merge as Word; open: below; `SplitCell` no case |
+| Tables (`InsertTable`, `TableEdit`, `SplitCell`) | `DocxTableEditor` | `w:tbl` | `table-*` | new tables as Word; columns, rows in a merge as LibreOffice: see Tables |
 | Undo, then save | `Undo` | the source's body | `undo-all` | same (accepted: an unused list definition stays) |
 
 ## Paragraph marks (measured in Word 16, the cases named)
@@ -60,6 +65,11 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
 - Ctrl+Shift+End inside the last paragraph takes its mark (`to-end-bold-part`).
 - Text typed or pasted in an empty line has the mark's look (`type-in-empty-with-mark-look`, `paste-in-empty-look`).
 - Enter: the new mark, the first half's, has the look of the place (`enter-end-look`); the second half keeps the old mark (`mark-enter-end`).
+- At a paragraph's end the text's look goes on, in the next line and in lines pasted there (`paste-red-*`), as in LibreOffice (`ndtxt.cxx SwTextNode::CutImpl` leaves the
+  attributes that end at the place, empty, in the second paragraph). Word's Enter goes on with the mark's look: the two differ where the mark has another than its text (`enter-red-end-type`).
+- A look chosen at the caret: typed at a paragraph's end it is put on the mark too, so Enter goes on with it (`caret-bold-*`). Enter pressed first
+  (`chosen-enter-*`, `DocxParagraphEnter`): the new mark has it, at the end both marks and what is typed next; inside or at the start the text after the place is left.
+  LibreOffice carries a look chosen at the caret over too (an empty attribute, `CutImpl` with no length: `CopyAttr`).
 - Enter: the second half has not the first's own page break before, keep with next and keep lines (LibreOffice: `ndtxt.cxx SwTextNode::MakeNewTextNode`; Word keeps them).
 - Enter at the end of a paragraph whose style has a `w:next`: that style, the direct properties and the look kept, an outline paragraph's own list not (the same function);
   Word drops all but the style (`enter-end-heading`, `enter-next-style`, `enter-next-bidi`, `edge-enter-empty-heading`).
@@ -83,39 +93,91 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
   A style made or updated from the selection takes no look from it (`select-end-create-style*`).
 - Not done: Ctrl + click (all character formatting reset), an inline heading for a part of a paragraph (`docst.cxx MakeInlineHeading`).
 
+## Clearing
+
+- As LibreOffice (`textsh1.cxx` FN_FORMAT_RESET, `docfmt.cxx SwDoc::ResetAttrs`, `lcl_RstAttr`): a character style, the language, the writing direction and the list stay, the highlight
+  goes. Clear All takes a paragraph's own properties when all of its text is in the range or at a caret, not when a part is, the first and last of several too.
+- The paragraph style and a page break before the paragraph stay, as in LibreOffice; Word's Clear All takes both.
+
+## Built-in styles
+
+- One place makes them: `BuiltInStyleLocked` (`DocxWindowedDocument.BuiltInStyles.cs`), on the undo step of the edit that uses one the first time. A style the document has is used
+  as it is, found by its name (Word translates the ids in a localised Word, not the names); a missing one is added with those it is based on, linked to and followed by.
+- The definitions, `FastDocView/Docx/wordBuiltInStyles.xml`, are what Word 16 saved (`scripts/word-styles-probe.ps1`, kept in `test-data/word-styles/`), made into one list by
+  `scripts/make-word-built-in-styles.py`. `--built-in-styles` puts every paragraph style on text in documents of two sets of defaults and compares each with Word's own file.
+- Word writes a style against the document it goes into (measured with 12 pt / 8 pt after / theme fonts and 14 pt / 6 pt after / an own font): spacing, fonts and sizes the
+  defaults or the base style say already are left out; `toc` and `index` indents are so many text sizes (240 at 12 pt, 280 at 14); `Body Text First Indent` has the document's space
+  after. A style the user puts on text loses `w:semiHidden`; one that comes with a note or comment keeps it. `List Bullet` / `List Number` 1-5 bring a list of their own.
+- Header and footer tab stops are A4's (4513, 9026: Hebrew Word's); English Word writes Letter's (4680, 9360).
+- A theme font in a file without a theme part (`Title`, `heading 1`): Word shows its default theme's (Aptos Display); LibreOffice's import
+  finds no font and sets an empty name (`DomainMapper.cxx lcl_attribute`, `DomainMapper_Impl.cxx getFontNameForTheme`), its kind staying the default font's, so it shows a
+  serif of the machine (`PhysicalFontCollection.cxx FindFontFamily`); ours shows Times New Roman (`DocxStyleCascade.ThemelessFont`).
+- The page shows them as LibreOffice's import reads them (`StyleSheetTable.cxx ApplyStyleSheetsImpl`, `ApplyNumberingStyleNameToParaStyles`): the defaults, the styles from the base
+  down, the style's list under its own indents. No difference found by reading; not compared as pictures.
+
+## New notes
+
+- The note's text and mark have Word's note styles (footnote text, footnote reference; endnote likewise), found by their names, made as Word makes them when the document has
+  none (`note-new-minimal`), Default Paragraph Font with them.
+- The mark in the text has the direct look of the text it is put in (`note-new-bold`, `note-new-hebrew`), of the paragraph's mark in an empty one (`note-new-empty`).
+
 ## Font sizes (Grow / Shrink Font)
 
 - 2 pt more or less than the shown size of the text's script (`w:szCs` for Hebrew and Arabic, `w:sz` else): the run's, else its character, paragraph and table style's, else the document's
   defaults; the one new size is written for every script (`sw/source/uibase/shells/txtattr.cxx`, FN_GROW_FONT_SIZE), from 2 to 1000 pt. A table style's part for a first row or column is not
   counted. Word: each script's size from its own, on its size list (`grow-*`).
 
+## Tables
+
+- A new table's columns together: the text's width less half a point in a document of Word 2013's layout (compatibility mode 15), wider by the cells'
+  margins in an older one (`table-new`, `table-new-minimal`). Its Table Grid is based on Normal Table, added too when the document has none.
+- As LibreOffice, not Word: a new column takes its room from the others, the table keeps its width (`swnewtable.cxx SwTable::NewInsertCol`; `table-column-after`, `-before`, ...);
+  so it does when columns are deleted: the columns beside them share the room, half each, at the table's edge all to the one (`swnewtable.cxx PrepareDeleteCol`; `table-column-delete*`,
+  `table-columns-of-span`; Word leaves the others as wide as they were and the table narrower, a row that ended in the deleted part shorter); a row below a merged cell goes under its last
+  row (`lcl_LineIndex`; `table-merged-row-below`); a cell split into rows leaves an automatic height automatic (`SwTable::NewSplitRow`; `table-split-rows`).
+- As Word, not LibreOffice: a new table's cells are paragraphs like the one it is put at, style, spacing, right indent, alignment, direction and its mark's look, without its list, page break before
+  and frame; its left indent is the table's, `w:tblInd` and narrower columns (`table-in-*`). LibreOffice's take the direction and the alignment alone (`ndtbl.cxx SwDoc::InsertTable`).
+- As LibreOffice, not Word: a page break before the paragraph moves to a table put before it (`ndtbl.cxx SwDoc::InsertTable`), written on the table's first paragraph
+  (`wrtw8nds.cxx MSWordExportBase::OutputTextNode`); Word repeats it in every cell, so each row is on a page of its own (`table-in-page-break-before`).
+
+## Plain text pasted
+
+- Its last line end makes no paragraph, wherever it is pasted (`paste-break-*`): Word and LibreOffice alike (`parasc.cxx SwASCIIParser::ReadChars`: "We skip the last one at the end").
+  So by LibreOffice's code a text of one line end alone puts nothing in, and one of two makes one paragraph (`paste-line-ends-*` measure Word's).
+  Lines put after plain text are plain, whatever the look of the paragraph's mark (`paste-bold-mark-end`).
+
+## Letters of the other direction
+
+- Latin typed or pasted into a right-to-left run is written in runs of its own without `w:rtl`, Hebrew in a left-to-right one in runs with it (`DocxTextDirection`): measured in Word
+  (`type-hebrew`, back and forth), as LibreOffice's export splits its text (`writerwordglue.cxx GetPseudoCharRuns`). Digits, spaces between words of the other direction and Hebrew in a
+  Latin paragraph are LibreOffice's rule, not measured yet (`type-*-in-hebrew`, `type-hebrew-*`). Replace and Replace All leave the run whole.
+
 ## Where ours differs, and why
 
 - `delete-over-*`: Word's own Delete / Backspace over COM leaves the two paragraphs apart when the range starts inside the first; its typing and
   pasting over the same range join them, as ours does. The script types over the range and takes the letter away. Real key presses: not checked.
 - `size-font`, `format-font-marks`: ours names the East Asian font too; the runner's Word has no East Asian support and refuses it.
+- `style-delete-base`: a named exception to "commands by LibreOffice" (the user, 2026-12-23: styles as Word's): what a deleted style gave goes into the styles based on it, so their text keeps
+  its look, as Word; LibreOffice only puts them on the deleted one's parent (`format.cxx SwFormat::Destr`: `DerivedFrom()`), and the look is lost (`DocxStyleUpdate.WithBase`).
 - `list-new-bullet`: ours writes the bullet character U+2022, Word the Symbol font's; both draw a round bullet.
 
 ## Open (the cases marked "open"; full runs 51201347420 and 51202452789)
 
-- `enter-red-end-type*`, `caret-bold-*`: Bold chosen at the caret at a paragraph's end and typed: Word puts it on the paragraph's mark too, so Enter goes on bold.
-  A coloured run ends the paragraph and its mark is plain: Word types plain on the next line. Ours takes the last run's look in both.
-- `bold-over-tracked`, `all-bold-edges`, `all-size-edges`, `all-grow-edges`: runs inside a tracked insertion, a content control are not formatted;
-  Word formats a note's mark too (`edge-lone-mark-*`; ours leaves it, also where Clear takes a directly superscript mark's look away).
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
-  the table of whole rows; ours formats the text selected, as the page shows it.
-- `type-after-note`: text typed right after a note's mark goes before it: the edit's offset cannot say which side (the page's change too).
-- `link-note-clear`: all of a note's text is a part of its paragraph (the note's mark is not selected), so Word leaves the note's paragraph style; ours takes it away.
+  the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
+  the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
+- `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.NoteMarksBefore`; in
+  LibreOffice the mark is a character of the text, `ndtxt.cxx SwTextNode::InsertText`). The page does not tell it yet, so there it still goes before the mark.
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
 - `select-end-create-style-cell`: a style made from a cell's text takes the spacing the table's style gives too in Word; ours the paragraph's own look alone.
-- `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph.
-- `clear-*`, `all-clear-*`: Word takes a character style and the language too, and keeps the highlight, which ours removes (Font.Reset always; ClearFormatting on one word (`clear-looks-all`)
-  took it in most runs and kept it in some, the same file and Word: that one word is compared without it, by the case's "accept", which `--record` cannot lose); clearing all of a paragraph's part leaves its paragraph properties, clearing
-  whole paragraphs takes the writing direction and the numbering too.
+- `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
+- `clear-*`, `all-clear-*`: LibreOffice's rule, see Clearing; Word takes the character style, the language, the list and the writing direction too, and keeps the highlight
+  (Font.Reset always; ClearFormatting on one word (`clear-looks-all`) took it in most runs and kept it in some, the same file and Word: that one word is compared without it, by the case's "accept", which `--record` cannot lose).
+- `table-in-indent`, `table-in-right-indent`: Word leaves the cells' `w:tcW` as wide as without the indent, beside its own narrower `w:gridCol`; ours writes the columns' width in both.
+- `table-column-*`, `table-columns-*`, `table-split-rows`: LibreOffice's rules, see Tables; `table-in-text-14`: Word joins two tables side by side, ours stay two, as LibreOffice's.
+- `color-over-field`: the format is Word's; the second turn's typing in a paragraph with a field is refused (`openTurns`), with the work on fields in the body.
+- `note-new-link-*`: at a link's edge Word puts a note's mark into the link, ours beside it as typed text; in text of a character style the mark has that style's look as its own in Word.
 - `list-new-*`, `list-off`: Word puts List Paragraph on a new list's items and takes it off with the list.
-- `note-new*`, `note-end-new`: ours writes a superscript mark and 10 pt text; Word uses its footnote styles, whose spacing moved a page (3 against 2). The
-  separators of a new notes part: Word gives them `w:spacing` after 0, single line; ours have none.
+- `note-new-styled`: in text of a character style Word gives the note's mark that style's look as its own; ours has the note's style alone.
 - `replace-all`: Word finds a text that is wholly inside a tracked insertion too; ours does not read it.
-- `table-new-minimal` (indent, width, no `w:basedOn` in the new Table Grid), `table-new` (cell widths up to 4 twips), `table-column-*` (Word
-  keeps the columns' widths, the table grows), `table-merged-row-below` (Word puts the row in the merged cell, ours below it).
 - Not covered: change tracking switched on, Strict documents, and the gaps in the table above.

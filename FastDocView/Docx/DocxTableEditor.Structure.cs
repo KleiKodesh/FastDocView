@@ -134,7 +134,9 @@ internal static partial class DocxTableEditor
         return (xml, PlaceInCell(xml, inner.Start, range.FirstRow, at));
     }
 
-    /// <summary>The range's columns taken out; null when no cell would be left (the table goes). A cell reaching past them loses their part; the other columns keep their widths.</summary>
+    /// <summary>The range's columns taken out; null when no cell would be left (the table goes). The table keeps its width:
+    /// the columns beside them share what they leave, half each, all of it to the one side at the table's edge (swnewtable.cxx PrepareDeleteCol, from ndtbl.cxx SwDoc::DeleteRowCol); a cell reaching past
+    /// them keeps what its columns then have. Word leaves the other columns as wide as they were, and the table narrower.</summary>
     public static (string Xml, int CaretOffset)? DeleteColumns(DocxTableText table, CellRange range)
     {
         DocxTableText.Table inner = range.Table;
@@ -142,6 +144,11 @@ internal static partial class DocxTableEditor
         int Overlap(int start, int length) => Math.Max(0, Math.Min(start + length, to) - Math.Max(start, from));
         if (inner.Rows.All(row => row.Cells.All(cell => Overlap(cell.Column, cell.Span) == cell.Span))) return null;
         List<int> widths = GridOf(inner);
+        int left = 0;
+        for (int column = from; column < to; column++) left += widths[column];
+        int before = from == 0 ? 0 : to == widths.Count ? left : left / 2;
+        if (from > 0) widths[from - 1] += before;
+        if (to < widths.Count) widths[to] += left - before;
         widths.RemoveRange(from, to - from);
         var changes = new List<(int start, int end, string xml)>();
         AddGridChanges(table, inner, widths, changes);

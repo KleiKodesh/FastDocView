@@ -22,7 +22,7 @@ public sealed class DocxParagraphShapeMemo(Func<string, (string xml, int count)>
     internal static readonly Regex TextElement = new(@"<((?:[A-Za-z_][\w.-]*:)?)t(?:\s[^>]*)?>([^<]+)</\1t>", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private readonly Dictionary<string, (string xml, int count)> _byShape = new(StringComparer.Ordinal);
 
-    /// <summary>A memo formatting whole paragraphs; the count is each paragraph's nested runs (not formatted).</summary>
+    /// <summary>A memo formatting whole paragraphs; the count is each paragraph's runs left.</summary>
     /// <paramref name="resetParagraphs"/>: each paragraph reset too (<see cref="DocxParagraphFormatter.ResetParagraph"/>).
     public static DocxParagraphShapeMemo Formatting(DocxRunFormat format, bool resetParagraphs = false) =>
         Formatting(new DocxParagraphFormatter.RunLooks(format), resetParagraphs);

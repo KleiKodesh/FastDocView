@@ -14,7 +14,6 @@ public static class DocxParagraphMarkTest
     public static void Run()
     {
         TestReport.Step("Docx paragraph marks and properties: format, Enter, joins, typing in an empty line");
-        static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}"));
         var bold = new DocxRunFormat(Bold: true);
         Is(DocxParagraphFormatter.FormatRange(P(R("ab")), 0, int.MaxValue, bold), P(R("ab", Bold), Bold), "a range past the paragraph formats its mark");
         Is(DocxParagraphFormatter.FormatRange(P(R("ab")), 2, int.MaxValue, bold), P(R("ab"), Bold), "a range from the paragraph's end on formats the mark alone");
@@ -36,6 +35,12 @@ public static class DocxParagraphMarkTest
         split = Enter(P(R("ab"), $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), 2);
         Is(split[0], P(R("ab")), "Enter: a mark's revision is not copied to the new one");
         Is(split[1], P($"<w:r>{Bold}</w:r>", $"<w:rPr>{Inserted}<w:b/><w:bCs/></w:rPr>"), "Enter at the end: the empty line has its mark's look");
+        split = Enter(P(R("ab", Red)), 2);
+        Is(split[0] + split[1], P(R("ab", Red), Red) + P($"<w:r>{Red}</w:r>"), "Enter after coloured text whose paragraph's mark is plain: the text's look goes on (LibreOffice)");
+        List<string> Pasted(params string[] lines) => DocxParagraphEditor.ReplaceRange([P(R("ab", Red))], 2, 2, lines);
+        Is(string.Concat(Pasted("1", "2", "3", "4")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P(R("3", Red), Red) + P(R("4", Red)), "lines pasted there all have its look, the last one's mark is the paragraph's own");
+        Is(string.Concat(Pasted("1", "2", "")), P(R("ab1", Red), Red) + P(R("2", Red), Red) + P($"<w:r>{Red}</w:r>"), "an empty last line has it too");
+        Is(string.Concat(Pasted("1", "", "3")), P(R("ab1", Red), Red) + P($"<w:r>{Red}</w:r>", Red) + P(R("3", Red)), "an empty line between them has the text's");
 
         const string NoteMark = "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r>";
         Is(DocxParagraphFormatter.FormatRange(P(NoteMark), 0, int.MaxValue, new DocxRunFormat(Clear: true)), P(NoteMark), "a note's mark alone in its line keeps its look");
@@ -105,6 +110,27 @@ public static class DocxParagraphMarkTest
         (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 5);
         document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
         TestReport.Check(document.BlockXml(1) == Next, "the page's Enter, a split, does the same: " + document.BlockXml(1));
+        document.Undo();
+        string Typed(int block, int at, DocxParagraphEdit edit, string look, int into, string text)
+        {
+            string before = document.BlockXml(block);
+            document.ApplyParagraphEdit(block, edit);
+            if (text.Length > 0) document.ApplyParagraphEdit(into, new DocxParagraphReplaceText(at, 0, text));
+            string made = string.Concat(Enumerable.Range(block, document.BlockCount - block).Select(document.BlockXml).Where(xml => xml.StartsWith("<w:p", StringComparison.Ordinal)));
+            while (document.CanUndo) document.Undo();
+            TestReport.Check(document.BlockXml(block) == before, look + ": undone");
+            return made;
+        }
+        var chosen = new DocxRunFormat(Bold: true);
+        string entered = Typed(2, 0, new DocxParagraphEnter(4, chosen), "a look chosen before Enter at the end", 3, "x");
+        TestReport.Check(entered == $"<w:p><w:pPr>{Bold}</w:pPr>{R("last")}</w:p><w:p><w:pPr>{Bold}</w:pPr>{R("x", Bold)}</w:p>", "a look chosen before Enter at a paragraph's end: both marks and what is typed next: " + entered);
+        entered = Typed(2, 0, new DocxParagraphEnter(2, chosen), "a look chosen before Enter inside", 3, "x");
+        TestReport.Check(entered == $"<w:p><w:pPr>{Bold}</w:pPr>{R("la")}</w:p><w:p>{R("xst")}</w:p>", "inside one: the new mark alone: " + entered);
+        entered = Typed(2, 0, new DocxParagraphReplaceText(4, 0, "x", Format: chosen), "a look chosen before a letter at the end", 2, "");
+        TestReport.Check(entered.StartsWith($"<w:p><w:pPr>{Bold}</w:pPr>{R("last")}{R("x", Bold)}</w:p>", StringComparison.Ordinal), "typed with a look chosen at the end: the mark has it too: " + entered);
+        entered = Typed(2, 0, new DocxParagraphReplaceText(2, 0, "x", Format: chosen), "a look chosen before a letter inside", 2, "");
+        TestReport.Check(!entered.Contains("<w:pPr>"), "typed inside: the mark is left: " + entered);
+        document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
         Enter(2, 3);
         TestReport.Check(document.BlockXml(3).Contains("<w:pStyle w:val=\"H\"/>"), "a next style that is not the default one");
         Enter(0, 2);
@@ -197,6 +223,44 @@ public static class DocxParagraphMarkTest
         TestReport.Check(Regex.Matches(xml, "<w:ind ").Count == 2 && xml.LastIndexOf("<w:ind ", StringComparison.Ordinal) < xml.IndexOf("bb", StringComparison.Ordinal), "an indent the same: " + xml);
         document.Undo();
         RunEmptyCellAndNewStyleChecks();
+        RunPlainTextChecks();
+    }
+
+    private static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}"));
+
+    /// <summary>Letters of the other direction than the run they are typed in (`type-hebrew`, back and forth): a run of their own.</summary>
+    private static void RunDirectionChecks()
+    {
+        const string Hebrew = "<w:rPr><w:b/><w:rtl/><w:lang w:bidi=\"he-IL\"/></w:rPr>", Latin = "<w:rPr><w:b/><w:lang w:bidi=\"he-IL\"/></w:rPr>";
+        string Runs(string xml) => string.Join("|", Regex.Matches(xml, "<w:r>.*?</w:r>").Cast<Match>().Select(run => (run.Value.Contains("<w:rtl/>") ? "R:" : "L:") + Regex.Replace(run.Value, "<[^>]*>", "")).Where(run => run.Length > 2));
+        void Typed(string look, string text, int at, string put, string expected) =>
+            Is(Runs(DocxParagraphEditor.ReplaceText($"<w:p><w:r>{look}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>", at, 0, put)), expected, $"\"{put}\" typed in \"{text}\"");
+        Typed(Hebrew, "שלום לכל", 5, "Word ", "R:שלום |L:Word|R: לכל");
+        Typed(Hebrew, "שלום לכל", 5, "רב ", "R:שלום רב לכל");
+        Typed(Hebrew, "שלום לכל", 5, "two words 12, ", "R:שלום |L:two words 12|R:, לכל");
+        Typed(Hebrew, "שלום", 4, "a ב c", "R:שלום|L:a|R: ב |L:c");
+        Typed(Latin, "one two", 4, "שָׁלוֹם ", "L:one |R:שָׁלוֹם|L: two");
+        Typed(Latin, "one two", 4, "12 ", "L:one 12 two");
+        Typed("", "one two", 7, "שלום", "L:one two|R:שלום");
+        string one = DocxParagraphEditor.ReplaceText($"<w:p><w:r>{Hebrew}<w:t>שלום</w:t></w:r></w:p>", 2, 0, "x");
+        TestReport.Check(one.Contains($"<w:r>{Latin}<w:t>x</w:t></w:r>") && Regex.Matches(one, Regex.Escape(Hebrew)).Count == 2, "the rest of the look stays, in its order: " + one);
+        one = DocxParagraphEditor.ReplaceText(one, 3, 0, "yz");
+        Is(Runs(one), "R:של|L:xyz|R:ום", "typed on");
+        List<string> lines = DocxParagraphEditor.ReplaceRange([$"<w:p><w:r>{Hebrew}<w:t>שלום</w:t></w:r></w:p>"], 4, 4, ["", "אחד", "two", "שלוש", "four"]);
+        Is(string.Join("/", lines.Select(Runs)), "R:שלום/R:אחד/L:two/R:שלוש/L:four", "pasted lines, each by its letters");
+    }
+
+    /// <summary>Plain text whose mark has a look of its own: what goes on after it is plain (`paste-bold-mark-end`); all of a look typed over keeps it (`note-type-over-look`).</summary>
+    private static void RunPlainTextChecks()
+    {
+        const string Bold = "<w:rPr><w:b/></w:rPr>";
+        List<string> made = DocxParagraphEditor.ReplaceRange([$"<w:p><w:pPr>{Bold}</w:pPr><w:r><w:t>plain</w:t></w:r></w:p>"], 5, 5, ["one", "two", "three"]);
+        TestReport.Check(made.Count == 3 && made.All(xml => !Regex.Replace(xml, "<w:pPr>.*?</w:pPr>", "").Contains("<w:b/>")), "lines put after plain text are plain, whatever the mark's look: " + string.Join(" ", made));
+        made = DocxParagraphEditor.ReplaceRange([$"<w:p><w:pPr>{Bold}</w:pPr></w:p>"], 0, 0, ["", "two"]);
+        TestReport.Check(made.Count == 2 && Regex.Replace(made[1], "<w:pPr>.*?</w:pPr>", "").Contains("<w:b/>"), "an empty paragraph's are its mark's: " + string.Join(" ", made));
+        string typed = DocxParagraphEditor.ReplaceRange([$"<w:p><w:r><w:t xml:space=\"preserve\">a </w:t></w:r><w:r>{Bold}<w:t>heavy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> b</w:t></w:r></w:p>"], 2, 7, ["word"])[0];
+        RunDirectionChecks();
+        TestReport.Check(Regex.IsMatch(typed, "<w:b/></w:rPr><w:t[^>]*>word</w:t>") && Regex.Matches(typed, "<w:r>").Count == 3, "typed over all of a look: the look stays: " + typed);
     }
 
     private static void RunEmptyCellAndNewStyleChecks()
@@ -345,6 +409,9 @@ public static class DocxParagraphMarkTest
             (int run, int within) = DocxParagraphEditor.RunAt(document.BlockXml(0), 12);
             document.ApplyParagraphEdit(0, new DocxParagraphSplit(run, within));
             document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 4, 4, grow, ToDocumentEnd: true));
+            string cell = document.BlockXml(2);
+            document.ApplyParagraphEdit(2, new DocxParagraphEnter(2, bold));
+            TestReport.Check(Regex.Matches(document.BlockXml(2), "<w:p[ >]").Count == Regex.Matches(cell, "<w:p[ >]").Count + 1, "Enter with a look chosen, in a cell: " + document.BlockXml(2));
             split = string.Concat(Enumerable.Range(0, 5).Select(document.BlockXml));
             TestReport.Check(document.BlockXml(0).Contains("<w:pStyle w:val=\"H\"/>") && !document.BlockXml(1).Contains("pStyle"), "Enter at the heading's end: " + document.BlockXml(1));
             document.FlushJournalToDisk();

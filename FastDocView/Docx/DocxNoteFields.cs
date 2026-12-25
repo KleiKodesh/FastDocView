@@ -657,11 +657,9 @@ internal sealed class DocxNoteFields
     /// The format on [<paramref name="from"/>, <paramref name="to"/>) of a paragraph from <see cref="Without"/>, on the fields in it too: every run of a field
     /// gets it, its code's as well (LibreOffice writes a text field's look on each: docxattributeoutput.cxx DoWriteFieldRunProperties; the body does the same, <see cref="DocxParagraphFormatter"/>).
     /// </summary>
-    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int nestedRuns)
+    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int unplacedRuns)
     {
-        string counted = xml;
-        for (int i = 0; i < _fields.Count; i++) if (_fields[i].Shape == FieldShape.Hidden) counted = Regex.Replace(counted, $"<[^<>\\s]*hyperlink {Mark}=\"{i}\">.*?</[^<>\\s]*hyperlink>", "", RegexOptions.CultureInvariant | RegexOptions.Singleline);
-        nestedRuns = DocxParagraphFormatter.NestedRunCount(counted, from, to);
+        unplacedRuns = 0;
         if (from == to) return xml;
         DocxParagraphFormatter.RunLooks look = looks.WithoutCase();      // a case is of typed letters
         if (xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
@@ -688,7 +686,7 @@ internal sealed class DocxNoteFields
                 (_fields[number].Open, _fields[number].Close) = (LookOn(_fields[number].Open, prefix, properties, look), LookOn(_fields[number].Close, prefix, properties, look));
             }
         }
-        return DocxParagraphFormatter.FormatRange(xml, from, to, looks, out _);
+        return DocxParagraphFormatter.FormatRange(xml, from, to, looks, out unplacedRuns);
     }
 
     /// <summary>The paragraph's prefix and its whole w:pPr ("" for none).</summary>

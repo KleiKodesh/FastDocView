@@ -70,6 +70,7 @@ public static class DocxParagraphFormatEditTest
         public int CharacterUnit(string? styleId) => 240;
         public (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level) => numId > 0 ? (true, numId, Math.Max(0, level)) : (false, 0, 0);
         public int ListNumId => 7;
+        public string? StyleWithList(string? styleId, bool isListed) => styleId;
         public int IndentMove(DocxParagraphIndents first, int steps) => DocxParagraphIndents.Step(first.Position, steps > 0, 720, []);
     }
 
@@ -388,7 +389,7 @@ public static class DocxParagraphFormatEditTest
             List(1, "continue:number:hebrew1:%1.");
             TestReport.Check(document.ParagraphLooks(1) is { ListFormat: "lowerLetter" } && Html(1).Contains("b)"), "the Numbering button under a list of the file joins it, whatever its format: " + Html(1));
             List(3, "continue:number:decimal:%1.");
-            TestReport.Check(document.ParagraphLooks(3) is { ListFormat: "decimal", IndentStart: 0 } && Html(3).Contains("1."), "after a plain paragraph it starts a new list: " + Html(3));
+            TestReport.Check(document.ParagraphLooks(3) is { ListFormat: "decimal", StyleId: "ListParagraph", IndentStart: 720 } && Html(3).Contains("1."), "after a plain paragraph it starts a new list: " + Html(3));
             List(4, "number:decimal:%1.");
             TestReport.Check(Html(4).Contains("2."), "a library pick joins a list of its own format above: " + Html(4));
             List(5, "number:hebrew1:%1.");

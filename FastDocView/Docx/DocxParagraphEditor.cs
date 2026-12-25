@@ -4,13 +4,26 @@ using System.Text.RegularExpressions;
 namespace FastDocView.Docx;
 
 /// <summary>An edit that changes the paragraphs themselves (docs/EDITING-PLAN.md, step 2b): the block count changes.</summary>
-public abstract record DocxParagraphEdit;
+public abstract record DocxParagraphEdit
+{
+    /// <summary>
+    /// Text put in (typed, pasted, Enter) at a place where notes' marks stand: how many of them are before it. A mark has no length in the text, so the offset alone
+    /// means the place before them all (0).
+    /// </summary>
+    public int NoteMarksBefore { get; init; }
+}
 
 /// <summary>
 /// Enter: the paragraph is split at <paramref name="Offset"/> of run <paramref name="RunIndex"/> (addressed as in
 /// <see cref="DocxRunEdit"/>); the text after it goes to a new paragraph that follows, with the same paragraph properties.
 /// </summary>
 public sealed record DocxParagraphSplit(int RunIndex, int Offset) : DocxParagraphEdit;
+
+/// <summary>
+/// Enter with a look chosen at the caret and nothing typed with it yet (Word): the paragraph, a table's cell's too, is split at <paramref name="Offset"/>
+/// of the block's text; the new mark has the look, at the paragraph's end the next line's too, so what is typed there has it.
+/// </summary>
+public sealed record DocxParagraphEnter(int Offset, DocxRunFormat Format) : DocxParagraphEdit;
 
 /// <summary>
 /// Typing: <paramref name="Length"/> characters of the paragraph's text from <paramref name="Offset"/> replaced by
@@ -291,6 +304,7 @@ public static class DocxParagraphEditor
         if (offset < 0 || length < 0 || offset + length > total)
             throw new DocxPlaceOutsideParagraphException(nameof(length), $"Range {offset}+{length} is outside the paragraph's {total} characters.");
         string xml = paragraphXml;
+        int firstRun = -1;     // the run of the first character taken away: the new text has its look
         int linkRun = -1;      // typed over a selection that ends with a whole link: the link gets the text (ndtxt.cxx EraseText keeps an attribute that ends with the range)
         if (length > 0)
         {
@@ -303,21 +317,40 @@ public static class DocxParagraphEditor
             for (int run = runs.Count - 1; run >= 0; run--)        // from the end, so the earlier runs' offsets hold
             {
                 int from = Math.Max(offset, starts[run]), to = Math.Min(offset + length, starts[run] + runs[run].Length);
-                if (from < to) xml = DocxRunEditor.Apply(xml, new DocxRunDeleteText(run, from - starts[run], to - from));
+                if (from >= to) continue;
+                firstRun = run;
+                xml = DocxRunEditor.Apply(xml, new DocxRunDeleteText(run, from - starts[run], to - from));
             }
         }
         if (text.Length == 0) return xml;
-        if (linkRun >= 0) return DocxRunEditor.Apply(xml, new DocxRunInsertText(linkRun, 0, text));
+        if (linkRun >= 0) return Typed(xml, linkRun, 0, text);
         (int runIndex, int within) = RunAt(xml, offset);
         List<(int start, int end, string text)> now = DocxLinks.MayHold(xml) ? DocxRunEditor.Runs(xml) : [];
+        // all of a look typed over: its emptied run gets the text, not the run before it (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a replacement, then Insert2)
+        if (firstRun > runIndex && !HoldsReference(xml, firstRun) && (now.Count == 0 || !DocxLinks.Of(xml, now).Any(link => (firstRun >= link.FirstRun && firstRun < link.EndRun) || (runIndex >= link.FirstRun && runIndex < link.EndRun))))
+            return Typed(xml, firstRun, 0, text);
         if (now.Count > 0 && DocxLinks.OutsideAt(DocxLinks.Of(xml, now), runIndex, offset, typedOver || length > 0) is >= 0 and var beside)
         {
             string? look = DocxLinks.PropertiesOutside(RunPropertiesOf(xml.Substring(now[runIndex].start, now[runIndex].end - now[runIndex].start)));
             xml = xml.Insert(beside, RunWithProperties(ParagraphTags(xml)[0].Prefix, look));
             runIndex = DocxRunEditor.Runs(xml).FindIndex(run => run.start == beside);
-            return DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, 0, text));
+            return Typed(xml, runIndex, 0, text);
         }
-        return DocxRunEditor.Apply(BesideReference(xml, ref runIndex), new DocxRunInsertText(runIndex, within, text));
+        xml = BesideReference(xml, ref runIndex);
+        return Typed(xml, runIndex, within, text);
+    }
+
+    /// <summary>The text put into a run, letters of the other direction in runs of their own (<see cref="DocxTextDirection"/>).</summary>
+    private static string Typed(string xml, int runIndex, int offset, string text)
+    {
+        text = DocxRunEditor.ValidText(text);
+        return DocxTextDirection.Directed(DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, offset, text)), runIndex, offset, text.Length);
+    }
+
+    private static bool HoldsReference(string xml, int runIndex)
+    {
+        (int start, int end, string _) = DocxRunEditor.Runs(xml)[runIndex];
+        return DocxNoteEditor.HoldsReference(xml, start, end);
     }
 
     /// <summary>
@@ -338,7 +371,7 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>A note mark's run properties without what makes it a mark (its character style, its vertical alignment); null when nothing is left.</summary>
-    private static string? WithoutReferenceLook(string? properties, string prefix)
+    internal static string? WithoutReferenceLook(string? properties, string prefix)
     {
         if (properties is null) return null;
         string p = Regex.Escape(prefix);
@@ -347,7 +380,8 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>The paragraph's two halves: the text before the place, and the text from it on.</summary>
-    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset)
+    /// <param name="textGoesOn">Text put in goes on after the place: an empty second half has the look of the text before it, plain too, not the mark's as after an Enter alone (`paste-bold-mark-end`, `mark-enter-end-type`).</param>
+    public static (string first, string second) Split(string paragraphXml, int runIndex, int offset, bool textGoesOn = false)
     {
         IReadOnlyList<string> runTexts = DocxRunEditor.RunTexts(paragraphXml);
         string xml = paragraphXml;
@@ -408,9 +442,10 @@ public static class DocxParagraphEditor
         if (runTexts.All(text => text.Length == 0) && before is null && after is null) before = after = DocxParagraphMark.LookOf(properties);
         // the marks, as Word leaves them: the new one (the first half's) has the look of the place, the paragraph's own goes on with the second half
         string firstMark = DocxParagraphMark.SetLook(properties, prefix, boundaryRun > 0 ? before : after);
-        // a half without a run gets an empty one with the look of the run beside it
+        // a half without a run gets an empty one with the look of the run beside it (LibreOffice: ndtxt.cxx SwTextNode::CutImpl leaves the attributes that end at the
+        // place, empty, in the second paragraph)
         if (boundaryRun == 0) firstContent += RunWithProperties(prefix, after);
-        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
+        if (boundaryRun >= runs.Count) secondContent = RunWithProperties(prefix, textGoesOn && boundaryRun > 0 ? before : before ?? DocxParagraphMark.LookOf(properties)) + secondContent;
 
         string first = startTag + WithoutSectionBreak(firstMark) + firstContent + closeTag;
         string second = WithoutParagraphIds(startTag) + WithoutKept(properties) + secondContent + closeTag;
@@ -445,24 +480,28 @@ public static class DocxParagraphEditor
     /// <param name="afterEnd">A paragraph split off at the end of the one before it, as that one's style has it go on (its next style): asked at each split,
     /// as each line is put in and split after (LibreOffice, sw/source/filter/ascii/parasc.cxx SwASCIIParser::ReadChars; ndtxt.cxx SwTextNode::SplitContentNode, nSplitPos == nTextLen).
     /// It answers the same for the same paragraph.</param>
+    /// <param name="noteMarksBefore"><see cref="DocxParagraphEdit.NoteMarksBefore"/>.</param>
     public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false,
-        Func<string, string>? afterEnd = null)
+        Func<string, string>? afterEnd = null, int noteMarksBefore = 0)
     {
-        if (paragraphs.Count <= 2) return ReplaceRange(paragraphs, [], offset, endOffset, lines, runsIn, runsOut, afterEnd);
+        if (paragraphs.Count <= 2) return ReplaceRange(paragraphs, [], offset, endOffset, lines, runsIn, runsOut, afterEnd, noteMarksBefore);
         int last = paragraphs.Count - 1;
-        try { return ReplaceRange([paragraphs[0], paragraphs[last]], paragraphs.Skip(1).Take(last - 1).Select(DocxTakenOutParagraphs.WhatStays), offset, endOffset, lines, runsIn, runsOut, afterEnd); }
+        try { return ReplaceRange([paragraphs[0], paragraphs[last]], paragraphs.Skip(1).Take(last - 1).Select(DocxTakenOutParagraphs.WhatStays), offset, endOffset, lines, runsIn, runsOut, afterEnd, noteMarksBefore); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Paragraph == 1) { throw new DocxPlaceOutsideParagraphException(exception.ParamName ?? "", exception.Detail, last, exception.Block); }
     }
 
     /// <summary>The same over the range's first and last paragraph (one: it is both), with what stays of those between, in order (<see cref="DocxTakenOutParagraphs"/>).</summary>
     internal static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, IEnumerable<string> between, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn, bool runsOut,
-        Func<string, string>? afterEnd)
+        Func<string, string>? afterEnd, int noteMarksBefore)
     {
+        if (noteMarksBefore > 0 && paragraphs.Count > 0 && DocxPlaceMarks.BehindNoteMarks(paragraphs[0], offset, noteMarksBefore, marked =>
+                ReplaceRange([marked, .. paragraphs.Skip(1)], between, offset + 1, paragraphs.Count == 1 ? endOffset + 1 : endOffset, lines, runsIn, runsOut, afterEnd, 0)) is { } behind) return behind;
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
-        // typed over a selection inside a paragraph with a link: one replacement, so a link whose text all goes takes the new text
+        // typed over a selection inside a paragraph: one replacement, so the new text has the look of the old (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a
+        // replacement, then Insert2 with its hints expanded; Word's too: note-type-over-look), and a link whose text all goes takes it
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
-            && DocxLinks.MayHold(paragraphs[0]) && endOffset <= Text(paragraphs[0]).Length)
+            && endOffset <= Text(paragraphs[0]).Length)
             return [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], (from, to) => Inside(from, to, offset, endOffset))];
         // The two ends lose their part of the range, each on its own, and are joined with what stays between them. (A note reference and a
         // link left whole have no length, so the range's edges decide: the first paragraph loses those after the range's start, the last those before its end.)
@@ -486,7 +525,8 @@ public static class DocxParagraphEditor
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
-        (string head, string tail) = Split(current, firstRun, firstRunOffset);
+        bool textGoesOn = lines.Skip(1).Any(line => line.Length > 0);
+        (string head, string tail) = Split(current, firstRun, firstRunOffset, textGoesOn);
         result.Add(head);
         string Rest(string rest) => afterEnd is not null && HoldsNothing(rest) ? afterEnd(rest) : rest;
         tail = Rest(tail);
@@ -494,8 +534,8 @@ public static class DocxParagraphEditor
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split for each rest there is,
         // the styles that follow one another).
-        var shapes = new Dictionary<string, ((string Before, string After)? Around, string Next)>(StringComparer.Ordinal);
-        ((string Before, string After)? Around, string Next) shape = default;
+        var shapes = new Dictionary<string, ((string Before, string After)? Around, bool IsRightToLeft, string Next)>(StringComparer.Ordinal);
+        ((string Before, string After)? Around, bool IsRightToLeft, string Next) shape = default;
         string? shapeOf = null;     // the rest shape is of: the same string stays while the lines leave it as it is, so a long rest is not looked up (hashed) for each
         for (int i = 1; i < lines.Count - 1; i++)
         {
@@ -505,10 +545,13 @@ public static class DocxParagraphEditor
                 if (!ReferenceEquals(tail, shapeOf))
                 {
                     RestCharactersLookedUpForTest += tail.Length;
-                    if (!shapes.TryGetValue(tail, out shape)) shapes[tail] = shape = (Around(LineTemplate(tail)), Same(Rest(tail)));
+                    if (!shapes.TryGetValue(tail, out shape)) {
+                        string? template = LineTemplate(tail, textGoesOn);
+                        shapes[tail] = shape = (Around(template), IsLineRightToLeft(template), Same(Rest(tail)));
+                    }
                     shapeOf = tail;
                 }
-                if (shape.Around is { } filled)
+                if (shape.Around is { } filled && !DocxTextDirection.Differs(line, shape.IsRightToLeft))
                 {
                     result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
                     tail = shape.Next;
@@ -517,7 +560,7 @@ public static class DocxParagraphEditor
             }
             string withLine = line.Length > 0 ? ReplaceText(tail, 0, 0, line) : tail;
             (int run, int runOffset) = RunAt(withLine, line.Length);
-            (string first, string second) = Split(withLine, run, runOffset);
+            (string first, string second) = Split(withLine, run, runOffset, textGoesOn);
             result.Add(first);
             tail = Same(Rest(second));
         }
@@ -535,15 +578,24 @@ public static class DocxParagraphEditor
     /// The paragraph a plain line split off before <paramref name="tail"/> becomes, with <see cref="LineMarker"/> for its text;
     /// null when the split does not leave <paramref name="tail"/> as it was (then each line is split on its own).
     /// </summary>
-    private static string? LineTemplate(string tail)
+    private static string? LineTemplate(string tail, bool textGoesOn)
     {
         if (tail.Contains(LineMarker)) return null;
         string probe = ReplaceText(tail, 0, 0, LineMarker);
         (int run, int runOffset) = RunAt(probe, LineMarker.Length);
-        (string first, string second) = Split(probe, run, runOffset);
+        (string first, string second) = Split(probe, run, runOffset, textGoesOn);
         if (!string.Equals(second, tail, StringComparison.Ordinal)) return null;
         int at = first.IndexOf(LineMarker, StringComparison.Ordinal);
         return at >= 0 && first.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) < 0 ? first : null;
+    }
+
+    /// <summary>Whether the run of a template's line is right-to-left.</summary>
+    private static bool IsLineRightToLeft(string? template)
+    {
+        if (template is null) return false;
+        int at = template.IndexOf(LineMarker, StringComparison.Ordinal);
+        (int start, int end, _) = DocxRunEditor.Runs(template).FirstOrDefault(run => run.start < at && at < run.end);
+        return end > 0 && DocxTextDirection.IsRightToLeft(template.Substring(start, end - start));
     }
 
     /// <summary>A line written as one text element the same way whatever its characters: no control character, surrogate, edge space or marker.</summary>

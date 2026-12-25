@@ -73,6 +73,13 @@ public static class WordEditFidelity
         };
     }
 
+    /// <summary>A plain text's lines as the page sends them (fastDocViewPasteText.ts pastedTextLines): its last line end makes no line.</summary>
+    private static string[] PastedLines(JsonElement op)
+    {
+        string[] lines = op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray();
+        return lines.Length > 1 && lines[lines.Length - 1].Length == 0 ? lines.Take(lines.Length - 1).ToArray() : lines;
+    }
+
     private static void Apply(DocxWindowedDocument document, JsonElement op, bool entersByReplace = false)
     {
         string Text(string name) => op.GetProperty(name).GetString()!;
@@ -86,7 +93,7 @@ public static class WordEditFidelity
         {
             case "type":
                 document.ApplyParagraphEdit(block, endBlock == block
-                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null }
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null, NoteMarksBefore = Text("at").StartsWith("|", StringComparison.Ordinal) ? int.MaxValue : 0 }
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [Text("text")]));
                 break;
             case "delete":
@@ -95,7 +102,8 @@ public static class WordEditFidelity
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]));
                 break;
             case "enter":      // as the page sends it (useFastDocViewEditor.ts): "split", in a table a "replace"; the replace, which closing and pasting send, must do the same
-                if (entersByReplace || document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal))
+                if (op.TryGetProperty("format", out JsonElement chosen)) document.ApplyParagraphEdit(block, new DocxParagraphEnter(offset, RunFormat(chosen)));
+                else if (entersByReplace || document.BlockXml(block).StartsWith("<w:tbl", StringComparison.Ordinal))
                     document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, block, offset, ["", ""]));
                 else
                 {
@@ -104,7 +112,7 @@ public static class WordEditFidelity
                 }
                 break;
             case "join": document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); break;
-            case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray())); break;
+            case "paste": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, PastedLines(op))); break;
             case "format": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, RunFormat(op.GetProperty("format")), ToDocumentEnd: toEnd)); break;
             case "clearAll": document.ApplyParagraphEdit(block, new DocxParagraphFormatRange(offset, endBlock, endOffset, new DocxRunFormat(Clear: true), ResetParagraphs: true, ToDocumentEnd: toEnd)); break;
             case "paragraph": document.ApplyParagraphEdit(block, new DocxParagraphSetFormat(endBlock, ParagraphFormat(op.GetProperty("paragraph")), offset, toEnd ? int.MaxValue : endOffset)); break;
@@ -112,9 +120,23 @@ public static class WordEditFidelity
             case "createStyle": document.ApplyParagraphEdit(block, new DocxParagraphCreateStyle(endBlock, Text("style"), offset, toEnd ? int.MaxValue : endOffset)); break;
             case "sort": document.ApplyParagraphEdit(block, new DocxParagraphSort(endBlock)); break;
             case "table": document.ApplyParagraphEdit(block, new DocxInsertTable(offset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
+            case "splitCell": document.ApplyParagraphEdit(block, new DocxSplitCell(offset, endOffset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
             case "replaceAll":
                 document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind(Text("find"), true, false), Text("find").Length, Text("text")));
+                break;
+            case "replaceOne":
+                string found = document.ParagraphText(block);
+                int match = found.IndexOf(Text("find"), offset, StringComparison.Ordinal);
+                document.ApplyParagraphEdit(block, new DocxParagraphReplaceEach(block, [new DocxTextChange(block, match, block, match + Text("find").Length, Text("text"))]));
+                break;
+            case "renameStyle": document.ApplyParagraphEdit(0, new DocxRenameStyle(Text("id"), Text("text"))); break;
+            case "deleteStyle": document.ApplyParagraphEdit(0, new DocxDeleteStyle(Text("id"))); break;
+            case "noteType":      // in the first note of `at`'s paragraph, before the words `before` (none: its end)
+                string heldText = document.NoteForEditing(block, 0).Paragraphs[0]!;
+                int typedAt = op.TryGetProperty("before", out _) ? heldText.IndexOf(Text("before"), StringComparison.Ordinal) : heldText.Length;
+                document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(typedAt, 0, typedAt + (op.TryGetProperty("over", out JsonElement typedOver) ? typedOver.GetInt32() : 0),
+                    op.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!).ToArray()))]));
                 break;
             case "note":
                 var kind = Text("kind") == "endnote" ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote;
@@ -204,14 +226,14 @@ public static class WordEditFidelity
         // a list's definition stays after its undo, used by nothing (as Word keeps those no paragraph uses any more)
         if (testCase.TryGetProperty("undo", out _)) return part is "word/numbering.xml" && ops.Contains("\"list\": ");
         if (part is "word/document.xml") return ops != "[]";
-        bool notes = ops.Contains("\"note\"") || ops.Contains("noteFormat") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
+        bool notes = ops.Contains("\"note\"") || ops.Contains("noteFormat") || ops.Contains("noteType") || ops.Contains("deleteNote") || Regex.IsMatch(ops, "\"at\": \"noted "), lists = ops.Contains("\"list\": \"number") || ops.Contains("\"list\": \"bullet");
         bool table = ops.Contains("\"op\": \"table\"");
         return part switch
         {
             "word/footnotes.xml" or "word/endnotes.xml" => notes,
             "word/settings.xml" => notes,
             "word/numbering.xml" => lists,
-            "word/styles.xml" => table || notes || lists || ops.Contains("createStyle"),
+            "word/styles.xml" => table || notes || lists || Regex.IsMatch(ops, "(create|rename|delete)Style"),
             "[Content_Types].xml" or "word/_rels/document.xml.rels" => notes || lists,
             _ => false,
         };
@@ -258,7 +280,7 @@ public static class WordEditFidelity
                 string name = testCase.GetProperty("name").GetString()!;
                 if (only is not null && !Regex.IsMatch(name, only)) continue;
                 string words = Path.Combine(output, "case" + variant, name + ".word.docx"), ours = Path.Combine(output, "case" + variant, name + ".ours-word.docx");
-                if (!File.Exists(words) || !File.Exists(ours)) { TestReport.Check(false, $"{name}{variant}: Word wrote no file ({(File.Exists(words) ? "of ours" : "of its own edit")})"); continue; }
+                if (!File.Exists(words) || !File.Exists(ours)) { openNow.Add(name + variant); TestReport.Check(false, NotMade(output, variant, name) ?? $"{name}{variant}: Word wrote no file ({(File.Exists(words) ? "of ours" : "of its own edit")})"); continue; }
                 string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
                 List<string> differences = Differences(words, ours).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).ToList();
                 compared++;
@@ -296,13 +318,126 @@ public static class WordEditFidelity
         TestReport.Check(compared > 0, $"{compared} cases compared, {known} of them known to differ");
     }
 
+    /// <summary>Why there is no file of Word's to compare, when it is not the edit's doing: Word was stopped twice on the case, or the run ended before it; null: Word came to it.</summary>
+    private static string? NotMade(string output, string variant, string name)
+    {
+        string of = Path.Combine(output, "case" + variant, name);
+        return File.Exists(of + ".over.txt") ? $"{name}{variant}: not made: time over" : File.Exists(of + ".pages.txt") ? null : $"{name}{variant}: not made: the run ended before it";
+    }
+
+    /// <summary>
+    /// The service's second turn: the documents it edited and Word then edited and saved (&lt;case&gt;.trip1.docx) opened, edited again and saved
+    /// (&lt;case&gt;.trip2.docx); nothing but the document's text may change in what Word wrote.
+    /// </summary>
+    public static void Trip(string folder, string output, string? only)
+    {
+        TestReport.Step("Edit fidelity, back and forth: the service's edits on what Word saved after its first ones");
+        using JsonDocument next = JsonDocument.Parse("{\"ops\": " + File.ReadAllText(Path.Combine(folder, "trip.json")) + "}");
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        Dictionary<string, string> openTurns = cases.RootElement.EnumerateArray().Where(testCase => testCase.TryGetProperty("openTurns", out _))
+            .ToDictionary(testCase => testCase.GetProperty("name").GetString()!, testCase => testCase.GetProperty("openTurns").GetString()!);
+        int made = 0;
+        foreach (string held in Directory.GetFiles(Path.Combine(output, "case-word"), "*.trip1.docx").OrderBy(path => path, StringComparer.Ordinal))
+        {
+            string name = Path.GetFileName(held).Replace(".trip1.docx", "");
+            if (name.StartsWith("~$", StringComparison.Ordinal)) continue;      // Word's lock file of a document it did not close
+            if (only is not null && !Regex.IsMatch(name, only)) continue;
+            string edited = held.Replace(".trip1.docx", ".trip2.docx");
+            File.Copy(held, edited, overwrite: true);
+            try
+            {
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(edited, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    foreach (JsonElement op in next.RootElement.GetProperty("ops").EnumerateArray()) Apply(document, op);
+                    document.SaveEdits();
+                }
+                made++;
+                if (openTurns.ContainsKey(name)) TestReport.Check(false, $"{name}: the second edit works now: take its \"openTurns\" off cases.json");
+                List<string> problems = Untouched(held, edited, next.RootElement);
+                TestReport.Check(problems.Count == 0, $"{name}: nothing Word wrote changed but the text{(problems.Count == 0 ? "" : ": " + string.Join("; ", problems))}");
+            }
+            catch (DocxEditRefusedException refused) when (openTurns.TryGetValue(name, out string? reason)) { File.Delete(edited); Console.WriteLine($"   open  {name}: {reason} ({refused.Message})"); }
+            catch (Exception exception) { File.Delete(edited); TestReport.Check(false, $"{name}: the second edit failed: {exception.Message}"); }
+        }
+        TestReport.Check(made > 0, made + " documents edited in turns");
+    }
+
+    /// <summary>
+    /// What the service wrote into Word's own file is as Word writes it: opened and saved by Word (&lt;case&gt;.ours-word.docx) it is the same, whatever the
+    /// command does. And a document edited in turns (Word, the service, Word, the service, Word: &lt;case&gt;.trip.ours-word.docx) against the same edits all
+    /// made by Word (&lt;case&gt;.trip.word.docx): the same parts, content and drawing. An "open" case differs from the first edit on: counted, not held to the second.
+    /// </summary>
+    public static void CompareTrips(string folder, string output, string? only)
+    {
+        TestReport.Step("Edit fidelity, back and forth: what the service wrote kept by Word; a document edited in turns against one edited by Word alone");
+        using JsonDocument cases = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "cases.json")));
+        int compared = 0, open = 0;
+        void Held(string what, List<string> differences)
+        {
+            TestReport.Check(differences.Count == 0, what);
+            foreach (string line in differences) Console.WriteLine("         " + line);
+        }
+        foreach (JsonElement testCase in cases.RootElement.EnumerateArray())
+        {
+            string name = testCase.GetProperty("name").GetString()!;
+            if (only is not null && !Regex.IsMatch(name, only)) continue;
+            string of = Path.Combine(output, "case-word", name), ours = of + ".ours.docx", saved = of + ".ours-word.docx", words = of + ".trip.word.docx", turns = of + ".trip.ours-word.docx";
+            if (File.Exists(ours) && File.Exists(saved)) Held($"{name}: Word keeps what the service wrote as it is", Differences(ours, saved, "ours, service", "ours, Word").Concat(PartDifferences(ours, saved)).ToList());
+            if (testCase.TryGetProperty("undo", out _) || testCase.TryGetProperty("openTurns", out _)) continue;
+            if (!File.Exists(words) || !File.Exists(turns)) { TestReport.Check(false, NotMade(output, "-word", name) ?? $"{name}: no file of {(File.Exists(words) ? "the turns" : "Word alone")}"); continue; }
+            compared++;
+            if (testCase.TryGetProperty("open", out _)) { open++; continue; }
+            string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
+            List<string> differences = Differences(words, turns).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).Concat(PartDifferences(words, turns)).ToList();
+            if (accept.Length == 0) differences.AddRange(DrawingDifferences(words, turns));
+            Held($"{name}: edited in turns, as edited by Word alone", differences);
+        }
+        TestReport.Check(compared > 0, $"{compared} documents compared, {open} of them open cases, not held");
+    }
+
+    /// <summary>What <see cref="Lines"/> leaves out: the parts by name, and a picture's, custom XML's and the theme's content.</summary>
+    private static IEnumerable<string> PartDifferences(string first, string second)
+    {
+        Dictionary<string, byte[]> a = Parts(first), b = Parts(second);
+        return a.Keys.Except(b.Keys).Select(part => part + " is lost").Concat(b.Keys.Except(a.Keys).Select(part => part + " is only in the second"))
+            .Concat(a.Keys.Intersect(b.Keys).Where(part => (part.Contains("/media/") || part.Contains("theme") || part.StartsWith("customXml/", StringComparison.Ordinal)) && !a[part].AsSpan().SequenceEqual(b[part])).Select(part => part + " differs"));
+    }
+
+    /// <summary>
+    /// What a drawing or a settings part may differ by though the documents are the same: all there is, each with its reason. Neighbouring runs of one look are drawn as one (Word joins and splits
+    /// them as it likes); doNotIncludeSubdocsInStats is put into the settings by Word itself, on its own edit too (type-hebrew.word.docx), not on every save.
+    /// </summary>
+    private static readonly HashSet<string> WordsOwnSettings = ["doNotIncludeSubdocsInStats"];
+
+    private static string Joined(string html)
+    {
+        for (string before = ""; before != html;) html = Regex.Replace(before = html, @"(<span style=""[^""]*"">)([^<]*)</span>\1", "$1$2");
+        return html;
+    }
+
+    /// <summary>The blocks the service draws otherwise in the one file than in the other.</summary>
+    private static IEnumerable<string> DrawingDifferences(string words, string turns)
+    {
+        static string[] Drawn(string path)
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            return document.RenderBlocks(0, document.BlockCount).Select(block => Joined(block.Html)).ToArray();
+        }
+        string[] a = Drawn(words), b = Drawn(turns);
+        if (a.Length != b.Length) yield return $"{a.Length} blocks drawn of Word's, {b.Length} of the turns'";
+        else for (int i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) { yield return $"block {i} drawn of Word's: {a[i]}"; yield return $"block {i} drawn of the turns': {b[i]}"; }
+    }
+
     private static string Hash(List<string> lines)
     {
         using var sha = System.Security.Cryptography.SHA256.Create();
         return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(string.Join("\n", lines)))).Substring(0, 16);
     }
 
-    private static List<string> Differences(string words, string ours)
+    private static List<string> Differences(string words, string ours, string first = "Word", string second = "ours")
     {
         var differences = new List<string>();
         Dictionary<string, List<string>> a = Lines(words), b = Lines(ours);
@@ -320,8 +455,8 @@ public static class WordEditFidelity
             for (int i = 0, j = 0; i < left.Count || j < right.Count;)
             {
                 if (i < left.Count && j < right.Count && left[i] == right[j]) { i++; j++; }
-                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} Word: {left[i++]}");
-                else differences.Add($"{part} ours: {right[j++]}");
+                else if (i < left.Count && (j == right.Count || length[i + 1, j] >= length[i, j + 1])) differences.Add($"{part} {first}: {left[i++]}");
+                else differences.Add($"{part} {second}: {right[j++]}");
             }
         }
         return differences;
@@ -340,6 +475,8 @@ public static class WordEditFidelity
             Clean(root);
             var lines = new List<string>();
             AddLines(root, lines, "");
+            // the styles' order says nothing: a new one is put last here, among the others by Word
+            if (part == "word/styles.xml") lines.Sort(StringComparer.Ordinal);
             parts[part] = lines;
         }
         return parts;
@@ -371,7 +508,7 @@ public static class WordEditFidelity
     {
         foreach (XElement element in root.Descendants().ToList())
         {
-            if (SessionElements.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
+            if (SessionElements.Contains(element.Name.LocalName) || WordsOwnSettings.Contains(element.Name.LocalName) || (element.Name.LocalName == "bookmarkStart" && (string?)element.Attribute(W + "name") == "_GoBack")) { element.Remove(); continue; }
             // the editing session's ids; an id that only ties a drawing's copies together
             foreach (XAttribute attribute in element.Attributes().ToList())
                 if (attribute.Name.LocalName.StartsWith("rsid", StringComparison.Ordinal) || attribute.Name.LocalName is "paraId" or "textId" or "anchorId" or "editId" or "durableId" or "restartNumberingAfterBreak" or "relativeHeight" or "tplc") attribute.Remove();

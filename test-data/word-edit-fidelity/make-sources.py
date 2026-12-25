@@ -9,11 +9,13 @@ marks-v1.docx     : what a paragraph's mark and its properties do at Enter, a jo
 edges-v1.docx     : tracked marks and properties, content the edit offsets do not count at a paragraph's edges, an empty heading, an empty last paragraph.
 bold-v1.docx      : a bold style, on and off text that is bold or not.
 ends-v1.docx      : what a selection only comes to the start of: a bold centred line, an empty centred cell, a cell of two paragraphs.
+based-v1.docx     : styles bold, italic and in capitals, one through the style it is based on; defaults-v1.docx: the same with bold as the document's default.
+tables-v1.docx    : paragraphs of several looks a table is put in, a table of uneven columns, one as a share of the page; tables14-v1.docx: the same in Word 2010's layout.
 cells-v1.docx     : a cell of two paragraphs, a table style with a size, text ending above an empty last line.
 looks-v1.docx     : a paragraph per direct look a style, a clearing or a size step meets (how much of the text it covers, links, notes, fields).
 The -word files beside them are the same saved by Word 16 (the workflow's first step makes them again and uses its own).
 """
-import os, zipfile, sys
+import os, re, zipfile, sys
 
 NS = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
       'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
@@ -294,6 +296,42 @@ def bold_body():
     ])
 
 
+def based_body():      # a paragraph per look a style gives through another one, or the document's defaults
+    rows = []
+    for tag, style in (('deep', 'DeepA'), ('slant', 'SlantA'), ('none', None)):
+        for name, look in (('plain', ''), ('bold', '<w:b/><w:bCs/>'), ('off', '<w:b w:val="0"/><w:bCs w:val="0"/>'), ('italic', '<w:i/><w:iCs/>'),
+                           ('upright', '<w:i w:val="0"/><w:iCs w:val="0"/>'), ('caps', '<w:caps/>'), ('nocaps', '<w:caps w:val="0"/>'), ('sized', size(30)), ('small', size(20))):
+            rows.append(p(r(tag + name + ' ') + r('all of it but a word', look) if look else r(tag + name + ' words'), f'<w:pStyle w:val="{style}"/>' if style else ''))
+    return ''.join(rows) + p(r('last of based')) + f'<w:sectPr>{PAGE}</w:sectPr>'
+
+
+def tables_body():
+    q = chr(34)
+    uneven = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tblGrid>')]
+    share = lambda text: f'<w:tc><w:tcPr><w:tcW w:w="1667" w:type="pct"/></w:tcPr>{p(r(text))}</w:tc>'
+    return ''.join([
+        p(r('headed words here'), f'<w:pStyle w:val={q}Heading1{q}/>'), p(r('centred words here'), '<w:jc w:val="center"/>'),
+        p(r('indented words here'), '<w:spacing w:before="120" w:after="200"/><w:ind w:left="720" w:firstLine="200"/>'),
+        p(r('turned words here'), '<w:bidi/>'), p(r('heavy words here', '<w:b/><w:bCs/>'), '<w:rPr><w:b/><w:bCs/></w:rPr>'),
+        uneven + '<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+        f'<w:tr>{cell("uneven one", 2000)}{cell("uneven two", 3000)}{cell("uneven three", 4000)}</w:tr>'
+        f'<w:tr>{cell("spanned cell", 5000, "<w:gridSpan w:val=" + q + "2" + q + "/>")}{cell("uneven last", 4000)}</w:tr></w:tbl>',
+        p(r('between the tables')),
+        uneven.replace('<w:tblW w:w="0" w:type="auto"/>', '<w:tblW w:w="5000" w:type="pct"/>') + '<w:tblGrid><w:gridCol w:w="3116"/><w:gridCol w:w="3117"/><w:gridCol w:w="3117"/></w:tblGrid>'
+        f'<w:tr>{share("share one")}{share("share two")}{share("share three")}</w:tr></w:tbl>',
+        p(r('last of tables')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
+def places_body():
+    """places a table or a text is put at: right indent, a list item, a page break before; letters of both directions"""
+    q = chr(34)
+    return ''.join([
+        p(r('opening of places')),
+        p(r('narrowed words here'), f'<w:ind w:left={q}400{q} w:right={q}900{q}/>'),
+        p(r('listed words here'), f'<w:pStyle w:val={q}ListParagraph{q}/><w:numPr><w:ilvl w:val={q}0{q}/><w:numId w:val={q}1{q}/></w:numPr>'),
+        p(r('latin words here')), p(r('שלום לכל הלומדים', HEB), '<w:bidi/><w:rPr><w:rtl/></w:rPr>'),
+        p(r('paged words here'), '<w:pageBreakBefore/>'),
+        p(r('last of places')), f'<w:sectPr>{PAGE}</w:sectPr>'])
+
 def cells_body():
     def held(*paragraphs, width=4500): return f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{"".join(paragraphs)}</w:tc>'
     table = SIMPLE_TABLE[:SIMPLE_TABLE.index('<w:tr>')]
@@ -398,6 +436,31 @@ package('links-v1.docx', f'<w:document {NS}><w:body>{links_body()}</w:body></w:d
 _para[0] = 0x70000000
 package('bold-v1.docx', f'<w:document {NS}><w:body>{bold_body()}</w:body></w:document>', {
     'word/styles.xml': (STYLES.replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style></w:styles>'), CT + 'styles+xml', 'styles', 'rId1'),
+    'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+})
+BASED = ('<w:style w:type="paragraph" w:customStyle="1" w:styleId="HeavyA"><w:name w:val="Heavy A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:b/><w:bCs/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="DeepA"><w:name w:val="Deep A"/><w:basedOn w:val="HeavyA"/><w:qFormat/><w:rPr><w:color w:val="7030A0"/></w:rPr></w:style>'
+         '<w:style w:type="paragraph" w:customStyle="1" w:styleId="SlantA"><w:name w:val="Slant A"/><w:basedOn w:val="Normal"/><w:qFormat/><w:rPr><w:i/><w:iCs/><w:caps/></w:rPr></w:style></w:styles>')
+for number, name in enumerate(('based-v1.docx', 'defaults-v1.docx')):
+    _para[0] = 0x73000000 + number * 0x1000000
+    styles = STYLES.replace('</w:styles>', BASED)
+    if number: styles = re.sub(r'(<w:rPrDefault><w:rPr>(?:<w:rFonts[^>]*/>)?)', r'\1<w:b/><w:bCs/>', styles, count=1)
+    package(name, f'<w:document {NS}><w:body>{based_body()}</w:body></w:document>', {
+        'word/styles.xml': (styles, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
+    })
+for number, name in enumerate(('tables-v1.docx', 'tables14-v1.docx')):
+    _para[0] = 0x75000000 + number * 0x1000000
+    settings = SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', '')
+    if number: settings = re.sub(r'(w:name="compatibilityMode"[^>]*w:val=")15', r'\g<1>14', settings)
+    package(name, f'<w:document {NS}><w:body>{tables_body()}</w:body></w:document>', {
+        'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+        'word/settings.xml': (settings, CT + 'settings+xml', 'settings', 'rId5'),
+    })
+_para[0] = 0x77000000
+package('places-v1.docx', f'<w:document {NS}><w:body>{places_body()}</w:body></w:document>', {
+    'word/styles.xml': (STYLES, CT + 'styles+xml', 'styles', 'rId1'),
+    'word/numbering.xml': (NUMBERING, CT + 'numbering+xml', 'numbering', 'rId2'),
     'word/settings.xml': (SETTINGS.replace('<w:footnotePr><w:footnote w:id="0"/><w:footnote w:id="1"/></w:footnotePr>', ''), CT + 'settings+xml', 'settings', 'rId5'),
 })
 _para[0] = 0x40000000
