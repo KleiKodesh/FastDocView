@@ -6469,14 +6469,15 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 | typing | where the text began: unins.cxx `SwUndoInsert::UndoImpl` | the cursor before it | where the text began |
 | Enter | where the paragraphs meet: `SwUndoSplitNode::UndoImpl`; redone: `RedoImpl` splits at the caret, which goes to the new paragraph | the cursor before / after | the same places |
 | a delete | the restored text selected, the caret at its end: undel.cxx `SwUndoDelete::UndoImpl` -> undobj.cxx `SwUndRng::AddUndoRedoPaM` -> `SetPaM` | the selection before it (`beforeCursorState`); a bare caret for one key | a deleted or replaced selection is selected again (`DocxParagraphEdit.OfSelection`, told by the host; `DocxStepCarets.SelectedFrom`), the caret at its end; a Backspace or Delete key: a bare caret at the end of what came back |
+| a format, a style, a list or an alignment on a selection | its range selected again, undone and redone: unattr.cxx `SwUndoAttr::UndoImpl` / `RedoImpl`, unfmco.cxx `SwUndoFormatColl`, unnum.cxx `SwUndoInsNum`, `SwUndoNumUpDown`, all `AddUndoRedoPaM` | the selection before it / after it | its range selected again both ways (`DocxStepCarets.SelectedFrom`, `RedoneFrom`), read from the edit; given at a caret: a bare caret |
 | typing that joined a step | - | the first cursor kept: `SingleModelEditStackElement.append` | the first place, past what a held Delete took (`DocxStepCarets.Continued`) |
 
-- Word: not checked. The journal's records hold the edits, so a replay reads the same places from them; a byte before an edit's type says that it took out a selection
+- Word: not checked. The journal's records hold the edits, so a replay reads the same places from them; a byte before an edit's type says that its range was a selection
   (`ParagraphOfSelection`; an older version does not read it).
 - A step that names no place (Replace All, a sort, styles renamed or deleted, a note's own text) leaves the caret at the end of what
   changed in its block (`EndOfChange`). So does a step from before the last save that was undone or redone and then recovered: the
   journal has it as bytes alone (`DocxEditJournalBodyChange`), so its next redo or undo may give another place than before the crash.
 - Named differences. A selection made backward comes back forward (LibreOffice's `SetPaM` too: start to end; VS Code keeps the direction). LibreOffice selects what a single
-  key deleted too; VS Code and ours do not. An undone format or style leaves a bare caret; LibreOffice selects the range again (unattr.cxx `SwUndoAttr::UndoImpl`), so does VS Code.
+  key deleted too; VS Code and ours do not. LibreOffice selects a sort's paragraphs again (unsort.cxx `SwUndoSort::UndoImpl` / `RedoImpl`); ours names no place (above). A Tab over list items selects to the last of them, not on to the start of the paragraph after them.
 - Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo.
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).

@@ -7,9 +7,11 @@ namespace FastDocView.Docx;
 public abstract record DocxParagraphEdit
 {
     /// <summary>
-    /// The text it takes out was selected by the user, not beside the caret of a Backspace or Delete key: its undo selects it again
-    /// (<see cref="DocxStepCarets"/>). Read of <see cref="DocxParagraphReplaceText"/>, <see cref="DocxParagraphReplaceRange"/> and
-    /// <see cref="DocxParagraphReplaceRangeFormatted"/>.
+    /// Its range was selected by the user, not beside the caret of a Backspace or Delete key, nor a caret's own paragraph: its undo selects
+    /// it again, and so does the redo of a format or a style (<see cref="DocxStepCarets"/>). Read of <see cref="DocxParagraphReplaceText"/>,
+    /// <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphFormatRange"/>,
+    /// <see cref="DocxParagraphSetStyle"/>, <see cref="DocxParagraphCreateStyle"/>, <see cref="DocxParagraphUpdateStyle"/> and
+    /// <see cref="DocxParagraphSetFormat"/>.
     /// </summary>
     public bool OfSelection { get; init; }
 }

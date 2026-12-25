@@ -10,8 +10,11 @@ public readonly record struct DocxCaret(int Block, int Offset);
 /// <c>SwUndoSplitNode</c>, unins.cxx <c>SwUndoInsert</c>). Here they are read from the edit, so a journal's replay gives the same.
 /// <paramref name="SelectedFrom"/>: a selection's text was taken out, and its undo selects it again, from here to <paramref name="Undone"/>
 /// (undobj.cxx <c>SwUndRng::SetPaM</c>; textModel.ts <c>_applyUndo(..., beforeCursorState)</c>); null: a bare caret.
+/// A format, a style or a list given on a selection selects its range again both ways: <paramref name="RedoneFrom"/> to
+/// <paramref name="Redone"/> (unattr.cxx <c>SwUndoAttr::UndoImpl</c> / <c>RedoImpl</c>, unfmco.cxx <c>SwUndoFormatColl</c>, unnum.cxx
+/// <c>SwUndoInsNum</c>, each <c>AddUndoRedoPaM</c>).
 /// </summary>
-internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom = null)
+internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom = null, DocxCaret? RedoneFrom = null)
 {
     /// <summary>
     /// What <paramref name="edit"/> of block <paramref name="block"/> gives; null: it names no place in the text (Replace All, a sort,
@@ -20,7 +23,10 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// <param name="made">What the edit did, for the place a table command leaves the caret at.</param>
     /// <param name="isTable">The text went into a table: lines in a cell stay in its block.</param>
     public static DocxStepCarets? Of(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) =>
-        PlacesOf(block, edit, made, isTable) is { } places ? places with { SelectedFrom = edit.OfSelection ? SelectionStartOf(block, edit) : null } : null;
+        PlacesOf(block, edit, made, isTable) is not { } places ? null
+        : !edit.OfSelection || SelectionStartOf(block, edit) is not { } from ? places
+        // what took the selected text out leaves nothing selected when it is made again
+        : places with { SelectedFrom = from, RedoneFrom = edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted ? null : from };
 
     private static DocxStepCarets? PlacesOf(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) => edit switch
     {
@@ -46,10 +52,18 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     private static DocxCaret? SelectionStartOf(int block, DocxParagraphEdit edit) => edit switch
     {
         DocxParagraphReplaceText { Length: > 0 } typed => new(block, typed.Offset),
-        DocxParagraphReplaceRange range when range.EndBlock > block || range.EndOffset > range.Offset => new(block, range.Offset),
-        DocxParagraphReplaceRangeFormatted range when range.EndBlock > block || range.EndOffset > range.Offset => new(block, range.Offset),
+        DocxParagraphReplaceRange range => StartOf(block, range.Offset, range.EndBlock, range.EndOffset),
+        DocxParagraphReplaceRangeFormatted range => StartOf(block, range.Offset, range.EndBlock, range.EndOffset),
+        DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
+        DocxParagraphSetStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
+        DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
+        DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
+        DocxParagraphSetFormat format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
         _ => null,
     };
+
+    /// <summary>The range's start; null: it holds nothing.</summary>
+    private static DocxCaret? StartOf(int block, int offset, int endBlock, int endOffset) => endBlock > block || endOffset > offset ? new DocxCaret(block, offset) : null;
 
     private static DocxStepCarets Both(int block, int offset) => new(new(block, offset), new(block, offset));
 

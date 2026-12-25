@@ -97,7 +97,17 @@ public static class DocxUndoRangeTest
             ("a rich paste over a selection", 20, [new DocxParagraphReplaceRangeFormatted(1, 21, 2, [new DocxPastedParagraph([new DocxPastedRun("ab", new DocxRunFormat(Bold: true))])]) { OfSelection = true }], new(21, 2), new(20, 3), new(20, 1)),
             ("a paste where nothing is selected", Plain, [new DocxParagraphReplaceRange(3, Plain, 3, ["ab"]) { OfSelection = true }], new(Plain, 3), new(Plain, 5), null),
             ("a selection in a cell deleted", table, [new DocxParagraphReplaceText(1, 2, "") { OfSelection = true }], new(table, 3), new(table, 1), new(table, 1)),
+            ("bold over a selection", 20, [new DocxParagraphFormatRange(2, 21, 6, new DocxRunFormat(Bold: true)) { OfSelection = true }], new(21, 6), new(21, 6), new(20, 2)),
+            ("bold in a cell", table, [new DocxParagraphFormatRange(1, table, 3, new DocxRunFormat(Bold: true)) { OfSelection = true }], new(table, 3), new(table, 3), new(table, 1)),
+            ("a style on a selection", 20, [new DocxParagraphSetStyle(21, "heading 1", null, 3, 2) { OfSelection = true }], new(21, 2), new(21, 2), new(20, 3)),
+            ("a style on a whole paragraph", Plain, [new DocxParagraphSetStyle(Plain, "heading 1") { OfSelection = true }], new(Plain, PlainText), new(Plain, PlainText), new(Plain, 0)),
+            ("a style at a caret", Plain, [new DocxParagraphSetStyle(Plain, "heading 1", null, 4, 4) { OfSelection = true }], new(Plain, 4), new(Plain, 4), null),
+            ("a new style from a selection", 20, [new DocxParagraphCreateStyle(21, "Undo caret", 3, 2) { OfSelection = true }], new(21, 2), new(21, 2), new(20, 3)),
+            ("a style as the selection", 20, [new DocxParagraphFormatRange(0, 20, 5, new DocxRunFormat(Bold: true)), new DocxParagraphUpdateStyle(21, "heading 1", 1, 4) { OfSelection = true }], new(21, 4), new(21, 4), new(20, 1)),
+            ("a selection centered", 20, [new DocxParagraphSetFormat(22, new DocxParagraphFormat { Alignment = "center" }, 1, 3) { OfSelection = true }], new(22, 3), new(22, 3), new(20, 1)),
+            ("a list of a selection", 20, [new DocxParagraphSetFormat(22, new DocxParagraphFormat { List = "bullet:•" }, 1, 3) { OfSelection = true }], new(22, 3), new(22, 3), new(20, 1)),
         ];
+        // (a format leaves the same range selected made again; what took text out, a bare caret)
         foreach (bool big in new[] { false, true })
         foreach (string after in new[] { "", ", recovered", ", after a save" })
         {
@@ -124,7 +134,7 @@ public static class DocxUndoRangeTest
                     }
                     document.Undo(out DocxUndoneChange? undo);
                     document.Redo(out DocxUndoneChange? redo);
-                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone || undo?.SelectedFrom != step.SelectedFrom || redo?.SelectedFrom is not null)
+                    if (undo?.Caret != step.Undone || redo?.Caret != step.Redone || undo?.SelectedFrom != step.SelectedFrom || redo?.SelectedFrom != (step.Undone == step.Redone ? step.SelectedFrom : null))
                         wrong.Add($"{step.What}: undo {undo?.SelectedFrom}-{undo?.Caret}, redo {redo?.SelectedFrom}-{redo?.Caret}");
                 }
                 finally { document.Dispose(); }

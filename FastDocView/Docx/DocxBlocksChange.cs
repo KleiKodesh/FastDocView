@@ -7,7 +7,7 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 {
     /// <summary>Where the caret goes: the place the step itself names (<see cref="DocxStepCarets"/>).</summary>
     public DocxCaret Caret { get; init; }
-    /// <summary>An undone delete of a selection: it is selected again, from here to <see cref="Caret"/>; null: a bare caret.</summary>
+    /// <summary>An undone delete of a selection, or a format of one undone or made again: it is selected again, from here to <see cref="Caret"/>; null: a bare caret.</summary>
     public DocxCaret? SelectedFrom { get; init; }
 
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
