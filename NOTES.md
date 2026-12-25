@@ -6058,9 +6058,20 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
 - Measured (`--table-edit`, 50,000 paragraphs, this PC, one run): in memory insert 8 x 10 9 ms, a key 14-30 ms, a new row 20 ms, delete
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
-- OPEN BREACH of "a small change costs a small change" (2026-12-25): a table is one block, and every key in a cell reads, compares and scans the whole of it. What it
-  writes and what its undo step names is only the change (docs/PIECE-TREE-DESIGN.md). To end it: an index of the caret's table by rows, so a key reads its row alone.
-  Time: `--table-edit` prints a key in a table of 2,000 rows (24 ms, one local run).
+- Typing in a cell, its undo and its redo read the rows they change, not the table (2026-12-25, `DocxTableRowIndex`, `ReplaceTextInTableLocked`, `UndoOrRedoInTableLocked`).
+  Held for one table, the caret's: per row its bytes, its text length and two flags, summed in groups of 64 - 9.3 bytes a row, no text. Made by the read of the table's text when
+  the caret comes in (`ParagraphText`), or by the first key when none is held; dropped by any other change of the body, a read of another table's text or of a paragraph's (not the
+  one right before the table), and on close. The service is not told that the caret left: a caret moved to a paragraph whose text the page already knows keeps them until then.
+  | Step | VS Code | Ours |
+  |---|---|---|
+  | find the place | pieceTreeBase.ts `nodeAt`: down the tree by the sums | the groups' sums, then the rows of one group (the groups are 1/64 of the rows) |
+  | write | `insert` / `appendToNode`: the typed text | `DocxLiveBody.ReplaceInside`: the changed bytes |
+  | sums | `deleteNodeTail` and its like call `updateTreeMetadata`: the nodes above | the row's entry, its group's sum; the block's record grows in place (`DocxBlockRecordTree.ChangeBlock`) |
+  | undo | the change's own range | the step's range: the rows it touches |
+  What still grows: the read when the caret comes in, with the table (`--table-edit` prints it for 10, 2,000 and 20,000 rows); a key, with its row, so a row holding a big nested table
+  costs that table; the first key after an edit elsewhere copies the block's notes, bookmarks and saved page breaks; typing joined over two far places of the table is undone as one
+  range from the first to the last. A key that takes a note reference, a field or a bookmark with it, Enter, a paste and the commands still read the table (`KeptEnds`).
+  OPEN: the page draws the whole table again after a key.
 
 ## Paged view: page backgrounds and watermarks in headers / footers (2026-12-15; PAGED_LAYOUT_VERSION 27)
 

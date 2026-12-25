@@ -236,7 +236,7 @@ textChange.ts `compressConsecutiveTextChanges`). Ours: `Splice.Start` / `Removed
 after it; typing joins the last step when that changed the same block alone, and the step then spans both places (VS Code keeps two changes in one step: ours has one
 range, the bytes between by reference). The index reads whole blocks: `OfWholeBlocks` gives it the step so, by piece references. A journal's body change may lie inside a
 block (an undo of a step from before the save). The buffer now grows by what was typed or changed; as VS Code's `_buffers`, it is not given back while the document is open.
-Still by the block: the edit's string is compared with the old bytes to find the range, and the index scans the block (NOTES.md, "Editing tables"). Checks: `--table-edit`
+Typing in a table hands over its row's range (`ReplaceInside`; NOTES.md, "Editing tables"); any other edit's string is compared with the old block to find it. Checks: `--table-edit`
 (bytes a key writes and its step names, in 10 and 2,000 rows), `--undo-across-save` (random edits inside a table and a paragraph, joined steps, saves, journal).
 A formatting command over a range of blocks still writes its blocks whole (`DocxPieceRunBuilder`).
 

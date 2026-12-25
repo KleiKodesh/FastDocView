@@ -31,6 +31,8 @@ public static class DocxTableEditTest
         RunBytesPerKey();
         RunBigTable();
         RunTableOver4MB();
+        RunRowsReadPerKey();
+        foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed);
     }
 
     private static string P(string text, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}<w:r><w:t>{text}</w:t></w:r></w:p>";
@@ -151,6 +153,108 @@ public static class DocxTableEditTest
         while (document.CanUndo) document.Undo();
         TestReport.Check(Body(document) == original, "all undone: the bytes as they were");
         CheckIndex(document, "a table over 4 MB typed in and undone");
+    }
+
+    /// <summary>A key in a cell, its undo and its redo read one row, in a table of 10 rows as in one of 20,000: the table is read whole once, when the caret comes into it.</summary>
+    private static void RunRowsReadPerKey()
+    {
+        foreach (int rows in new[] { 10, 2000, 20000 })
+        {
+            using DocxWindowedDocument document = OpenTable(rows, out _);
+            var watch = Stopwatch.StartNew();
+            string text = document.ParagraphText(1);
+            double entry = watch.Elapsed.TotalMilliseconds;
+            int tables = document.TablesReadForTest, most = 0;
+            var times = new List<double>();
+            void Read(Action action)
+            {
+                int before = document.TableRowsReadForTest;
+                watch.Restart();
+                action();
+                times.Add(watch.Elapsed.TotalMilliseconds);
+                most = Math.Max(most, document.TableRowsReadForTest - before);
+            }
+            // the first row's last cell, one in the middle, the last row's
+            foreach (int cell in new[] { text.IndexOf("aaaa", StringComparison.Ordinal), text.IndexOf("aaaa", text.Length / 2, StringComparison.Ordinal), text.Length - 4 })
+            {
+                for (int i = 0; i < 5; i++) Read(() => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(cell + i, 0, "b", ContinuesUndoStep: i > 0)));
+                Read(() => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(cell + 4, 1, "", ContinuesUndoStep: true)));
+                Read(() => document.Undo());
+                Read(() => document.Redo());
+                Read(() => document.Undo());
+            }
+            bool isFresh = document.TableRowsMatchFreshRead(1, out double held);
+            TestReport.Check(document.TablesReadForTest == tables && most == 1 && isFresh, $"{rows} rows: a key, an undo and a redo read {most} row, the table {document.TablesReadForTest - tables} times");
+            TestReport.Check(held < 13, FormattableString.Invariant($"and {held:0.0} bytes are held for a row"));
+            TestReport.Step(FormattableString.Invariant($"{rows} rows: the read when the caret comes in {entry:0.0} ms, a key's median {times.OrderBy(time => time).ElementAt(times.Count / 2):0.00} ms (longest {times.Max():0.0})"));
+            document.ParagraphText(2);
+            TestReport.Check(!document.HoldsTableRowsForTest, "the caret in the paragraph after the table: its rows are let go of");
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "b"));
+            TestReport.Check(document.TablesReadForTest == tables + 1 && document.TableRowsMatchFreshRead(1, out _), "a key with none held reads the table once");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "b"));
+            TestReport.Check(!document.HoldsTableRowsForTest, "an edit of another block lets go of them");
+        }
+    }
+
+    /// <summary>
+    /// Random typing, deletes over cells and rows, undo and redo in a table with all that rows may hold (saved page breaks before all text, merged and deleted cells, a table in a
+    /// cell, rows in a content control, a bookmark, a counted field): the text is a model's, the rows held what a fresh read gives, the index what a fresh scan gives.
+    /// </summary>
+    private static void RunRandomInRows(int seed)
+    {
+        static string Cell(string content, string properties = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{properties}</w:tcPr>{content}</w:tc>";
+        static string Row(int row) => row switch
+        {
+            0 or 1 or 2 => $"<w:tr>{Cell("<w:p><w:r><w:lastRenderedPageBreak/><w:t></w:t></w:r></w:p>")}{Cell("<w:p><w:r></w:r></w:p>")}</w:tr>",
+            4 => $"<w:tr>{Cell(P("one") + P("two"))}{Cell("<w:p><w:bookmarkStart w:id=\"1\" w:name=\"mark\"/><w:r><w:t>marked</w:t></w:r><w:bookmarkEnd w:id=\"1\"/></w:p>")}</w:tr>",
+            6 => $"<w:tr>{Cell("<w:p><w:r><w:t>Table </w:t></w:r><w:fldSimple w:instr=\" SEQ Table \"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>")}{Cell(P("caption"))}</w:tr>",
+            8 => $"<w:tr>{Cell(P("outer") + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"900\"/></w:tblGrid><w:tr>" + Cell(P("inner")) + "</w:tr><w:tr>" + Cell(P("in 2")) + "</w:tr></w:tbl>" + P("after"))}{Cell(P("beside"))}</w:tr>",
+            10 => $"<w:tr>{Cell(P("merged"), "<w:vMerge w:val=\"restart\"/>")}{Cell(P("right"))}</w:tr>",
+            11 => $"<w:tr>{Cell(P("hidden"), "<w:vMerge/>")}{Cell(P("right"))}</w:tr>",
+            20 => $"<w:tr><w:trPr><w:del w:id=\"9\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"/></w:trPr>{Cell(P("deleted"))}{Cell(P("deleted"))}</w:tr>",
+            30 => $"<w:sdt><w:sdtContent><w:tr>{Cell(P("wrapped"))}</w:tr></w:sdtContent></w:sdt><w:bookmarkStart w:id=\"2\" w:name=\"between\"/><w:bookmarkEnd w:id=\"2\"/>\n",
+            90 => $"<w:tr>{Cell("<w:p><w:r><w:lastRenderedPageBreak/><w:t>on the next page</w:t></w:r></w:p>")}{Cell(P("גדול &amp; קטן"))}</w:tr>",
+            _ => $"<w:tr>{Cell(P("cell " + row))}{Cell(P("aaaa"))}</w:tr>",
+        };
+        string table = "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                       + string.Concat(Enumerable.Range(0, 140).Select(Row)) + "</w:tbl>";
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-random-rows-v1.docx", RtlDefaults, P("before") + table + P("after")), InMemory);
+        document.ScanAhead(int.MaxValue);
+        var random = new Random(seed);
+        string original = document.BlockXml(1), problem = "";
+        string? wrong = null;
+        var states = new List<string> { document.ParagraphText(1) };
+        int at = 0, inRows = 0, steps = 0;
+        for (; steps < 250 && wrong is null; steps++)
+        {
+            int choice = random.Next(10), tables = document.TablesReadForTest;
+            if (choice >= 8 && !document.CanRedo || choice is 6 or 7 && !document.CanUndo) continue;
+            string text = states[at];
+            if (choice < 6)
+            {
+                // near the start as often as anywhere: the rows with page breaks before all text
+                int from = random.Next(random.Next(2) == 0 ? 12 : text.Length + 1), to = Math.Min(text.Length, from + random.Next(3) switch { 0 => 0, 1 => 1 + random.Next(4), _ => random.Next(40) });
+                string typed = random.Next(4) switch { 0 => "a", 1 => "ג", 2 => "&", _ => "" }, taken = text.Substring(from, to - from);
+                if (taken.Contains('\r') || typed.Length == 0 && taken.Trim('\x07').Length == 0) continue;       // (paragraphs joined, nothing changed: other tests)
+                // over cells each is emptied, the marks stay, the text goes into the first
+                string made = text.Substring(0, from) + typed + new string('\x07', taken.Count(c => c == '\x07')) + text.Substring(to);
+                if (made == text) continue;
+                document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(from, to - from, typed));
+                states.RemoveRange(at + 1, states.Count - at - 1);
+                states.Add(made);
+                at++;
+            }
+            else if (choice < 8) { document.Undo(); at--; }
+            else { document.Redo(); at++; }
+            if (document.TablesReadForTest == tables) inRows++;
+            // (asked with its codes: read without the rows being made anew)
+            if (document.ParagraphText(1, keepsCodes: true) != states[at]) wrong = $"step {steps} (choice {choice}): not the model's text";
+            else if (document.HoldsTableRowsForTest && !document.TableRowsMatchFreshRead(1, out _)) wrong = $"step {steps} (choice {choice}): the rows held are not a fresh read's";
+            else if (!document.LiveIndexMatchesFreshScan(out problem) || !document.LiveTreeMatchesIndex(out problem)) wrong = $"step {steps} (choice {choice}): {problem}";
+        }
+        TestReport.Check(wrong is null && inRows > steps / 4, $"seed {seed}: random edits in rows match a model, a fresh read and a fresh scan ({inRows} of {steps} without the table read) {wrong}");
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(document.BlockXml(1) == original && document.LiveIndexMatchesFreshScan(out problem), $"seed {seed}: all undone, the table's bytes as they were {problem}");
     }
 
     private static string Body(DocxWindowedDocument document) => string.Join("\n", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));

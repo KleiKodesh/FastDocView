@@ -266,10 +266,10 @@ public sealed partial class DocxWindowedDocument
     /// The block's text as <see cref="DocxParagraphReplaceText"/> counts it: a paragraph's (its runs' texts one after another), a
     /// table's cell paragraphs' with a mark between two (<see cref="DocxTableText"/>).
     /// </summary>
-    public string ParagraphText(int blockIndex) => TextOfBlock(BlockXml(blockIndex));
+    public string ParagraphText(int blockIndex) => TextOfBlockRead(blockIndex);
 
     /// <summary>The same; <paramref name="keepsCodes"/> (for an edit of the look): a field's code and a tracked deletion count no text, instead of a refusal.</summary>
-    public string ParagraphText(int blockIndex, bool keepsCodes) => TextOfBlock(BlockXml(blockIndex), keepsCodes);
+    public string ParagraphText(int blockIndex, bool keepsCodes) => keepsCodes ? TextOfBlock(BlockXml(blockIndex), keepsCodes) : TextOfBlockRead(blockIndex);
 
     /// <summary>
     /// The plain text from <paramref name="offset"/> of block <paramref name="block"/> to <paramref name="endOffset"/> of
@@ -1919,6 +1919,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = NewLiveBodyLocked(body, _index!);
+            TableRowsOfNewBodyLocked();
             TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
         }
@@ -1947,6 +1948,7 @@ public sealed partial class DocxWindowedDocument
                 _documentHead = head;
             }
             _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            TableRowsOfNewBodyLocked();
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
             DocxCarriedHistory? carried = TakeCarriedLocked(_live);
@@ -2957,6 +2959,7 @@ public sealed partial class DocxWindowedDocument
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
     {
+        HoldTableRowsLocked(null);       // (a change inside its rows holds them again)
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
         if (_live is { } seenBy)
@@ -3035,6 +3038,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Undo());
+        if (UndoOrRedoInTableLocked(live, live.NextUndo, undo: true, live.Undo, out int? inTable)) return inTable;
         return UndoOrRedoToldLocked(live, live.NextUndo is { } step ? live.OfWholeBlocks(step, isDone: true) : null, undo: true, live.Undo);
     }
 
@@ -3049,6 +3053,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_live is null && RedoesCarried) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.Redo());
+        if (UndoOrRedoInTableLocked(live, live.NextRedo, undo: false, live.Redo, out int? inTable)) return inTable;
         return UndoOrRedoToldLocked(live, live.NextRedo is { } step ? live.OfWholeBlocks(step, isDone: false) : null, undo: false, live.Redo);
     }
 

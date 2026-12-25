@@ -365,17 +365,28 @@ internal sealed partial class DocxLiveBody
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
             throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
         (long First, long Last) kept = starts.Length == 1 ? KeptEnds(start, end, bytes) : (0, 0);
-        Put(start, end, bytes, starts, kept, caretBlock, continuesStep, keepRedo, joinable, note);
+        Put(start, end, kept, kept.First == 0 ? bytes : bytes.AsSpan((int)kept.First, bytes.Length - (int)kept.First - (int)kept.Last).ToArray(), starts, caretBlock, continuesStep, keepRedo, joinable, note);
     }
 
     /// <summary>
-    /// Bytes [<paramref name="start"/>, <paramref name="end"/>) become <paramref name="bytes"/>, of which the first and last <paramref name="kept"/> ones stand there
-    /// already: only those between are written, and only they are named by the undo step. VS Code: pieceTreeTextBuffer.ts <c>_doApplyEdits</c> deletes and inserts the
+    /// Bytes [<paramref name="from"/>, <paramref name="to"/>) inside the block [<paramref name="start"/>, <paramref name="end"/>) become <paramref name="bytes"/>, in which no
+    /// block starts or ends (typing in a table's row): as <see cref="Replace(long, long, string, int, bool, bool)"/> of the whole block, which is not read.
+    /// </summary>
+    public void ReplaceInside(long start, long end, long from, long to, byte[] bytes, int caretBlock, bool continuesStep)
+    {
+        if (from <= start || to < from || to >= end) throw new ArgumentOutOfRangeException(nameof(from), "The change reaches the block's start or end.");
+        ThrowIfTooLong(_tree.Length - (to - from) + bytes.LongLength);
+        Put(start, end, (from - start, end - to), bytes, [], caretBlock, continuesStep, keepRedo: false, joinable: true, null);
+    }
+
+    /// <summary>
+    /// Of bytes [<paramref name="start"/>, <paramref name="end"/>) the first and last <paramref name="kept"/> ones stay, <paramref name="changed"/> goes in the place of those
+    /// between: only they are written, and only they are named by the undo step. VS Code: pieceTreeTextBuffer.ts <c>_doApplyEdits</c> deletes and inserts the
     /// operation's own range, and <c>applyEdits</c> keeps that range's old and new text (TextChange) for the undo.
     /// </summary>
-    private void Put(long start, long end, byte[] bytes, int[] starts, (long First, long Last) kept, int caretBlock, bool continuesStep, bool keepRedo, bool joinable, NoteChange? note)
+    private void Put(long start, long end, (long First, long Last) kept, byte[] changed, int[] starts, int caretBlock, bool continuesStep, bool keepRedo, bool joinable, NoteChange? note)
     {
-        if (note is { } changed) SeeNoteId(changed.Kind, changed.Id);
+        if (note is { } seen) SeeNoteId(seen.Kind, seen.Id);
         Splice? joined = continuesStep && joinable ? StepJoined(start, end, caretBlock) : null;
         (long First, long Last) named = joined is { } step ? (Math.Min(kept.First, step.KeptFirst), Math.Min(kept.Last, step.KeptLast)) : kept;
         // the bytes taken out, as the pieces that held them, read before the edit (VS Code _getInverseEditRanges)
@@ -383,22 +394,22 @@ internal sealed partial class DocxLiveBody
             // both changes: what the first took out, and what stood between the two (VS Code textChange.ts compressConsecutiveTextChanges joins them in one step too)
             ? _tree.Joined(_tree.Slice(start + named.First, before.Start), before.Removed, _tree.Slice(before.Start + before.Inserted.Length, end - named.Last))
             : _tree.Slice(start + named.First, end - named.Last);
-        int from = (int)kept.First, length = bytes.Length - from - (int)kept.Last;
-        bool changes = length > 0 || end - kept.Last > start + kept.First;
+        long from = start + kept.First, to = end - kept.Last;
+        bool changes = changed.Length > 0 || to > from;
         if (changes)
         {
-            if (from > 0) _tree.Replace(start + from, end - kept.Last, bytes.AsSpan(from, length), [], []);
+            if (kept.First > 0) _tree.Replace(from, to, changed, [], []);
             else
             {
                 // VS Code _doApplyEdits for one operation: delete, then insert (with the inserted blocks' starts and ends)
                 var ends = new int[starts.Length];
-                for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : bytes.Length;
-                _tree.Replace(start, end, bytes, starts, ends);
+                for (int i = 0; i < starts.Length; i++) ends[i] = i + 1 < starts.Length ? starts[i + 1] : changed.Length;
+                _tree.Replace(start, end, changed, starts, ends);
             }
             _flattened = null;
         }
         // the bytes put in, as the pieces now holding them (the change buffer only appends: they read the same for good)
-        DocxPieceRun inserted = _tree.Slice(start + named.First, start + bytes.Length - named.Last);
+        DocxPieceRun inserted = _tree.Slice(start + named.First, from + changed.Length + kept.Last - named.Last);
         // the note last: a failure in the tree leaves it as it was
         if (note is { After: { } noteXml } set) _notes[(set.Kind, set.Id)] = noteXml;
         else if (note is { } cleared) _notes.Remove((cleared.Kind, cleared.Id));
@@ -406,7 +417,7 @@ internal sealed partial class DocxLiveBody
         if (joined is not null) _undo.Pop();
         Pushed(splice, keepRedo);
         _joinedStep = joined;
-        if (changes) SpliceObserver?.Invoke(start + from, (int)(end - kept.Last - start - from), bytes.AsSpan(from, length).ToArray());
+        if (changes) SpliceObserver?.Invoke(from, (int)(to - from), changed);
     }
 
     /// <summary>
@@ -418,13 +429,20 @@ internal sealed partial class DocxLiveBody
         // one block for one block: its start and its end stay in the bytes kept
         if (end - start > int.MaxValue || _tree.BlocksBefore(end) - _tree.BlocksBefore(start) != 1) return (0, 0);
         byte[] old = _tree.Read(start, end - start);
-        int shorter = Math.Min(old.Length, bytes.Length), first = 0, last = 0;
         // a byte at the end is always left to the end kept
-        while (first < shorter - 1 && old[first] == bytes[first]) first++;
+        (int first, int last) = SameEnds(old, bytes, leaves: 1);
+        return first == 0 || last == 0 ? (0, 0) : (first, last);
+    }
+
+    /// <summary>How many bytes at the start and at the end of two versions are the same, whole characters; <paramref name="leaves"/> bytes at least are not counted at the start.</summary>
+    public static (int First, int Last) SameEnds(byte[] old, byte[] bytes, int leaves = 0)
+    {
+        int shorter = Math.Min(old.Length, bytes.Length), first = 0, last = 0;
+        while (first < shorter - leaves && old[first] == bytes[first]) first++;
         while (first > 0 && (IsInsideCharacter(old, first) || IsInsideCharacter(bytes, first))) first--;
         while (last < shorter - first && old[old.Length - 1 - last] == bytes[bytes.Length - 1 - last]) last++;
         while (last > 0 && IsInsideCharacter(bytes, bytes.Length - last)) last--;
-        return first == 0 || last == 0 ? (0, 0) : (first, last);
+        return (first, last);
 
         static bool IsInsideCharacter(byte[] text, int at) => at < text.Length && (text[at] & 0xC0) == 0x80;
     }

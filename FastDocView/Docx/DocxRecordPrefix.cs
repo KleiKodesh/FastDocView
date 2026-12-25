@@ -12,6 +12,8 @@ internal abstract class DocxRecordPrefix
     public abstract int Count { get; }
     public virtual int Capacity { set { } }
     public virtual void Add(long value) => throw new InvalidOperationException("An original buffer is never written.");
+    /// <summary>The last record grew by <paramref name="delta"/>.</summary>
+    public virtual void GrowLast(long delta) => throw new InvalidOperationException("An original buffer is never written.");
 
     /// <summary>Held in a list (append-only).</summary>
     internal sealed class Listed : DocxRecordPrefix
@@ -21,6 +23,7 @@ internal abstract class DocxRecordPrefix
         public override int Count => _values.Count;
         public override int Capacity { set => _values.Capacity = value; }
         public override void Add(long value) => _values.Add(value);
+        public override void GrowLast(long delta) => _values[_values.Count - 1] += delta;
     }
 
     /// <summary>
@@ -67,6 +70,7 @@ internal abstract class DocxRecordPrefix
         public override int Count => _under.Count;
         public override int Capacity { set => _under.Capacity = value; }
         public override void Add(long value) => _under.Add(value - _grown[_grown.Length - 1]);
+        public override void GrowLast(long delta) => _under.GrowLast(delta);
     }
 
     /// <summary>
