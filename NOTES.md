@@ -6328,6 +6328,16 @@ A saved reading position in an .odt with a title over a table of contents (its t
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
 version into the name of what it saves by block number.
 
+Recorded again, with the letters (`test-data/paged-golden/letters.txt`, new), from golden run 51692350357: 931 documents, 881 laid out whole. No document
+loses or doubles more letters than before, 42 fewer; one page a pass and three give the same pages in all but dor-hamelaktim-shabbat.doc. 18 of the changed
+starts were the base's already (objects in headers and footers take no room, 92af0de7: this file was older). Known faults, not right yet:
+
+| Kind | Documents |
+|---|---|
+| Letters on no page or on two | the 76 in letters.txt, most of all tdf148897.odt (twice 1,234), forcepoint-layout-1.doc (lost 1,110), forcepoint-xstor-1.odt (twice 617), forcepoint-3.rtf (322 / 137), hon-yosef.doc (lost 414), tdf122452.doc (twice 402), 60316.docx (lost 386): counted by the check, not looked at one by one |
+| Pages, ours / LibreOffice's | 60316.docx 16 / 1, corpus line 650 2 / 1, 176 51 / 52, 482 8 / 7, 486 8 / 10 |
+| Not the same each time | dor-hamelaktim-shabbat.doc 3,775 or 3,772: its tables of contents are built from the headings indexed so far, and the pages are not measured again when the index is whole |
+
 Page starts recorded again (`test-data/paged-golden/page-starts.txt`, golden run 51180819966; head, verify and tiny agree). An index's title is one
 block more, so every later start's block number grows by one for each title before it; beyond that:
 
@@ -6604,7 +6614,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   | .rtf: a paragraph of a break alone | the mark's paragraph stands on the new page as a line, with its space after, then the paragraph's own in full | no such line: open |
   | .docx: text, then the break, in one paragraph | nothing of that paragraph on the new page (24.2, its PDF) | the mark's line and its space after, as in Word: open |
 
-- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 209 and its space after; block 210, an empty line of 12 pt, goes to page 24.
+- fdo78420.docx, page 23: 15.63 px (11.7 pt) are left under block 210 and its space after; block 211, an empty line of 12 pt, goes to page 24.
   LibreOffice 24.2 moves the same line at 11.5 pt and keeps it at 12.5. `layoutGolden.mjs` prints that room (FOOT) for each page that begins with an empty line.
 - A page that starts inside a table at a cell without text (a leaf's offset) is told that it cuts the table (`cutsTable`) as one that starts at text is: the
   pass ran on through a table taller than the page draws it, and rows stood on two pages (golden file 687, pages 15 and 21).
@@ -6955,3 +6965,31 @@ The saved page breaks (`PagedDocumentSource.anchors`) went with it: nothing read
 Deleted: starting the layout anywhere but at the first block (`planIsland`'s restart points, `planBefore`), which nothing used and which made such gaps.
 Check: `node playwright/rowsAfterEditCheck.mjs`; pages shown far apart: `node playwright/farPagesCheck.mjs` (6,000 blocks, the first page and the end in the DOM: no block between
 them laid out at once, the end's first, no old text in view in any frame, the same page starts once the idle steps are done).
+
+## Pages view: a held Enter (2026-12-25)
+
+Measured in the live run 51709537321 (50,000 paragraphs, the caret on the first page, an Enter every 33 ms): the first eight Enters took 45-90 ms each from the key to the page's
+layout; then the keys waited in line, and each of those 51 went through the file (sent, read back, laid out, a frame waited for), 80-120 ms, one after another: 6.6 s after the key was up.
+
+Read: VS Code main src/vs/editor/browser/view/viewLayer.ts, src/vs/editor/common/cursor/cursor.ts; LibreOffice master sw/source/core/layout/layact.cxx.
+
+| Step | VS Code / LibreOffice | Before | Now |
+|---|---|---|---|
+| The blocks after the new one | `RenderedLinesCollection.onLinesInserted`: the line objects stay, the array around them is put together again | `PagedBlockCache.splice` made every block held after the edit again, for its number: 6-9 ms with 50,000 held, and as much again for the garbage | the blocks held in order of their numbers (`held`), found by a binary search: those after the edit get their number moved, no block is made again; one walk more only when the edit names blocks elsewhere, or one held reads others. Every walk goes over the blocks held (at most 16 million characters of them), not the document's numbers |
+| What is laid out before the page is drawn | `SwLayAction::IsShortCut`: a page below the visible area ends the action | seven pages in a pass, whatever is shown | the pages shown and one past them (`PagedLayout.pagesToShown`), bounded by the pages from before the edit |
+| The caret | `CursorsController._executeEdit`: the edit, the cursor and its reveal in one call | looked for at once, when the pages still had the old numbers, then in the next frame: a key pressed meanwhile waited | put in as the pages' layout ends (`renumbered` in the app's useFastDocViewPagedEditing.ts), in the key's own turn when the blocks are held |
+| An Enter that waited all the same | `CursorsController.type`: every key by the same way | through the file | drawn by the page as the others (`enterReplayedInPage`), when the drawn caret is the model's |
+
+The weights of the blocks (`PagedWeights`), read VS Code main src/vs/editor/common/model/prefixSumComputer.ts, viewLayout/linesLayout.ts, viewLayout/lineHeights.ts, viewModel/viewModelLines.ts:
+
+| | VS Code | Before | Now |
+|---|---|---|---|
+| The sums up to a line | line heights: the default height times the line count, and an ordered list of the lines with a height of their own, each with its sum (`LineHeightsManager`); wrapped lines per model line: `ConstantTimePrefixSumComputer`, one array and the index up to which it holds | one array of sums over every block | pieces of about 256 blocks, each with its sum and the sums up to it, and the index up to which those hold |
+| A line put in | the values after it move in the array, the sums from it on are added up again when asked (`_ensureValid`) | the app copied the weights, the layout added all of them up | only the edit's piece is written, the pieces after it are added up again (200 at 50,000 blocks). About 9,000 weights are read in an Enter's layout, at 1,000 blocks as at 50,000 |
+
+The app reads the index's weights again after an edit that brought more than two blocks (they are guessed from the block edited until then), not after each Enter.
+
+Still growing with the document: an edit that changes the block count goes over the number of pages - `PagedPageList.pagesAfter`, the strip (`rebuildStrip`), the rows and their sizes
+(`publishRows`, `PagedRows.publish`), and the scroller's own sizes. Measured 2026-12-25 on a development machine, not a speed number: 1.1 ms an
+Enter for the strip with the rows and 0.28 ms for `pagesAfter` at 50,000 paragraphs, 0.28 and 0.05 ms at 1,000. A Backspace that waited still goes through the file: beside a picture or a note's mark the caret's place alone
+does not say what it takes. Checks: `node playwright/keptPagesCheck.mjs` ("an Enter costs the pages shown"), the app's useFastDocViewEditor.heldEnter.test.ts and pagedBlockCache.test.ts.

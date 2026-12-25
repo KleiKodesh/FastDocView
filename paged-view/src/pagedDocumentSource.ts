@@ -127,8 +127,13 @@ export interface PagedDocumentSource {
   stylesheet: string
   isRightToLeft: boolean
   sections: PagedSection[]
-  /** Estimated text length per block (index data: the scrollbar's weights). Blocks past its length weigh the average. */
+  /**
+   * Estimated text length per block (index data: the scrollbar's weights). Blocks past its length weigh `weightPast`, or the average. Read whole when it is
+   * another array only (the index read again); the edits the view is told of after that move its own weights with the blocks (PagedWeights).
+   */
   weights: Int32Array
+  /** What each block past the weights' length weighs (the endnotes after the text). */
+  weightPast?: number
   /**
    * The least share of the page body the text keeps when footnotes grow (LibreOffice ftnfrm.cxx:2721-2724): 0.05 for .docx
    * (TAB_OVER_SPACING, set by the .docx import only), 0.2 for the other formats. Default 0.2.

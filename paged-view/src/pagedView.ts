@@ -600,6 +600,7 @@ export class PagedView {
     if (newLast !== oldLast) {
       this.dirty = renumberedRanges(this.dirty, { first, oldLast, newLast })
       this.renumberings.push({ first, oldLast, newLast })
+      if (kind === 'edit') this.layout.renumberWeights(first, oldLast, newLast)
       if (this.jump) this.jump.anchor = renumberedAnchor(this.jump.anchor, first, oldLast, newLast)
     }
     // blocks elsewhere that read otherwise now: after an edit that changed the count the pages from it on are drawn again with it; the others are
@@ -963,7 +964,6 @@ export class PagedView {
     for (const [container, row] of this.attached) this.attachRow(row, container)
   }
 
-  /** The pages in the DOM now (the host looks for what it marked in them). */
   /**
    * The page of a place in the text (`offset`: in the block's text) brought in, for a caret that goes there: a page the scroller has already is
    * left where it is, and so is the view when it was scrolled since. The caret's own line is the host's to bring into view, once drawn.
@@ -984,6 +984,7 @@ export class PagedView {
     await this.showAnchor(jump.anchor)
   }
 
+  /** The pages in the DOM now (the host looks for what it marked in them). */
   shownPages(): HTMLElement[] { return [...this.mounted.values()] }
 
   /** The exact reading position: the page start at the top and the distance below it. The host saves it; `jumpToPosition` returns to it. */

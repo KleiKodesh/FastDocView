@@ -12,6 +12,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repository = path.resolve(here, '../..')
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const [file, expected] = process.argv.slice(2)
+if (!file) { console.error('footnoteNumbersCheck.mjs <file> ["1,2/1,2|..."]: no file given'); process.exit(2) }
+const channel = process.env.PAGED_VIEW_BROWSER
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
@@ -23,7 +25,7 @@ if (!(await isUp())) {
 }
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
-const browser = await chromium.launch()
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : {})
 let failed = false
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 3000 } })

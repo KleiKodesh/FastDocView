@@ -107,7 +107,6 @@ try {
         if (doc.sectionAt > first) doc.sectionAt = doc.sectionAt > last ? doc.sectionAt + newLast - last : Math.min(doc.sectionAt, Math.max(first + 1, newLast))
         if (addedSection) { doc.sectionAt = addedSection.at; doc.sectionOf = addedSection.of }
         setSections()
-        weigh()
         doc.fewestRows = Infinity
         return view.blocksChanged(first, last, newLast, reach)
       }
@@ -284,14 +283,14 @@ try {
     // items of two lists and plain ones; list 1 stops at END (from there on another), block 0 says where "text 400" is
     const doc = await open(Array.from({ length: COUNT }, (_, i) => ({ lines: 1, text: `text ${i}`, list: i % 3 === 0 ? undefined : i % 3 === 1 ? (i < END ? 1 : 3) : 2, pointsAt: i === 0 ? 'text 400' : undefined }))), { view, viewport } = doc
     const look = async (step, changed, isReached, edit) => {
-      const cached = new Set([...view.cache.entries.keys()].map(block => doc.blocks[block]))
+      const cached = new Set([...view.cache.heldBlocks().keys()].map(block => doc.blocks[block]))
       doc.fetched = new Set()
       await edit()
       await doc.settled()
       const wrong = [...doc.fetched].filter(block => cached.has(doc.blocks[block]) && !changed.includes(block) && !isReached(doc.blocks[block], block))
       if (cached.size < COUNT / 2) problems.push(`${step}: ${cached.size} blocks were cached, nothing was tested`)
       if (wrong.length > 0) problems.push(`${step}: ${wrong.length} blocks asked for again that nothing reached: ${wrong.slice(0, 8)}`)
-      for (const [block, { html }] of view.cache.entries) if (!html.includes(`>${doc.textAt(block)} 0`)) { problems.push(`${step}: block ${block} is kept as ${html.slice(0, 80)}, it reads ${doc.textAt(block)}`); break }
+      for (const [block, { html }] of view.cache.heldBlocks()) if (!html.includes(`>${doc.textAt(block)} 0`)) { problems.push(`${step}: block ${block} is kept as ${html.slice(0, 80)}, it reads ${doc.textAt(block)}`); break }
       const drawn = [...document.querySelectorAll('.paged-page:not(.paged-page-loading) .paged-page-body .paged-block')]
       const stale = drawn.find(one => !one.textContent.trim().startsWith(`${doc.textAt(Number(one.dataset.block))} 0`))
       if (drawn.length === 0 || stale) problems.push(`${step}: block ${stale?.dataset.block} is drawn as ${stale?.textContent}, it reads ${stale && doc.textAt(Number(stale.dataset.block))}`)
