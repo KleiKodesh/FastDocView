@@ -275,12 +275,13 @@ namespace FastDocView.Docx
         private static string[] KeptFiles(string folder, string mark) => Directory.GetFiles(folder, "*(kept * " + mark + ")*").Where(IsKept).ToArray();
 
         /// <summary>A free path for a version kept beside the document (<see cref="KeptFilesOf"/>): the document's own name, the time and the mark: cut, between characters, to 255 bytes a name and 259 characters a path.</summary>
-        public static string NewKeptPathFor(string fullPath)
+        /// <param name="isTextOnly">It holds the document's text without its formatting: its name says so.</param>
+        public static string NewKeptPathFor(string fullPath, bool isTextOnly = false)
         {
             string folder = FolderOf(fullPath), name = Path.GetFileNameWithoutExtension(fullPath);
             for (DateTime time = DateTime.Now; ; time = time.AddSeconds(1))
             {
-                string ending = " (kept " + time.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture) + " " + MarkOf(fullPath) + ")" + Path.GetExtension(fullPath);
+                string ending = (isTextOnly ? " (text only)" : "") + " (kept " + time.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture) + " " + MarkOf(fullPath) + ")" + Path.GetExtension(fullPath);
                 int length = 0, bytes = Encoding.UTF8.GetByteCount(ending);
                 while (length < name.Length)
                 {

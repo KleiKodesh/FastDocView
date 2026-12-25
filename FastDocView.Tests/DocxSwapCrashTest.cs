@@ -525,9 +525,9 @@ public static class DocxSwapCrashTest
             journal.BeforeDiskFlushForTest = Refuse;
             try { open.FlushJournalToDisk(); }
             catch (IOException) { }
-            (journal.BeforeDiskFlushForTest, journal.BeforeOpenAgainForTest) = (null, null);
-            using (FileStream cut = File.Open(journal.JournalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) cut.SetLength(cut.Length - 3);
-            open.Redo();
+            journal.BeforeDiskFlushForTest = null;
+            open.Redo();      // (the journal opens its file again here, and finds it cut)
+            journal.BeforeOpenAgainForTest = null;
             open.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "two "));
             open.FlushJournalToDisk();
         }
@@ -580,6 +580,10 @@ public static class DocxSwapCrashTest
             documents.Use(second, document => { var docx = (DocxWindowedDocument)document; docx.AttachJournal(itsJournals); docx.DiscardJournal(); return 0; });
         }
         foreach (string file in beside()) File.Delete(file);
+        string bare = DocxSetAside.NewKeptPathFor(taken, isTextOnly: true);
+        File.Copy(taken, bare);
+        TestReport.Check(DocxSetAside.KeptFilesOf(taken).SequenceEqual([bare]) && Path.GetFileName(bare).StartsWith("taken-over (text only) (kept "), "a kept version of the text alone says so in its name: " + Path.GetFileName(bare));
+        File.Delete(bare);
 
         // the share goes away in the middle of ReplaceFileW, the original already under its other name, and comes back later: nobody deleted anything
         string dropped = at("share-dropped"), away = Path.Combine(folder, "away");

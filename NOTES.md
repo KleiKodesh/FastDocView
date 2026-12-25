@@ -7077,7 +7077,8 @@ longer exists" and the new file keeps its own name; the save then deleted that o
 - A journal begun anew while its disk was away: the old file is still there when the disk returns, and the next record writes over it. The program ending before that, the next opening
   makes the old records again as unsaved edits, or puts them beside it as a version of their own when the file was saved since: text too much, never too little.
 - The new version of a save cut short, its document still open: put back at the next save, it goes when that one's file stands, not before.
-- A copy being edited is closed for another copy of its file (`CloseOtherEditingCopiesOf`) only once its edits are on the journal's disk or beside the document as a kept version: the host sees to it.
+- A copy being edited is closed for another copy of its file (`CloseOtherEditingCopiesOf`) only once its edits are on the journal's disk or beside the document as a kept version: the host sees to it. The
+  journal's records that did reach the disk are made again by the other copy too, so the same text may be there twice, in the document and beside it.
 - Deleted while it is swapped is said only by a listing of the folder that has the new version and neither the document nor its original: a share gone in the middle has no file
   either, and there the new version is kept.
 - A save looks for its document before anything else, so one whose disk went away halfway is mended by the next, with no opening between.

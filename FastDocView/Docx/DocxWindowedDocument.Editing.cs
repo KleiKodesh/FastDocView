@@ -1020,8 +1020,8 @@ public sealed partial class DocxWindowedDocument
         if (_journal is not { IsLost: true } journal || HasEdits || _edits.CanRedo) return;
         journal.OpenAgainIfLost();
         if (!journal.IsLost) return;
+        _live?.MarkJournalStart();      // first: a file that cannot be deleted refuses this edit, the next begins the journal anew
         journal.Discard();
-        _live?.MarkJournalStart();
     }
 
     private void ThrowUnlessParagraph(int blockIndex)
