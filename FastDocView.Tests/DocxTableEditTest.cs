@@ -364,7 +364,7 @@ public static class DocxTableEditTest
                 (DocxEditOutcome? outcome, Exception? no) = Applied(byRows, edit, whole: false);
                 (DocxEditOutcome? expected, Exception? noWhole) = Applied(byWhole, edit, whole: true);
                 // a command is refused for rows in a content control only when it reads them
-                if (hasWrappedRows && outcome is not null && noWhole is DocxEditRefusedException && noWhole.Message.Contains("content control")) 
+                if (hasWrappedRows && outcome is not null && noWhole is DocxEditRefusedException && noWhole.Message.Contains("content control"))
                 {
                     wrapped++;
                     if (!outcome.Value.Changed) continue;
