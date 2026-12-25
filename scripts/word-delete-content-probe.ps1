@@ -6,7 +6,7 @@
 param([int]$From = -1, [string]$Folder)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-watch.ps1"
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+. "$PSScriptRoot/word-probe-paragraphs.ps1"
 $source = (Resolve-Path "$PSScriptRoot/../test-data/word-edit-fidelity/objects-v1.docx").Path
 
 # name, from, to: "te|xt", or a block that selects
@@ -43,10 +43,6 @@ $cases = @(
 )
 
 # the source's paragraphs in groups: a fence and what follows it. 14 and 15 hold one bookmark's two ends and are one group's file
-function Read-Part([string]$path) {
-  $zip = [IO.Compression.ZipFile]::OpenRead($path)
-  try { $reader = New-Object IO.StreamReader $zip.GetEntry('word/document.xml').Open(); $xml = $reader.ReadToEnd(); $reader.Dispose(); $xml } finally { $zip.Dispose() }
-}
 $sourceXml = Read-Part $source
 $bodyAt = $sourceXml.IndexOf('<w:body>') + 8; $bodyEnd = $sourceXml.LastIndexOf('<w:sectPr')
 $groups = @($sourceXml.Substring($bodyAt, $bodyEnd - $bodyAt) -split '(?=<w:p(?: [^>]*)?>(?:(?!</w:p>).)*fence\d\d here)' | Where-Object { $_ })
@@ -81,22 +77,6 @@ foreach ($case in $cases) {
 }
 
 if ($From -lt 0) { Invoke-Watched -Names ($steps | ForEach-Object { $_.Name }) -Folder (Join-Path (Get-Location).Path 'probe-out'); return }
-
-# the paragraphs of a saved document.xml, short: a drawing by its id, a bookmark by its name (Word numbers them anew), no session ids
-function Get-Lines([string]$path) {
-  $xml = (Read-Part $path) -replace '(?s)^.*?<w:body>', '' -replace '(?s)<mc:AlternateContent>.*?<wp:docPr id="(\d+)".*?</mc:AlternateContent>', '[SHAPE $1]' -replace '(?s)<w:drawing>.*?<wp:docPr id="(\d+)".*?</w:drawing>', '[PICTURE $1]'
-  $xml = $xml -replace ' (w:rsid\w*|w14:paraId|w14:textId|xml:space)="[^"]*"', '' -replace '<w:proofErr[^>]*>', '' -replace '<w:rPr>.*?</w:rPr>', '' -replace '<w:lang [^>]*>', ''
-  foreach ($mark in [regex]::Matches($xml, '<w:bookmarkStart w:id="(\d+)" w:name="([^"]*)"[^>]*>')) { $xml = $xml.Replace($mark.Value, "[START $($mark.Groups[2].Value)]").Replace("<w:bookmarkEnd w:id=`"$($mark.Groups[1].Value)`"/>", "[END $($mark.Groups[2].Value)]") }
-  $xml = $xml -replace '(<w:p[ >]|<w:p/>|</?w:sdtContent>|<w:sectPr)', "`n`$1"
-  @($xml -split "`n" | Where-Object { $_ })
-}
-function Get-Place($doc, [string]$marker) {      # "te|xt"
-  $bar = $marker.IndexOf('|'); $text = $marker.Remove($bar, 1)
-  $range = $doc.Content; $range.Find.MatchCase = $true
-  if (-not $range.Find.Execute($text)) { throw "'$text' is not found by Word" }
-  $range.Start + $bar
-}
-function Shown([string]$text) { $text -replace "`r", '|' -replace '[\x00-\x1f]', '^' }
 
 $asIs = Join-Path $Folder 'as-is.txt'      # the paragraphs as Word saves them, untouched
 if ($From -eq 0) { Remove-Item $asIs -ErrorAction SilentlyContinue }
