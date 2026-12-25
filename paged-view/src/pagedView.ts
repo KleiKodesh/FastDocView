@@ -1389,10 +1389,7 @@ export class PagedView {
     let open: PageStart | null = null
     /** The number of the last of `pages` estimated pages over blocks [first, end): the last restart inside sets where their numbering ends. */
     const numberAfter = (first: number, end: number, pages: number): number => {
-      let restart = -1
-      for (let i = sectionIndexAt(sections, first); i < sections.length && sections[i]!.firstBlockIndex < end; i++) {
-        if (sections[i]!.firstBlockIndex > first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
-      }
+      const restart = this.lastRestart(first, end)
       return restart < 0 ? number + pages : sections[restart]!.pageNumberStart - 1 + Math.max(1, this.layout.pagesBetween(sections[restart]!.firstBlockIndex, end))
     }
     for (let regionIndex = 0; regionIndex < regions.length; regionIndex++) {
@@ -1465,11 +1462,30 @@ export class PagedView {
     if (this.fit && this.fittedStripWidth !== this.stripWidth && strip.length > 0) queueMicrotask(() => this.applyFit())
   }
 
+  /** The last section starting in blocks (first, end) that starts a page and numbers it anew; -1: none. */
+  private lastRestart(first: number, end: number): number {
+    const sections = this.layout.sections
+    let restart = -1
+    for (let i = sectionIndexAt(sections, first); i < sections.length && sections[i]!.firstBlockIndex < end; i++) {
+      if (sections[i]!.firstBlockIndex > first && sections[i]!.pageNumberStart >= 0 && startsNewPage(sections[i]!)) restart = i
+    }
+    return restart
+  }
+
+  /** The estimated number of the page that will hold `block`, one of the blocks [first, end) on no page yet, when a section up to it numbers its pages anew; null: none does. */
+  private numberSinceRestart(first: number, end: number, block: number): number | null {
+    const restart = this.lastRestart(first, block + 1)
+    if (restart < 0) return null
+    const { firstBlockIndex, pageNumberStart } = this.layout.sections[restart]!
+    return pageNumberStart + Math.min(Math.max(0, this.layout.pagesBetween(firstBlockIndex, end) - 1), Math.floor(this.layout.weight(firstBlockIndex, block) / this.layout.weightPerPage))
+  }
+
   /** The estimated number of the page that will hold `start`, when it is between two runs, on no page yet (PagedStrip.seams). */
   private numberInSeam(start: PageStart): { number: number; isExact: boolean; section: number } | null {
     const seam = this.strip.seamAt(start)
     if (!seam) return null
-    return { number: seam.number + Math.min(Math.max(0, seam.pages - 1), Math.floor(this.layout.weight(seam.from.block, start.block) / this.layout.weightPerPage)),
+    return { number: this.numberSinceRestart(seam.from.block, seam.to.block, start.block)
+        ?? seam.number + Math.min(Math.max(0, seam.pages - 1), Math.floor(this.layout.weight(seam.from.block, start.block) / this.layout.weightPerPage)),
       isExact: false, section: sectionIndexAt(this.layout.sections, start.block) }
   }
 
@@ -1491,7 +1507,8 @@ export class PagedView {
     const gap = strip.gap(found)
     if (gap) {
       const fraction = this.layout.weight(gap.first, block) / Math.max(1, this.layout.weight(gap.first, gap.end))
-      return { number: strip.number[found]! + Math.floor(fraction * this.layout.estimatedPages(gap)), isExact: false, section: this.entrySection(found) }
+      return { number: this.numberSinceRestart(gap.first, gap.end, block) ?? strip.number[found]! + Math.floor(fraction * this.layout.estimatedPages(gap)),
+        isExact: false, section: this.entrySection(found) }
     }
     return { number: strip.number[found]!, isExact: strip.isExact(found), section: this.entrySection(found) }
   }

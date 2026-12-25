@@ -31,6 +31,7 @@ try {
     const section = { firstBlockIndex: 0, textWidthTwips: 9000, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
       pageHeightTwips: 8000, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
       isColumnBalanceOff: false, headerDistanceTwips: 700, footerDistanceTwips: 700, pageNumberStart: -1 }
+    window.numberedAnew = first => ({ ...section, firstBlockIndex: first, pageNumberStart: 1 })
     window.otherSection = first => ({ ...section, firstBlockIndex: first, pageWidthTwips: 9000, textWidthTwips: 6120, pageHeightTwips: 11000 })
     const linesOf = (lines, text) => Array.from({ length: lines }, (_, i) => `${text} ${i}`).join('<br>')
     const htmlOf = ({ lines, text, note }) => `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${linesOf(lines, text)}${note ? '<sup class="note-reference" data-note-kind="footnote" style="font-size:10px;line-height:0">1</sup>' : ''}</p>`
@@ -46,7 +47,7 @@ try {
         sections: [], weights: null,
         renderBlocks: async (first, count) => { await pause(2); return doc.blocks.slice(first, first + count).map((block, i) => ({ index: first + i, html: htmlOf(block), notes: notesOf(block) })) } }
       const weigh = () => { source.weights = Int32Array.from(doc.blocks.slice(0, doc.known()), block => block.lines * 60) }
-      const setSections = () => { source.sections = doc.sectionAt > 0 && doc.sectionAt < doc.blocks.length ? [section, otherSection(doc.sectionAt)] : [section] }
+      const setSections = () => { source.sections = doc.sectionAt > 0 && doc.sectionAt < doc.blocks.length ? [section, (doc.sectionOf ?? otherSection)(doc.sectionAt)] : [section] }
       weigh()
       setSections()
       const viewport = doc.viewport = createDemoViewport(host, () => doc.view)
@@ -89,12 +90,13 @@ try {
         return [...host.querySelectorAll('.paged-page:not(.paged-page-loading) .paged-page-body .paged-block')].filter(one => { const { top, bottom } = one.getBoundingClientRect(); return bottom > box.top && top < box.bottom })
           .map(one => Number(one.dataset.block))
       }
-      /** Blocks [first, last] become `added`. */
-      doc.edit = (first, last, added) => {
+      /** Blocks [first, last] become `added`, with a section starting among them (`addedSection`: where, and what it is). */
+      doc.edit = (first, last, added, addedSection = null) => {
         doc.blocks.splice(first, last - first + 1, ...added)
         known += added.length - (last - first + 1)
         const newLast = first + added.length - 1
         if (doc.sectionAt > first) doc.sectionAt = doc.sectionAt > last ? doc.sectionAt + newLast - last : Math.min(doc.sectionAt, Math.max(first + 1, newLast))
+        if (addedSection) { doc.sectionAt = addedSection.at; doc.sectionOf = addedSection.of }
         setSections()
         weigh()
         doc.fewestRows = Infinity
@@ -173,6 +175,22 @@ try {
     if (!shown.includes(first)) doc.problems.push(`page ${wanted} starts at block ${first}, shown were ${shown[0]}-${shown.at(-1)}`)
     doc.dispose()
     return { before, right, settled, wanted, at, problems: doc.problems }
+  }))
+
+  // a section among them that numbers its pages anew: the numbers after it, on no page yet, count from it
+  report('a paste of 10,000 paragraphs, a section in it starting again at page 1', await page.evaluate(async () => {
+    const line = i => ({ lines: 1, text: `${i} text` }), asked = [3000, 6000, 9000]
+    const doc = await open(Array.from({ length: 6000 }, (_, i) => line(i))), { view } = doc
+    await doc.edit(3, 3, Array.from({ length: 10000 }, (_, i) => line(i)), { at: 5000, of: numberedAnew })
+    const numbers = () => asked.map(block => view.numberAtBlock(block).number)
+    const right = numbers(), exact = asked.map(block => view.numberAtBlock(block).isExact)
+    await doc.settled()
+    const settled = numbers()
+    if (exact.includes(true)) doc.problems.push('a block asked for was on its page already: nothing was tested')
+    asked.forEach((block, i) => { if (Math.abs(right[i] - settled[i]) > settled[i] * 0.02 + 1) doc.problems.push(`block ${block}: page ${right[i]} right after the paste, ${settled[i]} in the end`) })
+    if (!(settled[1] < settled[0])) doc.problems.push(`the section does not number its pages anew: ${settled}`)
+    doc.dispose()
+    return { right, settled, problems: doc.problems }
   }))
 
   // the rows of deleted pages are told as gone, though blocks after them have their numbers now; those after the deletion are not
