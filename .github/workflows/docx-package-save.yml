@@ -60,7 +60,6 @@ on:
       - 'test-data/word-edit-fidelity/**'
       - 'scripts/word-indent-check.ps1'
       - 'FastDocView/Docx/DocxTextDirection.cs'
-      - 'FastDocView/Html/UnicodeBidi*.cs'
       - 'FastDocView.Tests/DocxTextDirectionTest.cs'
       - 'scripts/word-text-direction-check.ps1'
       - 'scripts/word-probe-cases.ps1'
@@ -370,7 +369,7 @@ jobs:
         shell: pwsh
         run: ./scripts/word-indent-check.ps1
 
-      - name: Word draws Hebrew and Latin typed, pasted and replaced as it draws the right runs
+      - name: Word draws Hebrew and Latin typed and pasted here as it draws its own
         timeout-minutes: 10
         shell: pwsh
         run: ./scripts/word-text-direction-check.ps1

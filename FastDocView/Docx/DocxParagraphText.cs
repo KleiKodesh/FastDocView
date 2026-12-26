@@ -159,7 +159,7 @@ internal static class DocxParagraphText
             int at = 0, atChar = piece.CharStart, textStart = made.Length;
             bool isTouched = false;
             if (changes[next].Offset >= end) continue;
-            // a run whose directions the new text may change is cut by the full editor (DocxTextDirection)
+            // text that may need a run of its own goes to the full editor (DocxTextDirection)
             for (; directionOf <= k; directionOf++)      // looked for from the piece before on: with no run between, the two are of one
                 if (pieces[directionOf].TagStart is >= 0 and var tag) { isRightToLeft = RunDirection(xml.Slice(lookedTo, tag - lookedTo), isRightToLeft); lookedTo = tag; }
             if (isRightToLeft is not { } isOfRightToLeft) return false;
@@ -169,7 +169,7 @@ internal static class DocxParagraphText
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (!DocxTextDirection.IsKeptBy(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, isOfRightToLeft)) return false;
+                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, isOfRightToLeft)) return false;
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
                 if (to > raw.Length) return false;      // bytes that are no UTF-8 (read as U+FFFD): the characters do not tell the places

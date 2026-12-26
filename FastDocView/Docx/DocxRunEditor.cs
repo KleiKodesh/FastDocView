@@ -342,9 +342,6 @@ public static class DocxRunEditor
 
     private static int TextLength(List<Segment> segments) => segments.Sum(s => s.Length);
 
-    /// <summary>One run's XML with <paramref name="text"/> typed at <paramref name="offset"/> of its text.</summary>
-    internal static string InsertText(string run, int offset, string text) => Insert(run, offset, text);
-
     /// <summary>
     /// The one check of every edit's places: none stands inside a character of two units (a surrogate pair; a lone half is no XML, so both are in one text element). Every place in a
     /// paragraph's text ends in a run here: text put in, taken out or replaced, a run split (Enter, a format, a note, a table). Refused, as a place past the paragraph is: it was read

@@ -159,30 +159,44 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 
 ## Letters of the other direction
 
-- Word draws a run by its own `w:rtl`: words of one direction with the space between them in a run of the other change places (run 51984210485, `word-mixed-direction-probe.ps1`:
-  `L:abc R:" " L:def` in a right-to-left paragraph is drawn def, abc). So the runs an edit makes have the directions of the paragraph's whole text, however the text came there: by key,
-  by word, pasted, put between two others, left together by a delete or a join, or put in by Replace and Replace All (`DocxTextDirection.Settled`).
-- The rule is LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`: ICU's `ubidi_setPara` over the paragraph's whole text, with the paragraph's direction, a run's direction the level's parity):
-  the Unicode bidirectional algorithm (UAX #9) in full, brackets, digits, accents and explicit marks included (`Html/UnicodeBidi.cs`; its table is made from ICU 74 by
-  `scripts/make-unicode-bidi.py`). Compared with ICU 74 on 200,000 random texts where the system has it (`--paragraph-marks`). Left out of the comparison: an accent on a bracket, and explicit
-  marks round text of one direction, where ICU does not run the rules; U+3008 beside U+232A, which ICU pairs otherwise.
-- LibreOffice cuts all of the paragraph again when it saves. Ours decides the whole text before the edit and after it, and writes only what the edit may touch (`KeepOthers`): what is new; the
-  spaces, stops, digits and brackets whose direction came out otherwise, wherever in the paragraph (a ")" typed pairs with its "(" far off); and the spaces and stops beside the place. Not written to:
-  letters that stood there; anything in another element than the edit's (a link, a field, a tracked change); and spaces and stops beside letters whose run is not of their own direction
-  (Hebrew in runs without `w:rtl`, which Word reads by its letters). So what Word wrote beside an edit stays.
-- Drawn by Word otherwise when cut (`word-mixed-direction-probe.ps1`, runs 51992223306 and 51993422199): every pair but the digits inside Hebrew of a right-to-left paragraph, which are drawn alike
-  either way. What the editor writes for those cases, typed, pasted and replaced, is held against the right runs in Word by `word-text-direction-check.ps1` (docx-package-save.yml).
-- Digits after Hebrew in a right-to-left paragraph ("12" in "של 12 ועוד") are a left-to-right run of their own, as LibreOffice's. Such a run takes the Latin font, size and bold (`w:ascii`, `w:sz`, `w:b`),
-  not the Hebrew ones (`w:cs`, `w:szCs`, `w:bCs`): where a style gives the two different looks, the number looks as the Latin does.
-- Where ours differs from LibreOffice's cut:
-  - a number after Hebrew in a left-to-right paragraph stays in the Hebrew's run: ICU draws it before the Hebrew (level 2 inside 1), and LibreOffice, by parity alone, writes it into the
-    left-to-right run after it. Asked of Word: the pair `number-after-hebrew-in-latin`.
-  - letters that stood there keep the run they have; a tab, a line break and a field's character the direction of theirs.
-  - a paragraph turned the other way (`w:bidi` set or taken off, a style with it): LibreOffice cuts it again by its new direction, ours leaves its runs; what is typed there afterwards goes by the new one.
-  - `w:rtl` that a run has from its character style is not seen: the run counts as left-to-right.
-- A paragraph saved with its words cut: an edit there puts right the space or stop it touches (`abc| |def` typed at that space becomes one run); the others stay cut, and drawn so, until they are
-  edited. No repair is made on open or save.
-- Cost: the paragraph's length, as the edit's own; a change that surely keeps every direction (a Hebrew word for a Hebrew one) is not decided on (`IsKeptBy`). Times: NOTES.md.
+- A run is drawn by its own `w:rtl`, with its font, size and bold of that direction (`w:cs`, `w:szCs`, `w:bCs`). So text put in is written into runs as Word writes them (`DocxTextDirection.Directed`); what stood there is
+  never turned or cut otherwise. Asked of Word in `word-digits-in-hebrew-probe.ps1`: runs 51999930365, 52001404819, 52001718219, 52002323433; each answer is a line of `DocxTextDirectionTest.WordCases`.
+
+| Put in (R: `w:rtl`, L: without; right-to-left paragraph) | Word, `Selection.TypeText` key by key | Word pasted, inserted, replaced: what we write, typed too |
+|---|---|---|
+| "של 12 ועוד", "עמ' 5, 7-9 (ועוד 12)" | one R | the same |
+| "סרט 3D ועוד" | R "סרט 3", L "D ", R "ועוד" | R "סרט 3", L "D", R " ועוד" |
+| "גופן part 12 ועוד", "A4" | L "part 12 " | L "part 12", R " ועוד" |
+| "של abc (def) ועוד" | L "abc (def) " | L "abc (def)", R " ועוד" |
+| "של (abc) ועוד" | R "של (", L "abc) " | R "של (", L "abc", R ") ועוד" |
+| "abc, def. ועוד" | L "abc, def. " | L "abc, def", R ". ועוד" |
+| "abc (def של) ועוד" | L "abc (def " | L "abc", R " (", L "def", R " של) ועוד" |
+| "one של (לכל) two", "one 12 של 34 two", left to right | L "one 12 ", R "של 34 ", L "two" | L "one 12 ", R "של 34", L " two" |
+| "12 abc" / "12 של" first in the paragraph | the paragraph's direction | the same |
+| into R "של 12 ועוד" | digits stay in that run | |
+| into R "של abc" | L "def" after it, L "x" in the middle: R L R | |
+| into Hebrew without `w:rtl` | a Hebrew letter R, digits and spaces stay | |
+
+- The rule (`DocxTextDirection.Sides`, the one place for it): a letter goes into a run of its own direction, a digit with the letter before it, spaces and stops between two directions with the paragraph, a pair
+  of brackets as in UAX #9 N0.
+- Typed text is cut as Word cuts the same text put in whole, not as `TypeText` leaves it: with TypeText's runs Word itself draws the stop or bracket after Latin on the wrong side of it ("של (abc) ועוד"). TypeText
+  gave the same runs with the keyboard set to Hebrew by COM; real key presses are not verified (run 52002549131: an unactivated Word saved nothing typed so).
+  What is no letter waits in the run at the caret till a letter or a closing bracket decides it, and goes over in that key's own undo step and journal record. Only what was typed on in one place is turned
+  (`DocxWindowedDocument.TypedOnLocked`): never what stood in the file, or was typed before another edit, an undo or typing elsewhere. A caret moved away and back to the same place with nothing typed between
+  is not known to the document: there it still turns.
+- In a left-to-right paragraph spaces and brackets go so (measured: starts "one של 5% two", "של (לכל abc) two"); a stop between the two directions was not measured and stays at the caret when typed.
+- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so a stop at its end waits in the
+  run at the caret where Word's paste gives it the paragraph's direction (`edit-edge-stop`, `edit-edge-words`, `edit-first-space`, `edit-over-stop`, pasted).
+- "3D" after Hebrew: Word cuts it itself and draws D3. The page here and LibreOffice draw such a file 3D (both order the paragraph's whole text; the page marks only R runs in a left-to-right paragraph,
+  `WordHtmlText.RunDirectionCss`).
+- Other than Word's: a digit typed after a paragraph's first word was deleted has that word's look (Word: the run's after it); a digit typed over a selection of two looks goes into the run the
+  selection begins in (Word: the one it ends in). LibreOffice's look over a selection: NOTES.md, "The look of text typed over a selection". A space and a Hebrew letter typed after Hebrew that has no `w:rtl`:
+  both go right to left (Word, by keys: the space stays; put in whole, not asked).
+- Digits put in right before a number go into that number's run whatever stands before them, so that no number is in two directions. Not asked of Word.
+- Other than LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`, ICU's `ubidi_setPara` over the paragraph's whole text at each save): digits after Hebrew stay in its run, where LibreOffice cuts them into a
+  left-to-right one; "3D" is cut, where LibreOffice has it whole; nothing that stood there is cut again. A file of LibreOffice's keeps its runs, and what is typed into such a number goes into its run: a number is
+  never in two directions.
+- Words saved cut by earlier versions (L "abc", R " ", L "def") stay cut, and Word draws them def, abc. No repair is made.
 
 ## Where ours differs, and why
 

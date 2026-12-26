@@ -795,9 +795,8 @@ public sealed partial class DocxWindowedDocument
             places[i] = (change.Offset - start, change.EndOffset - start, text);
             moved += text.Length - (change.EndOffset - change.Offset);
         }
-        string replaced = DocxParagraphEditor.ReplaceEach(xml, places);
-        List<string> parts = splits.Count == 0 ? [replaced] : DocxParagraphEditor.SplitAtEach(replaced, splits);
-        return SettledParts(parts, xml, places);
+        string replaced = DirectedLocked(DocxParagraphEditor.ReplaceEach(xml, places), xml, places);
+        return splits.Count == 0 ? [replaced] : DocxParagraphEditor.SplitAtEach(replaced, splits);
     }
 
     // ---- The directions of the runs an edit made (DocxTextDirection) ----
@@ -811,97 +810,86 @@ public sealed partial class DocxWindowedDocument
             : _styles.ResolveParagraphStyle(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(paragraphXml, "pStyle"), prefix + "val")).IsRightToLeft;
     }
 
-    private bool[] DirectionsOf(string paragraphXml) => DocxTextDirection.Of(paragraphXml, IsParagraphRightToLeftLocked(paragraphXml));
-
-    /// <summary>
-    /// The paragraphs an edit made of <paramref name="old"/> (<see cref="DocxParagraphEditor.ReplaceRange"/>): the text from <paramref name="offset"/> of the first to
-    /// <paramref name="endOffset"/> of the last replaced by <paramref name="lines"/>.
-    /// </summary>
-    private void SettleLines(List<string> made, IReadOnlyList<string> old, int offset, int endOffset, IReadOnlyList<string> lines)
+    /// <summary>The paragraphs an edit made, with the directions of the runs of the <paramref name="lines"/> put in at <paramref name="offset"/> of the first (<see cref="DocxTextDirection"/>).</summary>
+    private void DirectLinesLocked(List<string> made, int offset, IReadOnlyList<string> lines, int typedBefore = 0)
     {
-        bool[]? first = null, last = null;
         string? headOf = null;      // pasted lines have one head after another: its paragraph's direction is asked once
         bool isRightToLeft = false;
-        for (int i = 0; i < made.Count; i++)
+        for (int i = 0; i < made.Count && i < lines.Count; i++)
         {
-            bool isBetween = i > 0 && i < made.Count - 1;
+            if (lines[i].Length == 0) continue;
             int head = made[i].IndexOf("</w:pPr>", StringComparison.Ordinal);
             if (head < 0) head = made[i].IndexOf('>');
             if (headOf is null || headOf.Length != head || string.CompareOrdinal(made[i], 0, headOf, 0, head) != 0) (headOf, isRightToLeft) = (made[i].Substring(0, head), IsParagraphRightToLeftLocked(made[i]));
-            if (!isRightToLeft && made[i].IndexOf("rtl", StringComparison.Ordinal) < 0 && DocxTextDirection.IsAllLeftToRight(isBetween && i < lines.Count ? lines[i] : made[i])) continue;
-            if (isBetween) { made[i] = DocxTextDirection.Settled(made[i], [], [], isRightToLeft); continue; }      // all of it new
-            // what stands before the place and after it, with the direction it had
-            first ??= DirectionsOf(old[0]);
-            last ??= old.Count == 1 ? first : DirectionsOf(old[old.Count - 1]);
-            int length = DocxParagraphEditor.Text(made[i]).Length, kept = i == 0 ? Math.Min(offset, Math.Min(first.Length, length)) : 0;
-            int tail = i == made.Count - 1 ? Math.Min(Math.Max(0, last.Length - endOffset), length - kept) : 0;
-            var before = new bool?[length];
-            for (int at = 0; at < kept; at++) before[at] = first[at];
-            for (int at = 1; at <= tail; at++) before[length - at] = last[last.Length - at];
-            made[i] = DocxTextDirection.Settled(made[i], before, [(kept, length - tail)], isRightToLeft);
+            made[i] = DocxTextDirection.Directed(made[i], [i == 0 ? (offset - typedBefore, typedBefore + lines[i].Length) : (0, lines[i].Length)], isRightToLeft, isWhole: lines.Count > 1, i == 0 ? typedBefore : 0);
         }
     }
 
-    /// <summary>The same in one paragraph: the text from <paramref name="from"/> to <paramref name="to"/> replaced.</summary>
-    private string Settled(string made, string old, int from, int to)
-    {
-        List<string> one = [made];
-        SettleLines(one, [old], from, to, []);
-        return one[0];
-    }
+    /// <summary>The same for text typed in one paragraph.</summary>
+    private string DirectedLocked(string made, int offset, string text, int typedBefore) =>
+        text.Length == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], IsParagraphRightToLeftLocked(made), isWhole: false, typedBefore);
+
+    /// <summary>Text typed on in one place, up to where the last key left the caret: a paragraph of the body (or a table's text), or of a note (its ordinal). <c>Step</c>: the undo step it left.</summary>
+    private (int Block, int Note, int Paragraph, int From, int To, long Step)? _typedOn;
 
     /// <summary>
-    /// Paragraph <paramref name="old"/> after <paramref name="changes"/> (places before them, ascending), split into <paramref name="parts"/>. Its text is decided on only when one of them may change
-    /// a direction (<see cref="DocxTextDirection.IsKeptBy"/>).
+    /// The edit with what was typed right before it since the caret was put there (<see cref="DocxParagraphEdit.TypedBefore"/>), and that place moved on with it. Any other edit, and an undo or a redo, ends it:
+    /// the last undo step is another then. The page's continuesUndoStep does not tell this: a letter after a space is a step of its own (VS Code's), and so is a key after a Backspace.
     /// </summary>
-    private List<string> SettledParts(List<string> parts, string old, IReadOnlyList<(int From, int To, string Text)> changes)
+    private DocxParagraphEdit TypedOnLocked(int block, DocxParagraphEdit edit)
+    {
+        (int Block, int Note, int Paragraph, int From, int To, long Step)? on = _typedOn is { } last && _live?.NextUndo?.Id == last.Step ? last : null;
+        _typedOn = null;
+        int Typed(int note, int paragraph, int offset, int length, string text)
+        {
+            bool goesOn = on is { } at && (at.Block, at.Note, at.Paragraph, at.To) == (block, note, paragraph, offset + length) && offset >= at.From && (length == 0 || text.Length == 0);
+            int from = goesOn ? on!.Value.From : offset;
+            on = (block, note, paragraph, from, offset + text.Length, 0);
+            return goesOn && DocxTextDirection.MayTurn(text) ? offset - from : 0;
+        }
+        switch (edit)
+        {
+            case DocxParagraphReplaceText replace:
+                edit = replace with { TypedBefore = Typed(-1, 0, replace.Offset, replace.Length, replace.Text) };
+                break;
+            case DocxParagraphEditNote note:
+                var steps = new DocxNoteStep[note.Steps.Length];
+                for (int i = 0; i < steps.Length; i++)
+                {
+                    steps[i] = note.Steps[i];
+                    if (steps[i].Edit is DocxParagraphReplaceRange { Lines: { Length: 1 } lines } range && range.EndBlock == steps[i].Paragraph)
+                        steps[i] = steps[i] with { Edit = range with { TypedBefore = Typed(note.Ordinal, range.EndBlock, range.Offset, range.EndOffset - range.Offset, lines[0]) } };
+                    else on = null;
+                }
+                edit = note with { Steps = steps };
+                break;
+            default: return edit;
+        }
+        _typedOn = on;
+        return edit;
+    }
+
+    /// <summary>The typing was made: what is typed next goes on from it while its undo step is the last.</summary>
+    private void TypedLocked(bool isMade) => _typedOn = isMade && _typedOn is { } on && _live?.NextUndo?.Id is { } step ? on with { Step = step } : null;
+
+    /// <summary>The same for paragraph <paramref name="old"/> after replacements (places before them, ascending): only those that may need a run of their own are looked at.</summary>
+    private string DirectedLocked(string made, string old, IReadOnlyList<(int From, int To, string Text)> changes)
     {
         string stands = old;
         DocxNoteFields.TakenFrom(ref stands);
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(stands);
         string text = string.Concat(runs.Select(run => run.text));
-        var places = new List<(int From, int To)>();
+        var places = new List<(int From, int Length)>();
         int run = 0, runStart = 0, moved = 0, directionOf = -1;
         bool isRightToLeft = false;
         foreach ((int from, int to, string with) in changes)
         {
             while (run < runs.Count - 1 && from >= runStart + runs[run].text.Length) runStart += runs[run++].text.Length;
             if (runs.Count > 0 && directionOf != run) (directionOf, isRightToLeft) = (run, DocxTextDirection.IsRightToLeft(stands.Substring(runs[run].start, runs[run].end - runs[run].start)));
-            if (runs.Count == 0 || from == to || !DocxTextDirection.IsKeptBy(text.AsSpan(), runStart, runStart + runs[run].text.Length, from, to, with, isRightToLeft)) places.Add((from + moved, from + moved + with.Length));
+            if (with.Length > 0 && (runs.Count == 0 || from == to || !DocxTextDirection.IsOfRun(text.AsSpan(), runStart, runStart + runs[run].text.Length, from, to, with, isRightToLeft))) places.Add((from + moved, with.Length));
             moved += with.Length - (to - from);
         }
-        if (places.Count == 0) return parts;
-        bool isParagraphRightToLeft = IsParagraphRightToLeftLocked(old);
-        bool[] held = DocxTextDirection.Of(stands, runs, isParagraphRightToLeft);
-        // the directions the letters had, each at its place after the changes; null: a new one
-        var before = new bool?[Math.Max(0, held.Length + moved)];
-        int next = 0, made = 0;
-        void Keep(int end) { for (; next < end && next < held.Length && made < before.Length; next++) before[made++] = held[next]; }
-        foreach ((int from, int to, string with) in changes)
-        {
-            Keep(from);
-            made += with.Length;
-            next = Math.Max(next, to);
-        }
-        Keep(held.Length);
-        return SettledParts(parts, before, places, isParagraphRightToLeft);
-    }
-
-    /// <summary>The same: <paramref name="before"/> and <paramref name="places"/> are counted in the text of all the parts.</summary>
-    private static List<string> SettledParts(List<string> parts, bool?[] before, IReadOnlyList<(int From, int To)> places, bool isParagraphRightToLeft)
-    {
-        int next = 0;
-        for (int i = 0, start = 0; i < parts.Count; i++)
-        {
-            int length = parts.Count == 1 ? before.Length : DocxParagraphEditor.Text(parts[i]).Length, end = start + length;
-            var here = new List<(int, int)>();
-            while (next < places.Count && places[next].To < start) next++;
-            for (int at = next; at < places.Count && places[at].From <= end; at++) here.Add((Math.Max(places[at].From, start) - start, Math.Min(places[at].To, end) - start));
-            bool?[] own = parts.Count == 1 ? before : before.AsSpan(Math.Min(start, before.Length), Math.Min(length, Math.Max(0, before.Length - start))).ToArray();
-            parts[i] = DocxTextDirection.Settled(parts[i], own, here, isParagraphRightToLeft);
-            start = end;
-        }
-        return parts;
+        return places.Count == 0 ? made : DocxTextDirection.Directed(made, places, IsParagraphRightToLeftLocked(old), isWhole: true);
     }
 
     /// <summary>From the last change to the first, so the places before hold; those of one paragraph together.</summary>
@@ -930,7 +918,6 @@ public sealed partial class DocxWindowedDocument
             int length = DocxParagraphEditor.Text(made[from]).Length;
             string[] lines = LinesOf(change.Text);
             string text = string.Concat(lines), joined;
-            bool[] head = DirectionsOf(made[from]), tail = DirectionsOf(made[from + count - 1]);
             if (change.Offset < length)
             {
                 made[from] = DocxParagraphEditor.ReplaceEach(made[from], [(change.Offset, length, text)]);
@@ -944,8 +931,8 @@ public sealed partial class DocxWindowedDocument
             var splits = new List<int>();
             for (int line = 0, at = change.Offset; line < lines.Length - 1; line++) splits.Add(at += lines[line].Length);
             made.RemoveRange(from, count);
-            bool?[] before = [.. head.Take(change.Offset), .. new bool?[text.Length], .. tail.Skip(change.EndOffset)];
-            made.InsertRange(from, SettledParts(DocxParagraphEditor.SplitAtEach(joined, splits), before, [(change.Offset, change.Offset + text.Length)], IsParagraphRightToLeftLocked(joined)));
+            if (text.Length > 0) joined = DocxTextDirection.Directed(joined, [(change.Offset, text.Length)], IsParagraphRightToLeftLocked(joined), isWhole: true);
+            made.InsertRange(from, DocxParagraphEditor.SplitAtEach(joined, splits));
             i--;
         }
         return made;
@@ -977,7 +964,11 @@ public sealed partial class DocxWindowedDocument
                     return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart)) : xml;
                 });
             }
-            if (at >= 0) tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, LinesOf(changes[at].Text), keepsObjects: true, settle: SettleLines);
+            if (at >= 0)
+            {
+                string[] lines = LinesOf(changes[at].Text);
+                tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, lines, (made, offset) => DirectLinesLocked(made, offset, lines), keepsObjects: true);
+            }
             end = at;
         }
         return tableXml;
