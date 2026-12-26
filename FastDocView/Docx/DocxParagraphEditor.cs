@@ -357,12 +357,8 @@ public static class DocxParagraphEditor
         return Typed(xml, runIndex, within, text);
     }
 
-    /// <summary>The text put into a run, letters of the other direction in runs of their own (<see cref="DocxTextDirection"/>).</summary>
-    private static string Typed(string xml, int runIndex, int offset, string text)
-    {
-        text = DocxRunEditor.ValidText(text);
-        return DocxTextDirection.Directed(DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, offset, text)), runIndex, offset, text.Length);
-    }
+    /// <summary>The text put into a run. The directions of the runs around it are decided once the edit is made (<see cref="DocxTextDirection.Settled"/>).</summary>
+    private static string Typed(string xml, int runIndex, int offset, string text) => DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, offset, DocxRunEditor.ValidText(text)));
 
     private static bool HoldsReference(string xml, int runIndex)
     {
@@ -625,8 +621,8 @@ public static class DocxParagraphEditor
         // Every later line goes before the paragraph's rest (tail) and is split off it again: a plain line's paragraph is the
         // same XML whatever its text, so it is made once with a marker and filled in per line (a 10k-line paste: one split for each rest there is,
         // the styles that follow one another).
-        var shapes = new Dictionary<string, ((string Before, string After)? Around, bool IsRightToLeft, string Next)>(StringComparer.Ordinal);
-        ((string Before, string After)? Around, bool IsRightToLeft, string Next) shape = default;
+        var shapes = new Dictionary<string, ((string Before, string After)? Around, string Next)>(StringComparer.Ordinal);
+        ((string Before, string After)? Around, string Next) shape = default;
         string? shapeOf = null;     // the rest shape is of: the same string stays while the lines leave it as it is, so a long rest is not looked up (hashed) for each
         for (int i = 1; i < lines.Count - 1; i++)
         {
@@ -638,11 +634,11 @@ public static class DocxParagraphEditor
                     RestCharactersLookedUpForTest += tail.Length;
                     if (!shapes.TryGetValue(tail, out shape)) {
                         string? template = LineTemplate(tail, textGoesOn);
-                        shapes[tail] = shape = (Around(template), IsLineRightToLeft(template), Same(Rest(tail)));
+                        shapes[tail] = shape = (Around(template), Same(Rest(tail)));
                     }
                     shapeOf = tail;
                 }
-                if (shape.Around is { } filled && !DocxTextDirection.Differs(line, shape.IsRightToLeft))
+                if (shape.Around is { } filled)
                 {
                     result.Add(string.Concat(filled.Before, DocxEditXmlText.Escape(line), filled.After));
                     tail = shape.Next;
@@ -678,15 +674,6 @@ public static class DocxParagraphEditor
         if (!string.Equals(second, tail, StringComparison.Ordinal)) return null;
         int at = first.IndexOf(LineMarker, StringComparison.Ordinal);
         return at >= 0 && first.IndexOf(LineMarker, at + 1, StringComparison.Ordinal) < 0 ? first : null;
-    }
-
-    /// <summary>Whether the run of a template's line is right-to-left.</summary>
-    private static bool IsLineRightToLeft(string? template)
-    {
-        if (template is null) return false;
-        int at = template.IndexOf(LineMarker, StringComparison.Ordinal);
-        (int start, int end, _) = DocxRunEditor.Runs(template).FirstOrDefault(run => run.start < at && at < run.end);
-        return end > 0 && DocxTextDirection.IsRightToLeft(template.Substring(start, end - start));
     }
 
     /// <summary>A line written as one text element the same way whatever its characters: no control character, surrogate, edge space or marker.</summary>

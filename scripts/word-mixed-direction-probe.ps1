@@ -1,8 +1,10 @@
-# Does Word draw words of the other direction cut into runs (what FastDocView's typing wrote from 7d62f8de until 741363d4, when a word was sent at a time) otherwise than in one run?
+# Does Word draw words of the other direction cut into runs (what FastDocView's typing wrote from 7d62f8de until DocxTextDirection.Settled, when a word was sent at a time)
+# otherwise than in one run? Yes: run 51984210485.
 # Each pair is two .docx files that differ in their runs only: "whole" is what is written now, "cut" what was. R: a run with w:rtl, L: one without.
 #   The smallest pair is latin-in-hebrew:  whole  R:"גופן " L:"abc def"        cut  R:"גופן " L:"abc" R:" " L:"def"
-# Printed for each file: the place (points from the page's left edge, Information(5)) of every letter, and the words from left to right; for each pair, whether these are the same.
-# A letter's place is where Word puts the caret before it; the files and their PDF (what is drawn) are in the artifact word-probe-output, and decide where the two disagree.
+# Printed for each file: "drawn", the words from left to right as they stand on the paper, read from the PDF Word makes of it (pdf-words-left-to-right.py): this decides, and a pair is judged by it.
+# Beside it "carets", the same by where Word puts the caret before each letter (Information(5), points from the page's left edge). It gives some letters places off the text (531.8 in run
+# 51984210485), so it decides nothing. The files and their PDF are in the artifact word-probe-output.
 # Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-mixed-direction-probe.ps1" (one pair: "-Only latin-in-hebrew").
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
@@ -38,6 +40,9 @@ function Write-Docx([string]$path, [bool]$isRightToLeft, [string[]]$runs) {
   } finally { $zip.Dispose() }
 }
 
+python -m pip install --quiet pymupdf
+if ($LASTEXITCODE) { throw 'PyMuPDF was not installed' }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 $script:seen = @{}
 function Show([string]$name, [bool]$isRightToLeft, [string[]]$runs) {
   $script:showName = $name; $script:showPath = Join-Path $folder "$name.docx"
@@ -56,11 +61,17 @@ function Show([string]$name, [bool]$isRightToLeft, [string[]]$runs) {
     # a word is where its middle letter is: at its first one the caret has two places, where the direction turns
     $words = [regex]::Matches($text, '\S+') | ForEach-Object { [pscustomobject]@{ Word = $_.Value; X = $places[$_.Index + [Math]::Floor($_.Length / 2)] } }
     $order = ($words | Sort-Object X | ForEach-Object Word) -join ' | '
+    $pdf = $script:showPath -replace '\.docx$', '.pdf'
+    $opened.ExportAsFixedFormat($pdf, 17)
+    $drawn = (python "$PSScriptRoot/pdf-words-left-to-right.py" $pdf) -join ' // '
+    if ($LASTEXITCODE -or -not $drawn) { throw "the PDF was not read: $drawn" }
+    # the PDF's letters are the file's: a letter it names otherwise would be judged for another
+    $of = { param($string) (($string -replace '[\s|/]', '').ToCharArray() | Sort-Object { [int]$_ }) -join '' }
+    if ((& $of $drawn) -cne (& $of $text)) { throw "the PDF's letters are not the file's: $drawn" }
     "  text '$text'"
-    "  places $($places -join ' ')"
-    "  left to right: $order"
-    $script:seen[$script:showName] = @{ Order = $order; Places = $places -join ' ' }
-    $opened.ExportAsFixedFormat(($script:showPath -replace '\.docx$', '.pdf'), 17)
+    "  drawn, left to right:  $drawn"
+    "  carets, left to right: $order   ($($places -join ' '))"
+    $script:seen[$script:showName] = $drawn
     $opened.Close(0)
   }
 }
@@ -70,7 +81,9 @@ function Pair([string]$name, [bool]$isRightToLeft, [string[]]$whole, [string[]]$
   Show "$name-whole" $isRightToLeft $whole
   Show "$name-cut" $isRightToLeft $cut
   $a = $script:seen["$name-whole"]; $b = $script:seen["$name-cut"]
-  if ($a -and $b) { "PAIR $name`: words $(if ($a.Order -ceq $b.Order) { 'in the same order' } else { "in ANOTHER order: whole [$($a.Order)], cut [$($b.Order)]" }); places $(if ($a.Places -ceq $b.Places) { 'the same' } else { 'different' })" }
+  if (-not $a -or -not $b) { "PAIR $name`: NOT JUDGED, a file was not drawn" }
+  elseif ($a -ceq $b) { "PAIR $name`: drawn the same: $a" }
+  else { "PAIR $name`: drawn DIFFERENTLY: whole [$a], cut [$b]" }
 }
 
 # the smallest pair, then what else typing wrote then: more words, digits after letters, a stop between them, Hebrew after it, and Hebrew words in a left-to-right paragraph
@@ -79,4 +92,11 @@ Pair 'three-words' $true @('R:גופן ', 'L:abc def ghi', 'R: שלום') @('R:�
 Pair 'digits-after' $true @('R:גופן ', 'L:part 12') @('R:גופן ', 'L:part', 'R: 12')
 Pair 'stop-between' $true @('R:גופן ', 'L:abc, def') @('R:גופן ', 'L:abc', 'R:, ', 'L:def')
 Pair 'hebrew-in-latin' $false @('L:one ', 'R:שלום לכל', 'L: two') @('L:one ', 'R:שלום', 'L: ', 'R:לכל', 'L: two')
+# digits after Hebrew: "whole" is what FastDocView writes, "cut" what LibreOffice does (GetPseudoCharRuns gives them a run of the left-to-right)
+Pair 'digits-in-hebrew' $true @('R:של 12 ועוד') @('R:של ', 'L:12', 'R: ועוד')
+Pair 'digits-in-hebrew-two' $true @('R:של 12-34, 5% ועוד') @('R:של ', 'L:12-34', 'R:, ', 'L:5%', 'R: ועוד')
+# the space and the stop between Latin and the Hebrew after it: "whole" is LibreOffice's rule and what is written now, "cut" what typing key by key wrote
+Pair 'space-before-hebrew' $true @('L:abc def', 'R: ועוד') @('L:abc def ', 'R:ועוד')
+Pair 'stop-before-hebrew' $true @('L:abc def', 'R:. ועוד') @('L:abc def. ', 'R:ועוד')
+Pair 'space-at-the-end' $true @('R:גופן ', 'L:abc def', 'R:. ') @('R:גופן ', 'L:abc def. ')
 Complete-WordCases

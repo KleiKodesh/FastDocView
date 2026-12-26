@@ -588,7 +588,7 @@ public sealed partial class DocxWindowedDocument
             if (IsTableBlock(bytes))
             {
                 if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.", block: block);
-                try { made = [ReplaceInTable(held[0], here)]; }
+                try { made = [document.ReplaceInTable(held[0], here)]; }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
                 catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
@@ -602,7 +602,7 @@ public sealed partial class DocxWindowedDocument
                     held.Add(Encoding.UTF8.GetString(more));
                     heldBytes.Add(more);
                 }
-                try { made = ReplaceInParagraphs(held, here, block); }
+                try { made = document.ReplaceInParagraphs(held, here, block); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block + Math.Max(0, exception.Paragraph)); }
                 catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
             }
@@ -781,7 +781,7 @@ public sealed partial class DocxWindowedDocument
     private static string WithBreaks(string text) => text.Replace('\u2028', '\n');
 
     /// <summary>The changes of one paragraph, their places counted from <paramref name="start"/>: one pass, then split at the line ends put in.</summary>
-    private static List<string> ReplaceInParagraph(string xml, IReadOnlyList<DocxTextChange> changes, int start = 0)
+    private List<string> ReplaceInParagraph(string xml, IReadOnlyList<DocxTextChange> changes, int start = 0)
     {
         var places = new (int, int, string)[changes.Count];
         var splits = new List<int>();
@@ -796,11 +796,87 @@ public sealed partial class DocxWindowedDocument
             moved += text.Length - (change.EndOffset - change.Offset);
         }
         string replaced = DocxParagraphEditor.ReplaceEach(xml, places);
-        return splits.Count == 0 ? [replaced] : DocxParagraphEditor.SplitAtEach(replaced, splits);
+        List<(int From, int To)> unsettled = PlacesToSettle(xml, places);
+        return splits.Count == 0 ? [unsettled.Count == 0 ? replaced : Settled(replaced, unsettled)] : SettledParts(DocxParagraphEditor.SplitAtEach(replaced, splits), unsettled);
+    }
+
+    // ---- The directions of the runs an edit made (DocxTextDirection) ----
+
+    /// <summary>The paragraph's direction: its own w:bidi, else its style's.</summary>
+    private bool IsParagraphRightToLeftLocked(string paragraphXml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
+        if (paragraphXml.IndexOf("pPr", StringComparison.Ordinal) < 0) return _styles.ResolveParagraphStyle(null).IsRightToLeft;
+        return DocxParagraphPropertyXml.Child(paragraphXml, "bidi") is { } bidi ? DocxParagraphPropertyXml.Attribute(bidi, prefix + "val") is not ("0" or "false" or "off")
+            : _styles.ResolveParagraphStyle(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(paragraphXml, "pStyle"), prefix + "val")).IsRightToLeft;
+    }
+
+    private string Settled(string paragraphXml, IReadOnlyList<(int From, int To)> places) => DocxTextDirection.Settled(paragraphXml, places, IsParagraphRightToLeftLocked(paragraphXml));
+
+    /// <summary>The paragraphs <see cref="DocxParagraphEditor.ReplaceRange"/> made of a range that began at <paramref name="offset"/> of the first, <paramref name="lines"/> put in.</summary>
+    private void SettleLines(List<string> made, int offset, IReadOnlyList<string> lines)
+    {
+        string? oneSided = null;      // what stands before the text of a pasted line's paragraph whose one run has the paragraph's direction: a line all of that direction is as it should be
+        bool side = false;
+        for (int i = 0; i < made.Count && i < lines.Count; i++)
+        {
+            if (i > 0 && i < lines.Count - 1)
+            {
+                if (oneSided is null || !made[i].StartsWith(oneSided, StringComparison.Ordinal))
+                {
+                    List<(int start, int end, string text)> runs = DocxRunEditor.Runs(made[i]);
+                    int text = made[i].IndexOf("<w:t", StringComparison.Ordinal);
+                    oneSided = runs.Count == 1 && text > runs[0].start && (side = IsParagraphRightToLeftLocked(made[i])) == DocxTextDirection.IsRightToLeft(made[i].Substring(runs[0].start, runs[0].end - runs[0].start))
+                        ? made[i].Substring(0, text) : null;
+                }
+                if (oneSided is not null && DocxTextDirection.IsAllOf(lines[i], side)) continue;
+            }
+            int from = i == 0 ? offset : 0;
+            made[i] = Settled(made[i], [(from, from + lines[i].Length)]);
+        }
+    }
+
+    /// <summary>One paragraph split into <paramref name="parts"/>, <paramref name="places"/> counted in its text.</summary>
+    private List<string> SettledParts(List<string> parts, IReadOnlyList<(int From, int To)> places)
+    {
+        int next = 0;
+        for (int i = 0, start = 0; i < parts.Count && next < places.Count; i++)
+        {
+            int length = DocxParagraphEditor.Text(parts[i]).Length, end = start + length;
+            var here = new List<(int, int)>();
+            for (int at = next; at < places.Count && places[at].From <= end; at++)
+            {
+                if (places[at].To >= start) here.Add((Math.Max(places[at].From, start) - start, Math.Min(places[at].To, end) - start));
+                if (places[at].To < end) next = at + 1;
+            }
+            if (here.Count > 0) parts[i] = Settled(parts[i], here);
+            start = end;
+        }
+        return parts;
+    }
+
+    /// <summary>Where the paragraph's text is new after <paramref name="changes"/> (places before them, ascending), but for those that leave every direction as it was.</summary>
+    private static List<(int From, int To)> PlacesToSettle(string paragraphXml, IReadOnlyList<(int From, int To, string Text)> changes)
+    {
+        string stands = paragraphXml;
+        DocxNoteFields.TakenFrom(ref stands);
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(stands);
+        string text = string.Concat(runs.Select(run => run.text));
+        var places = new List<(int, int)>();
+        int run = 0, runStart = 0, moved = 0, directionOf = -1;
+        bool isRightToLeft = false;
+        foreach ((int from, int to, string with) in changes)
+        {
+            while (run < runs.Count - 1 && from >= runStart + runs[run].text.Length) runStart += runs[run++].text.Length;
+            if (runs.Count > 0 && directionOf != run) (directionOf, isRightToLeft) = (run, DocxTextDirection.IsRightToLeft(stands.Substring(runs[run].start, runs[run].end - runs[run].start)));
+            if (runs.Count == 0 || from == to || !DocxTextDirection.IsKeptBy(text.AsSpan(), from, to, with, isRightToLeft)) places.Add((from + moved, from + moved + with.Length));
+            moved += with.Length - (to - from);
+        }
+        return places;
     }
 
     /// <summary>From the last change to the first, so the places before hold; those of one paragraph together.</summary>
-    private static List<string> ReplaceInParagraphs(List<string> paragraphs, ReadOnlySpan<DocxTextChange> changes, int firstBlock)
+    private List<string> ReplaceInParagraphs(List<string> paragraphs, ReadOnlySpan<DocxTextChange> changes, int firstBlock)
     {
         var made = new List<string>(paragraphs);
         for (int i = changes.Length - 1; i >= 0;)
@@ -838,13 +914,13 @@ public sealed partial class DocxWindowedDocument
             var splits = new List<int>();
             for (int line = 0, at = change.Offset; line < lines.Length - 1; line++) splits.Add(at += lines[line].Length);
             made.RemoveRange(from, count);
-            made.InsertRange(from, DocxParagraphEditor.SplitAtEach(joined, splits));
+            made.InsertRange(from, SettledParts(DocxParagraphEditor.SplitAtEach(joined, splits), [(change.Offset, change.Offset + text.Length)]));
             i--;
         }
         return made;
     }
 
-    private static string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes)
+    private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes)
     {
         // The changes inside one cell paragraph are made together, the table read once for them all; one over several paragraphs of a
         // cell is made on its own after those behind it (from the end, so the places before hold).
@@ -870,7 +946,7 @@ public sealed partial class DocxWindowedDocument
                     return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart)) : xml;
                 });
             }
-            if (at >= 0) tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, LinesOf(changes[at].Text), keepsObjects: true);
+            if (at >= 0) tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, LinesOf(changes[at].Text), keepsObjects: true, settle: SettleLines);
             end = at;
         }
         return tableXml;

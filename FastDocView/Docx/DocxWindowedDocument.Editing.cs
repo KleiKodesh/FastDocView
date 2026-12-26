@@ -724,7 +724,7 @@ public sealed partial class DocxWindowedDocument
             if (endOffset < TableRowsLocked(live, endBlock).TextTotal - 1)
             {
                 TableRowsRead read = RowsOfRangeLocked(live, endBlock, 0, endOffset, keepsCodes: false)!;
-                endTable = RowsPart(read, DocxTableEditor.ReplaceRange(read.Table.Xml, -read.TextStart, endOffset - read.TextStart, [""], runsIn: true, items: new DocxRangeItems(null, items.End)));
+                endTable = RowsPart(read, DocxTableEditor.ReplaceRange(read.Table.Xml, -read.TextStart, endOffset - read.TextStart, [""], runsIn: true, items: new DocxRangeItems(null, items.End), settle: SettleLines));
                 lastBlock--;
             }
         }
@@ -760,6 +760,7 @@ public sealed partial class DocxWindowedDocument
         try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), ref gapsLeft, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null, items, noteMarksBefore: runsIn ? 0 : noteMarksBefore); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
+        if (replacedParagraphs.Count > 1 || !string.Equals(replacedParagraphs[0], paragraphs[0], StringComparison.Ordinal)) SettleLines(replacedParagraphs, offset, lines);
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
         var parts = new List<ReplacedPart>(replacedParagraphs.Count + 3);
         if (startTable is { } atStart) parts.Add(atStart);       // one block, as a paragraph is
@@ -1113,6 +1114,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphEnter enter: return EnterLocked(live, blockIndex, enter);
             case DocxParagraphSplit split:
                 (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
+                int cut = DocxParagraphEditor.Text(first).Length;
+                (first, second) = (Settled(first, [(cut, cut)]), Settled(second, [(0, 0)]));
                 SpliceBlocksLocked(live, blockIndex, blockIndex, first + (DocxParagraphEditor.HoldsNothing(second) ? WithNextStyleLocked(second) : second));
                 // unspnd.cxx SwUndoSplitNode::UndoImpl: where the paragraphs meet; RedoImpl: the new paragraph's start
                 return new DocxEditOutcome(true) { Carets = new(new(blockIndex, DocxParagraphEditor.Text(first, keepsCodes: true).Length), new(blockIndex + 1, 0)) };
@@ -1129,7 +1132,8 @@ public sealed partial class DocxWindowedDocument
                 }
                 ThrowUnlessParagraph(next);
                 string before = CurrentBlockXmlLocked(blockIndex);
-                string joined = DocxParagraphEditor.Join(before, CurrentBlockXmlLocked(next));
+                int seam = DocxParagraphEditor.Text(before).Length;
+                string joined = Settled(DocxParagraphEditor.Join(before, CurrentBlockXmlLocked(next)), [(seam, seam)]);
                 long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
                 string gap = live.ReadString(gapStart, gapEnd - gapStart);
                 SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
@@ -1776,6 +1780,9 @@ public sealed partial class DocxWindowedDocument
     private string ReplacePlacesLocked(int block, string xml, int[] startsAndLengths, string replacement, TextOnlyChangesFound texts)
     {
         string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
+        var changes = new (int, int, string)[startsAndLengths.Length / 2];
+        for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
+        if (PlacesToSettle(xml, changes) is { Count: > 0 } places) made = Settled(made, places);
         if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
         return made;
     }

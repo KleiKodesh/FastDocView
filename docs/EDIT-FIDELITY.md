@@ -159,12 +159,18 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 
 ## Letters of the other direction
 
-- Latin typed or pasted into a right-to-left run is written in runs of its own without `w:rtl`, Hebrew in a left-to-right one in runs with it (`DocxTextDirection`): measured in Word
-  (`type-hebrew`, back and forth), as LibreOffice's export splits its text (`writerwordglue.cxx GetPseudoCharRuns`). Digits, spaces between words of the other direction and Hebrew in a
-  Latin paragraph are LibreOffice's rule, not measured yet (`type-*-in-hebrew`, `type-hebrew-*`). Replace and Replace All leave the run whole.
-- The runs do not depend on how the keys were sent (the page sends a word at a time, or key by key): a space, stop or digits at the head of a run after letters of the other direction go
-  with them, and into their run when it has the same look, once more such letters or digits are typed after them (`DocxTextDirection.Before`): "abc " then "def" after Hebrew is one run
-  "abc def", not three. LibreOffice cuts the paragraph's whole text at export (`GetPseudoCharRuns`: `ubidi_setPara` over `rTextNd.GetText()`). Not measured in Word.
+- Word draws a run by its own `w:rtl`: words of one direction with the space between them in a run of the other change places (run 51984210485, `word-mixed-direction-probe.ps1`:
+  `L:abc R:" " L:def` in a right-to-left paragraph is drawn def, abc). So the runs an edit makes have the directions of the paragraph's whole text, however the text came there: by key,
+  by word, pasted, put between two others, left together by a delete or a join, or put in by Replace and Replace All (`DocxTextDirection.Settled`).
+- The rule is LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`: ICU's `ubidi_setPara` over the paragraph's whole text, with the paragraph's direction): a space or a stop between two letters of
+  one direction goes with them, between two directions and at the line's ends with the paragraph (its `w:bidi`, else its style's); digits go with the Latin letter before them.
+  LibreOffice cuts all of the paragraph again when it saves; ours, after each edit, the new letters and what stands from the letter before the place to the letter after it: nothing else can have changed.
+- Measured in Word: Hebrew and Latin letters typed (`type-hebrew`, back and forth), the places above. The rest is LibreOffice's rule.
+- Where ours differs from LibreOffice's cut:
+  - digits after Hebrew: LibreOffice gives "12" in "של 12 ועוד" a left-to-right run of its own, ours leaves it in the right-to-left run. Asked of Word: the pairs `digits-in-hebrew` of the probe.
+  - letters that were there already keep the run they have, and tabs, line breaks and a symbol font's codes the direction of theirs; LibreOffice writes all of the paragraph anew.
+  - beside a tracked change the text of which ours does not read (a run between the two that is not in the paragraph's text) spaces and stops stay as they are; LibreOffice has its text in the paragraph's.
+- A paragraph saved with its words cut: an edit there puts right the space or stop it touches (`abc| |def` typed at that space becomes one run); the others stay cut, and drawn so, until they are edited. No repair is made on open or save.
 
 ## Where ours differs, and why
 

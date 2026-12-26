@@ -55,10 +55,10 @@ internal static partial class DocxTableEditor
     /// (Word: deleting a selection of cells empties them), and the new text goes into the first.
     /// <paramref name="runsIn"/> / <paramref name="runsOut"/>: the range comes from a block before the table / goes on after it.
     /// <paramref name="formatNew"/>: the paragraphs the new text went into and the place of it in the first (a rich paste's formatting).
-    /// <paramref name="afterEnd"/>: as there.
+    /// <paramref name="afterEnd"/>: as there. <paramref name="settle"/>: each cell's paragraphs as they were made, the place and the lines put there (<see cref="DocxTextDirection"/>).
     /// </summary>
     public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false,
-        Func<string, string>? afterEnd = null, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0)
+        Func<string, string>? afterEnd = null, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0, Action<List<string>, int, IReadOnlyList<string>>? settle = null)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
@@ -84,6 +84,7 @@ internal static partial class DocxTableEditor
             string between = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
             List<string> made = DocxParagraphEditor.ReplaceRange(group, ref between, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd,
                 new DocxRangeItems(isFirst ? items.Start : null, isLast ? items.End : null), keepsObjects, isFirst ? noteMarksBefore : 0);
+            settle?.Invoke(made, startOffset, takesText ? lines : [""]);
             if (takesText) formatNew?.Invoke(made, startOffset);
             replacements.Add((start.Start, end.End, string.Concat(made) + between));
             from = to + 1;

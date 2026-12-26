@@ -313,6 +313,9 @@ public static class DocxRunEditor
 
     private static int TextLength(List<Segment> segments) => segments.Sum(s => s.Length);
 
+    /// <summary>One run's XML with <paramref name="text"/> typed at <paramref name="offset"/> of its text.</summary>
+    internal static string InsertText(string run, int offset, string text) => Insert(run, offset, text);
+
     private static string Insert(string run, int offset, string text)
     {
         text = ValidText(text);
