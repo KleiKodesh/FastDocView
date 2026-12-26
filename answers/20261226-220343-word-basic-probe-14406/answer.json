@@ -1,0 +1,20 @@
+{
+  "id": "20261226-220343-word-basic-probe-14406",
+  "script": "scripts/word-basic-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 8.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52015258711",
+  "at": "2026-12-26T22:06:48Z",
+  "args": [],
+  "commit": "9ec06c816e58f95b76770b47cc8e83f76a46f3af",
+  "scriptSeconds": 8.1,
+  "files": [
+    "probe-out/new.docx",
+    "probe-out/new.pdf",
+    "probe-out/sample.doc",
+    "probe-out/sample-export.pdf",
+    "probe-out/sample-saveas.pdf"
+  ],
+  "leftOut": []
+}
