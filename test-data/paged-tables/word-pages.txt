@@ -634,12 +634,12 @@ break-mark-no-split-v2.patched.rtf	AloneTable	break0:0 row0:1 row41:1 row42:1 ro
 break-mark-no-split-v2.patched.rtf	(document)	pages0:20
 break-mark-v2.word.odt	BreakText	break0:0 line0:1 line41:1 line42:1 line43:2
 break-mark-v2.word.odt	AloneText	break0:0 line0:1 line41:1 line42:2 line43:2
-break-mark-v2.word.odt	ColumnText	break0:0 line41:1 line42:1 line43:2
+break-mark-v2.word.odt	ColumnText	break0:0 line41:1 line42:1 line43:2	ours break0:0 line41:0 line42:1 line43:1	a column break on a page without columns breaks nothing, as in LibreOffice (flowfrm.cxx SwFlowFrame::IsColBreak: only in a column frame; 24.2 has 18 pages too); Word starts a page
 break-mark-v2.word.odt	BreakBefore	line0:0 line41:0 line42:0 line43:1
 break-mark-v2.word.odt	BreakTable	break0:0 row0:0 row1:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row0:1 row1:1 row41:2 row42:2 row43:2 after0:2	Word leaves the first row on the page before the break the table has (fo:break-before on the table's style), ours starts the table after it; and the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
 break-mark-v2.word.odt	AloneTable	break0:0 row0:1 row1:1 row40:1 row41:2 row42:2 row43:2 after0:2	ours break0:0 row0:1 row1:1 row40:2 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
-break-mark-v2.word.odt	ColumnTable	break0:0 row1:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row1:1 row41:2 row42:2 row43:2 after0:2	the page holds fewer rows: ours are higher than Word's in this format (UNSUPPORTED-FEATURES.md)
-break-mark-v2.word.odt	(document)	pages0:20
+break-mark-v2.word.odt	ColumnTable	break0:0 row1:1 row41:1 row42:2 row43:2 after0:2	ours break0:0 row1:0 row41:1 row42:1 row43:1 after0:1	a column break on a page without columns breaks nothing, as in LibreOffice (flowfrm.cxx SwFlowFrame::IsColBreak: only in a column frame; 24.2 has 18 pages too); Word starts a page; and the page holds a row less than there: ours are higher in this format (UNSUPPORTED-FEATURES.md)
+break-mark-v2.word.odt	(document)	pages0:20	ours pages0:18	a column break on a page without columns breaks nothing, as in LibreOffice (flowfrm.cxx SwFlowFrame::IsColBreak: only in a column frame; 24.2 has 18 pages too); Word starts a page
 break-starts-v1.docx	TextThenBefore	break0:0 line0:1 line41:1 line42:1 line43:2
 break-starts-v1.docx	AloneThenBefore	text0:0 line0:1 line41:1 line42:1 line43:2
 break-starts-v1.docx	AloneSection	text0:0 line0:1 line41:1 line42:1 line43:2 last0:3
