@@ -366,15 +366,28 @@ export class PagedMeasurer {
     return null
   }
 
-  /** The top of the line holding an inline element: its enclosing block-level box's line - the highest inline box on that row. */
+  /** The top of the line holding a reference: its row's top, at most the reference's own (a superscript sits above the line's text). */
   private lineTop(element: HTMLElement, rect: DOMRect): number {
-    // a superscript sits above the line's text: the line's top is at most the reference's top, use the parent run's box when lower
-    const parent = element.parentElement
-    if (!parent) return rect.top
+    const block = element.closest('p, li, td, th, div') as HTMLElement | null
+    return block ? this.rowOf(block, element, rect).top : rect.top
+  }
+
+  /**
+   * The row of a reference: the reference, the run holding it (the paragraph itself is no run: its box is all its lines) and the
+   * character beside it - the one before it (a mark holds to its word), at the paragraph's start the one after it. `middle`: a
+   * character of the paragraph after the reference whose top is below it is on another line. A raised run stands so high that the
+   * line's other text begins below its middle: it was taken for the next line, and the reference of a page's first line, ended
+   * above the page, left its note on no page (hon-yosef.doc page 71).
+   */
+  private rowOf(block: HTMLElement, element: HTMLElement, rect: DOMRect): { top: number; bottom: number; middle: number } {
+    let top = rect.top, bottom = rect.bottom
+    const run = element.parentElement
     // (a box of the run in the same column: a run cut by a page has a box in each column)
-    for (const parentRect of this.rectsOf(parent))
-      if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) return Math.min(rect.top, parentRect.top)
-    return rect.top
+    for (const box of run && run !== block ? this.rectsOf(run) : [])
+      if (box.bottom >= rect.bottom - 1 && box.top <= rect.bottom && box.left <= rect.right && box.right >= rect.left) { top = Math.min(top, box.top); bottom = Math.max(bottom, box.bottom); break }
+    const beside = this.besideReference(block, element)
+    if (!beside || beside.height === 0 || beside.top >= bottom - 1 || beside.bottom <= top + 1) return { top, bottom, middle: (top + bottom) / 2 }
+    return { top: Math.min(top, beside.top), bottom: Math.max(bottom, beside.bottom), middle: (beside.top + beside.bottom) / 2 }
   }
 
   /**
@@ -385,11 +398,7 @@ export class PagedMeasurer {
   private lineBottom(element: HTMLElement, rect: DOMRect): number {
     const block = element.closest('p, li, td, th, div') as HTMLElement | null
     if (!block) return rect.bottom
-    // the reference's row: the run holding it (a superscript sits above the run's middle)
-    let rowTop = rect.top, rowBottom = rect.bottom
-    for (const parentRect of element.parentElement ? this.rectsOf(element.parentElement) : [])
-      if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
-    const middle = this.besideReference(block, element, rowTop, rowBottom) ?? (rowTop + rowBottom) / 2
+    const { top: rowTop, middle } = this.rowOf(block, element, rect)
     // the block's fragment in the reference's column: a character outside it is in the next column
     const fragment = [...this.rectsOf(block)].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
     const document = element.ownerDocument
@@ -412,28 +421,19 @@ export class PagedMeasurer {
     return this.fragmentBottom(block, rect)
   }
 
-  /**
-   * The middle of the character standing beside a reference on its line: the one before it (a mark holds to its word), at the
-   * paragraph's start the one after it. Undefined when that one is not beside it. A raised run's own box stands so high that the
-   * line's other text began below its middle and was taken for the next line: the reference then ended at its own line's top, on
-   * a page's first line above the page, and its note was on no page (hon-yosef.doc page 71).
-   */
-  private besideReference(block: HTMLElement, element: HTMLElement, rowTop: number, rowBottom: number): number | undefined {
+  /** The box of the character before a reference in its paragraph, or of the one after it when none is before. */
+  private besideReference(block: HTMLElement, element: HTMLElement): DOMRect | null {
     const document = element.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     const range = document.createRange()
-    const middleOf = (node: Node, at: number) => {
-      range.setStart(node, at); range.setEnd(node, at + 1)
-      const r = this.rectOf(range)
-      return r.height > 0 && r.top < rowBottom - 1 && r.bottom > rowTop + 1 ? (r.top + r.bottom) / 2 : undefined
-    }
+    const boxOf = (node: Node, at: number) => { range.setStart(node, at); range.setEnd(node, at + 1); return this.rectOf(range) }
     walker.currentNode = element
     let node = walker.previousNode()
     while (node && !node.textContent) node = walker.previousNode()
-    if (node) return middleOf(node, node.textContent!.length - 1)
+    if (node) return boxOf(node, node.textContent!.length - 1)
     walker.currentNode = element
     do node = walker.nextNode(); while (node && (!node.textContent || element.contains(node)))
-    return node ? middleOf(node, 0) : undefined
+    return node ? boxOf(node, 0) : null
   }
 
   /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */

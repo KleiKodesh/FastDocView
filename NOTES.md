@@ -7472,3 +7472,22 @@ The rule and what it writes to: docs/EDIT-FIDELITY.md, "Letters of the other dir
 - Replace All of a word by one of the other direction over 50,000 paragraphs: 134 -> 1,190 ms. That is the cutting itself: each match becomes three runs where there was one, so 50,000 paragraphs are read as
   tags, decided twice and written anew, on all processors. Before, the word was put into the run it stood in, which Word drew wrongly.
 - A paste of 50,000 Hebrew lines, every second one with a number, into a Hebrew paragraph: 120 -> 520 ms, each line's text decided and the numbers cut out.
+
+## The edges of a page: letters and notes lost or doubled there
+
+Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 give the same). Check: `playwright/pageEdgesCheck.mjs`; the golden's letters.
+
+| What was wrong | LibreOffice | Ours now |
+|---|---|---|
+| A page's first line under contextual spacing stood half above the page (a negative margin at the page's top), in every browser | flowfrm.cxx `SwFlowFrame::CalcUpperSpace`: nothing between two such paragraphs, never less; the first of a page has none before it | the space is taken from the paragraph before (pagedFlow.ts `spaceTakenBack`) |
+| A table row in the last line's gap over the notes was on no page (147 moves it whole when drawn) | - (how our page is drawn) | the page is drawn as high as it was measured (`lastLineGapAt`) |
+| Headings kept with the next page's text were on both pages: the drawn page asked the keep rules again without the chain's end | - (how our page is drawn) | a page ending between two blocks is drawn without the next page's (`drawnEnd`) |
+| A text box cut at a page's foot, its rest on no page (Chromium 143 on) | fly.cxx `SwFlyFrame::IsFlySplitAllowed`: split only when the frame says so (GetFlySplit) | `break-inside: avoid` |
+| A mark in a raised run was raised again and stood over its line; its line's end was then read above the page and its note was on no page, or on the page before its reference (hon-yosef.doc 189, 194, 203) | swfont.cxx `SwSubFont::CalcEscAscent`: raised once, by its run | raised once; the row is the one of the text beside the mark (pagedMeasurer.ts `rowOf`) |
+| References of one paragraph counted as one line where the paragraph itself holds the mark (.odt): a page ended with a reference none of whose note it showed, where the line could go on | - | as above (`lineTop`) |
+| The first line of a page, letters taller than its exact line, or a box above it, was cut at the text's top | drawn whole into the margin (24.2, measured) | the same on a page that starts whole (`.paged-page-body-open`) |
+| A paragraph raised by its style: its lines on one another (`line-height: 0` on the block) | swfont.cxx `SwSubFont::CalcEscHeight`: at least the whole size's height | `WholeSizeScale` |
+
+Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
+object's rest, stand there in our flow. A floating picture that does not fit moves to the next page alone, in every browser, and the lines after its anchor are drawn on both pages (tdf148897.odt):
+LibreOffice shows the picture on its anchor's page. Chromium 147 (Unicode 16's LB21a) breaks a line after a hyphen between Hebrew letters; 131 and LibreOffice (its own line.txt, `$HL $CM* ($HY | $BA) $CM* [^$CB]?`) do not.

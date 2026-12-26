@@ -59,7 +59,7 @@ const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-        if (box.width > 0) (x > paper.left && x < paper.right && y > body.top && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
+        if (box.width > 0) (x > paper.left && x < paper.right && y > (bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
       }
       at += node.data.length
     }

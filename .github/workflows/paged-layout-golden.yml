@@ -137,7 +137,7 @@ jobs:
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
         shell: bash
-        run: cd paged-view && node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+        run: cd paged-view && node playwright/pageEdgesCheck.mjs && node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
