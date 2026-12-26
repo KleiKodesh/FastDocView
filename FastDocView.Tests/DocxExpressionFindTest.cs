@@ -82,6 +82,134 @@ internal static class DocxExpressionFindTest
         RunNoteChecks(Path.Combine(folder, "notes.docx"), Path.Combine(folder, "notes-journals"));
         RunFieldChecks(Path.Combine(folder, "fields.docx"), Path.Combine(folder, "fields-journals"), Refusal);
         RunCorpusChecks(folder);
+        RunJoinedDocumentChecks(folder);
+    }
+
+    /// <summary>
+    /// --replace-expression-time &lt;a big .docx&gt; &lt;expression&gt; &lt;new text&gt; ...: the first find of all, and Replace All (taken back each time), in ms, six times each on the open document.
+    /// For a comparison on one machine; the numbers that count are GitHub's.
+    /// </summary>
+    public static void RunTimes(string path, string[] cases)
+    {
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;      // as in the app: the checks read every block again
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "replace-each-time") });
+        document.ScanAhead(int.MaxValue);
+        for (int i = 0; i + 1 < cases.Length; i += 2)
+        {
+            var find = new DocxExpressionFind(cases[i], true, false);
+            var times = new List<string>();
+            int found = 0, replaced = 0;
+            for (int round = 0; round < 6; round++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places.Length / 2;
+                double finding = watch.Elapsed.TotalMilliseconds;
+                watch.Restart();
+                replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(cases[i + 1], true, false))).Replaced;
+                times.Add($"{finding:0}/{watch.Elapsed.TotalMilliseconds:0}");
+                if (Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {document.LastEditStages}");
+                document.Undo();
+            }
+            Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All ms: {string.Join(" ", times)}");
+        }
+    }
+
+    /// <summary>
+    /// Find and Replace All of expressions with a line end over whole documents, the test data's, in batches of a few blocks and of the usual size: the places of the texts joined at once,
+    /// step by step too; the bytes, the undo and the journal's replay of the same changes given one by one. The file held whole or read, edited before or not, a part of it or all.
+    /// </summary>
+    private static void RunJoinedDocumentChecks(string folder)
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Expressions with a line end: no test-data folder, not compared"); return; }
+        string copy = Path.Combine(folder, "joined-corpus.docx"), journals = Path.Combine(folder, "joined-journals");
+        (string Source, string With)[] kinds = [(@"\n+", @"\n"), (@"(\w)\n(\w)", "$2-$1"), (@"\s*\n", ""), (@"e|\n", "[$&]"), (@"(?<=\n)(.)", "<$1>"), (@"\.\n(?=[A-Z])", ". "), (@"$\n^\W*", "|"), (@"(\w+)\n+(\w+)\n", @"$1\n$2\n\n")];
+        int files = 0, matches = 0, crossing = 0, different = 0, refused = 0;
+        string first = "";
+        void Differs(string what) { if (different++ == 0) first = what; }
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+            {
+                if (new FileInfo(file).Length > 300_000) continue;
+                var random = new Random(files);
+                (string source, string withText) = kinds[files % kinds.Length];
+                var find = new DocxExpressionFind(source, true, false);
+                var with = new DocxReplaceText(withText, true, false);
+                var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+                bool isEditedBefore = files % 2 == 0;
+                DocxWindowedDocument Opened(bool withJournal)
+                {
+                    DocxFindReplaceTest.CopyWithOwnTime(file, copy);
+                    if (Directory.Exists(journals)) Directory.Delete(journals, true);
+                    DocxWindowedDocument opened = DocxWindowedDocument.Open(copy, policy);
+                    opened.ScanAhead(int.MaxValue);
+                    if (withJournal) opened.AttachJournal(journals);
+                    if (isEditedBefore) try { opened.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, ["typed", "", "", "and split"])); } catch (DocxEditRefusedException) { }
+                    return opened;
+                }
+                static string Blocks(DocxWindowedDocument of) => string.Join("|", Enumerable.Range(0, of.BlockCount).Select(of.BlockXml));
+                DocxWindowedDocument.SearchPieceBlocksForTest = files % 4 == 3 ? null : 1 + files % 5;
+                try
+                {
+                    string expected, before;
+                    DocxEditRefusal? reason = null;
+                    DocxTextChange[] changes;
+                    DocxExpressionFind.JoinedRange range;
+                    using (DocxWindowedDocument listed = Opened(false))
+                    {
+                        if (listed.BlockCount is < 3 or > 3000) continue;
+                        DocxFindTexts texts = listed.FindTexts(0, int.MaxValue);
+                        DocxFindBlock[] blocks = texts.Texts.Select((text, i) => new DocxFindBlock(text, texts.Marks[i], !listed.BlockXml(i).StartsWith("<w:p", StringComparison.Ordinal))).ToArray();
+                        int start = random.Next(3) == 0 ? random.Next(blocks.Length) : 0, end = random.Next(3) == 0 ? random.Next(start, blocks.Length) : blocks.Length - 1;
+                        range = new(start, start == 0 ? 0 : random.Next(1 + (blocks[start].Text?.Length ?? 0)), end + 1, random.Next(2) == 0 ? int.MaxValue : random.Next(1 + (blocks[end].Text?.Length ?? 0)));
+                        if (start == end && range.EndOffset < range.Offset) range = range with { EndOffset = int.MaxValue };
+                        List<DocxJoinedMatch> all = find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, false, with, int.MaxValue, default, out _);
+                        changes = all.Select(match => new DocxTextChange(match.Block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with.Fixed!)).ToArray();
+                        var stepped = new List<DocxTextChange>();
+                        (int block, int offset, bool isFirst) = (range.Block, -1, true);
+                        while (block >= 0)
+                        {
+                            DocxPlainMatches step = listed.FindJoined(find, range.Block, range.Offset, range.End - 1, range.EndOffset, block, isFirst ? -1 : offset, int.MaxValue, 0, with);
+                            for (int i = 0; i < step.Places.Length; i += 2) stepped.Add(new(step.Places[i], step.Places[i + 1], step.Ends![i], step.Ends[i + 1], step.Texts?[i / 2] ?? with.Fixed!));
+                            (block, offset, isFirst) = (step.NextBlock, step.NextOffset, false);
+                        }
+                        if (!stepped.SequenceEqual(changes)) Differs($"{Path.GetFileName(file)}: /{source}/ {range} found otherwise in steps: {string.Join(" ", stepped.Except(changes).Take(2))} for {string.Join(" ", changes.Except(stepped).Take(2))} ({stepped.Count}, {changes.Length})");
+                        files++;
+                        if (changes.Length == 0) continue;
+                        before = Blocks(listed);
+                        try { listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes)); } catch (DocxEditRefusedException exception) { reason = exception.Reason; refused++; }
+                        expected = Blocks(listed);
+                    }
+                    matches += changes.Length;
+                    crossing += changes.Count(change => change.EndBlock > change.Block);
+                    string found = "";
+                    using (DocxWindowedDocument document = Opened(true))
+                    {
+                        DocxEditRefusal? was = null;
+                        try
+                        {
+                            DocxEditOutcome outcome = document.ApplyParagraphEdit(range.Block, new DocxParagraphReplacePlain(range.Offset, range.End - 1, range.EndOffset, find, with));
+                            if (outcome.Replaced + outcome.LeftOutMatches != changes.Length) found = $"{outcome.Replaced} for {changes.Length}";
+                        }
+                        catch (DocxEditRefusedException exception) { was = exception.Reason; }
+                        if (was != reason) found += $" refused {was} for {reason}";
+                        if (Blocks(document) != expected) found += " other bytes";
+                        if (!document.LiveIndexMatchesFreshScan(out string problem)) found += $" index: {problem}";
+                        if (was is null && expected != before) { document.Undo(); if (Blocks(document) != before) found += " undone otherwise"; document.Redo(); if (Blocks(document) != expected) found += " made again otherwise"; }
+                    }
+                    using (DocxWindowedDocument replayed = DocxWindowedDocument.Open(copy, policy))
+                    {
+                        replayed.ScanAhead(int.MaxValue);
+                        if (replayed.AttachJournal(journals) == DocxEditJournalState.Recoverable && Blocks(replayed) != expected) found += " replayed otherwise";
+                    }
+                    if (found.Length > 0) Differs($"{Path.GetFileName(file)}: /{source}/ {range}:{found}");
+                }
+                catch (Exception e) when (e is InvalidDataException or NotSupportedException or EndOfStreamException or System.Xml.XmlException) { }
+            }
+        }
+        finally { DocxWindowedDocument.SearchPieceBlocksForTest = null; }
+        TestReport.Check(files > 500 && matches > 5000 && crossing > 1000 && different == 0, $"expressions with a line end over documents: {files} documents, {matches} matches, {crossing} over a paragraph's end, {refused} refused alike, {different} different {first}");
     }
 
     /// <summary>
@@ -124,7 +252,7 @@ internal static class DocxExpressionFindTest
         var wrong = new List<string>();
         var with = new DocxReplaceText("[$&|$1]", true, false);
         List<DocxJoinedMatch> All(DocxExpressionFind find, DocxFindBlock[] blocks, DocxExpressionFind.JoinedRange range) =>
-            find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, with, int.MaxValue, default, out _);
+            find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, false, with, int.MaxValue, default, out _);
         foreach (string row in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, "find-joined-cases.txt")))
         {
             if (row.StartsWith("#", StringComparison.Ordinal)) continue;
@@ -172,7 +300,8 @@ internal static class DocxExpressionFindTest
             for (int at = start; at < end;)
             {
                 int size = Math.Min(end - at, 1 + random.Next(4)), low = at, high = at;
-                stepped.AddRange(find.MatchesIn(i => { low = Math.Min(low, i); high = Math.Max(high, i); return blocks[i]; }, range, at, at + size, from, with, int.MaxValue, default, out from));
+                stepped.AddRange(find.MatchesIn(i => { low = Math.Min(low, i); high = Math.Max(high, i); return blocks[i]; }, range, at, at + size, from, from is not null, with, int.MaxValue, default, out (int Block, int Offset)? ended));
+                from = ended?.Block >= at + size ? ended : null;
                 longest = Math.Max(longest, high - low);
                 at += size;
             }

@@ -104,23 +104,30 @@ internal sealed class DocxJoinedText
         _starts = new int[blocks.Count];
         _from = new int[blocks.Count];
         _searched = new DocxSearchedText?[blocks.Count];
-        var text = new StringBuilder();
+        int length = blocks.Count;
+        for (int i = 0; i < blocks.Count; i++) length += (_searched[i] = DocxSearchedText.Of(blocks[i].Text.AsSpan(), blocks[i].Marks, dropsHyphens))?.Length ?? blocks[i].Text?.Length ?? 0;
+        var text = new char[length];
+        length = 0;
         for (int i = 0; i < blocks.Count; i++)
         {
-            if (i > 0 || hasBefore) text.Append('\n');
-            _starts[i] = text.Length;
+            if (i > 0 || hasBefore) text[length++] = '\n';
+            _starts[i] = length;
+            DocxSearchedText? searched = _searched[i];
             ReadOnlySpan<char> own = blocks[i].Text.AsSpan();
-            DocxSearchedText? searched = _searched[i] = DocxSearchedText.Of(own, blocks[i].Marks, dropsHyphens);
             int start = i > 0 ? 0 : InSearched(0, from), end = i < blocks.Count - 1 || to == int.MaxValue ? searched?.Length ?? own.Length : searched?.EndIn(to) ?? Math.Min(to, own.Length);
             _from[i] = start;
-            ReadOnlySpan<char> part = (searched is null ? own : searched.Characters).Slice(start, Math.Max(0, end - start));
-            foreach (char c in part)
-            {
-                HasPairs |= char.IsSurrogate(c);
-                text.Append(c is '\r' or '\x07' ? '\n' : c);
-            }
+            Span<char> part = text.AsSpan(length, Math.Max(0, end - start));
+            (searched is null ? own : searched.Characters).Slice(start, part.Length).CopyTo(part);
+            length += part.Length;
+            if (blocks[i].IsTable)
+                for (int k = 0; k < part.Length; k++) if (part[k] is '\r' or '\x07') part[k] = '\n';
         }
-        Text = text.ToString();
+        Text = new string(text, 0, length);
+#if NETFRAMEWORK
+        foreach (char c in Text) if (char.IsSurrogate(c)) { HasPairs = true; break; }
+#else
+        HasPairs = Text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
+#endif
     }
 
     private int InSearched(int index, int place)

@@ -96,6 +96,10 @@ public sealed record DocxPlainMatches(int[] Places, int NextBlock)
 {
     /// <summary>Each match's length; null: all as long as the plain text looked for (none has a soft hyphen in it).</summary>
     public int[]? Lengths { get; init; }
+    /// <summary>For an expression with a line end in it, where each match ends: block and offset for each (<see cref="Lengths"/> is not told then).</summary>
+    public int[]? Ends { get; init; }
+    /// <summary>For one with a line end: a match ended at this offset of <see cref="NextBlock"/>, the next step begins there; -1: at the block's start.</summary>
+    public int NextOffset { get; init; } = -1;
     /// <summary>What each match becomes, when it was asked and is made from the match.</summary>
     public string[]? Texts { get; init; }
 }

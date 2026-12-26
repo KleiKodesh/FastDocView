@@ -123,7 +123,9 @@ public sealed partial class DocxWindowedDocument
     /// the block it was at (the first one again, when it got no further). So does another request that waits, once the step's time is up.</param>
     public DocxPlainMatches FindPlain(DocxTextFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
                                       DocxReplaceText? with = null, bool seesLines = false, CancellationToken stop = default)
-        => FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, stop, out _);
+        => find is DocxExpressionFind { Reach: not null } joined
+            ? FindJoined(joined, new(fromBlock, seesLines ? 0 : fromOffset, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1, endOffset), seesLines ? (fromBlock, fromOffset) : null, false, seesLines, limit, milliseconds, with, stop)
+            : FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, stop, out _);
 
     /// <summary>A find step's batch, once read, is searched for this long at least before the step may end inside it.</summary>
     private const int BatchMilliseconds = 50;
@@ -176,8 +178,6 @@ public sealed partial class DocxWindowedDocument
                                        DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null)
     {
         readTicks = 0;
-        // (until the document is searched over joined paragraphs too: the next step of this branch)
-        if (find is DocxExpressionFind { Reach: not null }) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
         var places = new List<int>();
         List<int>? lengths = null;
         List<string>? texts = null;
@@ -378,7 +378,7 @@ public sealed partial class DocxWindowedDocument
     private const int ReplaceBatches = 6;
 
     /// <summary>One batch of Replace All's find: its bytes, where its blocks are, what was found and made, and the worker's own buffers (kept from batch to batch).</summary>
-    private sealed class ReplaceSlot
+    private class ReplaceSlot
     {
         public byte[] Bytes = [];
         public int First, Count, Length;      // Length -1: not readable raw, the index is asked for it
@@ -438,6 +438,7 @@ public sealed partial class DocxWindowedDocument
         if (firstBlock < 0 || edit.EndBlock >= BlockCount || edit.EndBlock < firstBlock) throw new ArgumentOutOfRangeException(nameof(edit), "The range is outside the document.");
         _findInflateTicks = _findSpansTicks = _findCopyTicks = _findCollectTicks = _findWaitTicks = 0;
         GcMark gcBefore = FineTimings ? GcMark.Now() : default;
+        if (edit.Find is DocxExpressionFind { Reach: not null } joined) return ReplaceJoinedLocked(live, joined, firstBlock, edit);
         // found and built in one pass under this one edit lock: nothing in the document changes before the splice at its end
         var run = new ReplaceRun(this, live) { Find = edit.Find, Stop = edit.Stop };
         DocxPlainMatches found = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit.With, false, run, edit.Stop, out long readTicks);
