@@ -6033,7 +6033,11 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
   removes `w:pStyle`. A missing w:type counts as paragraph (ECMA-376 §17.7.4.17, from memory).
 - No-op edits make no undo step and no journal record; format / style splices never join typing (`DocxLiveBody` Joinable).
   Runs inside content controls / tracked insertions are left and counted (`DocxEditOutcome.UnformattedRuns`; links: "Text inside links"); refusals carry
-  `DocxEditRefusal`: the place's (Field, TrackedChange, Style, ..., Other), the document's (ChangedOutside with `KeptAt`, Indexing, WaitingEdits, TooBig), or a fault of ours (Inconsistent: not a refusal to the user). A range end inside a surrogate pair is refused.
+  `DocxEditRefusal`: the place's (Field, TrackedChange, Style, ..., Other), the document's (ChangedOutside with `KeptAt`, Indexing, WaitingEdits, TooBig), or a fault of ours (Inconsistent: not a refusal to the user).
+  A place inside a surrogate pair is refused in every edit, by one check where a place meets a run's text
+  (`DocxRunEditor.ThrowIfInsidePair`), as a place past the paragraph is: the page read it from another text. LibreOffice's commands never make one (node.cxx SwContentNode::GoNext /
+  GoPrevious go by the break iterator; ndtxt.cxx SwTextNode::EraseText does not check); VS Code widens the range to the pair (textModel.ts validateRange). How long the letter a
+  Backspace or Delete takes is, the document says (`CharacterLengthBeside`).
 - Styles changed (`DocxWindowedDocument.Styles.cs`): each undo step holds the changed styles' whole XML before and after
   (`DocxLiveBody.StyleChange`); the cascade always has them as they stand (`StyleSetter`), the save writes the ones the history
   changed and the file does not have so yet over the part's, by id, every other byte kept. The index is built again (a heading's level, a list, may come from

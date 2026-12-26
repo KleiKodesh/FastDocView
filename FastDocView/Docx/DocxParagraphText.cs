@@ -164,7 +164,7 @@ internal static class DocxParagraphText
                 DocxTextChange change = changes[next];
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
-                if (SplitsPair(chars, change.Offset, piece.CharStart, end) || SplitsPair(chars, change.EndOffset, piece.CharStart, end)) return false;
+                if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
                 if (!DocxTextDirection.IsKeptBy(chars.AsSpan(0, textLength), change.Offset, change.EndOffset, change.Text, isRightToLeft)) return false;
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
@@ -205,9 +205,6 @@ internal static class DocxParagraphText
         int flag = look.IndexOf("<w:rtl"u8);
         return flag < 0 ? false : look.Slice(flag).StartsWith("<w:rtl/>"u8) ? true : null;
     }
-
-    /// <summary>A place between the two halves of a surrogate pair inside [<paramref name="start"/>, <paramref name="end"/>).</summary>
-    private static bool SplitsPair(char[] chars, int at, int start, int end) => at > start && at < end && char.IsLowSurrogate(chars[at]) && char.IsHighSurrogate(chars[at - 1]);
 
     /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1).</summary>
     internal readonly record struct Piece(int TagStart, int TextStart, int TextLength, int CharStart, int CharCount);

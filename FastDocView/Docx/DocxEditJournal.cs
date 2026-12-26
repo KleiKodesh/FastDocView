@@ -88,10 +88,10 @@ public sealed partial class DocxEditJournal : IDisposable
     /// a deleted style's look, a look typed at a paragraph's end put on its mark, Enter with a look chosen at the caret, built-in styles as Word writes them, a place behind a note's mark.
     /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
     /// 8: a field in a paragraph of the body or a cell counts in its text (DocxNoteFields), and is edited.
-    /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both.
+    /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both. 11: a place inside a character of two units is refused.
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 10;
+    private const ushort FormatVersion = 11;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
