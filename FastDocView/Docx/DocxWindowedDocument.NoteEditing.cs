@@ -82,7 +82,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
                 string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
                 DrawAtBlockLocked(blockIndex);
@@ -105,7 +105,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 string xml = NoteXmlLocked(NoteReferenceLocked(blockIndex, ordinal)) ?? throw new DocxEditRefusedException("The note is not in the document.");
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(xml);
                 if (paragraph < 0 || paragraph >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraph {paragraph}.");

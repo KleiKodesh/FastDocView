@@ -47,6 +47,14 @@ public enum DocxEditRefusal
     TooManyColumns,
     /// <summary>A new list in a document whose list definitions (numbering.xml) are too damaged to take one, or in the Strict namespace.</summary>
     Lists,
+    /// <summary>The document is still being indexed: nothing is edited until it is.</summary>
+    Indexing,
+    /// <summary>Unsaved edits of another version of the document wait for the host's answer: recovered or discarded first.</summary>
+    WaitingEdits,
+    /// <summary>The body, or a change of it, would be over 2 GiB.</summary>
+    TooBig,
+    /// <summary>No refusal of the place: what an edit made could not be read back, or its blocks were not where they were expected. A fault of this library; the edit was taken back.</summary>
+    Inconsistent,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>
@@ -56,8 +64,11 @@ public sealed class DocxEditRefusedException(string message, DocxEditRefusal rea
     /// <summary>The block that refused an edit of many (a Replace All), so the user can be shown it; -1: not told.</summary>
     public int Block { get; } = block;
 
+    /// <summary><see cref="DocxEditRefusal.ChangedOutside"/>: the edit journal the unsaved edits are kept in; null: none is.</summary>
+    public string? KeptAt { get; init; }
+
     /// <summary>The same refusal, told with its block.</summary>
-    internal DocxEditRefusedException AtBlock(int blockIndex) => new(Message, Reason, blockIndex);
+    internal DocxEditRefusedException AtBlock(int blockIndex) => new(Message, Reason, blockIndex) { KeptAt = KeptAt };
 }
 
 /// <summary>
