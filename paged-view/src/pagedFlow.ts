@@ -457,7 +457,7 @@ export interface DrawnBlock {
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
 function spaceTakenBack(html: string | undefined, pagePoints: number): number {
-  const space = html && /^\s*<(?:p|h[1-6])\b[^>]*?[\s;"]margin-top:(-[\d.]+pt|calc\([^;"]*\))/i.exec(html.slice(0, html.indexOf('>') + 1))
+  const space = html && /^\s*<(?:p|h[1-6])\b[^>]*?[\s;"]margin(?:-top)?:(-[\d.]+pt|calc\([^;"]*\))/i.exec(html.slice(0, html.indexOf('>') + 1))
   return space && !/^\s*<[^>]*\bdata-paged-inline\b/.test(html) ? Math.max(0, -(spacePoints(space[1]!, pagePoints) ?? 0)) : 0
 }
 

@@ -289,7 +289,7 @@ try {
   await check('a counter and a note that reads the text, on a page kept', `
     const line = text => '<p style="margin:0 0 8px;font:16px/20px Arial">' + text + '</p>'
     const wrong = []
-    for (const [where, at] of [['the first page', 0], ['a page farther on', 2000]]) {
+    for (const [where, at] of [['the first page', 0], ['a page farther on', 1985]]) {
       const page = await openText(Array.from({ length: 3000 }, () => ({ words: 3 })), [plainSection])
       let number = 1
       const put = (index, by) => {
