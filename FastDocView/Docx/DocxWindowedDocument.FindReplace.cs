@@ -331,14 +331,16 @@ public sealed partial class DocxWindowedDocument
             long began = watch.ElapsedMilliseconds;
             bool IsUp(int time) => watch.ElapsedMilliseconds - began >= time;
             var left = new CancellationTokenSource();      // the step ended without its batch: what is still searched is not wanted
-            Task search = Task.Run(() => Parallel.For(0, kinds.Length, () => System.Buffers.ArrayPool<char>.Shared.Rent(4096), (i, loop, chars) =>
+            Task search = Task.Run(() => Parallel.For(0, kinds.Length, () => new System.Runtime.CompilerServices.StrongBox<char[]>(System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, loop, chars) =>
             {
                 // a slow expression: the step ends inside its batch, the blocks before that are searched all the same (Break)
                 if (i > 0 && IsUp(Math.Max(milliseconds, BatchMilliseconds))) { loop.Break(); return chars; }
-                SearchBlock(i, bytes, blocks, kinds, found, null, ref chars, left.Token);
+                SearchBlock(i, bytes, blocks, kinds, found, null, ref chars.Value!, left.Token);
                 Volatile.Write(ref isSearched[i], true);
                 return chars;
-            }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars)));
+                // (in a box: a paragraph read may have taken a longer array for this one, and a search that is stopped then ends in an exception. Given back must be the one held:
+                // the first one, back in the pool already, would go to two readers)
+            }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars.Value!)));
             // the blocks searched up to the first one that is not yet, and their matches
             int searched = 0, matched = places.Count / 2;
             void CountSearched() { for (; searched < kinds.Length && Volatile.Read(ref isSearched[searched]); searched++) matched += found[searched].Count; }

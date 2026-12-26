@@ -7219,7 +7219,8 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 ## Find and Replace All with expressions and preserve case (2026-12-26)
 
 One route for plain text and expressions: `DocxTextFind` (`DocxPlainFind`, `DocxExpressionFind`) finds and replaces in the same windowed pass, one
-undo step, one journal record of places and new texts. .NET's engine, given the page's JavaScript pattern rewritten (`DocxScriptExpression`).
+undo step, one journal record of places and new texts. Changes at known places (`DocxParagraphReplaceEach`) go through the same pass when at least one block in eight is changed
+(`ManyChanges`, `DenseChanges`), else block by block, the text between them not read: findModel.ts too has two ways, `_largeReplaceAll` and `_regularReplaceAll`. .NET's engine, given the page's JavaScript pattern rewritten (`DocxScriptExpression`).
 
 | | VS Code | LibreOffice | Ours |
 | --- | --- | --- | --- |
@@ -7236,13 +7237,18 @@ undo step, one journal record of places and new texts. .NET's engine, given the 
 | What makes a search with an expression fast | V8 makes machine code of the expression | ICU reads it step by step | .NET reads it step by step too (the service is compiled ahead, so it makes no code at run time). So what every match must hold is looked for first (`DocxScriptExpression.Landmark`), when it is not at the expression's start: a line without it is passed over, and a match is tried only at the places from which it can be reached. `([\u05D0-\u05EA]*)word([\u05D0-\u05EA]*)` on the sample book's 15.75 million characters, one thread, on one loaded machine: 4,501 ms before, 192 ms after; `(\w+)word` 5,257 and 135. An expression without such a text (`\w+`) is as before. The matches are the same: random expressions with and without it (DocxExpressionFindTest `RunLandmarkCheck`) |
 
 How a match without an end is stopped. .NET's engine takes no stop: all it asks as it goes is whether its time is up (dotnet/runtime v10.0.0 RegexRunner.cs `CheckTimeout`, not
-virtual, its fields private; called from RegexInterpreter.cs at each backtrack). So a match is looked for for 2 s; when that is up and no stop was asked, again from its start for 4 s, 8 s
-and so on, without an upper end (`DocxExpressionFind.Searcher.LookLonger`). The looks cut short take together less than twice the last one: a match that takes a little over 2 s takes
-up to three times that (measured: 5.3 s for one of 2.2 s, which is looked for twice, once to find and once in the look cut short); V8 and ICU look once. Who asked does not wait for the look's end:
-the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, and the wait in `FindPlain`); a thread left behind ends at its look's end, so it
-works on for as long as the match took so far, 2 s at least. A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds). A find step is ended by its own stop,
-by enough matches found before the slow one, and, its 50 ms over, by another request for the document: it answers with the matches up to the block it was at, and the next step begins there,
-from the start of that match. So a slow match needs the document to itself for as long as it takes; whoever types or scrolls meanwhile does not wait for it (in VS Code he does).
+virtual, its fields private; called from RegexInterpreter.cs at each backtrack). So a line is searched as usual for 2 s; when that is up and no stop was asked, it is gone through a place
+at a time (`Searcher.NextHere`), and a match that begins there is looked for for 4 s, again from its start for 8 s, and so on, without an upper end. What is done twice: the first 2 s, and at one
+place the looks cut short, together less than twice the last (measured: 5.2 s for a match of 2.2 s in a line looked at twice, once to find it and once in the look cut short); V8 and ICU look once.
+Who asked does not wait for a look's end: the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, and the wait in `FindPlain`). What is left
+behind ends at the next place of the line; when one place takes for ever, at the end of its look, so it works on for about as long as the match took so far, 2 s at least, and holds its
+batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile. Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
+their first 2 s. Each search has its own: several stopped one after the other can be left behind together.
+A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds). A find step is ended by its own stop, by enough matches found before the slow one, and,
+its 50 ms over, by another request for the document: it answers with the matches up to the block it was at, and the next step begins there, from the start of that match. So a slow
+match needs the document to itself for as long as it takes; whoever types or scrolls meanwhile does not wait for it (in VS Code he does).
+A thread that reads paragraphs keeps its characters in a box (`FindPlain`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without the box
+the array given back was the first one, in the pool already, and two readers got the same: a search found, and could have written, another paragraph's letters (`RunLeftBehindCheck`).
 
 What is searched: paragraphs, tables, block content controls; the text a link shows is text like any other. Not searched, and left where it stands when a
 match runs over its place: inline content controls, tracked changes, formulas, smart tags. Not searched at all: notes, headers, footers, text boxes, a paragraph
@@ -7260,6 +7266,9 @@ Differences from LibreOffice, named:
 Two of VS Code's own oddities are not taken over (findModel.ts): its `_largeReplaceAll` (a list cut at the limit) hands String.replace's own arguments on as groups, so
 `$2` of an expression with one group becomes the match's place in the text (here it stays as written, as in its `_regularReplaceAll`), and it forgets the whole word box.
 
+`\p{...}` and `\P{...}`: their characters come with the expression, each as written there, the case aside taken in (`DocxExpressionFind`, `properties`): the page asks its own engine, so neither
+the names nor the Unicode version of .NET decide. Characters beyond the first plane are matched as pairs (`DocxScriptExpression.PairsOf`).
+
 Two engines stand, because some of JavaScript's expressions have no equal in .NET. The service refuses them before any text is read (`FindNotRead`, in
 `DocxExpressionFind`'s constructor) and the page searches them itself, over the texts it is handed a window at a time:
 
@@ -7271,8 +7280,7 @@ Two engines stand, because some of JavaScript's expressions have no equal in .NE
 | a group in a lookbehind or in a negative lookahead | the few tried read alike; not shown for every pattern, so left to the page |
 | a reference to a group not closed yet | in JavaScript it matches nothing and goes on; in .NET it fails |
 | a reference, or letters outside ASCII and Hebrew, with the case aside | .NET folds by its culture's table, JavaScript by Unicode's simple folding |
-| `\p{...}` | the names differ, and the table is the engine's own version |
-| `(?i:...)`, one name for two groups, a count over 9 digits, half of a surrogate pair, some classes beyond the first plane | not the same syntax, or none in .NET |
+| `(?i:...)`, one name for two groups, a count over 9 digits, half of a surrogate pair | not the same syntax, or none in .NET |
 
 The tables of letters are fixed, not the engine's: the 35 letters and marks of the first plane that Unicode 17 has and .NET 10 has not are written out on both sides
 (`DocxScriptExpression.NewLetters`, `NewMarks`; vsCodeFindWords.ts), and so are the case pairs of Unicode 16 and 17 (`DocxReplaceText.NewPairs`; vsCodeFind.ts
@@ -7282,4 +7290,4 @@ Open, for when the Layout view lands: an edit wholly above the shown pages shoul
 editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at the first visible page). Not in this change.
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
-engine (`DocxExpressionFindTest.RunCaseFile`) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.

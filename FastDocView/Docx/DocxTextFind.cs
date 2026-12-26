@@ -118,8 +118,9 @@ internal readonly record struct DocxBlockMatches(List<int>? Starts, List<int>? L
 /// </summary>
 /// <remarks>
 /// .NET's engine cannot be stopped inside a match: all it asks as it goes is whether its time is up (RegexRunner.CheckTimeout, neither virtual nor told of a
-/// token). So it looks for a while, <see cref="FirstLook"/>; when that is up and no stop was asked, the same match is looked for again from its start, for twice as
-/// long, and so on. All the looks cut short together take less than twice the last of them, and a searcher keeps the longer look for what comes after.
+/// token). So it looks for a while, <see cref="FirstLook"/>; when that is up and no stop was asked, the line is gone through a place at a time, and at each a match that
+/// begins there is looked for, again from its start for twice as long when its time is up, and so on: the looks cut short at one place take together less than twice the last of
+/// them. A stop is seen between two places, and at the end of a look. One line at a time in a search is looked at for so long, so one thread at most is left at it after a stop.
 /// </remarks>
 public sealed class DocxExpressionFind : DocxTextFind
 {
@@ -131,17 +132,20 @@ public sealed class DocxExpressionFind : DocxTextFind
     private readonly bool _wholeWord, _matchesEmptyParagraph;
     // a Regex keeps one runner: each worker takes a searcher of its own, and puts it back
     private readonly ConcurrentBag<Searcher> _free = [], _freeForPairs = [];
+    private readonly SemaphoreSlim _longLooks = new(1, 1);
 
+    /// <param name="properties">What each <c>\p{...}</c> and <c>\P{...}</c> of the expression, as written there, stands for, the case aside taken in: first and last character of
+    /// each range, ascending. The page asks its own engine (its Unicode tables); without them such an expression is not read here.</param>
     /// <exception cref="DocxEditRefusedException"><see cref="DocxEditRefusal.FindNotRead"/>: the page searches this one itself.</exception>
-    public DocxExpressionFind(string source, bool matchCase, bool wholeWord)
+    public DocxExpressionFind(string source, bool matchCase, bool wholeWord, IReadOnlyDictionary<string, int[]>? properties = null)
     {
         if (source.Length == 0 || source.IndexOfAny(['\n', '\r', '\x07']) >= 0 || HasLineEnd(source)) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
         try
         {
-            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false, out _landmark);
-            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true, out _pairsLandmark);
-            _free.Add(new Searcher(_expression, _landmark));
-            _freeForPairs.Add(new Searcher(_pairsExpression, _pairsLandmark));
+            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false, out _landmark, properties);
+            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true, out _pairsLandmark, properties);
+            _free.Add(new Searcher(_expression, _landmark, _longLooks));
+            _freeForPairs.Add(new Searcher(_pairsExpression, _pairsLandmark, _longLooks));
         }
         catch (Exception exception) when (exception is NotSupportedException or ArgumentException) { throw new DocxEditRefusedException(exception.Message, DocxEditRefusal.FindNotRead); }
         _wholeWord = wholeWord;
@@ -158,44 +162,64 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// holds (<see cref="DocxScriptExpression.Landmark"/>) is looked for first, a plain look for a few characters: a line without it holds no match, and before it only
     /// the places it can be reached from are tried. The matches are the same.
     /// </summary>
-    private sealed class Searcher
+    private sealed class Searcher(string expression, DocxScriptExpression.Landmark? landmark, SemaphoreSlim longLooks)
     {
         /// <summary>At most this many places before the landmark are tried one by one; more are left to the engine, from the first of them on.</summary>
         private const int PlacesTried = 32;
 
-        private readonly string _expression;
-        private readonly DocxScriptExpression.Landmark? _landmark;
-        private TimeSpan _look = FirstLook;
-        private Regex? _before, _here;
-
-        public Regex Expression { get; private set; } = null!;
-        public Regex? Landmark { get; private set; }
-        /// <summary>A match took more than the first look: what is only a look ahead is left out from then on.</summary>
-        public bool IsSlow => _look > FirstLook;
-
-        public Searcher(string expression, DocxScriptExpression.Landmark? landmark)
+        /// <summary>The expression with a time for each call: as it is, only at the very place asked, its landmark, and from where that can be reached.</summary>
+        private sealed class Looks(string expression, DocxScriptExpression.Landmark? landmark, TimeSpan time)
         {
-            (_expression, _landmark) = (expression, landmark);
-            Make();
+            public readonly TimeSpan Time = time;
+            public readonly Regex Expression = Made(expression, time), Here = Made($@"\G(?:{expression})", time);
+            public readonly Regex? Landmark = landmark is { } looked ? Made(looked.Text, time) : null, Before = landmark is { } reached ? Made($"(?>{reached.Before}*)", time, RegexOptions.RightToLeft) : null;
+
+            private static Regex Made(string expression, TimeSpan time, RegexOptions options = RegexOptions.None) => new(expression, options | RegexOptions.CultureInvariant, time);
         }
 
-        private void Make()
+        private readonly Looks _first = new(expression, landmark, FirstLook);
+        private Looks? _longer;
+        private bool _isSlow, _wasSlow;
+        private long _began;
+
+        public Regex Expression => _first.Expression;
+        public Regex? Landmark => _first.Landmark;
+        /// <summary>This line has a match that took more than the first look, or the line before it had: matched place by place, one such line at a time in a search.</summary>
+        public bool IsSlow => _isSlow;
+
+        /// <summary>After a slow line this one is taken for slow at once, unless another thread is at one: a quick line does not wait for that.</summary>
+        public void BeginLine()
         {
-            Expression = Made(_expression);
-            if (_landmark is not { } landmark) return;
-            Landmark = Made(landmark.Text);
-            _before = Made($"(?>{landmark.Before}*)", RegexOptions.RightToLeft);
-            _here = Made($@"\G(?:{_expression})");
+            if (_wasSlow && longLooks.Wait(0)) BeSlow();
         }
 
-        private Regex Made(string expression, RegexOptions options = RegexOptions.None) => new(expression, options | RegexOptions.CultureInvariant, _look);
+        /// <summary>A line that was quick after a slow one: the next is taken for quick again.</summary>
+        public void EndLine()
+        {
+            _wasSlow = _isSlow && System.Diagnostics.Stopwatch.GetTimestamp() - _began >= FirstLook.TotalSeconds * System.Diagnostics.Stopwatch.Frequency;
+            if (!_isSlow) return;
+            _isSlow = false;
+            longLooks.Release();
+        }
+
+        /// <summary>The search's one long look is this thread's now.</summary>
+        private void BeSlow()
+        {
+            _isSlow = true;
+            _began = System.Diagnostics.Stopwatch.GetTimestamp();
+            _longer ??= new Looks(expression, landmark, FirstLook + FirstLook);
+        }
 
         /// <summary>A look's time was up (<see cref="RegexMatchTimeoutException"/>): the next ones take twice as long, unless a stop was asked.</summary>
         public void LookLonger(CancellationToken stop)
         {
             stop.ThrowIfCancellationRequested();
-            if (_look < TimeSpan.FromDays(10)) _look += _look;      // .NET takes 24 days at most
-            Make();
+            if (!_isSlow)
+            {
+                longLooks.Wait(stop);
+                BeSlow();
+            }
+            else if (_longer!.Time < TimeSpan.FromDays(10)) _longer = new Looks(expression, landmark, _longer.Time + _longer.Time);      // .NET takes 24 days at most
         }
 
         /// <summary>The first match at or after <paramref name="at"/>, however long it takes.</summary>
@@ -204,23 +228,40 @@ public sealed class DocxExpressionFind : DocxTextFind
             while (true)
             {
                 stop.ThrowIfCancellationRequested();
-                try { if (Next(text, ref at) is { } match) return match; }
+                try { if ((_isSlow ? NextHere(_longer!, text, ref at) : Next(_first, text, ref at)) is { } match) return match; }
                 catch (RegexMatchTimeoutException) { LookLonger(stop); }
             }
         }
 
         /// <summary>The first match, or that there is none; null: none begins before <paramref name="at"/>, moved on past the places tried, also when the time was up.</summary>
-        private Match? Next(string text, ref int at)
+        private static Match? Next(Looks looks, string text, ref int at)
         {
-            if (Landmark is null) return Expression.Match(text, at);
-            Match landmark = Landmark.Match(text, at);
+            if (looks.Landmark is null) return looks.Expression.Match(text, at);
+            Match landmark = looks.Landmark.Match(text, at);
             if (!landmark.Success) return landmark;
-            int first = landmark.Index == at ? at : _before!.Match(text, at, landmark.Index - at).Index;
-            if (landmark.Index - first > PlacesTried) return Expression.Match(text, first);
+            int first = FirstReaching(looks, text, at, landmark);
+            if (landmark.Index - first > PlacesTried) return looks.Expression.Match(text, first);
             for (at = first; at <= landmark.Index; at++)
-                if (_here!.Match(text, at) is { Success: true } match) return match;
+                if (looks.Here.Match(text, at) is { Success: true } match) return match;
             return null;
         }
+
+        /// <summary>The same for a slow one, a place at a time: what is looked for again when a look's time is up, and what a stop waits for, is one place and not the line.</summary>
+        private static Match? NextHere(Looks looks, string text, ref int at)
+        {
+            if (looks.Landmark is not null)
+            {
+                Match landmark = looks.Landmark.Match(text, at);
+                if (!landmark.Success) return landmark;
+                at = FirstReaching(looks, text, at, landmark);
+            }
+            Match match = looks.Here.Match(text, at);
+            if (match.Success || at >= text.Length) return match;
+            at++;
+            return null;
+        }
+
+        private static int FirstReaching(Looks looks, string text, int at, Match landmark) => landmark.Index == at ? at : looks.Before!.Match(text, at, landmark.Index - at).Index;
     }
 
     /// <summary>isMultilineRegexSource, but for \W: one that takes a line end only by the way stays inside its line, as \s and [^a] do there.</summary>
@@ -242,7 +283,7 @@ public sealed class DocxExpressionFind : DocxTextFind
         bool hasPairs = text.IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
 #endif
         ConcurrentBag<Searcher> free = hasPairs ? _freeForPairs : _free;
-        if (!free.TryTake(out Searcher? searcher)) searcher = hasPairs ? new Searcher(_pairsExpression, _pairsLandmark) : new Searcher(_expression, _landmark);
+        if (!free.TryTake(out Searcher? searcher)) searcher = hasPairs ? new Searcher(_pairsExpression, _pairsLandmark, _longLooks) : new Searcher(_expression, _landmark, _longLooks);
         var found = new Found(marks, replace is { Fixed: null } ? replace : null);
         int at = from;
         if (seesLines) while (at > 0 && !IsLineEnd(text[at - 1])) at--;      // the line's start
@@ -253,7 +294,11 @@ public sealed class DocxExpressionFind : DocxTextFind
             // an empty paragraph is found by its own expressions only (LibreOffice findtxt.cxx DoSearch): not by \s* or a|
             if (!_matchesEmptyParagraph && at == end && (at == 0 || text[at - 1] is '\r' or '\x07') && (end == text.Length || text[end] is '\r' or '\x07')) { at++; continue; }
             if (!seesLines) end = Math.Min(end, to);
-            if (!InLine(searcher, text.Slice(at, end - at), at, Math.Max(from, at), to, hasPairs, ref found, stop)) break;
+            bool goesOn;
+            searcher.BeginLine();
+            try { goesOn = InLine(searcher, text.Slice(at, end - at), at, Math.Max(from, at), to, hasPairs, ref found, stop); }
+            finally { searcher.EndLine(); }
+            if (!goesOn) break;
             at = end + 1;
         }
         free.Add(searcher);
@@ -296,7 +341,7 @@ public sealed class DocxExpressionFind : DocxTextFind
 #if !NETFRAMEWORK
         // no string made: most paragraphs hold no match, and the places are often all that is asked
         int before = found.Count;
-        try
+        if (!searcher.IsSlow) try
         {
             if (searcher.Landmark?.IsMatch(line, from - lineStart) == false) return true;
             if (!hasPairs && found.Replace is null && searcher.Landmark is null)
@@ -311,7 +356,7 @@ public sealed class DocxExpressionFind : DocxTextFind
                 }
                 return true;
             }
-            if (!hasPairs && searcher.Landmark is null && !searcher.IsSlow && !searcher.Expression.IsMatch(line, from - lineStart)) return true;
+            if (!hasPairs && searcher.Landmark is null && !searcher.Expression.IsMatch(line, from - lineStart)) return true;
         }
         catch (RegexMatchTimeoutException)
         {

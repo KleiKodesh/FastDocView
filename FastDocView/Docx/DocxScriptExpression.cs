@@ -74,17 +74,19 @@ internal sealed class DocxScriptExpression
     private const int FewCharacters = 4;
     private readonly string _source;
     private readonly bool _foldsCase, _readsPairs;
+    private readonly IReadOnlyDictionary<string, int[]>? _properties;
     private readonly Dictionary<string, int> _names = [];
     private readonly HashSet<int> _closedGroups = [];
     private int _at, _groups, _lookbehinds;
 
-    private DocxScriptExpression(string source, bool foldsCase, bool readsPairs) => (_source, _foldsCase, _readsPairs) = (source, foldsCase, readsPairs);
+    private DocxScriptExpression(string source, bool foldsCase, bool readsPairs, IReadOnlyDictionary<string, int[]>? properties) => (_source, _foldsCase, _readsPairs, _properties) = (source, foldsCase, readsPairs, properties);
 
     /// <param name="readsPairs">For a text that holds surrogate pairs: each is one character, as with JavaScript's "u".</param>
     /// <param name="landmark">What every match holds and where it can begin before that; null: .NET's own look for the first character does as well.</param>
-    public static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark)
+    /// <param name="properties">The characters of each Unicode property in it (<see cref="DocxExpressionFind"/>); one that is not there is not read.</param>
+    public static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark, IReadOnlyDictionary<string, int[]>? properties = null)
     {
-        var expression = new DocxScriptExpression(source, foldsCase, readsPairs);
+        var expression = new DocxScriptExpression(source, foldsCase, readsPairs, properties);
         try
         {
             expression.NameGroups();
@@ -351,12 +353,15 @@ internal sealed class DocxScriptExpression
                 if (lower == 'k') folded.Add((0x212A, 0x212A));
                 if (lower == 's') folded.Add((0x17F, 0x17F));
             }
-            if (last > 0xFFFF && !(first <= 0x10000 && last == LastCodePoint)) throw Unread("letters beyond the first plane, case aside");
+            if (!(first <= 0x10000 && last == LastCodePoint) && s_scriptsWithCases.Any(script => first <= script.Last && last >= script.First)) throw Unread("letters beyond the first plane, case aside");
             for (int c = Math.Max(first, 0x80); c <= Math.Min(last, 0xFFFF); c++)
                 if (HasCases((char)c)) throw Unread("another script's letters, case aside");
         }
         return folded;
     }
+
+    /// <summary>Beyond the first plane, the blocks with letters in two cases (Unicode 17): Deseret, Osage, Vithkuqi, Old Hungarian, Garay; Warang Citi; Medefaidrin, Beria Erfe; Adlam.</summary>
+    private static readonly (int First, int Last)[] s_scriptsWithCases = [(0x10400, 0x10DFF), (0x118A0, 0x118DF), (0x16E40, 0x16EDF), (0x1E900, 0x1E943)];
 
     private static bool HasCases(char c) => char.ToUpperInvariant(c) != c || char.ToLowerInvariant(c) != c
         || c is '\u0345' or '\u03C2' or '\uA7CE' or '\uA7CF' or '\uA7D2' or '\uA7D4' || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter or System.Globalization.UnicodeCategory.TitlecaseLetter;
@@ -375,7 +380,11 @@ internal sealed class DocxScriptExpression
             case 'W': return new([]) { HasNotWord = true };
             case 's': return new(Space());
             case 'S': return new(AllBut(Space()));
-            case 'p' or 'P': throw Unread("a Unicode property");
+            case 'p' or 'P':
+                int propertyEnd = _source.IndexOf('}', _at) + 1;
+                if (_properties?.TryGetValue(_source.Substring(_at - 2, propertyEnd - _at + 2), out int[]? ends) != true) throw Unread("a Unicode property");
+                _at = propertyEnd;
+                return new(Enumerable.Range(0, ends!.Length / 2).Select(i => (ends[2 * i], ends[2 * i + 1])).ToList());
             case 't': single = 9; break;
             case 'n': single = 10; break;
             case 'v': single = 11; break;
@@ -441,10 +450,13 @@ internal sealed class DocxScriptExpression
     {
         List<(int First, int Last)> ranges = Joined(set.Ranges);
         var body = new StringBuilder();
-        bool hasPairs = set.HasNotWord, hasHalves = set.HasNotWord;
+        bool hasHalves = set.HasNotWord;
+        // the characters beyond the first plane, two units each
+        List<(int First, int Last)> pairs = set.HasNotWord ? [(0x10000, LastCodePoint)] : ranges.Where(range => range.Last > 0xFFFF).Select(range => (Math.Max(range.First, 0x10000), range.Last)).ToList();
+        if (set.IsNegated) pairs = AllBut([(0, 0xFFFF), .. pairs]);
+        bool hasPairs = pairs.Count > 0;
         foreach ((int first, int last) in ranges)
         {
-            if (last > 0xFFFF) hasPairs |= first <= 0x10000 && last == LastCodePoint ? true : throw Unread("some characters beyond the first plane");
             if (first <= 0xD800 && last >= 0xDFFF) hasHalves = true;
             else if (first <= 0xDFFF && last >= 0xD800) throw Unread("half of a pair");
             if (first <= 0xFFFF) body.Append(Escape(first)).Append('-').Append(Escape(Math.Min(last, 0xFFFF)));
@@ -453,21 +465,35 @@ internal sealed class DocxScriptExpression
         if (set.HasNotWord) body.Append(OtherCharacters);
         // \W's categories hold the new letters (.NET: unassigned): out of them, but for the ones named beside it
         string letters = !set.HasNotWord || set.HasWord ? "" : string.Concat(Enumerable.Range(0x88F, 0xA7F2 - 0x88F).Where(c => IsNewLetterOrMark((char)c) && !ranges.Exists(range => range.First <= c && c <= range.Last)).Select(Escape));
-        if (set.IsNegated) (hasPairs, hasHalves) = (!hasPairs, !hasHalves);
-        if (body.Length == 0 && !set.IsNegated) return new Part("(?!)", false, false);
+        if (set.IsNegated) hasHalves = !hasHalves;
+        bool isNone = body.Length == 0 && !set.IsNegated;      // in the first plane
+        if (isNone && !(_readsPairs && hasPairs)) return new Part("(?!)", false, false);
+        string not = set.IsNegated && body.Length > 0 ? "^" : "";
         if (body.Length == 0) body.Append(@"\0-\uFFFF");
-        string not = set.IsNegated && !(ranges.Count == 0 && !set.HasWord && !set.HasNotWord) ? "^" : "";
         Side side = !set.IsNegated && !set.HasWord && !set.HasNotWord && ranges.Count > 0 ? SideOf(ranges) : Side.Unknown;
         string taken = (letters.Length > 0 && !set.IsNegated ? letters : "") + (_readsPairs ? @"\uD800-\uDFFF" : "");
-        string text = taken.Length > 0 ? $"[{not}{body}-[{taken}]]" : $"[{not}{body}]";
+        string text = isNone ? "(?!)" : taken.Length > 0 ? $"[{not}{body}-[{taken}]]" : $"[{not}{body}]";
         bool addsLetters = letters.Length > 0 && set.IsNegated;
         if (addsLetters) text += $"|[{letters}]";
         if (!_readsPairs || !(hasPairs || hasHalves)) text = addsLetters ? $"(?:{text})" : text;
         else
-            text = "(?:" + text + (hasPairs ? @"|[\uD800-\uDBFF][\uDC00-\uDFFF]" : "")
+            text = "(?:" + text + string.Concat(pairs.SelectMany(PairsOf))
                  + (hasHalves ? @"|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]" : "") + ")";
         bool isFew = !set.IsNegated && !set.HasWord && !set.HasNotWord && !hasPairs && !hasHalves && ranges.Sum(range => range.Last - range.First + 1) <= FewCharacters;
         return new Part(text, false, false, side, side, Taken: [new(text, isFew)]);
+    }
+
+    /// <summary>A range beyond the first plane in its two units: the first ones that go with every second one, and the two at the ends, which may not.</summary>
+    private static IEnumerable<string> PairsOf((int First, int Last) range)
+    {
+        (int high, int low) = Units(range.First);
+        (int lastHigh, int lastLow) = Units(range.Last);
+        if (high == lastHigh) { yield return $"|{Escape(high)}[{Escape(low)}-{Escape(lastLow)}]"; yield break; }
+        if (low > 0xDC00) yield return $"|{Escape(high++)}[{Escape(low)}-\\uDFFF]";
+        if (lastLow < 0xDFFF) yield return $"|{Escape(lastHigh--)}[\\uDC00-{Escape(lastLow)}]";
+        if (high <= lastHigh) yield return $"|[{Escape(high)}-{Escape(lastHigh)}][\\uDC00-\\uDFFF]";
+
+        static (int High, int Low) Units(int character) => (0xD800 + ((character - 0x10000) >> 10), 0xDC00 + (character & 0x3FF));
     }
 
     private static Side SideOf(List<(int First, int Last)> ranges)

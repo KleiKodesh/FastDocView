@@ -163,7 +163,7 @@ page	"(a)(?<=\\1)b"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<aba>" 4+2="<aba>"
 page	"\\p{L}+"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<ab$1>" 3+3="<aab$1>"
 page	"\\P{L}"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	2+1="< $1>" 6+1="< $1>" 7+2="<\ud83d\ude00$1>"
 page	"a{1234567890}"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	-
-page	"[\\u{10000}-\\u{10010}]"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	-
+both	"[\\u{10000}-\\u{10010}]"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	-
 page	"(a)\\1"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	0+2="<aA>"
 page	"\u00df"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	3+1="<\u00df>" 4+1="<\u1e9e>"
 page	"\u03c3"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	6+1="<\u03c3>" 7+1="<\u03a3>" 8+1="<\u03c2>"

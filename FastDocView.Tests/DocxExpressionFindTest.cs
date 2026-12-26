@@ -65,7 +65,8 @@ internal static class DocxExpressionFindTest
         TestReport.Check(Found("^b", "ab", from: 1) == "1,1" && Found("^b", "ab", from: 1, seesLines: true) == "" && Found("a$", "ab", to: 1) == "0,1" && Found("a$", "ab", to: 1, seesLines: true) == "", "a part of a line, alone or in its line");
         TestReport.Check(Found("ab", "ab abc", wholeWord: true) == "0,2" && Found("K", "k\u212A", matchCase: false) == "0,1 1,1", "whole words; the case aside");
         RunWholeWordChecks();
-        RunCaseFile();
+        RunCaseFile("find-cases.txt", 1400, 10);
+        RunCaseFile("find-property-cases.txt", 850, -1);
 
         static DocxEditRefusal? Refusal(Action work) { try { work(); return null; } catch (DocxEditRefusedException refused) { return refused.Reason; } }
         TestReport.Check(new[] { @"\p{L}", @"a\nb", "(a*)*", "\u03C3" }.All(source => Refusal(() => new DocxExpressionFind(source, source != "\u03C3", false)) == DocxEditRefusal.FindNotRead), "what is left to the page is told");
@@ -75,6 +76,7 @@ internal static class DocxExpressionFindTest
         RunLandmarkCheck();
         RunStopCheck(Path.Combine(folder, "stopped.docx"), Refusal);
         RunEndlessCheck(Path.Combine(folder, "endless.docx"), Path.Combine(folder, "endless-journals"), Refusal);
+        RunLeftBehindCheck(Path.Combine(folder, "left-behind.docx"));
         RunNoteChecks(Path.Combine(folder, "notes.docx"), Path.Combine(folder, "notes-journals"));
         RunFieldChecks(Path.Combine(folder, "fields.docx"), Path.Combine(folder, "fields-journals"), Refusal);
         RunCorpusChecks(folder);
@@ -106,7 +108,7 @@ internal static class DocxExpressionFindTest
     }
 
     /// <summary>The cases of find-cases.txt: what the page's engine finds and makes, this one too; what is the page's is refused here, before any text is read.</summary>
-    private static void RunCaseFile([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    private static void RunCaseFile(string name, int least, int leastRefused, [System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
         static string Unquoted(string text) => System.Text.RegularExpressions.Regex.Replace(text.Substring(1, text.Length - 2), @"\\(u([0-9a-f]{4})|.)", m => m.Groups[2].Success ? ((char)Convert.ToInt32(m.Groups[2].Value, 16)).ToString()
             : m.Groups[1].Value switch { "n" => "\n", "r" => "\r", "t" => "\t", "b" => "\b", "f" => "\f", string c => c });
@@ -119,15 +121,21 @@ internal static class DocxExpressionFindTest
         }
         int rows = 0, refused = 0;
         var wrong = new List<string>();
-        foreach (string row in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, "find-cases.txt")))
+        Dictionary<string, int[]> properties = [], caseAside = [];      // the page sends them with the expression
+        foreach (string row in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, name)))
         {
             if (row.StartsWith("#", StringComparison.Ordinal)) continue;
             string[] fields = row.Split('\t');
+            if (fields[0] == "set")
+            {
+                (fields[2] == "i" ? caseAside : properties)[fields[1]] = fields[3].Split(',').Select(int.Parse).ToArray();
+                continue;
+            }
             string query = Unquoted(fields[1]), flags = fields[2], text = Unquoted(fields[4]);
             bool isExpression = flags.Contains('r'), matchCase = !flags.Contains('i'), wholeWord = flags.Contains('w');
             rows++;
             DocxTextFind find;
-            try { find = isExpression ? new DocxExpressionFind(query, matchCase, wholeWord) : new DocxPlainFind(query, matchCase, wholeWord); }
+            try { find = isExpression ? new DocxExpressionFind(query, matchCase, wholeWord, matchCase ? properties : caseAside) : new DocxPlainFind(query, matchCase, wholeWord); }
             catch (DocxEditRefusedException exception) when (exception.Reason == DocxEditRefusal.FindNotRead)
             {
                 refused++;
@@ -140,7 +148,7 @@ internal static class DocxExpressionFindTest
             string got = found.Count == 0 ? "-" : string.Join(" ", Enumerable.Range(0, found.Count).Select(i => $"{found.Starts![i]}+{found.Lengths?[i] ?? find.Length}={Quoted(found.Texts?[i] ?? with.Fixed!)}"));
             if (fields[0] == "page" || got != fields[6]) wrong.Add($"{row} | {got}");
         }
-        TestReport.Check(rows > 1400 && refused > 10 && wrong.Count == 0, $"the page's engine and this one: {rows} cases, {refused} left to the page, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(5))}");
+        TestReport.Check(rows > least && refused > leastRefused && wrong.Count == 0, $"the page's engine and this one, {name}: {rows} cases, {refused} left to the page, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(5))}");
     }
 
     /// <summary>
@@ -380,6 +388,43 @@ internal static class DocxExpressionFindTest
         RunSlowCheck(path);
     }
 
+    /// <summary>
+    /// Find steps that end while their threads are inside long paragraphs, over and over, and complete searches between them: what is left behind touches nothing of a
+    /// later search's (the characters are read into arrays of a pool, which one of them grows; given back twice, two searches read into the same one).
+    /// </summary>
+    private static void RunLeftBehindCheck(string path)
+    {
+        string[] texts = Enumerable.Range(0, 240).Select(i => $"ab{i} " + string.Concat(Enumerable.Range(0, 900 + 40 * (i % 50)).Select(k => $"w{(i * 31 + k) % 997} ")) + $"cd{i}").ToArray();
+        DocxFindReplaceTest.WritePackage(path, string.Concat(texts.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        string expected = string.Join(" ", texts.SelectMany((text, block) => new[] { $"{block}:0", $"{block}:{text.LastIndexOf('c')}" }));
+        int left = 0, wrong = 0, rounds = 0;
+        string first = "";
+        for (var watch = System.Diagnostics.Stopwatch.StartNew(); watch.ElapsedMilliseconds < 6000; rounds++)
+        {
+            using (var stop = new System.Threading.CancellationTokenSource())
+            {
+                // its matches are many and slow: the step ends at its 50 ms, with the threads inside paragraphs
+                stop.Cancel();
+                if (document.FindPlain(new DocxExpressionFind(@"(\w+ )+\1x|w(?=.*q)", true, false), 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: stop.Token).NextBlock >= 0) left++;
+            }
+            for (int again = 0; again < 3; again++)
+            {
+                var found = new List<string>();
+                for (int next = 0; next >= 0;)
+                {
+                    DocxPlainMatches step = document.FindPlain(new DocxExpressionFind(@"ab\d+|cd\d+", true, false), next, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
+                    for (int i = 0; i < step.Places.Length; i += 2) found.Add($"{step.Places[i]}:{step.Places[i + 1]}");
+                    next = step.NextBlock;
+                }
+                string got = string.Join(" ", found);
+                if (got != expected && wrong++ == 0) first = $"{found.Count} for {2 * texts.Length}";
+            }
+        }
+        TestReport.Check(left > rounds / 2 && wrong == 0, $"searches beside threads left behind: {rounds} rounds, {left} steps ended early, {wrong} searches wrong {first}");
+    }
+
     /// <summary>A match that takes longer than the first look, in a text without and with a replacement made from it: the same result as if it had been quick.</summary>
     private static void RunSlowCheck(string path)
     {
@@ -451,7 +496,8 @@ internal static class DocxExpressionFindTest
                         for (int i = 0; i < step.Places.Length / 2; i++) stepped.Add($"{step.Places[2 * i]}:{step.Places[2 * i + 1]}+{step.Lengths?[i] ?? find.Length}={step.Texts?[i] ?? with.Fixed}");
                         from = step.NextBlock;
                     }
-                    if (!stepped.SequenceEqual(changes.Select(change => $"{change.Block}:{change.Offset}+{change.EndOffset - change.Offset}={change.Text}")) && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: found otherwise in steps";
+                    List<string> all = changes.Select(change => $"{change.Block}:{change.Offset}+{change.EndOffset - change.Offset}={change.Text}").ToList();
+                    if (!stepped.SequenceEqual(all) && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: /{source}/ found otherwise in steps, {stepped.Count} for {all.Count}: only in steps {string.Join(" ", stepped.Except(all).Take(4))}, missing {string.Join(" ", all.Except(stepped).Take(4))}";
                     before = Blocks(listed);
                     listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[changes.Length - 1].EndBlock, changes));
                     expected = string.Join("|", Blocks(listed));
