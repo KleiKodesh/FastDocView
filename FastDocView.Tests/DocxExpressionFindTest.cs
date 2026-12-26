@@ -366,7 +366,14 @@ internal static class DocxExpressionFindTest
         DocxPlainMatches first = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, 1, 50);
         TestReport.Check(first.Places.SequenceEqual([0, 0]) && first.NextBlock == 1 && watch.ElapsedMilliseconds < 1000, $"as many as asked for stand before an endless match: it is not waited for ({watch.ElapsedMilliseconds} ms)");
         document.IsWaitedFor = () => true;
-        TestReport.Check(document.FindPlain(new DocxExpressionFind("a+b", true, false), 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50).Places.SequenceEqual([0, 0, 2, 0]), "a step that is not slow finds its batch, whoever waits");
+        var quick = new List<int>();
+        for (int next = 0, steps = 0; next >= 0 && steps < 20; steps++)
+        {
+            DocxPlainMatches step = document.FindPlain(new DocxExpressionFind("a+b", true, false), next, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
+            quick.AddRange(step.Places);
+            next = step.NextBlock;
+        }
+        TestReport.Check(quick.SequenceEqual([0, 0, 2, 0]), $"a quick expression finds all, step by step, though another request always waits: {string.Join(" ", quick)}");
         document.IsWaitedFor = null;
         TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && document.Undo() is null, "nothing was changed by it");
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");

@@ -123,7 +123,7 @@ public sealed partial class DocxWindowedDocument
     /// the block it was at (the first one again, when it got no further). So does another request that waits, once the step's time is up.</param>
     public DocxPlainMatches FindPlain(DocxTextFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
                                       DocxReplaceText? with = null, bool seesLines = false, CancellationToken stop = default)
-        => FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, null, stop, out _);
+        => FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, stop, out _);
 
     /// <summary>A find step's batch, once read, is searched for this long at least before the step may end inside it.</summary>
     private const int BatchMilliseconds = 50;
@@ -148,9 +148,10 @@ public sealed partial class DocxWindowedDocument
     /// several runs, a table). <paramref name="BeforeHash"/>: the old bytes' 64-bit hash, made and compared only under
     /// <see cref="VerifiesTreeBounds"/> (0 otherwise). <paramref name="Differs"/>: the new bytes are not the old ones (a block left as it was
     /// is neither touched nor listed). <paramref name="BeforeMayBeBlank"/>: what <see cref="DocxTextOnlyChanges.MayBeBlank"/> said of the old
-    /// bytes, for the texts-only index update without them.
+    /// bytes, for the texts-only index update without them. <paramref name="Here"/>: the block's changes; <paramref name="LastBlock"/>: they run on up to that block (-1: no).
     /// </summary>
-    private readonly record struct ReplacedBlock(int Start, int Length, int TextDelta, int BeforeLength, ulong BeforeHash, bool Differs, bool BeforeMayBeBlank, byte[]? Left = null);
+    private readonly record struct ReplacedBlock(DocxTextChange[] Here, int BeforeLength, ulong BeforeHash, byte[]? Left = null, int LastBlock = -1,
+                                                 int Start = 0, int Length = 0, int TextDelta = 0, bool Differs = false, bool BeforeMayBeBlank = false);
 
     /// <summary>FNV-1a over the bytes: under <see cref="VerifiesTreeBounds"/>, the check that a premade block was made from the live bytes.</summary>
     private static ulong HashOf(ReadOnlySpan<byte> bytes)
@@ -160,19 +161,20 @@ public sealed partial class DocxWindowedDocument
         return hash;
     }
 
-    /// <param name="replace">Replace All's replacement (<see cref="ReplacePlainLocked"/>): each paragraph with matches is also replaced
-    /// by the worker that searches it, from the bytes just read, and each batch gathered goes into <paramref name="run"/> at once - VS Code's
+    /// <param name="run">Replace All (<see cref="ReplacePlainLocked"/>), each match becoming <paramref name="with"/>: each paragraph with matches is also replaced
+    /// by the worker that searches it, from the bytes just read, and each batch gathered goes into the run at once - VS Code's
     /// _largeReplaceAll makes the new text in the same pass over the text that finds the matches (one String.replace over the model's
     /// value). A block the fast path does not take (a match over several runs, a table) is replaced by the run.</param>
+    /// <param name="given">With <paramref name="run"/>: the changes are known (<see cref="ReplaceEachLocked"/>), nothing is searched (no <paramref name="find"/>) or answered.</param>
     /// <param name="readTicks">The time spent reading (Stopwatch ticks), counted by this call alone.</param>
-    private DocxPlainMatches FindPlain(DocxTextFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                       DocxReplaceText? with, bool seesLines, DocxParagraphReplacePlain? replace, ReplaceRun? run, CancellationToken stop, out long readTicks)
+    private DocxPlainMatches FindPlain(DocxTextFind? find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
+                                       DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null)
     {
         readTicks = 0;
         var places = new List<int>();
         List<int>? lengths = null;
         List<string>? texts = null;
-        DocxPlainMatches Answer(int nextBlock) => new(places.ToArray(), nextBlock) { Lengths = lengths?.ToArray() ?? (find.Length < 0 ? [] : null), Texts = texts?.ToArray() };
+        DocxPlainMatches Answer(int nextBlock) => new(places.ToArray(), nextBlock) { Lengths = lengths?.ToArray() ?? (find is { Length: < 0 } ? [] : null), Texts = texts?.ToArray() };
         int next = Math.Max(0, fromBlock), end;
         lock (_readLock) end = Math.Min(BlockCount, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1);
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -185,37 +187,36 @@ public sealed partial class DocxWindowedDocument
             cancel.ThrowIfCancellationRequested();
             bool isRead = false;
             ReadOnlySpan<char> blockText = default;
+            DocxTextChange[] here;
+            ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
+            if (given is not null)
+            {
+                if ((here = given.At(block, out int lastBlock)).Length == 0) return;
+                if (lastBlock > block) { made![i] = new ReplacedBlock(here, before.Length, VerifiesTreeBounds ? HashOf(before) : 0, LastBlock: lastBlock); return; }
+                isRead = kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int read, slot!.Pieces) && read >= 0;
+                Make(slot!);
+                return;
+            }
             // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
             if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, slot?.Pieces))
             {
                 isRead = length >= 0;
                 blockText = chars.AsSpan(0, Math.Max(0, length));
-                if (isRead) found[i] = find.Matches(blockText, null, from, to, seesLines, with, cancel);
+                if (isRead) found[i] = find!.Matches(blockText, null, from, to, seesLines, with, cancel);
             }
             else
             {
                 (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                if (text is not null) found[i] = find.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel);
+                if (text is not null) found[i] = find!.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel);
             }
             if (slot is null || found[i] is not { Count: > 0 } matches) return;
-            DocxTextChange[] here = ChangesAt(block, matches, replace!);
-            ReadOnlySpan<byte> before = bytes.AsSpan(blocks[i].start, blocks[i].length);
+            here = ChangesAt(block, matches, find!, with!);
             // the new text searched here, by the worker that has it: the document is not searched again after the edit (one match is enough to know).
             // A block with marks or cells: the run searches it when it is made (ReplaceRun.Replace)
-            if (isRead && !run!.MayMatchAgain && find.Matches(TextWith(blockText, here, ref slot.NewChars), null, 0, int.MaxValue, false, null, cancel).Count > 0) run.MayMatchAgain = true;
-            if (!isRead || !DocxParagraphText.TryReplaceEach(before, chars, slot.Pieces, here, slot.Writer, out int textDelta))
-            {
-                // left to the build, with the bytes read here: it does not inflate a stretch of the body for one block
-                made![i] = new ReplacedBlock(0, 0, 0, before.Length, VerifiesTreeBounds ? HashOf(before) : 0, false, false, before.ToArray());
-                return;
-            }
-            ReadOnlySpan<byte> after = slot.Writer.Written();
-            // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
-            // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
-            int at = slot.New.Length;
-            slot.New.Write(after);
-            made![i] = new ReplacedBlock(at, after.Length, textDelta, before.Length, VerifiesTreeBounds ? HashOf(before) : 0,
-                                         !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
+            if (isRead && !run!.MayMatchAgain && find!.Matches(TextWith(blockText, here, ref slot.NewChars), null, 0, int.MaxValue, false, null, cancel).Count > 0) run.MayMatchAgain = true;
+            Make(slot);
+
+            void Make(ReplaceSlot slot) => made![i] = Replaced(bytes.AsSpan(blocks[i].start, blocks[i].length), here, isRead, slot);
         }
         // a searched batch's matches gathered in block order (on this thread); false: the limit is reached at stoppedAt
         bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, DocxBlockMatches[] found, ReplaceSlot? slot)
@@ -224,25 +225,24 @@ public sealed partial class DocxWindowedDocument
             for (int i = 0; i < found.Length; i++)
             {
                 (int block, int start, int length) = blocks[i];
-                if (found[i] is not { Count: > 0 } matches)
+                if (run is not null)
                 {
-                    run?.Unmatched(block, bytes.AsSpan(start, length));
-                    continue;
+                    if (slot!.Made[i] is { } replaced) run.Matched(block, replaced, slot.New); else run.Unmatched(block, bytes.AsSpan(start, length));
                 }
+                if (found[i] is not { Count: > 0 } matches) continue;
                 if (matches.Lengths is not null || lengths is not null)
                 {
-                    lengths ??= [.. Enumerable.Repeat(find.Length, places.Count / 2)];
-                    lengths.AddRange(matches.Lengths ?? Enumerable.Repeat(find.Length, matches.Count));
+                    lengths ??= [.. Enumerable.Repeat(find!.Length, places.Count / 2)];
+                    lengths.AddRange(matches.Lengths ?? Enumerable.Repeat(find!.Length, matches.Count));
                 }
                 foreach (int place in matches.Starts!) { places.Add(block); places.Add(place); }
                 if (matches.Texts is not null) (texts ??= []).AddRange(matches.Texts);
-                if (run is not null) run.Matched(block, matches, replace!, slot!.Made[i]!.Value, slot.New);
                 if (places.Count / 2 >= limit) { stoppedAt = block + 1 < end ? block + 1 : -1; return false; }
             }
             if (FineTimings) _findCollectTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collectStart;
             return true;
         }
-        if (replace is not null)
+        if (run is not null)
         {
             // Replace All (under the edit lock, no limit), as a pipeline: this thread inflates the next batches while each batch read is
             // searched whole - its blocks found, each searched and replaced - by one worker, and gathers them in block order into the edit's new
@@ -430,7 +430,7 @@ public sealed partial class DocxWindowedDocument
         GcMark gcBefore = FineTimings ? GcMark.Now() : default;
         // found and built in one pass under this one edit lock: nothing in the document changes before the splice at its end
         var run = new ReplaceRun(this, live) { Find = edit.Find, Stop = edit.Stop };
-        DocxPlainMatches found = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit.With, false, edit, run, edit.Stop, out long readTicks);
+        DocxPlainMatches found = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit.With, false, run, edit.Stop, out long readTicks);
         int[] places = found.Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         if (FineTimings)
@@ -533,13 +533,17 @@ public sealed partial class DocxWindowedDocument
             catch (DocxEditRefusedException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
         }
         var run = new ReplaceRun(this, live, firstBlock);
-        for (int at = 0; at < changes.Length;)
+        var given = new GivenChanges(changes);
+        if (given.Groups.Count >= ManyChanges && (long)given.Groups.Count * DenseChanges >= edit.EndBlock - firstBlock + 1)
         {
-            // the changes of this block, and of every block they run on into
-            int first = at, block = changes[at].Block, lastBlock = block;
-            for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
+            FindPlain(null, firstBlock, 0, edit.EndBlock, int.MaxValue, int.MaxValue, int.MaxValue, null, false, run, default, out _, given);
+            // a block that cannot be read has no text to replace
+            if (run.ReplacedGroups != given.Groups.Count) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+        }
+        else foreach ((int block, int lastBlock, int first, int count) in given.Groups)
+        {
             run.KeepUpTo(block);
-            run.Replace(block, lastBlock, changes.AsSpan(first, at - first));
+            run.Replace(block, lastBlock, changes.AsSpan(first, count));
         }
         run.KeepUpTo(edit.EndBlock + 1);
         return run.Splice(edit);
@@ -564,13 +568,72 @@ public sealed partial class DocxWindowedDocument
         return made.AsSpan(0, length);
     }
 
-    private static DocxTextChange[] ChangesAt(int block, in DocxBlockMatches matches, DocxParagraphReplacePlain replace)
+    /// <summary>
+    /// A paragraph with its changes (<paramref name="here"/>) made by the worker that read it (<paramref name="isRead"/>: its characters and pieces are the slot's), its new
+    /// bytes in <see cref="ReplaceSlot.New"/>; else left to the build, with the bytes read here: it does not inflate a stretch of the body for one block.
+    /// </summary>
+    private static ReplacedBlock Replaced(ReadOnlySpan<byte> before, DocxTextChange[] here, bool isRead, ReplaceSlot slot)
+    {
+        ulong hash = VerifiesTreeBounds ? HashOf(before) : 0;
+        if (!isRead || !DocxParagraphText.TryReplaceEach(before, slot.Chars, slot.Pieces, here, slot.Writer, out int textDelta)) return new ReplacedBlock(here, before.Length, hash, before.ToArray());
+        ReadOnlySpan<byte> after = slot.Writer.Written();
+        // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
+        // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
+        int at = slot.New.Length;
+        slot.New.Write(after);
+        return new ReplacedBlock(here, before.Length, hash, null, -1, at, after.Length, textDelta, !after.SequenceEqual(before), DocxTextOnlyChanges.MayBeBlank(before));
+    }
+
+    /// <summary>The changes of an edit at known places, in order, by the block they begin in; those that run on into other blocks, and the ones that begin there, are one group.</summary>
+    private sealed class GivenChanges
+    {
+        private readonly DocxTextChange[] _changes;
+        private readonly List<(int Block, int LastBlock, int First, int Count)> _groups = [];
+
+        public GivenChanges(DocxTextChange[] changes)
+        {
+            _changes = changes;
+            for (int at = 0; at < changes.Length;)
+            {
+                int first = at, block = changes[at].Block, lastBlock = block;
+                for (; at < changes.Length && changes[at].Block <= lastBlock; at++) lastBlock = Math.Max(lastBlock, changes[at].EndBlock);
+                _groups.Add((block, lastBlock, first, at - first));
+            }
+        }
+
+        public IReadOnlyList<(int Block, int LastBlock, int First, int Count)> Groups => _groups;
+
+        /// <summary>The changes that begin in <paramref name="block"/>, up to <paramref name="lastBlock"/>; none for a block inside a group that began before it.</summary>
+        public DocxTextChange[] At(int block, out int lastBlock)
+        {
+            int low = 0, high = _groups.Count;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (_groups[middle].Block < block) low = middle + 1; else high = middle;
+            }
+            lastBlock = block;
+            if (low == _groups.Count || _groups[low].Block != block) return [];
+            (_, lastBlock, int first, int count) = _groups[low];
+            return _changes.AsSpan(first, count).ToArray();
+        }
+    }
+
+    /// <summary>
+    /// Known places, <see cref="ManyChanges"/> or more: made as Replace All makes its own, every block of the range read in one pass and replaced on several cores (about 3 microseconds a block, app run
+    /// 52013261308), when one block in this many, or more, is changed; else block by block (25 microseconds for each changed one there), the text between them not read.
+    /// </summary>
+    private const int DenseChanges = 8;
+    /// <summary>See <see cref="DenseChanges"/>; the tests make small edits either way.</summary>
+    internal static int ManyChanges { get; set; } = 1000;
+
+    private static DocxTextChange[] ChangesAt(int block, in DocxBlockMatches matches, DocxTextFind find, DocxReplaceText with)
     {
         var changes = new DocxTextChange[matches.Count];
         for (int i = 0; i < changes.Length; i++)
         {
             int start = matches.Starts![i];
-            changes[i] = new DocxTextChange(block, start, block, start + (matches.Lengths?[i] ?? replace.Find.Length), matches.Texts?[i] ?? replace.With.Fixed!);
+            changes[i] = new DocxTextChange(block, start, block, start + (matches.Lengths?[i] ?? find.Length), matches.Texts?[i] ?? with.Fixed!);
         }
         return changes;
     }
@@ -597,6 +660,8 @@ public sealed partial class DocxWindowedDocument
         private readonly GcMark _gc = FineTimings ? GcMark.Now() : default;
         private int _firstBlock = firstBlock, _next = firstBlock;      // the blocks before _next are in the run
         private bool _changed;
+        /// <summary>How often <see cref="Matched"/> was told: a block's changes, or a group's.</summary>
+        public int ReplacedGroups { get; private set; }
         /// <summary>Changes not made, in content controls whose text stays as it is.</summary>
         public int LeftOut { get; private set; }
         // (the count kept: old and new numbers are the same)
@@ -613,16 +678,17 @@ public sealed partial class DocxWindowedDocument
         /// <summary>A block without a match, its bytes as the find read them, in block order.</summary>
         public void Unmatched(int block, ReadOnlySpan<byte> bytes)
         {
-            if (_firstBlock < 0 || _isLong) return;      // before the first match: not in the edit
+            if (_firstBlock < 0 || _isLong || block < _next) return;      // before the first match: not in the edit; or replaced with the one before it
             if (_short.Length + bytes.Length >= KeptByReferenceBytes) { _isLong = true; return; }
             if (_shortCount == _shortStarts.Length) Array.Resize(ref _shortStarts, 2 * _shortCount);
             _shortStarts[_shortCount++] = _short.Length;
             _short.Write(bytes);
         }
 
-        /// <summary>A block with <paramref name="matches"/>, replaced while it was searched (its new bytes in <paramref name="news"/>) or left to the run.</summary>
-        public void Matched(int block, in DocxBlockMatches matches, DocxParagraphReplacePlain replace, in ReplacedBlock made, DocxByteWriter news)
+        /// <summary>A block with changes, replaced while it was searched (its new bytes in <paramref name="news"/>) or left to the run.</summary>
+        public void Matched(int block, in ReplacedBlock made, DocxByteWriter news)
         {
+            ReplacedGroups++;
             if (_firstBlock < 0) _firstBlock = _next = block;
             else KeepUpTo(block);
             long mark = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -631,7 +697,7 @@ public sealed partial class DocxWindowedDocument
             bool isMade = _tree.BlockEndOffset(block) - _tree.BlockStartOffset(block) == made.BeforeLength
                 && (!VerifiesTreeBounds || HashOf(BytesOf(block)) == made.BeforeHash || MadeNotLive(block));
             if (!isMade) MayMatchAgain = true;
-            if (!isMade || made.Left is not null) { Replace(block, block, ChangesAt(block, matches, replace), isMade ? made.Left : null); return; }
+            if (!isMade || made.Left is not null || made.LastBlock > block) { Replace(block, Math.Max(block, made.LastBlock), made.Here, isMade ? made.Left : null); return; }
             ReadOnlySpan<byte> after = news.Written(made.Start).Slice(0, made.Length);
             if (made.Differs)
             {

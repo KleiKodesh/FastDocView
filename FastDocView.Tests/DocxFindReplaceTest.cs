@@ -19,6 +19,7 @@ public static class DocxFindReplaceTest
         RunReplaceEachChecks();
         RunContentControlChecks();
         RunReplaceEachInParagraphChecks();
+        RunManyChangesChecks();
         RunTextReaderChecks();
         RunBlockSpansChecks();
         RunTextsOnlyIndexChecks();
@@ -190,6 +191,121 @@ public static class DocxFindReplaceTest
         }
         TestReport.Check(files > 0 && replaced > 0 && different == 0,
             $"Replace All's index is a fresh scan's: {files} documents, {replaced} replaces ({refused} refused), {scans} by a whole scan, {different} different {firstDifference}");
+    }
+
+    /// <summary>
+    /// Changes at known places made in one pass over the range, on several cores, and block by block (<see cref="DocxWindowedDocument.ManyChanges"/>): the same bytes, answer
+    /// and refusal. Random ones over the test data's documents: inside a paragraph, across some, splitting one, in tables; held whole and read from the file, edited before too.
+    /// </summary>
+    private static void RunManyChangesChecks()
+    {
+        string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
+        if (!Directory.Exists(data)) { Console.WriteLine("   Many changes: no test-data folder, not compared"); return; }
+        string folder = Path.Combine(TestReport.OutputDirectory, "replace-each");
+        Directory.CreateDirectory(folder);
+        string copy = Path.Combine(folder, "replace-many-corpus.docx");
+        int files = 0, made = 0, crossing = 0, refused = 0, different = 0, usual = DocxWindowedDocument.ManyChanges;
+        string firstDifference = "";
+        foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
+        {
+            if (new FileInfo(file).Length > 300_000) continue;
+            var random = new Random(files);
+            var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+            DocxTextChange[]? changes = null;
+            bool isEditedBefore = files % 2 == 0, takesCrossing = files % 5 < 2;
+            string? Made(int manyFrom)
+            {
+                CopyWithOwnTime(file, copy);
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(copy, policy);
+                document.ScanAhead(int.MaxValue);
+                if (document.BlockCount is < 3 or > 3000) return null;
+                if (isEditedBefore) try { document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, ["typed", "and split"])); } catch (DocxEditRefusedException) { }
+                if (changes is null)
+                {
+                    DocxFindTexts texts = document.FindTexts(0, int.MaxValue);
+                    var list = new List<DocxTextChange>();
+                    for (int block = 0, from = 0; block < texts.Texts.Length; block++, from = 0)
+                    {
+                        if (texts.Texts[block] is not { } text) continue;
+                        while (from < text.Length && random.Next(4) > 0)
+                        {
+                            int start = random.Next(from, text.Length), end = Math.Min(text.Length, start + random.Next(4));
+                            if (text.AsSpan(start, end - start).IndexOfAny('\r', '\x07', '\uFFFC') >= 0 || (start < text.Length && char.IsLowSurrogate(text[start])) || (end < text.Length && char.IsLowSurrogate(text[end]))) break;
+                            string with = new[] { "", "x", "long & <new> text", "\u05D0" }[random.Next(4)];
+                            if (takesCrossing && random.Next(6) == 0) with += "\nnext";
+                            if (takesCrossing && random.Next(6) == 0 && block + 1 < texts.Texts.Length && texts.Texts[block + 1] is { } next)
+                            {
+                                list.Add(new(block, start, block + 1, from = Math.Min(next.Length, random.Next(3)), with));
+                                crossing++;
+                                block++;
+                                text = next;
+                                continue;
+                            }
+                            list.Add(new(block, start, block, end, with));
+                            from = end + 1;
+                        }
+                    }
+                    if (list.Count == 0) return null;
+                    changes = list.ToArray();
+                }
+                DocxWindowedDocument.ManyChanges = manyFrom;
+                string answer;
+                try
+                {
+                    DocxEditOutcome outcome = document.ApplyParagraphEdit(random.Next(2) == 0 ? changes[0].Block : 0, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes));
+                    answer = $"{outcome.Changed} {outcome.Replaced} {outcome.LeftOutMatches} {(document.LiveIndexMatchesFreshScan(out string problem) ? "" : problem)}";
+                }
+                catch (Exception e) when (e is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { answer = $"{e.GetType().Name} {(e as DocxEditRefusedException)?.Reason} {(e as DocxEditRefusedException)?.Block} {e.Message}"; }
+                finally { DocxWindowedDocument.ManyChanges = usual; }
+                return answer + "|" + string.Join("|", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+            }
+            try
+            {
+                if (Made(int.MaxValue) is not { } one || Made(0) is not { } all) continue;
+                files++;
+                made += changes!.Length;
+                if (one.StartsWith("Docx", StringComparison.Ordinal)) refused++;
+                if (one != all && different++ == 0) firstDifference = $"{Path.GetFileName(file)}: {one.Substring(0, Math.Min(200, one.Length))} // {all.Substring(0, Math.Min(200, all.Length))}";
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException or EndOfStreamException or IOException or System.Xml.XmlException) { }
+        }
+        TestReport.Check(files > 100 && refused < files / 2 && crossing > 100 && different == 0, $"many changes in one pass as block by block: {files} documents, {made} changes, {crossing} over a paragraph's end, {refused} refused alike, {different} different {firstDifference}");
+    }
+
+    /// <summary>
+    /// --replace-each-time &lt;a big .docx&gt; &lt;text&gt;: the edit "replaceEach" for every match of the text, in ms: block by block, in one pass, and Replace All's own, eight times each, the middle ones
+    /// on a fresh copy held open. For a comparison on one machine; the numbers that count are GitHub's.
+    /// </summary>
+    public static void RunReplaceEachTime(string path, string query)
+    {
+        var find = new DocxPlainFind(query, true, false);
+        int usual = DocxWindowedDocument.ManyChanges;
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;      // as in the app: the checks read every block again
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "replace-each-time") });
+        document.ScanAhead(int.MaxValue);
+        int[] places = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places;
+        DocxTextChange[] changes = Enumerable.Range(0, places.Length / 2).Select(i => new DocxTextChange(places[2 * i], places[2 * i + 1], places[2 * i], places[2 * i + 1] + query.Length, "xyz")).ToArray();
+        Console.WriteLine($"   {document.BlockCount} blocks, {changes.Length} matches in {changes.Select(change => change.Block).Distinct().Count()}");
+        var each = new DocxParagraphReplaceEach(changes[^1].EndBlock, changes);
+        var ways = new (string Name, List<double> Times, Func<double> Run)[]
+        {
+            ("block by block", [], () => Took(each, changes[0].Block, int.MaxValue)), ("one pass", [], () => Took(each, changes[0].Block, usual)),
+            ("Replace All", [], () => Took(new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText("xyz", false, false)), 0, usual)),
+        };
+        for (int round = 0; round < 8; round++) foreach (var way in ways) way.Times.Add(way.Run());
+        foreach (var way in ways) Console.WriteLine($"   {way.Name}: {string.Join(" ", way.Times.Select(ms => ms.ToString("0")))}; the middle of the last six {way.Times.Skip(2).OrderBy(ms => ms).Skip(2).Take(2).Average():0} ms");
+
+        double Took(DocxParagraphEdit edit, int block, int many)
+        {
+            DocxWindowedDocument.ManyChanges = many;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            document.ApplyParagraphEdit(block, edit);
+            double ms = watch.Elapsed.TotalMilliseconds;
+            DocxWindowedDocument.ManyChanges = usual;
+            if (Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {document.LastEditStages}");
+            document.Undo();
+            return ms;
+        }
     }
 
     /// <summary>Changes made in a paragraph's bytes are, byte for byte, what the full editor makes of the same changes, in every paragraph of the test data.</summary>
