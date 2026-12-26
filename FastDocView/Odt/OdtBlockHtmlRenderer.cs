@@ -415,7 +415,7 @@ public sealed partial class OdtBlockHtmlRenderer
         WordRunFormatting labelRun = WordListLabelScript.WithScript(paragraphRun, !isLatinBullet && WordListLabelScript.UsesComplexScript(label, isParagraphRightToLeft));
         if (markerStyle is { Length: > 0 }) labelRun = _styles.ApplySpan(labelRun, markerStyle, isComplexStrict: true);
         if (parts.Length > 0 && parts[0].Length > 0) labelRun = _styles.ApplySpan(labelRun, parts[0], isComplexStrict: true);
-        string css = ReferenceEquals(labelRun, paragraphRun) ? "" : labelRun.ToCss(paragraphRun);
+        string css = ReferenceEquals(labelRun, paragraphRun) && !labelRun.HasBaselineShift ? "" : labelRun.ToCssInParagraph(paragraphRun);
         if (parts.Length > 1 && parts[1].Length > 0) css += "font-family:'" + WordHtmlText.Encode(parts[1].Replace("'", "")) + "';";
         return css.Length > 0 ? css : null;
     }
@@ -548,6 +548,19 @@ public sealed partial class OdtBlockHtmlRenderer
         _paragraphTextIsComplex = isComplex;
     }
 
+    /// <summary>
+    /// A piece of text in a paragraph whose style raises or lowers it: the span that does (the paragraph's element cannot,
+    /// <see cref="WordRunFormatting.WithoutBaselineShift"/>). In such a paragraph each piece is raised by itself and the text:span around
+    /// it never, so that one inside another is raised once, and one set back to the baseline stands on it. The lines under and through the text
+    /// go with the piece, to stand at its own height (LibreOffice's PDF: right under raised text). False, and nothing written, elsewhere.
+    /// </summary>
+    private static bool OpenRaised(StringBuilder html, WordRunFormatting current, WordRunFormatting paragraphBase)
+    {
+        if (!paragraphBase.HasBaselineShift || current.ToCss(current.WithoutBaselineShift()) is not { Length: > 0 } css) return false;
+        html.Append("<span style=\"").Append(css).Append("\">");
+        return true;
+    }
+
     private void RenderInline(XElement container, StringBuilder html, string? paragraphStyle, WordRunFormatting paragraphBase,
                               WordRunFormatting current, bool hasLabel)
         => RenderInline(container.Nodes(), html, paragraphStyle, paragraphBase, current, hasLabel);
@@ -563,7 +576,9 @@ public sealed partial class OdtBlockHtmlRenderer
                 int offset = _paragraphTextOffsets is not null && _paragraphTextOffsets.TryGetValue(text, out int at) ? at : -1;
                 // the paragraph drop cap: its first characters (or first word) in the drop-cap span, across text nodes and spans
                 if (_dropCapRemaining != 0 && value.Length > 0) value = TakeDropCap(value, current);
+                bool isRaised = value.Length > 0 && OpenRaised(html, current, paragraphBase);
                 AppendScriptPieces(html, value, current, offset < 0 ? -1 : offset + text.Value.Length - value.Length);
+                if (isRaised) html.Append("</span>");
                 continue;
             }
             if (node is not XElement element) continue;
@@ -571,7 +586,13 @@ public sealed partial class OdtBlockHtmlRenderer
             if (name.Namespace == TextNs)
             {
                 string? computed = Fields is { } fields && ComputedFieldNames.Contains(name.LocalName) ? fields.Compute(element) : null;
-                if (computed is not null && name.LocalName is not ("bookmark-ref" or "reference-ref")) { AppendComputedField(html, computed, current); continue; }
+                if (computed is not null && name.LocalName is not ("bookmark-ref" or "reference-ref"))
+                {
+                    bool isRaised = OpenRaised(html, current, paragraphBase);
+                    AppendComputedField(html, computed, current);
+                    if (isRaised) html.Append("</span>");
+                    continue;
+                }
                 switch (name.LocalName)
                 {
                     case "span":
@@ -580,7 +601,7 @@ public sealed partial class OdtBlockHtmlRenderer
                         WordRunFormatting run = spanStyle is null ? current
                             : ReferenceEquals(current, paragraphBase) ? _styles.ResolveSpan(paragraphStyle, current, spanStyle)
                             : _styles.ApplySpan(current, spanStyle);                // nested span: over its parent span, not cached
-                        string css = run.ToCss(current);
+                        string css = !paragraphBase.HasBaselineShift ? run.ToCss(current) : ReferenceEquals(run, current) ? "" : run.WithoutBaselineShift().ToCss(current.WithoutBaselineShift(), WordDecorationOutput.None);
                         if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
                         RenderInline(element, html, paragraphStyle, paragraphBase, run, hasLabel);
                         if (css.Length > 0) html.Append("</span>");
@@ -594,12 +615,21 @@ public sealed partial class OdtBlockHtmlRenderer
                             string rest = TakeDropCap(new string(' ', spaces), current);
                             spaces = rest.Length;
                         }
+                        bool isRaised = OpenRaised(html, current, paragraphBase);
                         html.Append(' ', spaces);
+                        if (isRaised) html.Append("</span>");
                         continue;
                     }
                     // a tab, a line break or a note ends the drop cap (LibreOffice txtdrop.cxx SwTextNode::GetDropLen :157-165 stops at
                     // CH_TAB, CH_BREAK and text attributes such as a note's anchor)
-                    case "tab": if (_dropCapRemaining != 0) FinishDropCap(); html.Append('\t'); continue;
+                    case "tab":
+                    {
+                        if (_dropCapRemaining != 0) FinishDropCap();
+                        bool isRaised = OpenRaised(html, current, paragraphBase);
+                        html.Append('\t');
+                        if (isRaised) html.Append("</span>");
+                        continue;
+                    }
                     case "line-break": if (_dropCapRemaining != 0) FinishDropCap(); html.Append("<br>"); continue;
                     case "note":
                     {
@@ -630,14 +660,18 @@ public sealed partial class OdtBlockHtmlRenderer
                         // the page fields (text:page-number, text:page-count): placeholders the paged view fills per page
                         if (PageFieldPlaceholder(element) is not { } placeholder) { RenderInline(element, html, paragraphStyle, paragraphBase, current, hasLabel); continue; }
                         if (_dropCapRemaining != 0) FinishDropCap();
+                        bool isRaised = OpenRaised(html, current, paragraphBase);
                         html.Append(placeholder);
+                        if (isRaised) html.Append("</span>");
                         continue;
                     }
                     case "sequence-ref" or "note-ref" when OdtFieldComputer.IsPageReference(element) && Fields?.PageReferenceTargetBlock(element) is int target:
                     {
                         // a caption / note reference by page: the page of the block holding its target
                         if (_dropCapRemaining != 0) FinishDropCap();
+                        bool isRaised = OpenRaised(html, current, paragraphBase);
                         html.Append(PagePlaceholderHtml("PAGEREF", element.Value, block: target, format: PageReferenceFormat(element)));
+                        if (isRaised) html.Append("</span>");
                         continue;
                     }
                     case "bookmark-ref": case "reference-ref":
@@ -651,9 +685,16 @@ public sealed partial class OdtBlockHtmlRenderer
                         {
                             // by page: a PAGEREF placeholder naming the bookmark / reference mark (FindBookmark finds both)
                             if (_dropCapRemaining != 0) FinishDropCap();
+                            bool isRaised = OpenRaised(html, current, paragraphBase);
                             html.Append(PagePlaceholderHtml("PAGEREF", element.Value, bookmark: refName, format: PageReferenceFormat(element)));
+                            if (isRaised) html.Append("</span>");
                         }
-                        else if (computed is not null) AppendComputedField(html, computed, current);
+                        else if (computed is not null)
+                        {
+                            bool isRaised = OpenRaised(html, current, paragraphBase);
+                            AppendComputedField(html, computed, current);
+                            if (isRaised) html.Append("</span>");
+                        }
                         else RenderInline(element, html, paragraphStyle, paragraphBase, current, hasLabel);
                         if (link is not null) { html.Append("</a>"); _isInsideLink = false; }
                         continue;

@@ -38,7 +38,7 @@ separate Pages view (`paged-view/`).
 | Underline words only | partial (3) | partial (3) | partial (3) | partial (3) | n.a. | n.a. |
 | Strike, double strike | yes | yes | yes | yes | n.a. | yes (2) |
 | Caps, small caps | yes | yes | yes | yes | n.a. | yes (2) |
-| Superscript / subscript | yes | yes | yes | yes | n.a. | yes (2) |
+| Superscript / subscript (a paragraph style's too) | yes | yes | yes | yes | n.a. | yes (2) |
 | Raised / lowered position | yes | yes | yes | yes | n.a. | yes (2) |
 | Character spacing | yes | yes | yes | yes | n.a. | yes (2) |
 | Character scale (per-word scaleX boxes) | yes | yes | yes | yes | n.a. | n.a. |

@@ -320,6 +320,7 @@ public sealed class DocxBlockHtmlRenderer
             css += "font-size:" + (markSize / 2.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt;";
 
         int outerInlineDepth = _openInline.Count;
+        (bool wasInsideRun, _isInsideRun) = (_isInsideRun, false);  // a text box's paragraph, in a run of a ruby too, has its own runs
         // Word stretches a justified line that ends in a manual line break (LibreOffice: DoNotJustifyLinesWithManualBreak is
         // off unless settings.xml has doNotExpandShiftReturn). CSS justifies a line before a forced break by text-align-last,
         // which would also stretch the paragraph's real last line — so the lines up to the last manual break go in a block of
@@ -360,7 +361,8 @@ public sealed class DocxBlockHtmlRenderer
                 labelMark = WordListLabelScript.WithScript(labelMark, usesComplexScript);
                 DocxStyleCascade.ResolveToggles(labelMark);
             }
-            string labelCss = labelMark.ToCss(formatting.RunFormatting) + DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            if (label.IsOnBaseline && formatting.RunFormatting.HasBaselineShift) labelMark = labelMark.WithoutBaselineShift();
+            string labelCss = labelMark.ToCssInParagraph(formatting.RunFormatting) + DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
             // in a paragraph without a strut (PlanRunLines) the label is part of its first line like a run: its own line-height
             if (!labelCss.Contains("line-height"))
             {
@@ -392,6 +394,7 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
+        _isInsideRun = wasInsideRun;
         _isTrimmingTrailingSpaces = outerTrimming;
         _openInline.RemoveRange(outerInlineDepth, _openInline.Count - outerInlineDepth);
         // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none); exact spacing
@@ -507,7 +510,12 @@ public sealed class DocxBlockHtmlRenderer
         }
         // The underline is drawn on the text pieces inside the run (not under word-only spaces, not under the paragraph's
         // trailing spaces); the strikethrough stays on the run's span, so the two never have to share one style.
-        string css = formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        // (an initial fills its frame, not raised by the paragraph's own position; a run inside a run, a ruby's, stands in what raises that one)
+        // in a paragraph whose style raises its text a run that only holds a ruby leaves the raise to the runs in it: each may be raised or not
+        bool leavesRaise = paragraphBase.HasBaselineShift && !_isInsideRun && !_isInDropCap && run.Elements().Any(e => e.Name.LocalName == "ruby")
+                           && run.Elements().All(e => e.Name.LocalName is "ruby" or "rPr" or "lastRenderedPageBreak");
+        _rubyRaiseOf = leavesRaise ? paragraphBase : null;
+        string css = (leavesRaise ? formatting.WithoutBaselineShift().ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) : _isInDropCap || _isInsideRun ? formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) : formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
         if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
@@ -579,11 +587,11 @@ public sealed class DocxBlockHtmlRenderer
         if (hasResult)
         {
             Fields.WordFieldOutput output = _fields.Separate();
-            if (FieldOutputShows()) AppendFieldOutput(html, output, _fields.CurrentFieldLink);
+            if (FieldOutputShows()) AppendFieldOutput(html, output, _fields.CurrentFieldLink, paragraphBase);
             yield return new(RenderInlineChildren(field, html, paragraphBase));
         }
         Fields.WordFieldOutput end = _fields.End(out string? linkTag);
-        if (_fields.Route() == Fields.WordFieldTextRoute.Visible) AppendFieldOutput(html, end, linkTag);
+        if (_fields.Route() == Fields.WordFieldTextRoute.Visible) AppendFieldOutput(html, end, linkTag, paragraphBase);
     }
 
     /// <summary>Whether a w:fldSimple holds a result (any run content inside it).</summary>
@@ -591,16 +599,23 @@ public sealed class DocxBlockHtmlRenderer
 
     internal static bool IsOn(XAttribute? attribute) => attribute is not null && (string)attribute is "1" or "true" or "on";
 
-    /// <summary>A field's computed result or page placeholder, in the field's link when it has one and no link is open.</summary>
-    private void AppendFieldOutput(StringBuilder html, Fields.WordFieldOutput output, string? linkTag)
+    private WordRunFormatting? _rubyRaiseOf;                // the paragraph's own formatting, for a run that leaves its raise to its ruby's runs
+    private bool _isInsideRun;                              // inside a run's own children that are runs again (a ruby's base and guide)
+
+    /// <summary>A field's computed result or page placeholder, in the field's link when it has one and no link is open.
+    /// <paramref name="outsideRunIn"/>: the paragraph's own run formatting for a field that stands in no run: raised as the style says.</summary>
+    private void AppendFieldOutput(StringBuilder html, Fields.WordFieldOutput output, string? linkTag, WordRunFormatting? outsideRunIn = null)
     {
         _baselineShift += output.BaselineShiftPt;
         if (output.Text is null && output.Html is null) return;
         // (at a separator the field itself is the innermost: only a link around it counts as open)
         bool wrap = linkTag is not null && _activeLinkOpenTag is null && (_fields.Depth > 0 && _fields.Fields[_fields.Depth - 1].LinkTag == linkTag ? _fields.OuterActiveLink : ActiveFieldLink()) is null;
         if (wrap) html.Append(linkTag);
+        string raise = outsideRunIn?.BaselineShiftCss ?? "";
+        if (raise.Length > 0) html.Append("<span style=\"").Append(raise).Append("\">");
         if (output.Html is { } markup) AppendWithNoteMarks(html, markup);
         else html.Append(WordHtmlText.Encode(output.Text!));
+        if (raise.Length > 0) html.Append("</span>");
         if (wrap) html.Append("</a>");
     }
 
@@ -791,7 +806,10 @@ public sealed class DocxBlockHtmlRenderer
         if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
         // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
-        if (isExact) return isUniform ? default : new RunLinePlan(0, 0, null, "line-height:0;");
+        // (and text its style raises by points would make the exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
+        if (isExact) return isUniform && baseRun.PositionHalfPoints == 0 ? default : new RunLinePlan(0, 0, null, "line-height:0;");
+        // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
+        if (baseRun.IsSuperscript || baseRun.IsSubscript) return new RunLinePlan(0, 0, spaces);
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
 
@@ -910,7 +928,7 @@ public sealed class DocxBlockHtmlRenderer
     {
         WordRunFormatting run = _styles.ResolveRun(paragraphBase, runProperties);
         run.IsParagraphShapedAsComplexScript = paragraphBase.IsParagraphShapedAsComplexScript;
-        return run.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) is { Length: > 0 } css ? css : null;
+        return (_isInsideRun ? run.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) : run.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)) is { Length: > 0 } css ? css : null;
     }
 
     /// <summary>Text; East Asian characters switch to the run's East Asian face when it differs (<see cref="WordEastAsianText"/>).</summary>
@@ -978,6 +996,14 @@ public sealed class DocxBlockHtmlRenderer
                     // w:ruby (phonetic guide): the base text with its guide above it - HTML ruby, the guide drawn above the base
                     // (search reads it as Word's Find: DocxRubyText.SearchText)
                     html.Append("<ruby>");
+                    bool wasInsideRun = _isInsideRun;
+                    WordRunFormatting around = formatting;
+                    if (_rubyRaiseOf is { } paragraphRun)
+                    {
+                        around = formatting.Clone();                       // its runs are raised by the paragraph's style, not by the run around them
+                        (around.IsSuperscript, around.IsSubscript, around.PositionHalfPoints) = (paragraphRun.IsSuperscript, paragraphRun.IsSubscript, paragraphRun.PositionHalfPoints);
+                    }
+                    else _isInsideRun = true;
                     XElement? rubyBase = child.Element(W + "rubyBase"), rubyText = child.Element(W + "rt");
                     // brackets and commas change the text as Word prints it (DocxRubyText)
                     if (_rubyTextOriginals.Count > 256) _rubyTextOriginals.Clear();      // only the ruby being drawn is asked about: stay bounded
@@ -988,10 +1014,10 @@ public sealed class DocxBlockHtmlRenderer
                         // a guide's rest after its comma, on the base line: marked so the app's search highlight reads it after the
                         // guide, as Word's Find does (Fields.WordFieldRuby.GuideRestClass, the same markup in all three formats)
                         html.Append("<span class=\"").Append(Fields.WordFieldRuby.GuideRestClass).Append("\">");
-                        yield return new(RenderInlineChildren(guideRest, html, formatting));
+                        yield return new(RenderInlineChildren(guideRest, html, around));
                         html.Append("</span>");
                     }
-                    if (rubyBase is not null) yield return new(RenderInlineChildren(rubyBase, html, formatting));
+                    if (rubyBase is not null) yield return new(RenderInlineChildren(rubyBase, html, around));
                     if (rubyText is not null)
                     {
                         // w:rubyAlign as .doc / RTF's EQ jc (Fields.WordFieldRuby: the same markup for all three)
@@ -1002,10 +1028,11 @@ public sealed class DocxBlockHtmlRenderer
                         if (int.TryParse((string?)rubyProperties?.Element(W + "hps")?.Attribute(W + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int guideHalfPoints) && guideHalfPoints > 0)
                             style = "font-size:" + (guideHalfPoints / 2m).ToString(System.Globalization.CultureInfo.InvariantCulture) + "pt;" + style;
                         html.Append(style.Length > 0 ? "<rt style=\"" + style + "\">" : "<rt>");
-                        yield return new(RenderInlineChildren(rubyText, html, formatting));
+                        yield return new(RenderInlineChildren(rubyText, html, around));
                         html.Append("</rt>");
                     }
                     html.Append("</ruby>");
+                    _isInsideRun = wasInsideRun;
                     break;
                 }
                 case "drawing": case "pict": case "object":

@@ -143,6 +143,7 @@ for (int i = 0; i < args.Length; i++)
         case "--chart-html": BinaryChartsFidelityTest.WriteHtml(args[i + 1], args[i + 2]); return 0;   // a document's blocks as HTML (chart layout comparisons)
         case "--properties": { var files = new List<string>(); while (i + 1 < args.Length && !args[i + 1].StartsWith("--")) files.Add(args[++i]); DocumentPropertiesTest.Run(files, 50); skipSynthetic = true; break; }   // document properties: Word-saved trio + given files + 50 test-data files
         case "--fields": WordFieldsFidelityTest.Run(); WordFieldsOtherFormatsTest.Run(); OdtFieldsFidelityTest.Run(); EquationLayoutFidelityTest.Run(); skipSynthetic = true; break;   // only the Word field checks (seconds)
+        case "--raised-styles": RaisedStylesTest.Run(); skipSynthetic = true; break;   // superscript, subscript and position by a paragraph style (seconds)
         case "--tab-stops": TabStopsFidelityTest.Run(); skipSynthetic = true; break;
         case "--drop-caps": DropCapsAndHyphenationFidelityTest.Run(); skipSynthetic = true; break;
         case "--borders-cells": BordersAndCellDirectionFidelityTest.Run(); skipSynthetic = true; break;
