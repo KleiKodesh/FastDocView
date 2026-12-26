@@ -7225,4 +7225,4 @@ The rule and what it writes to: docs/EDIT-FIDELITY.md, "Letters of the other dir
   Hebrew to Hebrew is as before.
 - Replace All of a word by one of the other direction over 50,000 paragraphs: 134 -> 1,190 ms. That is the cutting itself: each match becomes three runs where there was one, so 50,000 paragraphs are read as
   tags, decided twice and written anew, on all processors. Before, the word was put into the run it stood in, which Word drew wrongly.
-- A paste of 50,000 Hebrew lines into a run of the other look: 120 -> 520 ms, each line's text decided.
+- A paste of 50,000 Hebrew lines, every second one with a number, into a Hebrew paragraph: 120 -> 520 ms, each line's text decided and the numbers cut out.
