@@ -25,6 +25,7 @@ internal sealed class WordParagraphLineBoxes
     private readonly List<int> _spaceStyles = new();                // every white-space span's style content start
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
+    private bool _hasText;                                          // a shown run was noted, also one that adds no line
     private readonly Func<WordRunFormatting>? _markOf;
 
     /// <param name="paragraphRun">The paragraph's own run formatting (its tag's font and size); null: given to <see cref="ApplyRuns"/>.</param>
@@ -47,6 +48,7 @@ internal sealed class WordParagraphLineBoxes
     public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd, bool hasOwnLineHeight)
     {
         _trailingSpaceStyles.Clear();
+        _hasText = true;
         if (hasOwnLineHeight) return;
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName);
         _runs.Add(styleAt >= 0 ? (styleAt, -1, faceEm, PointsOf(run), run.EffectiveFontName) : (textStart, textEnd, faceEm, PointsOf(run), run.EffectiveFontName));
@@ -84,6 +86,7 @@ internal sealed class WordParagraphLineBoxes
     public void Clear()
     {
         _runs.Clear();
+        _hasText = false;
         _trailingSpaceStyles.Clear();
         _spaceStyles.Clear();
         _inserted.Clear();
@@ -119,6 +122,8 @@ internal sealed class WordParagraphLineBoxes
         IsExactWithRunsZero = false;
         WordRunFormatting baseRun = paragraphRun ?? _paragraphRun ?? formatting.RunFormatting;
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
+        bool isRaised = baseRun.IsSuperscript || baseRun.IsSubscript;
+        if (_runs.Count == 0 && isRaised && _hasText) return baseFaceEm;         // text raised by the style: the paragraph's own line, not the mark's
         if (_runs.Count == 0)
         {
             // an empty paragraph is its mark's line: the mark's face at the mark's size, over the paragraph's size (Word: hon-yosef.doc's
@@ -134,7 +139,8 @@ internal sealed class WordParagraphLineBoxes
         double largestFaceEm = _runs.Max(run => run.FaceEm);
         bool isUniform = _runs.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
                                           && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
-        if (!isUniform && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
+        // (raised by its points the text would make an exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
+        if ((!isUniform || baseRun.PositionHalfPoints != 0) && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
         {
             // the paragraph keeps its exact line (the strut) and every run none, white space too: each line is exactly that high
             var edits = _runs.Select(run => (run.At, run.End)).Concat(_spaceStyles.Select(at => (At: at, End: -1)))
@@ -149,6 +155,8 @@ internal sealed class WordParagraphLineBoxes
             return largestFaceEm;
         }
         if (isUniform || !formatting.HasAutoLineHeight) return largestFaceEm;
+        // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
+        if (isRaised) return Math.Max(baseFaceEm, largestFaceEm);
         double multiple = formatting.AutoLineMultiple;
         for (int i = _runs.Count - 1; i >= 0; i--)
         {

@@ -473,7 +473,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 labelFormatting.ComplexScriptFontName = formatting.RunFormatting.ComplexScriptFontName;
             }
         }
-        if (!ReferenceEquals(labelFormatting, formatting.RunFormatting)) css = labelFormatting.ToCss(formatting.RunFormatting);
+        if (!ReferenceEquals(labelFormatting, formatting.RunFormatting) || labelFormatting.HasBaselineShift) css = labelFormatting.ToCssInParagraph(formatting.RunFormatting);
         if (css is { Length: 0 }) css = null;
         WordListLabelSuffix suffix = level?.FollowCharacter switch { 1 => WordListLabelSuffix.Space, 2 => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
         WordListLabelAlignment alignment = level?.Justification switch { 1 => WordListLabelAlignment.Center, 2 => WordListLabelAlignment.End, _ => WordListLabelAlignment.Start };
@@ -501,7 +501,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             spacing = DocBinaryWord6Numbering.LabelSpacing(anlv.source, anlv.at);
         }
         labelFormatting = WordListLabelScript.WithScript(labelFormatting, WordListLabelScript.UsesComplexScript(label, formatting.IsRightToLeft));
-        string? css = ReferenceEquals(labelFormatting, formatting.RunFormatting) ? null : labelFormatting.ToCss(formatting.RunFormatting);
+        string? css = ReferenceEquals(labelFormatting, formatting.RunFormatting) && !labelFormatting.HasBaselineShift ? null : labelFormatting.ToCssInParagraph(formatting.RunFormatting);
         if (css is { Length: 0 }) css = null;
         int labelStart = html.Length;
         WordListLabelHtml.Append(html, label, css, WordListLabelSuffix.Tab, formatting, DefaultTabStopTwips, legacy: spacing);
@@ -1001,7 +1001,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
         {
             runFormatting.FontSizeHalfPoints = paragraphBase.FontSizeHalfPoints;
             runFormatting.ComplexScriptFontSizeHalfPoints = paragraphBase.ComplexScriptFontSizeHalfPoints;
-            runFormatting.PositionHalfPoints = paragraphBase.PositionHalfPoints;
+            runFormatting.PositionHalfPoints = 0;
+            // (nor raised by the paragraph's own superscript)
+            if (paragraphBase.IsSuperscript || paragraphBase.IsSubscript) runFormatting.IsSuperscript = runFormatting.IsSubscript = false;
             AppendRunHtml(html, runFormatting, paragraphBase, text, isSpecial, runCp, fields, noteLabel, picture);
         }
         _lineBoxes = paragraphLines;
@@ -1020,7 +1022,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var visible = new StringBuilder(text.Length);
         string? eastAsianFont = WordEastAsianText.SwitchCss(formatting);
         int eastAsianSpanEnd = -1;
-        string css = formatting.ToCss(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        string css = formatting.ToCssInParagraph(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
         void Flush()
         {
             if (visible.Length == 0) return;
@@ -1055,7 +1057,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     // the text after an ADVANCE \u / \d: a new span from here on
                     Flush();
                     _baselineShift += step.Output.BaselineShiftPt;
-                    css = formatting.ToCss(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+                    css = formatting.ToCssInParagraph(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
                 }
                 if (step.Output.Text is not null || step.Output.Html is not null)
                 {
@@ -1065,7 +1067,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     {
                         Flush();
                         int outputStart = html.Length;
+                        // (in a paragraph whose style raises its text: no span of the run stands around it)
+                        string raise = paragraphBase.HasBaselineShift ? formatting.BaselineShiftCss : "";
+                        if (raise.Length > 0) html.Append("<span style=\"").Append(raise).Append("\">");
                         html.Append(WithNoteMarks(markup, step.OutputNoteCps));
+                        if (raise.Length > 0) html.Append("</span>");
                         if (!formatting.IsHidden) _lineBoxes?.Note(formatting, -1, outputStart, html.Length, css.Contains("line-height"));
                     }
                     else visible.Append(WordHtmlText.Encode(step.Output.Text!));

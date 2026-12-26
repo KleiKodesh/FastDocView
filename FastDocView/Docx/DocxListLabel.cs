@@ -14,6 +14,10 @@ public readonly record struct DocxListLabel(string Text, DocxListLabelSuffix Suf
                                             Html.WordListLabelAlignment Alignment = Html.WordListLabelAlignment.Start, string? Context = null,
                                             Html.WordListLabelLegacy? Legacy = null)
 {
+    /// <summary>The level sets its number on the baseline (w:vertAlign baseline), also where the paragraph's style raises the text (LibreOffice txtfld.cxx
+    /// SwTextFormatter::NewNumberPortion: SetDiffFnt of the level's character format over the paragraph's font).</summary>
+    public bool IsOnBaseline { get; init; }
+
     /// <summary>The list (w:abstractNum) it is counted in.</summary>
     public int? ListId { get; init; }
 
