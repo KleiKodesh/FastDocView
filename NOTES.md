@@ -7485,3 +7485,26 @@ Local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with 
 was: 2ef6e723 takes 67 for the same replacement where the file has the three runs already, and saves that file in 107 ms (one run: 66), ours in 108. LibreOffice 24.2 on the same file: 815 to 954 ms for the Replace All, 9.1 s and with the Latin
 10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
 1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.
+
+## The browsers the Pages view is checked in (2026-12-26)
+
+Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).
+
+| Leg | Browser | Stands for | Runs |
+|---|---|---|---|
+| current | Playwright 1.59.1, Chromium 147 | the WebView2 most readers have (it updates itself) | the golden files, speed, Word's pages beside ours, and every check below |
+| old | Playwright 1.49.1, Chromium 131 | WebView2 125 (the least the app runs on: `WebView2Requirement.cs` MinimumMajor) to 137 | `page-checks.yml`, `break-words.yml`; no golden file |
+
+- The two differ: up to 137 no column breaks between two rows of a table and a row's first line is cut in two there; not in 143, 147 and 159 (run locally; 138-142 not looked at).
+- `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone.
+- The current pin moves only together with a new recording: `paged-layout-golden.yml` with sides `["base"]` on the commit the golden files were last compared with (all shards), so
+  that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. `node playwright/recordGolden.mjs <the logs> [--write]` makes both
+  files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
+  that page, or neither (`other`: read one by one). No change of the layout goes in with it.
+- The golden run's shape (measured 2026-12-26, runs 51692350357, 51978873130 and 51994548211): all documents of a side take 13 to 25 minutes together, the Windows Hebrew fonts 13 minutes in
+  every job. So three shards a side (24 before, 37 hours of runners for a whole run), the fonts installed beside the build (`scripts/beside.ps1`), and the long documents shared out by
+  `playwright/layout-corpus-seconds.txt` (a time that is wrong there makes a shard longer, nothing else; a document that grows long is added). deep-table-cell.docx, which never opens
+  (golden: timeout, no page), had 2 x 40 minutes in every side: now 120 s, and a document that did not open at the warmup is not tried again. A document the golden file has whole
+  and that is stopped by the time limit fails (its first pages alone were compared before). "base" compares nothing, so it runs only when named in sides.
+- For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
+  the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.

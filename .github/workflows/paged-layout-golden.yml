@@ -1,14 +1,15 @@
 # Pages view: page starts over the layout corpus (paged-view/playwright/layout-corpus.txt) compared with the golden file
 # (test-data/paged-golden/page-starts.txt), and the layout's speed numbers - measurements per page, full layout time, time to
-# first page - for a baseline commit and this one, side by side on the same runner image. Numbers only in the log.
-# A baseline side prints its page starts (GOLDEN lines): the golden file is made from them.
+# first page - of this commit, and beside it of a baseline commit when sides names "base" too. Numbers only in the log.
+# A baseline side prints its page starts and letters (GOLDEN and LETTERS lines): the golden files are made from them, by hand with sides ["base"]
+# (paged-view/playwright/recordGolden.mjs reads the logs).
 name: Pages view layout golden
 
 on:
   workflow_dispatch:
     inputs:
       base:
-        description: Baseline commit (its DevServer and paged view are measured too; empty = none)
+        description: Baseline commit (its DevServer and paged view are measured too); empty = the one the golden files were recorded from
         default: ''
       warmup:
         description: Lay out one document in the same browser before measuring ('each' = every file first, default; 'false' = no; or a path)
@@ -17,50 +18,49 @@ on:
         description: Corpus list under paged-view/ (default playwright/layout-corpus.txt)
         default: ''
       sides:
-        description: Sides as a JSON list (e.g. ["head","verify"] where the golden file says what the base gives); empty = all four
+        description: 'Sides as a JSON list; empty = ["head","verify","tiny"], all that is checked with the golden files. "base" checks nothing: it records them, or gives the speed of a commit beside this one'
         default: ''
       shards:
-        description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = 24
+        description: Shards as a JSON list (a short corpus needs few, e.g. [0,1]); empty = three for each side
         default: ''
   push:
     branches: ['claude/**']
-    paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', 'test-data/paged-golden/**']
+    paths: ['paged-view/**', '.github/workflows/paged-layout-golden.yml', '.github/actions/paged-chromium/**', 'test-data/paged-golden/**']
 
 env:
-  # master's layout with the measurements-per-page counter and the settled-section fix only (page starts that do not depend
-  # on index timing): the golden file comes from it
-  DEFAULT_BASE: 8a11ba747f342a5387dd6a0352a01dd825291a74
-  # a page starting inside an empty paragraph keeps the part still to show (page starts did not repeat without it)
-  # and a break before the page's start inside its block breaks no page again (the page repeated without end)
-  # and an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break
-  # and a page starting inside a table cut by the page before is laid out on its own (its lines were shown twice)
-  BASE_FIXES: 0e60118df21e28afe4d080f41f9feff2b06e27de c847044ccae09ce172001ab07d2273caa244b0d2 a8cc8d359cc86987724246cc5c98a418de943a47 5dade6738641a108e8f8789f7b4bebba13905ce8 0c66e954c2d9e6d7babbd2da38b6854823a02d32
-  # stress files with 12,000+ pages need more than the default 900 s
-  PAGED_GOLDEN_TIMEOUT: 2400
+  # the commit the golden files were recorded from (sides ["base"], in the Chromium of .github/actions/paged-chromium)
+  DEFAULT_BASE: 2ef6e7235c560560c4411b050a8581dfb21f4453
+  # seconds for one document: the longest took 90 on the runner (2026-12-26); one the golden files have whole and that is stopped here fails
+  PAGED_GOLDEN_TIMEOUT: 600
+
+# a newer run of a wip branch that asks for the same takes the place of the one still running
+concurrency:
+  group: golden-${{ startsWith(github.ref, 'refs/heads/wip/') && format('{0}-{1}', github.ref, toJSON(inputs)) || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   corpus:
     runs-on: windows-latest
-    timeout-minutes: 350
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      # the runners are shared: the short runs of others are not to wait behind 96 jobs
-      max-parallel: 8
+      # Few shards on purpose: a job spends 13 minutes on the Windows fonts, and all documents of a side take 13 to 25 together (2026-12-26). The account
+      # runs 20 jobs at once, for all its repositories
       matrix:
         # verify: this commit with every formula y0 checked against the probe (y0Checked / y0Different in STATS)
         # tiny: this commit with one page per pass, the least the fitted aim (pagedLayout.ts passTook) can fall to; checked
         # against the golden file like head: the page starts must not depend on the pass size
-        side: ${{ fromJSON(inputs.sides || '["base","head","verify","tiny"]') }}
-        shard: ${{ fromJSON(inputs.shards || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23]') }}
+        side: ${{ fromJSON(inputs.sides || '["head","verify","tiny"]') }}
+        shard: ${{ fromJSON(inputs.shards || '[0,1,2]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
-      - name: Install Windows Hebrew fonts
+      # 13 minutes, beside the steps after it
+      - name: Windows Hebrew fonts, begun
         shell: pwsh
-        run: |
-          $r = Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue; "restart needed: $($r.RestartNeeded)"
+        run: ./scripts/beside.ps1 -Begin scripts/install-hebrew-fonts.ps1
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -74,24 +74,23 @@ jobs:
           base="${{ inputs.base }}"; base="${base:-$DEFAULT_BASE}"
           git worktree add ../base "$base"
           git -C ../base submodule update --init --recursive
-          # fixes of the base's own layout that make its page starts repeatable, applied on top (not committed there)
-          # -X ours: a fix's hunk in code the base does not have yet (noteBoundedPass) keeps the base's side
-          # (only on the default base: a base named by hand is taken as it is)
-          [ "$base" = "$DEFAULT_BASE" ] && for fix in $BASE_FIXES; do git -C ../base cherry-pick --no-commit -X ours "$fix"; done || [ "$base" != "$DEFAULT_BASE" ]
           echo "TREE=$(cd ../base && pwd -W 2>/dev/null || pwd)" >> "$GITHUB_ENV"
-      - name: Build and install
+      - uses: ./.github/actions/paged-chromium
+      - name: Build
         shell: bash
         run: |
           tree="${TREE:-$PWD}"
           dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
-          (cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install chromium)
           [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
+      - name: Windows Hebrew fonts, there
+        shell: pwsh
+        run: ./scripts/beside.ps1 -Wait scripts/install-hebrew-fonts.ps1
       - name: Lay out the corpus
         shell: bash
         run: |
           cd paged-view
           corpus="${{ inputs.corpus }}"; corpus="${corpus:-playwright/layout-corpus.txt}"
-          shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 24")
+          shards=$(node -p "JSON.parse('${{ inputs.shards }}' || '[]').length || 3")
           args=("$corpus" --shard ${{ matrix.shard }}/$shards --record "$RUNNER_TEMP/starts.txt")
           if [ "${{ matrix.side }}" = base ]; then args+=(--tree "$TREE")
           elif { [ "${{ matrix.side }}" = head ] || [ "${{ matrix.side }}" = tiny ]; } && [ -f ../test-data/paged-golden/page-starts.txt ]; then args+=(--check ../test-data/paged-golden/page-starts.txt)
@@ -123,7 +122,7 @@ jobs:
           base="${{ inputs.base }}"; base="${base:-origin/master}"
           git worktree add ../live "$base"; git -C ../live submodule update --init --recursive
           dotnet build ../live/FastDocView.DevServer -c Release -nologo -v q
-          (cd ../live/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1)
+          (cd ../live/paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION")
           kinds() { sed -n '/^PROBLEMS/,$p' "$1" | grep '^  ' | sed -E 's/[0-9.]+/#/g' | sort -u; }
           : > "$RUNNER_TEMP/live-base.txt"
           for try in 1 2 3; do
@@ -133,16 +132,6 @@ jobs:
             if [ -s "$RUNNER_TEMP/live-head.txt" ] && grep -q '^PROBLEMS' "$RUNNER_TEMP/live-head.txt" && [ -z "$new" ]; then echo "every problem is $base's too, on this runner"; exit 0; fi
           done
           echo "problems $base does not have:"; echo "$new"; exit 1
-      # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
-      - name: Rows and pages an edit keeps
-        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
-        shell: bash
-        run: cd paged-view && node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
-      # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
-      - name: Pages shown far apart
-        if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}
-        shell: bash
-        run: cd paged-view && node playwright/farPagesCheck.mjs
       # spaces past Word's limits: which text each page shows (test-data/paged-spacing/make-space-limits-fixture.py)
       - name: Spaces past Word's limits
         if: ${{ !cancelled() && matrix.side == 'head' && matrix.shard == 0 }}

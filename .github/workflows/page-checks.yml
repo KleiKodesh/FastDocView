@@ -1,23 +1,29 @@
-# Pages view: the checks that need no document and no DevServer, in Edge (the app's engine), on every push that touches the paged view.
+# Pages view: the checks that need no document and no DevServer, in both Chromiums of
+# .github/actions/paged-chromium, on every push that touches the paged view.
 name: Pages view checks
 
 on:
   workflow_dispatch:
   push:
     branches: [master, 'wip/**', 'pages-layout*']
-    paths: ['paged-view/**', '.github/workflows/page-checks.yml']
+    paths: ['paged-view/**', '.github/actions/paged-chromium/**', '.github/workflows/page-checks.yml']
 
 jobs:
   checks:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        chromium: [current, old]
     defaults:
       run:
         shell: bash
         working-directory: paged-view
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
       # the page list, the strip and the rows against a plain walk over all pages; what a page more costs
       - name: The strip and its rows
         run: node playwright/stripCheck.mjs
@@ -26,10 +32,20 @@ jobs:
         run: node playwright/noteEditCheck.mjs
       # the rows after an edit stay while the layout is on its way to them
       - name: Page rows after an edit
+        if: ${{ !cancelled() }}
         run: node playwright/rowsAfterEditCheck.mjs
       # blocks changed while the layout reads them: the pass is made again
       - name: A layout pass overtaken by a change
+        if: ${{ !cancelled() }}
         run: node playwright/overtakenPassCheck.mjs
+      # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
+      - name: Rows and pages an edit keeps
+        if: ${{ !cancelled() }}
+        run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+      # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
+      - name: Pages shown far apart
+        if: ${{ !cancelled() }}
+        run: node playwright/farPagesCheck.mjs
       # answers for the design of tables drawn by rows (docs/paged-view/TABLE-ROWS-DESIGN.md), not a check
       - name: What Chromium does with a table cut into parts
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
@@ -37,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         with:
-          name: table-parts-probe
+          name: table-parts-probe-${{ matrix.chromium }}
           path: paged-view/probe-out
           if-no-files-found: ignore
