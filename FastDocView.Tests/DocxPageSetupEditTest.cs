@@ -291,11 +291,13 @@ public static class DocxPageSetupEditTest
             CheckLocal(document, new DocxSetColumns(0, 2, 720, false), () => document.Columns(0).Count == 2 && document.Sections[0].ColumnCount == 2, "then two columns");
         }
         string empty = Path.Combine(folder, "empty-section-v1.docx"), none = Path.Combine(folder, "no-blocks-v1.docx");
-        DocxNoteEditTest.WritePackage(empty, Lines(0, 400) + "<w:p><w:pPr><w:sectPr/></w:pPr></w:p>" + Lines(401, 200), null, "");
-        using (DocxWindowedDocument document = DocxWindowedDocument.Open(empty, policy))
+        foreach (string written in new[] { "<w:sectPr/>", "<w:sectPr />", "<w:sectPr w:rsidR=\"00A\" />" })
         {
+            DocxNoteEditTest.WritePackage(empty, Lines(0, 400) + $"<w:p><w:pPr>{written}</w:pPr></w:p>" + Lines(401, 200), null, "");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(empty, policy);
             document.ScanAhead(int.MaxValue);
-            CheckLocal(document, Turn(0), () => document.PageSetup(0).IsLandscape, "an empty w:sectPr, turned");
+            CheckLocal(document, Turn(0), () => document.PageSetup(0).IsLandscape, $"{written}, turned");
+            CheckLocal(document, new DocxSetColumns(0, 2, 720, false), () => document.Columns(0).Count == 2, $"{written}, then two columns");
         }
         DocxNoteEditTest.WritePackage(none, "", bodySectPr: false);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(none, policy))

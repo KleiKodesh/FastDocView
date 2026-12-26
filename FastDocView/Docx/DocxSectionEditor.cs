@@ -487,8 +487,12 @@ internal static class DocxSectionEditor
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
         int section = SectionAt(tags);
         if (section < 0) return sectPrXml;
+        int tagEnd = tags[section].End;
         if (tags[section].Kind == DocxEditXmlTagKind.Empty)
-            return sectPrXml.Substring(0, sectPrXml.LastIndexOf('/', tags[section].End - 1)).TrimEnd() + $"></{tags[section].Name}>" + sectPrXml.Substring(tags[section].End);
+            return sectPrXml.Substring(0, sectPrXml.LastIndexOf('/', tagEnd - 1)).TrimEnd() + $"></{tags[section].Name}>" + sectPrXml.Substring(tagEnd);
+        // (an empty one opened by an edit keeps the space before its slash)
+        sectPrXml = sectPrXml.Substring(0, tagEnd - 1).TrimEnd() + sectPrXml.Substring(tagEnd - 1);
+        tags = DocxEditXmlTags.Read(sectPrXml);
         var result = new StringBuilder(sectPrXml);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
             if (tags[child].LocalName is "pgSz" or "pgMar" or "cols")
