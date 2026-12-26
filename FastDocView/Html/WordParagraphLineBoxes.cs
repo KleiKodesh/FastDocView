@@ -94,7 +94,8 @@ internal sealed class WordParagraphLineBoxes
         else { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
     }
 
-    /// <summary>A line break of <paramref name="run"/> written outside any span, from <paramref name="start"/> to <paramref name="end"/>: without a strut its line, a blank one too, is the run's.</summary>
+    /// <summary>A line break of <paramref name="run"/> written outside any span, from <paramref name="start"/> to <paramref name="end"/>: without a strut a blank line it ends is as high as
+    /// the run's (<see cref="EndsBlankLine"/>).</summary>
     public void NoteBreak(WordRunFormatting run, int start, int end) => _breaks.Add((start, end, run));
 
     /// <summary>Forgets what was noted (a paragraph's runs moved elsewhere, e.g. into a drop-cap span).</summary>
@@ -142,7 +143,13 @@ internal sealed class WordParagraphLineBoxes
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
         bool isRaised = baseRun.IsSuperscript || baseRun.IsSubscript;
         if (_runs.Count == 0 && isRaised && _hasText) return baseFaceEm;         // text raised by the style: the paragraph's own line, not the mark's
-        // (a note's mark alone takes the line it stands in)
+        // a note's mark alone takes the line it stands in, and so does a line break
+        if (_breaks.Count + _raised.Count > 0)
+        {
+            string written = runs.ToString();
+            _breaks.RemoveAll(one => !EndsBlankLine(written, one.At));
+            _raised.RemoveAll(run => OnlyOneBreak.IsMatch(written.Substring(run.At, run.End - run.At)) && !EndsBlankLine(written, run.At));
+        }
         _raised.RemoveAll(run => string.IsNullOrWhiteSpace(NoteMarksAndTags.Replace(runs.ToString(run.At, Math.Min(run.End, runs.Length) - run.At), "")));
         // all of it raised, by the runs themselves: the lines are theirs, not the mark's (LibreOffice swfont.cxx SwSubFont::CalcEscHeight)
         bool isAllRaised = _runs.Count == 0 && _raised.Count > 0;
@@ -184,7 +191,7 @@ internal sealed class WordParagraphLineBoxes
         // (from the end, so that no place before moves; End -3: a span around what stands there: raised text or white space, a line break)
         var lines = _runs.Select(run => (run.At, run.End, Line: LineHeightCss(multiple * run.FaceEm), After: 0, run.Points))
                          .Concat(_raised.Select(run => (run.At, End: -3, Line: RaisedLineCss(multiple, run.FaceEm, run.Points, run.Face, baseRun), After: run.End, run.Points)))
-                         .Concat(_raisedSpaces.Where(run => HasSizeOfItsOwn(run.Points, PointsOf(baseRun))).Select(run => (run.At, End: -3, Line: SizeCss(run.Points), After: run.End, run.Points)))
+                         .Concat(_raisedSpaces.Where(run => IsSmaller(run.Points, PointsOf(baseRun))).Select(run => (run.At, End: -3, Line: SizeCss(run.Points), After: run.End, run.Points)))
                          .Concat(_breaks.Select(run => (run.At, End: -3, Line: RaisedLineCss(multiple, run.Run, baseRun), After: run.End, Points: 0.0))).OrderByDescending(line => line.At);
         foreach ((int at, int end, string lineHeight, int after, double runPoints) in lines)
         {
@@ -204,6 +211,26 @@ internal sealed class WordParagraphLineBoxes
 
     private static readonly System.Text.RegularExpressions.Regex NoteMarksAndTags =
         new("<sup class=\"note-[^>]*>.*?</sup>|<span class=\"note-[^>]*>.*?</span>|<(?!br\\b)[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>A run that writes one line break and nothing else.</summary>
+    private static readonly System.Text.RegularExpressions.Regex OnlyOneBreak = new("^(<(?!br\\b)[^>]*>)*<br[^>]*>(<(?!br\\b)[^>]*>)*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Whether nothing stands in the line that a break at <paramref name="at"/> ends. LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format: a break has the height of the line so
+    /// far, its own font's only where that is none.
+    /// </summary>
+    private static bool EndsBlankLine(string written, int at)
+    {
+        int start = at == 0 ? -1 : written.LastIndexOf("<br", at - 1, StringComparison.Ordinal);
+        for (int i = Math.Max(0, start); i < at; i++)
+        {
+            if (written[i] != '<') { if (!char.IsWhiteSpace(written[i])) return false; continue; }
+            if (string.CompareOrdinal(written, i, "<img", 0, 4) == 0 || string.CompareOrdinal(written, i, "<svg", 0, 4) == 0 || string.CompareOrdinal(written, i, "<math", 0, 5) == 0) return false;
+            i = written.IndexOf('>', i);
+            if (i < 0) return true;
+        }
+        return true;
+    }
 
     private static string LineHeightCss(double em) => "line-height:" + em.ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
 
@@ -242,8 +269,11 @@ internal sealed class WordParagraphLineBoxes
         _inserted.Add((at, css.Length - Smaller.Length));
     }
 
-    /// <summary>For a renderer that writes the lines as it goes (.docx): the span around raised white space, which sets no line but is raised by its own size; empty when that is the paragraph's.</summary>
-    public static string RaisedSpaceCss(WordRunFormatting run, WordRunFormatting paragraphRun) => HasSizeOfItsOwn(PointsOf(run), PointsOf(paragraphRun)) ? SizeCss(PointsOf(run)) : "";
+    /// <summary>For a renderer that writes the lines as it goes (.docx): the span around raised white space smaller than the paragraph's text: it sets no line, and
+    /// raised by the paragraph's size it pushed smaller lines; empty for other white space.</summary>
+    public static string RaisedSpaceCss(WordRunFormatting run, WordRunFormatting paragraphRun) => IsSmaller(PointsOf(run), PointsOf(paragraphRun)) ? SizeCss(PointsOf(run)) : "";
+
+    private static bool IsSmaller(double points, double paragraphPoints) => points > 0 && points < paragraphPoints - 0.01;
 
     /// <summary>For a renderer that writes the lines as it goes (.docx): the raised run's own css, as it stands inside that span.</summary>
     public static string RaisedRunCss(string css, WordRunFormatting run, WordRunFormatting paragraphRun)

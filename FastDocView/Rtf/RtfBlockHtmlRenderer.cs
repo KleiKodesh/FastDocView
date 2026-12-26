@@ -707,7 +707,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 RtfStateFlags.LineBreakClearMask => "<br style=\"clear:both\">",
                 _ => "<br>",
             });
-            if (_listTextTarget is null && RunFormatting(state, isComplex: false) is { IsHidden: false } run) _flow.LineBoxes.NoteBreak(run, breakAt, target.Length);
+            if (_listTextTarget is null && RunFormatting(state, isComplex: state.RunType is RtfRunType.RightToLeftFirst or RtfRunType.LeftToRightThenRightToLeft) is { IsHidden: false } run) _flow.LineBoxes.NoteBreak(run, breakAt, target.Length);
         }
         _flow.HasInline = true;
     }

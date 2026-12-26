@@ -931,6 +931,11 @@ internal sealed class RtfParser
                 state.Destination = RtfDestination.Footnote;
                 _footnoteDepth = _depth;
                 _isEndnote = false;
+                // a note starts from the defaults, not from the text its mark stands in, up to its own \pard \plain: a mark typed there was as large and
+                // raised as the heading it notes (LibreOffice rtfdocumentimpl.cxx RTFDocumentImpl::resolveSubstream: a parser of its own, with only the encoding handed on)
+                ushort codePage = state.CodePage;
+                state.ResetParagraph();
+                state.ResetCharacter((short)_tables.DefaultFont, codePage);
                 _sink.FootnoteStart();
                 return;
             case RtfWord.FootnoteIsEndnote: if (_footnoteDepth >= 0) _isEndnote = true; return;

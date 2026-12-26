@@ -520,13 +520,13 @@ public sealed class DocxBlockHtmlRenderer
         {
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
             else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
-            else if (_runLines.Multiple > 0 && SetsLine(run, marksToo: true))
+            else if (_runLines.Multiple > 0 && SetsLine(run))
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
         // raised text in a paragraph without a strut: the span around it is its line (a note's mark alone takes the line it stands in)
         string lineCss = "";
         if (_runLines.Multiple > 0 && (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && run.Parent?.Name.LocalName != "rt" && css.Contains("line-height"))
-            lineCss = SetsLine(run, marksToo: false) ? WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase)
+            lineCss = SetsRaisedLine(run) ? WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase)
                     : run.Elements(W + "t").Any() ? WordParagraphLineBoxes.RaisedSpaceCss(formatting, paragraphBase) : "";
         if (lineCss.Length > 0)
         {
@@ -828,11 +828,29 @@ public sealed class DocxBlockHtmlRenderer
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
 
-    /// <summary>Whether a run has a line of its own: text, a tab, a break, a symbol, a field's output; white space alone sets none, nor (<paramref name="marksToo"/> false) does a note's mark.</summary>
-    private static bool SetsLine(XElement run, bool marksToo) =>
-        run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")
-                                && (marksToo || e.Name.LocalName is not ("footnoteReference" or "endnoteReference" or "footnoteRef" or "endnoteRef" or "commentReference" or "annotationRef")))
-        || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)));
+    /// <summary>Whether a run has a line of its own: anything but white space alone (a field's output, a tab, a symbol: the run's).</summary>
+    private static bool SetsLine(XElement run) =>
+        run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)));
+
+    /// <summary>
+    /// Whether a raised run has one: what it draws as text does; a note's mark and a field's code take the line they stand in, and so does a line break but
+    /// where it ends a blank line (LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format).
+    /// </summary>
+    private static bool SetsRaisedLine(XElement run)
+    {
+        bool isBlank = run.ElementsBeforeSelf(W + "r").LastOrDefault(before => before.Elements().Any(DrawsInLine)) is not { } last || IsBreak(last.Elements().Last(DrawsInLine));
+        foreach (XElement one in run.Elements().Where(DrawsInLine))
+        {
+            if (!IsBreak(one)) return true;
+            if (isBlank) return true;
+            isBlank = true;
+        }
+        return false;
+
+        static bool IsBreak(XElement one) => one.Name.LocalName is "br" or "cr";
+        static bool DrawsInLine(XElement one) => one.Name.LocalName is "br" or "cr" or "tab" or "ptab" or "sym" or "noBreakHyphen" or "drawing" or "pict" or "object" or "ruby" or "AlternateContent"
+                                                 || one.Name.LocalName == "t" && !string.IsNullOrWhiteSpace(one.Value);
+    }
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above
     /// the line), or the side of an mc:AlternateContent not drawn (<see cref="ChosenAlternative"/>).</summary>

@@ -77,12 +77,32 @@ public static class RaisedStylesTest
             Is(4, false, Line("font-size:8pt;", Raised("All ", "125%")), "all of it raised, another size than the mark's");
             Is(5, false, Line("font-size:16pt;", "Space") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:16pt;", "on"), "white space sets no line");
             // blank lines, 18.4 pt each as in LibreOffice: a line break has its run's line
-            string blank = Regex.Replace(html[6], "<[^b/][^>]*>|</[^>]*>", "");
-            TestReport.Check(blank == "one<br><br>two" && !Regex.IsMatch(Regex.Replace(html[6], "<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?(one|two)?(<br>)*(two)?(</span>)?</span>", ""), "<br>"),
-                             $"{file}: line breaks in raised text have its line: {html[6]}");
-            TestReport.Check(!Regex.IsMatch(Regex.Replace(html[7], "<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?(<br>)+(</span>)?</span>", ""), "<br>"), $"{file}: raised line breaks between other text: {html[7]}");
+            foreach (int block in new[] { 6, 7 })
+                TestReport.Check(Regex.Matches(html[block], "<br>").Count == 2 && Regex.IsMatch(html[block], "(<br>(</span>)*<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?|<span style=\"line-height:1.1499;font-size:16pt;\"><span style=\"vertical-align:super;[^>]*>(one)?<br>)<br>"),
+                                 $"{file}: a blank line in raised text has its run's line: {html[block]}");
             Is(8, false, Line("font-size:8pt;", "Blank ") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:8pt;", ""), "raised white space sets no line, and is raised by its own size");
             TestReport.Check(Regex.IsMatch(html[9], "<span style=\"line-height:[\\d.]+;font-size:16pt;[^\"]*\"><span style=\"vertical-align:super;font-size:62.5%;line-height:0;"), $"{file}: a raised symbol has its line: {html[9]}");
+        }
+
+        // .rtf: a note starts from the defaults, not from the raised heading its mark stands in; after it the heading goes on as it was
+        string noted = Path.Combine(TestReport.OutputDirectory, "raised-note-v1.rtf");
+        File.WriteAllText(noted, @"{\rtf1\ansi\deff0{\fonttbl{\f0 Liberation Serif;}{\f1 Liberation Sans;}}\pard\plain\qc\f1\b\fs36 Heading{\super $a{\footnote $\pard\plain\fs20  note}b}c\par}");
+        using (var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles")))
+        {
+            (string heading, string note) = set.Use(set.Open(noted, WordIndexMode.InMemory, null, default), document =>
+                { document.ScanAhead(int.MaxValue); return (document.RenderBlocks(0, 1)[0].Html, document.RenderNotesForDisplay(0, 10).Single().Html); });
+            TestReport.Check(note.Contains("$") && !note.Contains("vertical-align") && !note.Contains("18pt") && !note.Contains("bold") && !note.Contains("center"), "an .rtf note's typed mark is not as large and raised as its heading: " + note);
+            TestReport.Check(heading.Contains("center") && Regex.Matches(heading, "vertical-align:super").Count >= 2 && Regex.IsMatch(heading, "font-size:18pt[^>]*>c<"), "the heading after the note is as before it: " + heading);
+        }
+
+        // .rtf: a break beside text takes the line it stands in (LibreOffice porrst.cxx SwBreakPortion::Format), on a blank line it is as high as its run, in Hebrew by \afs
+        string broken = Path.Combine(TestReport.OutputDirectory, "raised-breaks-v1.rtf");
+        File.WriteAllText(broken, @"{\rtf1\ansi\deff0{\fonttbl{\f0 Liberation Serif;}}\pard\plain{\fs16 one}\line{\fs16 two}\line\line{\fs16 three}\par\pard\plain{\ltrch\fs24\rtlch\afs40 \u1488?\line\line \u1489?}\par}");
+        using (var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles")))
+        {
+            string[] html = set.Use(set.Open(broken, WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 2).Select(block => block.Html).ToArray(); });
+            TestReport.Check(html[0].Contains("one</span><br><span") && Regex.IsMatch(html[0], "two</span><br><span style=\"line-height:1.1499;(font-size:12pt;)?\"><br></span>"), "one break takes its line, the next ends a blank one: " + html[0]);
+            TestReport.Check(Regex.IsMatch(html[1], "<br><span style=\"line-height:1.1499;font-size:20pt;[^\"]*\"><br></span>"), "a blank Hebrew line by the Hebrew size: " + html[1]);
         }
 
         string copy = Path.Combine(TestReport.OutputDirectory, "raised-styles-typing-v1.docx");

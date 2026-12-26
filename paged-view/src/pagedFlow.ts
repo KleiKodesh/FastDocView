@@ -1284,7 +1284,9 @@ function markLine(root: Element): HTMLElement {
   const line = document.createElement('span')
   const runs = [...root.querySelectorAll('span[style]')].filter(run => !run.matches('.page-break, .column-break') && run.textContent?.trim())
   let last = runs[runs.length - 1]
-  if (last && /^(super|sub)$/.test((last as HTMLElement).style.verticalAlign) && last.parentElement !== root && last.parentElement?.matches('span[style*="line-height"]')) last = last.parentElement
+  // the span that is the run's line: a raised, underlined or scaled piece stands inside it
+  for (let around = last; around && around !== root; around = around.parentElement ?? undefined)
+    if (around.matches('span[style*="line-height"]') && !/^0(?!\.)/.test((around as HTMLElement).style.lineHeight)) { last = around; break }
   if (last) line.setAttribute('style', last.getAttribute('style')!)
   line.className = 'paged-mark-line'
   line.textContent = '\u200B'
