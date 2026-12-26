@@ -178,6 +178,9 @@ public static class DocxRunEditor
         return (both.Substring(0, firstEnd), both.Substring(firstEnd));
     }
 
+    /// <summary>Whether the run holds one text and nothing beside it but its properties.</summary>
+    internal static bool IsOneText(string run) => Segments(run, out _, out _) is { Count: 1 } segments && segments[0].Kind == SegmentKind.Text;
+
     /// <summary>One run's XML split at each of <paramref name="places"/> of its text (ascending): a run of one text in one reading, another halved each time, so many places do not each read all of it.</summary>
     internal static List<string> SplitAtEach(string run, IReadOnlyList<int> places)
     {
@@ -341,9 +344,6 @@ public static class DocxRunEditor
     }
 
     private static int TextLength(List<Segment> segments) => segments.Sum(s => s.Length);
-
-    /// <summary>One run's XML with <paramref name="text"/> typed at <paramref name="offset"/> of its text.</summary>
-    internal static string InsertText(string run, int offset, string text) => Insert(run, offset, text);
 
     /// <summary>
     /// The one check of every edit's places: none stands inside a character of two units (a surrogate pair; a lone half is no XML, so both are in one text element). Every place in a

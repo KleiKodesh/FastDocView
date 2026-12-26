@@ -10,8 +10,8 @@ const folder = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const vite = await createServer({ configFile: path.join(folder, 'demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
 const base = vite.resolvedUrls.local[0], source = `/@fs/${path.join(folder, 'src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`
-const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox'] } : {})
 let failures = 0
 // a fetch given up is asked again; one that truly fails still stops the layout and is told
 for (const isStale of [true, false]) {

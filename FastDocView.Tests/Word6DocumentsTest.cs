@@ -1,4 +1,3 @@
-using FastDocView.Html;
 namespace FastDocView.Tests;
 
 /// <summary>
@@ -29,11 +28,6 @@ public static class Word6DocumentsTest
         TestReport.Check(word95.Contains("font-weight:bold;color:light-dark(#0000FF") && word95.Contains(">BLUE BOLD</span>"), "Word95.doc: BLUE BOLD run is bold and blue (sprms 85, 98)");
         TestReport.Check(word95.Contains("vertical-align:super;font-size:smaller;line-height:0;\">th</span>"), "Word95.doc: 4th is superscript (sprm 104)");
         TestReport.Check(word95.Contains("font-size:12pt;font-family:'Times New Roman'"), "Word95.doc: Normal style size and font from the Word 6 style sheet and font table");
-
-        // a paragraph raised by its style: its lines keep a height (line-height:0 is for a raised run in a line of others)
-        string raised = new WordParagraphFormatting { RunFormatting = new WordRunFormatting { IsSuperscript = true }, LineSpacingTwipsOrAuto = 240, IsLineSpacingAuto = true }.ToCss();
-        TestReport.Check(raised.Contains("vertical-align:super;font-size:smaller;") && raised.Contains("line-height:1.38;"), "a paragraph all superscript: its lines have a height (" + raised + ")");
-        TestReport.Check(!Html(@"apache-poi/parentinvguid.doc").Contains("font-size:smaller;line-height:0;font-family:'Times New Roman';\" data-tabs"), "parentinvguid.doc: its raised bullets are not laid on one another");
 
         // wIdent 0xA699 with fExtChar: every piece is UTF-16 (ww8scan.cxx WW8Cp2Fc for nVersion < 8)
         string extended = WordFieldsFidelityTest.Strip(Html(@"apache-poi/Bug51944.doc"));

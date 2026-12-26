@@ -13,6 +13,12 @@ public abstract record DocxParagraphEdit
     public int NoteMarksBefore { get; init; }
 
     /// <summary>
+    /// Typed text: how many characters right before it were typed since the caret was last put elsewhere. The document counts them itself (<see cref="DocxWindowedDocument"/> TypedOnLocked) and its journal
+    /// keeps the count; what a host gives is not read. A letter may still turn the stops, spaces and brackets among them (<see cref="DocxTextDirection"/>).
+    /// </summary>
+    public int TypedBefore { get; init; }
+
+    /// <summary>
     /// Its range was selected by the user, not beside the caret of a Backspace or Delete key, nor a caret's own paragraph: its undo selects
     /// it again, and so does the redo of a format or a style (<see cref="DocxStepCarets"/>). Read of <see cref="DocxParagraphReplaceText"/>,
     /// <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphFormatRange"/>,
@@ -351,7 +357,7 @@ public static class DocxParagraphEditor
         return Typed(xml, runIndex, within, text);
     }
 
-    /// <summary>The text put into a run. The directions of the runs around it are decided once the edit is made (<see cref="DocxTextDirection.Settled"/>).</summary>
+    /// <summary>The text put into a run. Letters of the other direction get their runs once the edit is made (<see cref="DocxTextDirection.Directed"/>).</summary>
     private static string Typed(string xml, int runIndex, int offset, string text) => DocxRunEditor.Apply(xml, new DocxRunInsertText(runIndex, offset, DocxRunEditor.ValidText(text)));
 
     private static bool HoldsReference(string xml, int runIndex)

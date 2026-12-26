@@ -1,5 +1,5 @@
 # How real Word writes its built-in styles into styles.xml when they are first used (docs/EDIT-FIDELITY.md, "Built-in styles").
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-styles-probe.ps1. Everything it saves is in the artifact (probe-out).
+# Run: scripts/ask-word.sh scripts/word-styles-probe.ps1. What it saves comes back with the answer (probe-out).
 #   alone: each command and each usual style by itself in a new document: what comes into styles.xml with it
 #   all  : every built-in style used once in one document
 #   both in: a new document of Word's own; minimal-v1.docx (no theme, no defaults, only Normal); alone also in the app's notebook (right to left, its

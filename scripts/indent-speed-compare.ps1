@@ -1,14 +1,13 @@
 # Select-all paragraph edits on 50,000 paragraphs, this commit beside an earlier one on the same machine, the runs taken in turn
 # (NOTES "Character-unit indents"), and on one table of -Rows rows of four cells, its style without parts, with banding, and with a part in character units. Every paragraph has a w14:paraId of its own, as Word writes them, so no two start tags are alike.
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/indent-speed-compare.ps1 (Word itself is not used),
-# input harness = --paragraph-format (it installs .NET 10 and the submodules).
-param([string]$Base = '14eca8bc', [int]$Paragraphs = 50000, [int]$Rounds = 5, [int]$Rows = 5000)
+# Run in GitHub Actions: docx-package-save.yml, input speed_against = the commit to compare with, speed_of = indent.
+param([Parameter(Mandatory)][string]$Base, [int]$Paragraphs = 50000, [int]$Rounds = 5, [int]$Rows = 5000)
 $ErrorActionPreference = 'Stop'
 function Run([scriptblock]$command) { & $command; if ($LASTEXITCODE -ne 0) { throw "failed ($LASTEXITCODE): $command" } }
 $work = Join-Path $env:RUNNER_TEMP 'indent-speed'; New-Item -ItemType Directory -Force $work | Out-Null
-Run { git fetch -q --unshallow origin $env:GITHUB_REF_NAME }
+Run { git fetch -q --depth 1 origin $Base }
 $trees = [ordered]@{ base = (Join-Path $work 'base'); head = "$PWD" }
-Run { git worktree add -q $trees.base $Base }
+Run { git worktree add -q $trees.base FETCH_HEAD }
 foreach ($name in $trees.Keys) {
   Run { git -C $trees[$name] submodule update -q --init --recursive }
   $folder = Join-Path $work "run-$name"; New-Item -ItemType Directory -Force $folder | Out-Null

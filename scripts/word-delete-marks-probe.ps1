@@ -1,5 +1,5 @@
 # What a deletion does to whole and half fields, comments, and a bookmark from one cell of a table to the next: what Word leaves in the file.
-#   word-automation-probe.yml, script: scripts/word-delete-marks-probe.ps1
+#   scripts/ask-word.sh scripts/word-delete-marks-probe.ps1
 # Each case on a new copy of one document made here, twice: Delete, and typed over. Printed: the paragraphs of document.xml that changed, and the comments left.
 param([int]$From = -1, [string]$Folder)
 $ErrorActionPreference = 'Stop'

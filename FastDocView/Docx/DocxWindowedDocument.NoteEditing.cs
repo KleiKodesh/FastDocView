@@ -38,9 +38,9 @@ public sealed partial class DocxWindowedDocument
                 {
                     IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems));
                     if (ReferenceEquals(edited, paragraphs) || edited.SequenceEqual(paragraphs)) return edited;
-                    List<string> settled = [.. edited];
-                    SettleLines(settled, paragraphs, range.Offset, range.EndOffset, range.Lines);
-                    return settled;
+                    List<string> directed = [.. edited];
+                    DirectLinesLocked(directed, range.Offset, range.Lines, range.TypedBefore);
+                    return directed;
                 });
             case DocxParagraphFormatRange format:
             {

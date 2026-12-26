@@ -1,7 +1,7 @@
 # What Word shows (ListFormat.ListString) for list labels at the edges, from .docx files written here part by part:
 #   -Part formats: letter formats at large w:start values: "format value length first-10-characters last-character" (code points in hex)
 #   -Part levels:  a bullet / decimal level whose w:lvlText is missing, empty or without w:val, and a malformed numbering.xml
-# Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-list-label-limits-probe.ps1".
+# Run: scripts/ask-word.sh scripts/word-list-label-limits-probe.ps1.
 param([ValidateSet('all', 'formats', 'levels')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem

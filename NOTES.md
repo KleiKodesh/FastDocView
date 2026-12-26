@@ -4651,7 +4651,7 @@ Product rule: show what Word PRINTS. Word's print / PDF export computes some unl
   result "OLD" + letter; save-field-stale-result.ps1: hidden Word 16, Word's .doc of each saved first, PDFs with Options.
   UpdateFieldsAtPrint off - Word's default - and on (*.print-update.pdf); the option is restored after the run).
   Ran once on the dev PC's hidden Word (2026-11-30); from now on Word runs only in GitHub Actions: rerun it there
-  (base: .github/workflows/word-automation-probe.yml), never locally.
+  (scripts/ask-word.sh), never locally.
 - Option off (what the reader follows), same in .rtf, .docx and both .doc: printed computed - REF (plain, \* MERGEFORMAT,
   missing bookmark = "reference source not found"), PAGEREF, NOTEREF, STYLEREF, SEQ (and \c), DATE, TIME, PRINTDATE (the print
   time, to the minute: Word records the print first), SAVEDATE, IF, NUMPAGES / SECTION, AUTONUM / LISTNUM. A locked REF keeps
@@ -4783,13 +4783,16 @@ host asks (the app's details dialog), from the small property part only; first p
 ## Word in GitHub Actions, unactivated (2026-11-29)
 
 Word automation runs on a GitHub Windows runner with Office installed by the Office Deployment Tool and
-never activated. Probe: `.github/workflows/word-automation-probe.yml` (run 46310183700). OSPP showed
+never activated (first probe: run 46310183700). OSPP showed
 "No installed product keys detected", and every COM step passed: Word.Application start (1.9 s), Documents.Add,
 SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, SaveAs2 PDF and .doc, Close, Quit
 (each 0.1-0.8 s). The install (ProPlus2024Volume, Word only, PerpetualVL2024 channel) took 94 s.
 
-- Use it only for LONG Word runs (many fixtures, Word PDFs for comparisons); the install alone costs ~1.5 min.
-  Short Word probes stay on the local hidden Word.
+- A question to Word: `scripts/ask-word.sh <script.ps1> [-Name value ...] [--file f ...]`. A run that stays open (`word-open.yml`, `scripts/word-open.ps1`)
+  takes it over the branch `wip/word-queue` and answers with log, exit code and small files: the script's own time and some seconds, where a run of its own
+  installed Word each time (111-127 s of 174-247 s). No run open: the script says so and how to start one (about 3 min); it closes after 40 min without an ask.
+- Asks run one after the other, each in a clean work folder with Word as installed, up to 5 minutes (`--limit`). `--at <branch>` for the files of a pushed
+  branch, `--harness '<mode>'` for the files a harness mode writes. Asks and answers are public. Files over 2 MB (8 MB together) are named, not sent.
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
@@ -7463,15 +7466,48 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 
 ## Text of two directions: what an edit costs
 
-The rule and what it writes to: docs/EDIT-FIDELITY.md, "Letters of the other direction". The work is one paragraph's: its text decided before and after the edit, its runs cut in one reading
-(`DocxRunEditor.SplitAtEach`). LibreOffice decides it at every save, for every paragraph (`writerwordglue.cxx GetPseudoCharRuns`).
+The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text put in is looked at (typing: with what was typed on right before it), with the nearest letter on each side; the run it stands in is cut where the direction changes.
 
-- Only where the paragraph has, or gets, letters of the other direction; a replacement that surely keeps the directions is not decided on (`DocxTextDirection.IsKeptBy`).
-- Local times (one machine, before and after the rule; not GitHub's): in one paragraph, 4,000 matches Hebrew to Latin 3 -> 33 ms, 16,000 6 -> 66 ms; 8,000 matches in a paragraph of 16,000 runs 23 -> 177 ms.
-  Hebrew to Hebrew is as before.
-- Replace All of a word by one of the other direction over 50,000 paragraphs: 134 -> 1,190 ms. That is the cutting itself: each match becomes three runs where there was one, so 50,000 paragraphs are read as
-  tags, decided twice and written anew, on all processors. Before, the word was put into the run it stood in, which Word drew wrongly.
-- A paste of 50,000 Hebrew lines, every second one with a number, into a Hebrew paragraph: 120 -> 520 ms, each line's text decided and the numbers cut out.
+| | Replace All | where directions are worked out | saving |
+|---|---|---|---|
+| Monaco | text only (`findModel.ts` _largeReplaceAll, `pieceTreeTextBuffer.ts` keeps one flag, _mightContainRTL) | per line drawn (`viewLineRenderer.ts` transformAndRemoveOverflowing), the browser the rest | text only |
+| LibreOffice | text, attributes moved (`findtxt.cxx` SwFindParaText::DoFind, `DocumentContentOperationsManager.cxx` ReplaceRangeImpl, `ndtxt.cxx` SwTextNode::ReplaceText) | where a paragraph is laid out (`porlay.cxx` SwScriptInfo::InitScriptInfo) | `writerwordglue.cxx` GetPseudoCharRuns for every paragraph, every time |
+| ours | the paragraph's bytes, the runs cut in the same pass by the worker that finds the match (`DocxParagraphText.TryReplaceEach`, `DocxDirectionCutter`) | there | copies the bytes |
+
+- Why not left for later, as those two do: our text is the file's own bytes, which a save copies and every reader (drawing, an edit, a copy, a find) reads; and only the edit knows which text is new, so what stood there is never cut again
+  (LibreOffice cuts the whole paragraph anew). Left for later, each would need the places of the new text, kept across saves, undo and the journal, and the save would do the work. The journal has the edit's places as before:
+  a replay cuts the same bytes, an undo puts the old ones back.
+- A run's bytes before its text, and those turned, are worked out once for each look and written again round each part; a paragraph's direction once for the same w:pPr one after another; the styles' directions before the workers start.
+  Left to the full editor (`DocxTextDirection.Directed`), with the same result byte for byte (`--find-replace`): a run of more than one text.
+- Pasted lines: by the shape of their paragraph in the same way (`DocxDirectionCutter.CutLine`).
+
+Local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
+was: 2ef6e723 takes 67 for the same replacement where the file has the three runs already, and saves that file in 107 ms (one run: 66), ours in 108. LibreOffice 24.2 on the same file: 815 to 954 ms for the Replace All, 9.1 s and with the Latin
+10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
+1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.
+
+## The browsers the Pages view is checked in (2026-12-26)
+
+Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).
+
+| Leg | Browser | Stands for | Runs |
+|---|---|---|---|
+| current | Playwright 1.59.1, Chromium 147 | the WebView2 most readers have (it updates itself) | the golden files, speed, Word's pages beside ours, and every check below |
+| old | Playwright 1.49.1, Chromium 131 | WebView2 125 (the least the app runs on: `WebView2Requirement.cs` MinimumMajor) to 137 | `page-checks.yml`, `break-words.yml`; no golden file |
+
+- The two differ: up to 137 no column breaks between two rows of a table and a row's first line is cut in two there; not in 143, 147 and 159 (run locally; 138-142 not looked at).
+- `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone.
+- The current pin moves only together with a new recording: `paged-layout-golden.yml` with sides `["base"]` on the commit the golden files were last compared with (all shards), so
+  that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. `node playwright/recordGolden.mjs <the logs> [--write]` makes both
+  files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
+  that page, or neither (`other`: read one by one). No change of the layout goes in with it.
+- The golden run's shape (measured 2026-12-26, runs 51692350357, 51978873130 and 51994548211): all documents of a side take 13 to 25 minutes together, the Windows Hebrew fonts 13 minutes in
+  every job. So three shards a side (24 before, 37 hours of runners for a whole run), the fonts installed beside the build (`scripts/beside.ps1`), and the long documents shared out by
+  `playwright/layout-corpus-seconds.txt` (a time that is wrong there makes a shard longer, nothing else; a document that grows long is added). deep-table-cell.docx, which never opens
+  (golden: timeout, no page), had 2 x 40 minutes in every side: now 120 s, and a document that did not open at the warmup is not tried again. A document the golden file has whole
+  and that is stopped by the time limit fails (its first pages alone were compared before). "base" compares nothing, so it runs only when named in sides.
+- For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
+  the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.
 
 ## The edges of a page: letters and notes lost or doubled there
 
@@ -7486,7 +7522,6 @@ Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 giv
 | A mark in a raised run was raised again and stood over its line; its line's end was then read above the page and its note was on no page, or on the page before its reference (hon-yosef.doc 189, 194, 203) | swfont.cxx `SwSubFont::CalcEscAscent`: raised once, by its run | raised once; the row is the one of the text beside the mark (pagedMeasurer.ts `rowOf`) |
 | References of one paragraph counted as one line where the paragraph itself holds the mark (.odt): a page ended with a reference none of whose note it showed, where the line could go on | - | as above (`lineTop`) |
 | The first line of a page, letters taller than its exact line, or a box above it, was cut at the text's top | drawn whole into the margin (24.2, measured) | the same on a page that starts whole (`.paged-page-body-open`) |
-| A paragraph raised by its style: its lines on one another (`line-height: 0` on the block) | swfont.cxx `SwSubFont::CalcEscHeight`: at least the whole size's height | `WholeSizeScale` |
 
 Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
 object's rest, stand there in our flow. A floating picture that does not fit moves to the next page alone, in every browser, and the lines after its anchor are drawn on both pages (tdf148897.odt):

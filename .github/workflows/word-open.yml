@@ -1,0 +1,46 @@
+# A Word that stays open for our questions, so that it is installed once and not for each (scripts/word-open.ps1): asks come over the branch wip/word-queue,
+# made with scripts/ask-word.sh, from any session. Start it from master; it is taking asks at once and answers when Word is installed.
+# It closes itself after 40 minutes without an ask, and before GitHub's 6 hours. One at a time; it holds one place of the account's 20.
+# The repository is public, so asks and answers are too. Only that branch is read, never a fork or a pull request; the token goes to the push of the answers alone.
+name: Word open for asks
+
+on:
+  workflow_dispatch:
+    inputs:
+      idle_minutes:
+        description: 'Closes after so many minutes without an ask'
+        default: '40'
+
+concurrency:
+  group: word-open
+  cancel-in-progress: false
+
+permissions:
+  contents: write      # the answers, to wip/word-queue
+
+jobs:
+  word:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    defaults:
+      run: { shell: pwsh }
+    env:
+      IDLE_MINUTES: ${{ inputs.idle_minutes }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Takes asks from now on
+        env: { WORD_QUEUE_TOKEN: '${{ github.token }}' }
+        run: ./scripts/word-open.ps1 -Opening
+      - uses: actions/setup-dotnet@v4      # for an ask with a harness mode
+        with: { dotnet-version: '10.0.x' }
+      - name: Word
+        timeout-minutes: 20
+        run: ./scripts/install-word.ps1
+      - name: Asks, one after the other
+        env: { WORD_QUEUE_TOKEN: '${{ github.token }}' }
+        run: ./scripts/word-open.ps1 -Serve -IdleMinutes $env:IDLE_MINUTES
+      - name: Closed
+        if: always()
+        env: { WORD_QUEUE_TOKEN: '${{ github.token }}' }
+        run: ./scripts/word-open.ps1 -Close

@@ -1,7 +1,7 @@
 # What a deletion takes with the text it runs over: pictures in the line and anchored, symbols, content controls, a formula, marks inside, across
 # and beside the range. The paragraphs are those of test-data/word-edit-fidelity/objects-v1.docx, each case on a file of the ones it needs, twice: Delete,
 # and typed over (Word's Delete over COM leaves two paragraphs apart, its typing joins them). Printed: the paragraphs of document.xml that changed.
-#   word-automation-probe.yml, script: scripts/word-delete-content-probe.ps1
+#   scripts/ask-word.sh scripts/word-delete-content-probe.ps1
 # Each paragraph is opened alone first, and one Word does not open is left out of the rest; a Word that hangs is stopped from outside (word-watch.ps1).
 param([int]$From = -1, [string]$Folder)
 $ErrorActionPreference = 'Stop'

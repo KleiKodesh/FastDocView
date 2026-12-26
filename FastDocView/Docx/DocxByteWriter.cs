@@ -11,6 +11,9 @@ internal sealed class DocxByteWriter
 
     public void Clear() => Length = 0;
 
+    /// <summary>The array written to: its first <see cref="Length"/> bytes.</summary>
+    public byte[] Bytes => _bytes;
+
     /// <summary>What was written from <paramref name="start"/> on.</summary>
     public ReadOnlySpan<byte> Written(int start = 0) => _bytes.AsSpan(start, Length - start);
 
@@ -27,6 +30,14 @@ internal sealed class DocxByteWriter
         if (text.IndexOfAny(Escaped) >= 0) text = DocxEditXmlText.Escape(text);
         Reserve(Encoding.UTF8.GetMaxByteCount(text.Length));
         Length += Encoding.UTF8.GetBytes(text, 0, text.Length, _bytes, Length);
+    }
+
+    /// <summary>The same of a part of a text.</summary>
+    public void WriteEscaped(char[] text, int start, int count)
+    {
+        if (text.AsSpan(start, count).IndexOfAny('&', '<', '>') >= 0) { WriteEscaped(new string(text, start, count)); return; }
+        Reserve(Encoding.UTF8.GetMaxByteCount(count));
+        Length += Encoding.UTF8.GetBytes(text, start, count, _bytes, Length);
     }
 
     private static readonly char[] Escaped = ['&', '<', '>'];

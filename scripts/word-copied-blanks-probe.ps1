@@ -1,6 +1,6 @@
 # Repeated blanks and tabs in clipboard HTML: what Word writes when they are copied from it (and for two paragraphs inside one cell), and which
 # form pasted into Word stays real blanks (20) and a real tab (9), not no-break spaces (A0). A comparison: it fails only when a case is not made.
-#   word-automation-probe.yml, script: scripts/word-copied-blanks-probe.ps1
+#   scripts/ask-word.sh scripts/word-copied-blanks-probe.ps1
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA' -or $PSVersionTable.PSVersion.Major -ne 5) { powershell -NoProfile -STA -ExecutionPolicy Bypass -File $PSCommandPath; exit $LASTEXITCODE }
 Add-Type -AssemblyName System.Windows.Forms

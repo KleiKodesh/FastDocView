@@ -179,7 +179,7 @@ public sealed partial class DocxWindowedDocument
             // the body's whitespace before a block (the first of a range holds it) stays before it
             int start = held.IndexOf('<');
             string lead = start > 0 ? held.Substring(0, start) : "", xml = start > 0 ? held.Substring(start) : held;
-            if (format.DeleteTextStart > 0 && block == blockIndex) xml = Settled(DocxParagraphEditor.ReplaceText(xml, 0, format.DeleteTextStart, ""), xml, 0, format.DeleteTextStart);
+            if (format.DeleteTextStart > 0 && block == blockIndex) xml = DocxParagraphEditor.ReplaceText(xml, 0, format.DeleteTextStart, "");
             if (DocxParagraphPropertyXml.Head(xml) is not { } split) return lead + DocxParagraphPropertyXml.Apply(xml, format, context);
             // the start tag is not part of the shape: Word gives each paragraph a w14:paraId of its own
             string prefix = DocxParagraphPropertyXml.PrefixOf(xml), opening = $"<{prefix}p>", closing = $"</{prefix}p>", properties = split.Head.Substring(split.TagEnd);
