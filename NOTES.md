@@ -7230,5 +7230,10 @@ Chromium breaks the pages, so a page's start is a fact of one browser. The one p
   that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. `node playwright/recordGolden.mjs <the logs> [--write]` makes both
   files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
   that page, or neither (`other`: read one by one). No change of the layout goes in with it.
+- The golden run's shape (measured 2026-12-26, runs 51692350357, 51978873130 and 51994548211): all documents of a side take 13 to 25 minutes together, the Windows Hebrew fonts 13 minutes in
+  every job. So three shards a side (24 before, 37 hours of runners for a whole run), the fonts installed beside the build (`scripts/beside.ps1`), and the long documents shared out by
+  `playwright/layout-corpus-seconds.txt` (a time that is wrong there makes a shard longer, nothing else; a document that grows long is added). deep-table-cell.docx, which never opens
+  (golden: timeout, no page), had 2 x 40 minutes in every side: now 120 s, and a document that did not open at the warmup is not tried again. A document the golden file has whole
+  and that is stopped by the time limit fails (its first pages alone were compared before). "base" compares nothing, so it runs only when named in sides.
 - For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
   the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.
