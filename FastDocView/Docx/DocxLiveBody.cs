@@ -214,7 +214,7 @@ internal sealed partial class DocxLiveBody
 
     internal void ThrowIfTooLong(long length)
     {
-        if (length > MaxBodyLength) throw new DocxEditRefusedException("A body over 2 GiB is not edited.");
+        if (length > MaxBodyLength) throw new DocxEditRefusedException("A body over 2 GiB is not edited.", DocxEditRefusal.TooBig);
     }
 
     private Dictionary<(WordDocumentNoteKind Kind, int Id), string> _notes = new();
@@ -370,7 +370,7 @@ internal sealed partial class DocxLiveBody
         // the bytes put in are whole blocks (callers replace from a block's start, leading whitespace trimmed): a block starts at
         // their first byte, so the block before keeps its end where the bytes begin, as the index has it
         if (bytes.Length > 0 && (starts.Length == 0 || starts[0] != 0))
-            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.", DocxEditRefusal.Inconsistent);
         Put(start, end, default, bytes, starts, caretBlock, continuesStep, keepRedo, joinable, note);
     }
 

@@ -190,7 +190,7 @@ public static class DocxSidecarEditTest
             bool Refused(Action action)
             {
                 try { action(); return false; }
-                catch (DocxEditRefusedException refused) { return refused.Reason == DocxEditRefusal.ChangedOutside; }
+                catch (DocxEditRefusedException refused) { return refused.Reason == DocxEditRefusal.ChangedOutside && refused.KeptAt == document.EditJournalPath; }
             }
             int unedited = Enumerable.Range(0, model.Count).First(q => model[q].StartsWith("Line ", StringComparison.Ordinal));
             TestReport.Check(Refused(() => document.ApplyParagraphEdit(unedited, new DocxParagraphReplaceText(0, 0, "x"))), "changed outside: a paragraph edit is refused (ChangedOutside)");
@@ -328,7 +328,7 @@ public static class DocxSidecarEditTest
         DocxWindowedDocument.MismatchNextRunBlocksForTest = true;
         refused = false;
         try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
-        catch (DocxEditRefusedException) { refused = true; }
+        catch (DocxEditRefusedException e) { refused = e.Reason == DocxEditRefusal.Inconsistent; }      // ours, not the place's
         finally { DocxWindowedDocument.MismatchNextRunBlocksForTest = false; }
         TestReport.Check(refused && document.BlockXml(p) == xmlBefore && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
                          "a range edit whose blocks are not where the index found them is taken back (not offered as a redo; the redo before it kept)");

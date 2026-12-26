@@ -94,7 +94,7 @@ internal sealed class DocxPieceRun
     /// <summary>The whole run copied out: only where a byte array is the API (a journal record, a test observer).</summary>
     public byte[] ToArray()
     {
-        if (Length > int.MaxValue) throw new DocxEditRefusedException("A change over 2 GiB is not held as one array.");
+        if (Length > int.MaxValue) throw new DocxEditRefusedException("A change over 2 GiB is not held as one array.", DocxEditRefusal.TooBig);
         return Read(0, (int)Length);
     }
 
@@ -156,7 +156,7 @@ internal sealed class DocxPieceRunBuilder
     {
         if (bytes.IsEmpty) return;
         if (blockStarts.Length == 0 || blockStarts[0] != 0)
-            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.");
+            throw new DocxEditRefusedException("The edit does not start at a block: it is not made.", DocxEditRefusal.Inconsistent);
         // block ends: each next start, and the end of the bytes
         var ends = new int[blockStarts.Length];
         for (int k = 0; k < blockStarts.Length; k++) ends[k] = k + 1 < blockStarts.Length ? blockStarts[k + 1] : bytes.Length;
