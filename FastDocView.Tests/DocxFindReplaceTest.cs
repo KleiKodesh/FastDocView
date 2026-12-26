@@ -214,33 +214,74 @@ public static class DocxFindReplaceTest
             if (xml.Contains("<!DOCTYPE")) continue;
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
             {
-                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(match.Value);
-                if (!DocxParagraphText.TryRead(bytes, out string? whole) || whole is not { Length: > 0 }) continue;
-                var changes = new List<DocxTextChange>();
-                for (int at = random.Next(4); at < whole.Length && changes.Count < 4; at += random.Next(1, 12))
-                {
-                    int to = Math.Min(whole.Length, at + random.Next(0, 4));
-                    changes.Add(new(0, at, 0, to, put[random.Next(put.Length)]));
-                    at = to;
-                }
-                if (changes.Count == 0) continue;
-                bool isRightToLeft = random.Next(2) == 0;
-                if (!DocxParagraphText.TryReplaceEach(bytes, changes.ToArray(), new DocxDirectionCutter(_ => isRightToLeft), made, out int textDelta)) { left++; continue; }
-                string expected;
-                (int, int, string)[] places = [.. changes.Select(c => (c.Offset, c.EndOffset, c.Text))];
-                try { expected = DocxTextDirection.Replaced(DocxParagraphEditor.ReplaceEach(match.Value, places), match.Value, places, _ => isRightToLeft); }
-                catch (Exception e) when (e is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { expected = "refused: " + e.Message; }
-                compared++;
-                string found = System.Text.Encoding.UTF8.GetString(made.Written().ToArray());
-                static int TextBytes(string of) => System.Text.RegularExpressions.Regex.Matches(of, "<w:t(?: [^>]*)?>([^<]*)</w:t>").Cast<System.Text.RegularExpressions.Match>().Sum(text => System.Text.Encoding.UTF8.GetByteCount(text.Groups[1].Value));
-                bool isCut = !DocxTextOnlyChanges.OnlyTextsDiffer(bytes, made.Written(), out int delta);
-                if (isCut) { cut++; delta = TextBytes(found) - TextBytes(match.Value); }
-                bool isDeltaRight = delta == textDelta;
-                if (found == expected && isDeltaRight) continue;
-                if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{found}' for '{expected}' ({textDelta}, {delta})";
+                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? whole) || whole is not { Length: > 0 }) continue;
+                if (Changes(whole) is { Length: > 0 } changes) Compare(match.Value, changes, Path.GetFileName(file));
             }
         }
         TestReport.Check(compared > 1000 && cut > 500 && different == 0, $"changes in the bytes are the full editor's: {compared} paragraphs, {cut} with runs cut by direction, {left} left to the full editor, {different} different {firstDifference}");
+        // a run inside the run (a text box's), a look that was (w:rPrChange): neither is the run the text stands in
+        const string Box = "<w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>q</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>";
+        const string Was = "<w:rPrChange w:id=\"1\" w:author=\"a\"><w:rPr><w:rtl/></w:rPr></w:rPrChange>";
+        foreach ((string xml, DocxTextChange change) in new[]
+        {
+            ($"<w:p><w:r>{Box}<w:t>one two</w:t></w:r></w:p>", new DocxTextChange(0, 4, 0, 7, "\u05D0\u05D1")),
+            ($"<w:p><w:r><w:rPr><w:b/>{Was}</w:rPr><w:t>\u05D0\U0001F600</w:t></w:r></w:p>", new DocxTextChange(0, 0, 0, 1, "\u05D0\u05B7")),
+        }) Compare(xml, [change], "a made paragraph");
+        (compared, left, cut) = (0, 0, 0);
+        string Pick(params string[] of) => of[random.Next(of.Length)];
+        for (int i = 0; i < 80000; i++)
+        {
+            string Text() => string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => Pick("a", "b", "\u05D0", "\u05D1", " ", ".", "(", ")", "1", "\U0001F600")));
+            string Look() => Pick("", "", "<w:rPr/>", "<w:rPr><w:rtl/></w:rPr>", "<w:rPr><w:b/><w:rtl w:val=\"1\"/><w:lang w:bidi=\"he-IL\"/></w:rPr>", "<w:rPr><w:rtl w:val=\"0\"/></w:rPr>", "<w:rPr><w:rtl></w:rtl></w:rPr>",
+                $"<w:rPr><w:b/>{Was}</w:rPr>", $"<w:rPr><w:rtl/>{Was}</w:rPr>", "<w:rPr><w:rtl/><w:rPrChange w:id=\"2\" w:author=\"a\"><w:rPr/></w:rPrChange></w:rPr>", "<w:rPr><!-- <w:rtl/> --><w:b/></w:rPr>");
+            string Run() => $"<w:r{Pick("", "", " w:rsidR=\"00A1\"")}>{Look()}{Pick("", "", "", Box, "<w:tab/>", "<w:t></w:t>", "<w:commentReference w:id=\"3\"/>")}<w:t{Pick("", " xml:space=\"preserve\"")}>{Text()}</w:t>{Pick("", "", "", Box, "<w:br/>", $"<w:t>{Text()}</w:t>")}</w:r>";
+            string xml = "<w:p>" + Pick("", "<w:pPr><w:rPr><w:rtl/></w:rPr></w:pPr>") + string.Concat(Enumerable.Range(0, random.Next(1, 5)).Select(_ => random.Next(12) switch
+            {
+                0 => $"<w:ins w:id=\"4\" w:author=\"a\">{Run()}</w:ins>",
+                1 => "<w:del w:id=\"5\" w:author=\"a\"><w:r><w:rPr><w:rtl/></w:rPr><w:delText>x</w:delText></w:r></w:del>",
+                2 => $"<w:hyperlink w:anchor=\"b\">{Run()}{Run()}</w:hyperlink>",
+                3 => "<w:commentRangeStart w:id=\"3\"/>",
+                4 when random.Next(8) == 0 => "<w:r><w:t><![CDATA[a<w:r>]]></w:t></w:r>",
+                _ => Run(),
+            })) + "</w:p>";
+            if (random.Next(10) == 0) xml = xml.Replace("<w:", "<x:").Replace("</w:", "</x:").Replace(" w:", " x:");
+            string whole;
+            try { whole = DocxParagraphEditor.Text(xml); }
+            catch (DocxEditRefusedException) { continue; }
+            if (whole.Length > 0 && Changes(whole, least: 1) is { Length: > 0 } changes) Compare(xml, changes, "a random paragraph");
+        }
+        TestReport.Check(compared > 8000 && cut > 2000 && different == 0, $"and of made ones with text boxes, former looks, deletions, comments, CDATA and another prefix: {compared} paragraphs, {cut} cut, {left} left, {different} different {firstDifference}");
+
+        DocxTextChange[] Changes(string whole, int least = 0)
+        {
+            var changes = new List<DocxTextChange>();
+            for (int at = random.Next(4); at < whole.Length && changes.Count < 4 - 2 * least; at += random.Next(1, 12))
+            {
+                int to = Math.Min(whole.Length, at + random.Next(least, 4 - least));
+                changes.Add(new(0, at, 0, to, put[random.Next(least, put.Length)]));
+                at = to;
+            }
+            return [.. changes];
+        }
+
+        void Compare(string xml, DocxTextChange[] changes, string from)
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(xml);
+            var direction = new DocxParagraphDirection(random.Next(2) == 0, random.Next(4) == 0);
+            if (!DocxParagraphText.TryReplaceEach(bytes, changes, new DocxDirectionCutter(_ => direction), made, out int textDelta)) { left++; return; }
+            string expected;
+            (int, int, string)[] places = [.. changes.Select(c => (c.Offset, c.EndOffset, c.Text))];
+            try { expected = DocxTextDirection.Replaced(DocxParagraphEditor.ReplaceEach(xml, places), xml, places, _ => direction); }
+            catch (Exception e) when (e is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { expected = "refused: " + e.Message; }
+            compared++;
+            string found = System.Text.Encoding.UTF8.GetString(made.Written().ToArray());
+            static int TextBytes(string of) => System.Text.RegularExpressions.Regex.Matches(of, "<w:t(?: [^>]*)?>([^<]*)</w:t>").Cast<System.Text.RegularExpressions.Match>().Sum(text => System.Text.Encoding.UTF8.GetByteCount(text.Groups[1].Value));
+            bool isCut = !DocxTextOnlyChanges.OnlyTextsDiffer(bytes, made.Written(), out int delta);
+            if (isCut) { cut++; delta = TextBytes(found) - TextBytes(xml); }
+            bool isDeltaRight = delta == textDelta;
+            if (found == expected && isDeltaRight) return;
+            if (different++ == 0) firstDifference = $"{from}: '{found}' for '{expected}' ({textDelta}, {delta})";
+        }
     }
 
     /// <summary>The blocks a find takes from the raw bytes are the index's, before an edit and after it, whatever is in the body.</summary>

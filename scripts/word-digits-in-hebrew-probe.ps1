@@ -178,7 +178,14 @@ $files += @(
   @('ask-close-hebrew-then-hebrew', $true, @('R:של (', 'L:abc'), 7, ') ועוד', '', 0, @('typed', 'pasted', 'runs-before-sign')),
   @('ask-number-before-number', $true, @('R:של 12 ועוד'), 3, 'pq 5', '', 0, @('typed', 'pasted')),
   @('ask-digit-before-latin-number', $true, @('R:של ', 'L:12', 'R: ועוד'), 3, '5', '', 0, @('typed', 'pasted')),
-  @('ask-after-unflagged', $true, @('L:שלום ועוד'), 9, ' עוד', '', 0, @('pasted'))
+  @('ask-after-unflagged', $true, @('L:שלום ועוד'), 9, ' עוד', '', 0, @('pasted')),
+  # Latin, and Hebrew, put into runs that are right-to-left by a style alone
+  @('ask-style-latin', $true, @('S:שלום ועוד'), 5, 'abc ', '', 0, @('typed', 'pasted', 'runs-with-letter')),
+  @('ask-style-hebrew', $true, @('S:שלום ועוד'), 5, 'של ', '', 0, @('typed', 'pasted')),
+  @('ask-defaults-latin', $true, @('D:שלום ועוד'), 5, 'abc ', '', 0, @('typed', 'pasted')),
+  @('ask-defaults-hebrew', $true, @('D:שלום ועוד'), 5, 'של ', '', 0, @('pasted')),
+  @('ask-paragraph-style-latin', $true, @('P:שלום ועוד'), 5, 'abc ', '', 0, @('typed', 'pasted', 'runs-with-letter')),
+  @('ask-paragraph-style-hebrew', $true, @('P:שלום ועוד'), 5, 'של ', '', 0, @('typed', 'pasted'))
 )
 foreach ($entry in $files) {
   foreach ($way in $entry[7]) {

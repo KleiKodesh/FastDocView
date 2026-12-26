@@ -11,9 +11,6 @@ internal sealed class DocxByteWriter
 
     public void Clear() => Length = 0;
 
-    /// <summary>The array written to: its first <see cref="Length"/> bytes.</summary>
-    public byte[] Bytes => _bytes;
-
     /// <summary>What was written from <paramref name="start"/> on.</summary>
     public ReadOnlySpan<byte> Written(int start = 0) => _bytes.AsSpan(start, Length - start);
 

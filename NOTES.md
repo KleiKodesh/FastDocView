@@ -7252,6 +7252,9 @@ The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text
   a replay cuts the same bytes, an undo puts the old ones back.
 - A run's bytes before its text, and those turned, are worked out once for each look and written again round each part; a paragraph's direction once for the same w:pPr one after another; the styles' directions before the workers start.
   Left to the full editor (`DocxTextDirection.Directed`), with the same result byte for byte (`--find-replace`): a run of more than one text.
+- Each piece of the text knows its own run (where it starts, its w:rtl) from the reader that goes through the tags (`DocxParagraphText.Reader`): never the nearest `<w:r>` before it, which may be a text box's, nor a w:rtl of its
+  w:rPrChange. The nearest letter on each side is looked for once along the paragraph, whatever the number of places (`DocxTextDirection.Nearest`). So a paragraph costs its bytes: a word in each of 2,000 / 8,000 / 32,000 runs
+  put into Hebrew 4 / 16 / 66 ms (searched backward for each: 132 to 324 at 8,000, 2.2 to 4.9 s at 32,000); " " to "." in 1,000 / 5,000 / 20,000 / 80,000 of them 0.7 / 2 / 6.5 / 25 ms (before: 1.8 s at 20,000, 28 s at 80,000).
 - Pasted lines: by the shape of their paragraph in the same way (`DocxDirectionCutter.CutLine`).
 
 Local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
