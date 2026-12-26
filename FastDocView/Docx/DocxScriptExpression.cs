@@ -70,6 +70,8 @@ internal sealed class DocxScriptExpression
 
     // ── the expression ──
     private const int LastCodePoint = 0x10FFFF;
+    /// <summary>A letter in both cases with its odd forms, or a choice such as [\u05D1\u05E4].</summary>
+    private const int FewCharacters = 4;
     private readonly string _source;
     private readonly bool _foldsCase, _readsPairs;
     private readonly Dictionary<string, int> _names = [];
@@ -79,14 +81,17 @@ internal sealed class DocxScriptExpression
     private DocxScriptExpression(string source, bool foldsCase, bool readsPairs) => (_source, _foldsCase, _readsPairs) = (source, foldsCase, readsPairs);
 
     /// <param name="readsPairs">For a text that holds surrogate pairs: each is one character, as with JavaScript's "u".</param>
-    public static string Translate(string source, bool foldsCase, bool readsPairs)
+    /// <param name="landmark">What every match holds and where it can begin before that; null: .NET's own look for the first character does as well.</param>
+    public static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark)
     {
         var expression = new DocxScriptExpression(source, foldsCase, readsPairs);
         try
         {
             expression.NameGroups();
-            string made = expression.Alternatives().Text;
-            return expression._at == source.Length ? made : throw Unread("its syntax");
+            Part made = expression.Alternatives();
+            if (expression._at != source.Length) throw Unread("its syntax");
+            landmark = LandmarkIn(made.Taken);
+            return made.Text;
         }
         // the page has parsed it (new RegExp) before it asks; what is cut short here is not one we know
         catch (Exception exception) when (exception is ArgumentOutOfRangeException or IndexOutOfRangeException or FormatException or OverflowException or KeyNotFoundException) { throw Unread("its syntax"); }
@@ -94,8 +99,37 @@ internal sealed class DocxScriptExpression
 
     private static NotSupportedException Unread(string what) => new($"The expression is not read here: {what}.");
 
-    /// <summary>One item or sequence: its text, whether it can match nothing, whether it holds a group.</summary>
-    private readonly record struct Part(string Text, bool CanBeEmpty, bool HasGroup, Side First = Side.Unknown, Side Last = Side.Unknown, char Boundary = '\0');
+    /// <summary>One item or sequence: its text, whether it can match nothing, whether it holds a group, and what it takes of the text, in order (null: nothing).</summary>
+    private readonly record struct Part(string Text, bool CanBeEmpty, bool HasGroup, Side First = Side.Unknown, Side Last = Side.Unknown, char Boundary = '\0', List<Taken>? Taken = null);
+
+    /// <summary>A step of what a match takes: exactly one character out of a few (<paramref name="IsFew"/>), or any number, none too, out of a set.</summary>
+    private readonly record struct Taken(string Set, bool IsFew);
+
+    /// <summary>
+    /// Each match holds <paramref name="Text"/>, an expression of a few known characters in a row, and from the match's start to it stand only characters of
+    /// <paramref name="Before"/> (one item of an expression). Always true of a match, not the other way round: it only says where none can be.
+    /// </summary>
+    internal readonly record struct Landmark(string Text, string Before);
+
+    /// <summary>The longest row of characters each out of a few that a match holds, not at its start: from there .NET looks for them itself.</summary>
+    private static Landmark? LandmarkIn(List<Taken>? taken)
+    {
+        int best = 0, length = 0;
+        for (int i = 0; taken is not null && i < taken.Count;)
+        {
+            int end = i;
+            while (end < taken.Count && taken[end].IsFew) end++;
+            if (end - i > length) (best, length) = (i, end - i);
+            i = end + 1;
+        }
+        if (best == 0) return null;
+        // half a pair too: a character beyond the first plane is two here, and never cut
+        IEnumerable<string> before = taken!.Take(best).Select(step => step.Set).Append(@"[\uD800-\uDFFF]").Distinct();
+        return new Landmark(string.Concat(taken!.Skip(best).Take(length).Select(step => step.Set)), $"(?:{string.Join("|", before)})");
+    }
+
+    /// <summary>The same characters, how many of them and in which order not known.</summary>
+    private static List<Taken>? AnyOf(List<Taken>? taken) => taken?.Select(step => step with { IsFew = false }).Distinct().ToList();
 
     private void NameGroups()
     {
@@ -129,7 +163,8 @@ internal sealed class DocxScriptExpression
             _at++;
             Part other = Sequence();
             text.Append('|').Append(other.Text);
-            made = new Part("", made.CanBeEmpty | other.CanBeEmpty, made.HasGroup | other.HasGroup, made.First == other.First ? made.First : Side.Unknown, made.Last == other.Last ? made.Last : Side.Unknown);
+            List<Taken>? taken = AnyOf([.. made.Taken ?? [], .. other.Taken ?? []]);
+            made = new Part("", made.CanBeEmpty | other.CanBeEmpty, made.HasGroup | other.HasGroup, made.First == other.First ? made.First : Side.Unknown, made.Last == other.Last ? made.Last : Side.Unknown, Taken: taken);
         }
         return made with { Text = text.ToString() };
     }
@@ -139,6 +174,7 @@ internal sealed class DocxScriptExpression
         var items = new List<Part>();
         while (_at < _source.Length && _source[_at] is not ('|' or ')')) items.Add(Item());
         var text = new StringBuilder();
+        List<Taken>? taken = null;
         bool canBeEmpty = true, hasGroup = false;
         for (int i = 0; i < items.Count; i++)
         {
@@ -146,9 +182,10 @@ internal sealed class DocxScriptExpression
             text.Append(item.Boundary == '\0' ? item.Text : Boundary(item.Boundary == 'b', i > 0 ? items[i - 1].Last : Side.Unknown, i + 1 < items.Count ? items[i + 1].First : Side.Unknown));
             canBeEmpty &= item.CanBeEmpty;
             hasGroup |= item.HasGroup;
+            if (item.Taken is not null) (taken ??= []).AddRange(item.Taken);
         }
         // what stands past an assertion at the edge is not known here
-        return new Part(text.ToString(), canBeEmpty, hasGroup, items.Count > 0 ? items[0].First : Side.Unknown, items.Count > 0 ? items[items.Count - 1].Last : Side.Unknown);
+        return new Part(text.ToString(), canBeEmpty, hasGroup, items.Count > 0 ? items[0].First : Side.Unknown, items.Count > 0 ? items[items.Count - 1].Last : Side.Unknown, Taken: taken);
     }
 
     private Part Item()
@@ -171,7 +208,7 @@ internal sealed class DocxScriptExpression
                         _at++;
                         Part ahead = Closed("(?" + kind);
                         if (kind == '!' && ahead.HasGroup) throw Unread("a group in a negative lookahead");
-                        return ahead with { CanBeEmpty = true, First = Side.Unknown, Last = Side.Unknown };
+                        return ahead with { CanBeEmpty = true, First = Side.Unknown, Last = Side.Unknown, Taken = null };
                     }
                     if (kind != '<') throw Unread("flags inside it");
                     if (_source[_at + 1] is '=' or '!')
@@ -248,7 +285,7 @@ internal sealed class DocxScriptExpression
         if (made.CanBeEmpty) throw Unread("a repeated part that can match nothing");
         if (made.HasGroup && ((most > 1 && !isPlainGroup) || most == 0)) throw Unread("a group inside a repeated part");
         if (Next == '?') _at++;
-        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0 };
+        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0, Taken = AnyOf(made.Taken) };
         return least == 0 ? made with { First = Side.Unknown, Last = Side.Unknown } : made;
     }
 
@@ -258,7 +295,7 @@ internal sealed class DocxScriptExpression
         if (_lookbehinds > 0) throw Unread("a reference in a lookbehind");
         if (!_closedGroups.Contains(group)) throw Unread("a reference to a group not closed yet");
         if (_foldsCase) throw Unread("a reference with the case aside");
-        return new Part($@"(?({group})\{group}(?:)|)", true, false);
+        return new Part($@"(?({group})\{group}(?:)|)", true, false, Taken: [new(@"[\0-\uFFFF]", false)]);
     }
 
     // ── characters ──
@@ -429,7 +466,8 @@ internal sealed class DocxScriptExpression
         else
             text = "(?:" + text + (hasPairs ? @"|[\uD800-\uDBFF][\uDC00-\uDFFF]" : "")
                  + (hasHalves ? @"|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]" : "") + ")";
-        return new Part(text, false, false, side, side);
+        bool isFew = !set.IsNegated && !set.HasWord && !set.HasNotWord && !hasPairs && !hasHalves && ranges.Sum(range => range.Last - range.First + 1) <= FewCharacters;
+        return new Part(text, false, false, side, side, Taken: [new(text, isFew)]);
     }
 
     private static Side SideOf(List<(int First, int Last)> ranges)

@@ -72,6 +72,8 @@ internal static class DocxExpressionFindTest
 
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-expression");
         Directory.CreateDirectory(folder);
+        RunLandmarkCheck();
+        RunStopCheck(Path.Combine(folder, "stopped.docx"), Refusal);
         RunEndlessCheck(Path.Combine(folder, "endless.docx"), Path.Combine(folder, "endless-journals"), Refusal);
         RunNoteChecks(Path.Combine(folder, "notes.docx"), Path.Combine(folder, "notes-journals"));
         RunFieldChecks(Path.Combine(folder, "fields.docx"), Path.Combine(folder, "fields-journals"), Refusal);
@@ -248,6 +250,81 @@ internal static class DocxExpressionFindTest
             }
     }
 
+    /// <summary>
+    /// The look for what every match holds first (<see cref="DocxScriptExpression.Landmark"/>) changes no match: random expressions over random texts, against .NET's engine alone.
+    /// </summary>
+    private static void RunLandmarkCheck()
+    {
+        var random = new Random(20261226);
+        string[] items = ["a", "b", "c", "\u05E9", "[ab]", "[\u05D1\u05E4]", @"\w", @"\W", @"\s", ".", "[^a]", "[\u05D0-\u05EA]", "-", @"\b", @"\B", "^", "$", "k"];
+        const string Letters = "aabbc\u05E9\u05D1\u05EA -kK\u05B8x";
+        string Item(int depth) => random.Next(12) is var kind && (kind < 8 || depth == 0) ? items[random.Next(items.Length)]
+            : kind switch { 8 => $"({Some(depth - 1)})", 9 => $"(?:{Some(depth - 1)})", 10 => new[] { "(?=", "(?!", "(?<=", "(?<!" }[random.Next(4)] + Some(depth - 1) + ")", _ => @"\1" };
+        string Row(int depth) => string.Concat(Enumerable.Range(0, 1 + random.Next(5)).Select(_ => Item(depth) + (random.Next(3) == 0 ? new[] { "*", "+", "?", "*?", "{2}" }[random.Next(5)] : "")));
+        string Some(int depth) => random.Next(5) == 0 ? $"{Row(depth)}|{Row(depth)}" : Row(depth);
+        int looked = 0, matches = 0;
+        string wrong = "";
+        for (int made = 0; made < 8000;)
+        {
+            string source = Some(2);
+            string? expression;
+            DocxScriptExpression.Landmark? landmark;
+            DocxExpressionFind find;
+            try { find = new DocxExpressionFind(source, true, false); expression = DocxScriptExpression.Translate(source, false, true, out landmark); }
+            catch (Exception exception) when (exception is DocxEditRefusedException or NotSupportedException) { continue; }
+            made++;
+            if (landmark is null) continue;
+            looked++;
+            var alone = new System.Text.RegularExpressions.Regex(expression, System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            for (int i = 0; i < 6; i++)
+            {
+                string text = string.Concat(Enumerable.Range(0, 1 + random.Next(i == 5 ? 80 : 14)).Select(_ => random.Next(25) == 0 ? "\U0001F600" : Letters[random.Next(Letters.Length)].ToString()));
+                try
+                {
+                    // a match with a landmark is never empty: one after the other, up to one at the end
+                    string expected = string.Join(" ", alone.Matches(text).Select(match => $"{match.Index},{match.Length}"));
+                    DocxBlockMatches found = find.Matches(text.AsSpan(), null, 0, int.MaxValue, false, null);
+                    string got = string.Join(" ", Enumerable.Range(0, found.Count).Select(k => $"{found.Starts![k]},{found.Lengths![k]}"));
+                    matches += found.Count;
+                    if (got != expected && wrong.Length < 600) wrong += $"/{source}/ on '{text}': {got} for {expected}; ";
+                }
+                catch (Exception exception) when (exception is System.Text.RegularExpressions.RegexMatchTimeoutException or DocxEditRefusedException) { }
+            }
+        }
+        TestReport.Check(looked > 1000 && matches > 1500 && wrong.Length == 0, $"what a match holds looked for first: {looked} expressions, {matches} matches, {wrong}");
+        DocxScriptExpression.Landmark? Of(string source) { DocxScriptExpression.Translate(source, false, false, out DocxScriptExpression.Landmark? landmark); return landmark; }
+        TestReport.Check(Of("[a-z]*word") is not null && Of("([a-z]*)(wo)rd") is not null && Of("word[a-z]*") is null && Of(@"\w+") is null && Of("a?b?") is null && Of("a|[a-z]*b") is null && Of("[a-z]*(?:wo|rd)") is null && Of("[a-z]*(?=word)") is null, "a landmark is only what every match holds, behind something else");
+    }
+
+    /// <summary>A Replace All asked to stop, before it begins and while it searches: refused as stopped, nothing changed, no step, and the document is edited on.</summary>
+    private static void RunStopCheck(string path, Func<Action, DocxEditRefusal?> refusal)
+    {
+        // each paragraph takes a while, none too long for one match: the whole would be over a minute
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 4000).Select(_ => $"<w:p><w:r><w:t>ab {new string('a', 18)}!</w:t></w:r></w:p>")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        var slow = new DocxExpressionFind(@"(a+)+\d\1|ab", true, false);
+        foreach (int after in new[] { 0, 300 })
+        {
+            using var stop = new System.Threading.CancellationTokenSource();
+            if (after == 0) stop.Cancel(); else stop.CancelAfter(after);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            DocxEditRefusal? reason = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, slow, new DocxReplaceText("X", false, false)) { Stop = stop.Token }));
+            TestReport.Check(reason == DocxEditRefusal.Stopped && watch.ElapsedMilliseconds < after + 5000 && document.Undo() is null && document.FindTexts(0, 1).Texts[0]!.StartsWith("ab", StringComparison.Ordinal), $"a Replace All stopped after {after} ms: {reason} in {watch.ElapsedMilliseconds} ms, nothing changed");
+        }
+        // a find step of it ends inside its batch, and the steps together find all of the first blocks once
+        var found = new List<int>();
+        int steps = 0;
+        for (int next = 0; next is >= 0 and < 100; steps++)
+        {
+            DocxPlainMatches step = document.FindPlain(slow, next, 0, 99, int.MaxValue, int.MaxValue, 50);
+            for (int i = 0; i < step.Places.Length; i += 2) found.Add(step.Places[i]);
+            next = step.NextBlock;
+        }
+        TestReport.Check(found.SequenceEqual(Enumerable.Range(0, 100)), $"a slow expression in {steps} steps: {found.Count} blocks, each once");
+        TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 9, int.MaxValue, new DocxExpressionFind("ab", true, false), new DocxReplaceText("X", false, false))).Replaced == 10, "the document is edited on after a stop");
+    }
+
     /// <summary>An expression with no end: given up, and nothing is changed, journaled or to undo.</summary>
     private static void RunEndlessCheck(string path, string journals, Func<Action, DocxEditRefusal?> refusal)
     {
@@ -256,8 +333,8 @@ internal static class DocxExpressionFindTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         document.AttachJournal(journals);
-        // a reference keeps .NET from cutting the search short
-        var find = new DocxExpressionFind(@"(a+)+b\1", true, false);
+        // a reference keeps .NET from cutting the search short, and a digit (any of many) is no landmark
+        var find = new DocxExpressionFind(@"(a+)+\d\1", true, false);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         DocxEditRefusal? replaced = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("X", true, false))));
         DocxEditRefusal? found = refusal(() => document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50));

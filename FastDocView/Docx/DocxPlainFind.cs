@@ -105,4 +105,8 @@ public sealed record DocxPlainMatches(int[] Places, int NextBlock)
 /// are one): every match from the edit's block and <paramref name="Offset"/> to <paramref name="EndOffset"/> of
 /// <paramref name="EndBlock"/> becomes its text of <paramref name="With"/>. Journaled as the changes it made.
 /// </summary>
-public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int EndOffset, DocxTextFind Find, DocxReplaceText With) : DocxParagraphEdit;
+public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int EndOffset, DocxTextFind Find, DocxReplaceText With) : DocxParagraphEdit
+{
+    /// <summary>Asked to stop (another thread's), before the new text takes the old one's place: nothing is changed (<see cref="DocxEditRefusal.Stopped"/>). It has no limit of its own.</summary>
+    public System.Threading.CancellationToken Stop { get; init; }
+}

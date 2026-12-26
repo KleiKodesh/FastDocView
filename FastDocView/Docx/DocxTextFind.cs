@@ -112,8 +112,9 @@ internal readonly record struct DocxBlockMatches(List<int>? Starts, List<int>? L
 /// <summary>
 /// An expression looked for line by line, as VS Code finds one (textModelSearch.ts Searcher.next), on .NET's own engine
 /// (<see cref="DocxScriptExpression"/>). A paragraph's own line break ends a line, as a line's end does there: an expression with a line end in
-/// it is the page's. One that takes too long is given up, with nothing changed (<see cref="DocxEditRefusal.FindTooSlow"/>), as LibreOffice's
-/// search has a limit (i18npool textsearch.cxx TextSearch::RESrchPrepare, setTimeLimit).
+/// it is the page's. One that takes too long for one match, as an expression that never ends, is given up, with nothing changed
+/// (<see cref="DocxEditRefusal.FindTooSlow"/>), as LibreOffice's search has a limit for each call that looks for the next match, 23,000 of ICU's steps
+/// (i18npool textsearch.cxx TextSearch::RESrchPrepare, setTimeLimit). The search as a whole has none, as VS Code's.
 /// </summary>
 public sealed class DocxExpressionFind : DocxTextFind
 {
@@ -121,9 +122,10 @@ public sealed class DocxExpressionFind : DocxTextFind
     private static readonly TimeSpan MatchLimit = TimeSpan.FromSeconds(2);
 
     private readonly string _expression, _pairsExpression;
+    private readonly DocxScriptExpression.Landmark? _landmark, _pairsLandmark;
     private readonly bool _wholeWord, _matchesEmptyParagraph;
-    // a Regex keeps one runner: each worker takes one of its own, and puts it back
-    private readonly ConcurrentBag<Regex> _free = [], _freeForPairs = [];
+    // a Regex keeps one runner: each worker takes a searcher of its own, and puts it back
+    private readonly ConcurrentBag<Searcher> _free = [], _freeForPairs = [];
 
     /// <exception cref="DocxEditRefusedException"><see cref="DocxEditRefusal.FindNotRead"/>: the page searches this one itself.</exception>
     public DocxExpressionFind(string source, bool matchCase, bool wholeWord)
@@ -131,10 +133,10 @@ public sealed class DocxExpressionFind : DocxTextFind
         if (source.Length == 0 || source.IndexOfAny(['\n', '\r', '\x07']) >= 0 || HasLineEnd(source)) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
         try
         {
-            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false);
-            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true);
-            _free.Add(Made(_expression));
-            _freeForPairs.Add(Made(_pairsExpression));
+            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false, out _landmark);
+            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true, out _pairsLandmark);
+            _free.Add(new Searcher(_expression, _landmark));
+            _freeForPairs.Add(new Searcher(_pairsExpression, _pairsLandmark));
         }
         catch (Exception exception) when (exception is NotSupportedException or ArgumentException) { throw new DocxEditRefusedException(exception.Message, DocxEditRefusal.FindNotRead); }
         _wholeWord = wholeWord;
@@ -145,7 +147,39 @@ public sealed class DocxExpressionFind : DocxTextFind
     internal override int Length => -1;
     private protected override bool NamesSoftHyphen { get; }
 
-    private static Regex Made(string expression) => new(expression, RegexOptions.CultureInvariant, MatchLimit);
+    /// <summary>
+    /// .NET's engine, told where no match can begin. V8 makes machine code of an expression (irregexp); .NET's engine interprets it in the service, which has no code
+    /// made while it runs (native AOT), and one that may begin at every letter, <c>([a-z]*)word</c>, is tried whole at each letter of the document. What every match
+    /// holds (<see cref="DocxScriptExpression.Landmark"/>) is looked for first, a plain look for a few characters: a line without it holds no match, and before it only
+    /// the places it can be reached from are tried. The matches are the same.
+    /// </summary>
+    private sealed class Searcher(string expression, DocxScriptExpression.Landmark? landmark)
+    {
+        /// <summary>At most this many places before the landmark are tried one by one; more are left to the engine, from the first of them on.</summary>
+        private const int PlacesTried = 32;
+
+        public readonly Regex Expression = Made(expression);
+        public readonly Regex? Landmark = landmark is { } looked ? Made(looked.Text) : null;
+        private readonly Regex? _before = landmark is { } reached ? Made($"(?>{reached.Before}*)", RegexOptions.RightToLeft) : null, _here = landmark is null ? null : Made($@"\G(?:{expression})");
+
+        private static Regex Made(string expression, RegexOptions options = RegexOptions.None) => new(expression, options | RegexOptions.CultureInvariant, MatchLimit);
+
+        /// <summary>The first match at or after <paramref name="at"/>.</summary>
+        public Match Next(string text, int at)
+        {
+            if (Landmark is null) return Expression.Match(text, at);
+            while (true)
+            {
+                Match landmark = Landmark.Match(text, at);
+                if (!landmark.Success) return landmark;
+                int first = landmark.Index == at ? at : _before!.Match(text, at, landmark.Index - at).Index;
+                if (landmark.Index - first > PlacesTried) return Expression.Match(text, first);
+                for (; first <= landmark.Index; first++)
+                    if (_here!.Match(text, first) is { Success: true } match) return match;
+                at = first;
+            }
+        }
+    }
 
     /// <summary>isMultilineRegexSource, but for \W: one that takes a line end only by the way stays inside its line, as \s and [^a] do there.</summary>
     private static bool HasLineEnd(string source)
@@ -165,8 +199,8 @@ public sealed class DocxExpressionFind : DocxTextFind
 #else
         bool hasPairs = text.IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
 #endif
-        ConcurrentBag<Regex> free = hasPairs ? _freeForPairs : _free;
-        if (!free.TryTake(out Regex? regex)) regex = Made(hasPairs ? _pairsExpression : _expression);
+        ConcurrentBag<Searcher> free = hasPairs ? _freeForPairs : _free;
+        if (!free.TryTake(out Searcher? searcher)) searcher = hasPairs ? new Searcher(_pairsExpression, _pairsLandmark) : new Searcher(_expression, _landmark);
         var found = new Found(marks, replace is { Fixed: null } ? replace : null);
         try
         {
@@ -179,12 +213,12 @@ public sealed class DocxExpressionFind : DocxTextFind
                 // an empty paragraph is found by its own expressions only (LibreOffice findtxt.cxx DoSearch): not by \s* or a|
                 if (!_matchesEmptyParagraph && at == end && (at == 0 || text[at - 1] is '\r' or '\x07') && (end == text.Length || text[end] is '\r' or '\x07')) { at++; continue; }
                 if (!seesLines) end = Math.Min(end, to);
-                if (!InLine(regex, text.Slice(at, end - at), at, Math.Max(from, at), to, hasPairs, ref found)) break;
+                if (!InLine(searcher, text.Slice(at, end - at), at, Math.Max(from, at), to, hasPairs, ref found)) break;
                 at = end + 1;
             }
         }
         catch (RegexMatchTimeoutException) { throw TooSlow(); }
-        free.Add(regex);
+        free.Add(searcher);
         return new DocxBlockMatches(found.Starts, found.Lengths, found.Texts);
     }
 
@@ -212,13 +246,14 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// Searcher.next over one line that starts at <paramref name="lineStart"/> of the text, from <paramref name="from"/> on: it ends with a match that reaches
     /// the line's end, and an empty match just found moves on by one character. False: a match goes on past <paramref name="to"/>, nothing after it counts.
     /// </summary>
-    private bool InLine(Regex regex, ReadOnlySpan<char> line, int lineStart, int from, int to, bool hasPairs, ref Found found)
+    private bool InLine(Searcher searcher, ReadOnlySpan<char> line, int lineStart, int from, int to, bool hasPairs, ref Found found)
     {
 #if !NETFRAMEWORK
-        if (!hasPairs && found.Replace is null)
+        if (searcher.Landmark?.IsMatch(line, from - lineStart) == false) return true;
+        if (!hasPairs && found.Replace is null && searcher.Landmark is null)
         {
             // no string made: most paragraphs hold no match, and the places are all that is asked
-            foreach (ValueMatch match in regex.EnumerateMatches(line, from - lineStart))
+            foreach (ValueMatch match in searcher.Expression.EnumerateMatches(line, from - lineStart))
             {
                 int start = lineStart + match.Index, end = start + match.Length;
                 if (end > to) return false;
@@ -227,13 +262,13 @@ public sealed class DocxExpressionFind : DocxTextFind
             }
             return true;
         }
-        if (!hasPairs && !regex.IsMatch(line, from - lineStart)) return true;
+        if (!hasPairs && searcher.Landmark is null && !searcher.Expression.IsMatch(line, from - lineStart)) return true;
 #endif
         string text = line.ToString();
         int lastStart = -1, lastLength = 0;
         for (int at = from - lineStart; at <= text.Length && lastStart + lastLength != text.Length;)
         {
-            Match match = regex.Match(text, at);
+            Match match = searcher.Next(text, at);
             if (!match.Success) break;
             int start = match.Index, length = match.Length;
             at = start + length;
