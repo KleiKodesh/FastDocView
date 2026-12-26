@@ -20,8 +20,13 @@ on:
         description: Edit fidelity cases to run (a regular expression over their names; empty = all)
         default: ''
       speed_against:
-        description: Only the speed of select-all styles and formats beside this commit (scripts/style-speed-compare.ps1)
+        description: Only the speed of select-all edits beside this commit (scripts/<speed_of>-speed-compare.ps1)
         default: ''
+      speed_of:
+        description: 'With speed_against: styles and formats (style), or indents (indent)'
+        type: choice
+        options: [style, indent]
+        default: style
   push:
     branches: [master]
     paths:
@@ -80,7 +85,8 @@ jobs:
         shell: pwsh
         env:
           BASE: ${{ inputs.speed_against }}
-        run: ./scripts/style-speed-compare.ps1 -Base $env:BASE
+          OF: ${{ inputs.speed_of }}
+        run: '& "./scripts/$env:OF-speed-compare.ps1" -Base $env:BASE'
 
   save:
     if: ${{ !inputs.only_fidelity && !inputs.speed_against }}

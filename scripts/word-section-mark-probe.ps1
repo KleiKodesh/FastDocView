@@ -1,7 +1,7 @@
 # Does Word count, label and give a line to a list paragraph that ends a section, empty or holding only one thing? Every case is a .docx written here
 # (its body: "one", the paragraph asked about, "three", "four", all items of one list), opened in Word: per paragraph its label, page and place
 # down the page; saved beside it as .pdf (is the label drawn?), .doc and .rtf (files of the other formats for our own checks).
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-section-mark-probe.ps1 -Only <regex of case names>.
+# Run: scripts/ask-word.sh scripts/word-section-mark-probe.ps1 -Only <regex of case names>.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $folder | Out-Null

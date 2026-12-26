@@ -4648,7 +4648,7 @@ Product rule: show what Word PRINTS. Word's print / PDF export computes some unl
   result "OLD" + letter; save-field-stale-result.ps1: hidden Word 16, Word's .doc of each saved first, PDFs with Options.
   UpdateFieldsAtPrint off - Word's default - and on (*.print-update.pdf); the option is restored after the run).
   Ran once on the dev PC's hidden Word (2026-11-30); from now on Word runs only in GitHub Actions: rerun it there
-  (base: .github/workflows/word-automation-probe.yml), never locally.
+  (scripts/ask-word.sh), never locally.
 - Option off (what the reader follows), same in .rtf, .docx and both .doc: printed computed - REF (plain, \* MERGEFORMAT,
   missing bookmark = "reference source not found"), PAGEREF, NOTEREF, STYLEREF, SEQ (and \c), DATE, TIME, PRINTDATE (the print
   time, to the minute: Word records the print first), SAVEDATE, IF, NUMPAGES / SECTION, AUTONUM / LISTNUM. A locked REF keeps
@@ -4780,13 +4780,16 @@ host asks (the app's details dialog), from the small property part only; first p
 ## Word in GitHub Actions, unactivated (2026-11-29)
 
 Word automation runs on a GitHub Windows runner with Office installed by the Office Deployment Tool and
-never activated. Probe: `.github/workflows/word-automation-probe.yml` (run 46310183700). OSPP showed
+never activated (first probe: run 46310183700). OSPP showed
 "No installed product keys detected", and every COM step passed: Word.Application start (1.9 s), Documents.Add,
 SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, SaveAs2 PDF and .doc, Close, Quit
 (each 0.1-0.8 s). The install (ProPlus2024Volume, Word only, PerpetualVL2024 channel) took 94 s.
 
-- Use it only for LONG Word runs (many fixtures, Word PDFs for comparisons); the install alone costs ~1.5 min.
-  Short Word probes stay on the local hidden Word.
+- A question to Word: `scripts/ask-word.sh <script.ps1> [-Name value ...] [--file f ...]`. A run that stays open (`word-open.yml`, `scripts/word-open.ps1`)
+  takes it over the branch `wip/word-queue` and answers with log, exit code and small files: the script's own time and some seconds, where a run of its own
+  installed Word each time (111-127 s of 174-247 s). No run open: the script says so and how to start one (about 3 min); it closes after 40 min without an ask.
+- Asks run one after the other, each in a clean work folder with Word as installed, up to 5 minutes (`--limit`). `--at <branch>` for the files of a pushed
+  branch, `--harness '<mode>'` for the files a harness mode writes. Asks and answers are public. Files over 2 MB (8 MB together) are named, not sent.
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
