@@ -7306,6 +7306,11 @@ Two engines stand, because some of JavaScript's expressions have no equal in .NE
 | a reference, or letters outside ASCII and Hebrew, with the case aside | .NET folds by its culture's table, JavaScript by Unicode's simple folding |
 | `(?i:...)`, one name for two groups, a count over 9 digits, half of a surrogate pair | not the same syntax, or none in .NET |
 
+What the page's route costs, Replace All on the sample book (123,007 blocks, 52,936 matches), ms until the new text is shown, app run 52019751176, ours / Monaco in the same job:
+`(?:(\u05E9)\u05D1\u05EA)+` 2,724-3,464 / 553-602, an expression with a line end 2,791-3,119 / 575-590. In the service's route: 428-584 / 523-784, with `\p{Script=Hebrew}` 500-566 / 862-1,189.
+The page's route carries the texts to the page and, after the edit, all of them once more to search again, about 62 steps of 430 KB while the pages are drawn (seen in the log of run
+52013261308; how much of the time that costs is not known). Line ends are to go to the service too.
+
 The tables of letters are fixed, not the engine's: the 35 letters and marks of the first plane that Unicode 17 has and .NET 10 has not are written out on both sides
 (`DocxScriptExpression.NewLetters`, `NewMarks`; vsCodeFindWords.ts), and so are the case pairs of Unicode 16 and 17 (`DocxReplaceText.NewPairs`; vsCodeFind.ts
 `NEW_PAIRS`): a Replace All does not depend on the WebView2's version. The long s becomes S, as in JavaScript (the service has no culture data).

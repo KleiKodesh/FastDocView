@@ -316,8 +316,10 @@ public sealed partial class DocxWindowedDocument
                 // stopped, or a read or a replacement that failed: the workers left are not waited for, one may be at a match without an end; their buffers stay with them
                 if (searching.Count > 0) workers.Cancel();
                 foreach (ReplaceSlot running in searching)
+                {
+                    LeaveBehind(running.Search!);
                     if (running.Search!.IsCompleted) free.Push(running);
-                    else LeaveBehind(running.Search);
+                }
                 foreach (ReplaceSlot slot in free) System.Buffers.ArrayPool<char>.Shared.Return(slot.Chars);
                 inflated?.EndReadAhead();
                 _releasableFile?.EndHold();
