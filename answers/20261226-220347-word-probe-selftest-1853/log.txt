@@ -1,0 +1,24 @@
+================ CASE plain
+Word 16.0 build 16.0.17932, process 5916
+text plain
+CASE plain made
+================ CASE second
+CASE second try 1 FAILED: on purpose, try 1 line 20
+Word 16.0 build 16.0.17932, process 7144
+text second
+CASE second made
+================ CASE time-limit
+CASE time-limit try 1 FAILED: The property 'Text' cannot be found on this object. Verify that the property exists and can be set. line 25
+Word 16.0 build 16.0.17932, process 5128
+text limit
+CASE time-limit made
+================ CASE only-reads
+text [] try 1
+CASE only-reads try 1 FAILED: Word does not answer any more. line 100
+Word 16.0 build 16.0.17932, process 6952
+text [] try 2
+CASE only-reads made
+================ CASE after-a-minute
+text later, the same Word: True
+CASE after-a-minute made
+CASES made 5 of 5
