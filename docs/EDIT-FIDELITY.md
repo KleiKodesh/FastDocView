@@ -183,16 +183,17 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
   gave the same runs with the keyboard set to Hebrew by COM; real key presses are not verified (run 52002549131: an unactivated Word saved nothing typed so).
   What is no letter waits in the run at the caret till a letter or a closing bracket decides it, and goes over in that key's own undo step and journal record. Only what was typed on in one place is turned
   (`DocxWindowedDocument.TypedOnLocked`): never what stood in the file, or was typed before another edit, an undo or typing elsewhere. A caret moved away and back to the same place with nothing typed between
-  is not known to the document: there it still turns.
-- In a left-to-right paragraph spaces and brackets go so (measured: starts "one של 5% two", "של (לכל abc) two"); a stop between the two directions was not measured and stays at the caret when typed.
+  is not known to the document: there it still turns. A save ends nothing: the notebook saves by itself while its user types, and the copy opened after it goes on (`DocxEditHistory.TypedOn`).
+- A closing bracket typed after one that opens in the file (or was typed before) goes to that one's run. Not asked of Word yet: `ask-close-*` in `word-digits-in-hebrew-probe.ps1`.
+- In a left-to-right paragraph spaces and brackets go so (measured: starts "one של 5% two", "של (לכל abc) two"); a stop between the two directions was not measured (`ask-stop-ltr`) and stays at the caret when typed.
 - Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so a stop at its end waits in the
   run at the caret where Word's paste gives it the paragraph's direction (`edit-edge-stop`, `edit-edge-words`, `edit-first-space`, `edit-over-stop`, pasted).
 - "3D" after Hebrew: Word cuts it itself and draws D3. The page here and LibreOffice draw such a file 3D (both order the paragraph's whole text; the page marks only R runs in a left-to-right paragraph,
   `WordHtmlText.RunDirectionCss`).
 - Other than Word's: a digit typed after a paragraph's first word was deleted has that word's look (Word: the run's after it); a digit typed over a selection of two looks goes into the run the
   selection begins in (Word: the one it ends in). LibreOffice's look over a selection: NOTES.md, "The look of text typed over a selection". A space and a Hebrew letter typed after Hebrew that has no `w:rtl`:
-  both go right to left (Word, by keys: the space stays; put in whole, not asked).
-- Digits put in right before a number go into that number's run whatever stands before them, so that no number is in two directions. Not asked of Word.
+  both go right to left (Word, by keys: the space stays; put in whole, not asked yet: `ask-after-unflagged`).
+- Digits put in right before a number, alone or at the end of other text, go into that number's run whatever stands before them, so that no number is in two directions. Not asked of Word yet: `ask-number-before-number`.
 - Other than LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`, ICU's `ubidi_setPara` over the paragraph's whole text at each save): digits after Hebrew stay in its run, where LibreOffice cuts them into a
   left-to-right one; "3D" is cut, where LibreOffice has it whole; nothing that stood there is cut again. A file of LibreOffice's keeps its runs, and what is typed into such a number goes into its run: a number is
   never in two directions.

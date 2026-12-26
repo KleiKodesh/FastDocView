@@ -195,10 +195,10 @@ public static class DocxFindReplaceTest
     {
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
         if (!Directory.Exists(data)) { Console.WriteLine("   Replace in the bytes: no test-data folder, not compared"); return; }
-        int compared = 0, left = 0, different = 0;
+        int compared = 0, left = 0, different = 0, cut = 0;
         string firstDifference = "";
         var random = new Random(7);
-        string[] put = ["", "x", "\u05D0\u05D1", " ", "a & <b>", "\u00A0z", "two words ", "a\tb", "\U0001F600"];
+        string[] put = ["", "x", "\u05D0\u05D1", "x \u05D0. ", "12", "(ab", " ", "a & <b>", "\u00A0z", "two words ", "a\tb", "\U0001F600"];
         var made = new DocxByteWriter();
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
         {
@@ -224,18 +224,23 @@ public static class DocxFindReplaceTest
                     at = to;
                 }
                 if (changes.Count == 0) continue;
-                if (!DocxParagraphText.TryReplaceEach(bytes, changes.ToArray(), made, out int textDelta)) { left++; continue; }
+                bool isRightToLeft = random.Next(2) == 0;
+                if (!DocxParagraphText.TryReplaceEach(bytes, changes.ToArray(), new DocxDirectionCutter(_ => isRightToLeft), made, out int textDelta)) { left++; continue; }
                 string expected;
-                try { expected = DocxParagraphEditor.ReplaceEach(match.Value, changes.Select(c => (c.Offset, c.EndOffset, c.Text)).ToArray()); }
+                (int, int, string)[] places = [.. changes.Select(c => (c.Offset, c.EndOffset, c.Text))];
+                try { expected = DocxTextDirection.Replaced(DocxParagraphEditor.ReplaceEach(match.Value, places), match.Value, places, _ => isRightToLeft); }
                 catch (Exception e) when (e is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { expected = "refused: " + e.Message; }
                 compared++;
                 string found = System.Text.Encoding.UTF8.GetString(made.Written().ToArray());
-                bool isDeltaRight = DocxTextOnlyChanges.OnlyTextsDiffer(bytes, made.Written(), out int delta) && delta == textDelta;
+                static int TextBytes(string of) => System.Text.RegularExpressions.Regex.Matches(of, "<w:t(?: [^>]*)?>([^<]*)</w:t>").Cast<System.Text.RegularExpressions.Match>().Sum(text => System.Text.Encoding.UTF8.GetByteCount(text.Groups[1].Value));
+                bool isCut = !DocxTextOnlyChanges.OnlyTextsDiffer(bytes, made.Written(), out int delta);
+                if (isCut) { cut++; delta = TextBytes(found) - TextBytes(match.Value); }
+                bool isDeltaRight = delta == textDelta;
                 if (found == expected && isDeltaRight) continue;
                 if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{found}' for '{expected}' ({textDelta}, {delta})";
             }
         }
-        TestReport.Check(compared > 1000 && different == 0, $"changes in the bytes are the full editor's: {compared} paragraphs, {left} left to the full editor, {different} different {firstDifference}");
+        TestReport.Check(compared > 1000 && cut > 500 && different == 0, $"changes in the bytes are the full editor's: {compared} paragraphs, {cut} with runs cut by direction, {left} left to the full editor, {different} different {firstDifference}");
     }
 
     /// <summary>The blocks a find takes from the raw bytes are the index's, before an edit and after it, whatever is in the body.</summary>
