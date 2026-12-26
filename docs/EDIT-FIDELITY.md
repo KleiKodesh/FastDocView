@@ -162,6 +162,9 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - Latin typed or pasted into a right-to-left run is written in runs of its own without `w:rtl`, Hebrew in a left-to-right one in runs with it (`DocxTextDirection`): measured in Word
   (`type-hebrew`, back and forth), as LibreOffice's export splits its text (`writerwordglue.cxx GetPseudoCharRuns`). Digits, spaces between words of the other direction and Hebrew in a
   Latin paragraph are LibreOffice's rule, not measured yet (`type-*-in-hebrew`, `type-hebrew-*`). Replace and Replace All leave the run whole.
+- The runs do not depend on how the keys were sent (the page sends a word at a time, or key by key): a space, stop or digits at the head of a run after letters of the other direction go
+  with them, and into their run when it has the same look, once more such letters or digits are typed after them (`DocxTextDirection.Before`): "abc " then "def" after Hebrew is one run
+  "abc def", not three. LibreOffice cuts the paragraph's whole text at export (`GetPseudoCharRuns`: `ubidi_setPara` over `rTextNd.GetText()`). Not measured in Word.
 
 ## Where ours differs, and why
 

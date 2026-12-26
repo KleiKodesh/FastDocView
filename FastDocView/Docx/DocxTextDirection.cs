@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using FastDocView.Html;
 
 namespace FastDocView.Docx;
@@ -31,19 +33,53 @@ internal static class DocxTextDirection
         if (from + length > whole.Length) return paragraphXml;
         string text = whole.Substring(from, length);
         bool isRightToLeft = IsRightToLeft(paragraphXml.Substring(start, end - start));
-        if (!Differs(text, isRightToLeft)) return paragraphXml;
+        string before = Before(paragraphXml, runs, runIndex, from, isRightToLeft);
+        if (!Differs(text, isRightToLeft) && !(before.Length > 0 && text.Any(WordTextScript.IsEuropeanDigit))) return paragraphXml;
+        List<(int From, int To)> others = Others(before + (before.Length > 0 ? whole.Substring(0, from) : "") + text, isRightToLeft);
+        // their places in the run; what was there already is turned only with new text after it
+        int lead = before.Length > 0 ? before.Length : -from;
+        others = [.. others.Select(part => (From: Math.Max(0, part.From - lead), To: part.To - lead)).Where(part => part.To > from)];
         // from the end: the places before stay
-        List<(int From, int To)> others = Others(text, isRightToLeft);
         for (int i = others.Count - 1; i >= 0; i--)
         {
-            int first = from + others[i].From, last = from + others[i].To, at = runIndex;
+            (int first, int last) = others[i];
+            int at = runIndex;
             if (last < DocxRunEditor.RunTexts(paragraphXml)[at].Length) paragraphXml = DocxRunEditor.Apply(paragraphXml, new DocxRunSplit(at, last));
             if (first > 0) paragraphXml = DocxRunEditor.Apply(paragraphXml, new DocxRunSplit(at++, first));
             (int runStart, int runEnd, _) = DocxRunEditor.Runs(paragraphXml)[at];
             paragraphXml = paragraphXml.Substring(0, runStart) + Turned(paragraphXml.Substring(runStart, runEnd - runStart), !isRightToLeft) + paragraphXml.Substring(runEnd);
         }
-        return paragraphXml;
+        return others.Count > 0 && others[0].From == 0 && before.Length > 0 ? JoinedToRunBefore(paragraphXml, runIndex) : paragraphXml;
     }
+
+    /// <summary>
+    /// The text of the run before, when it is of the other direction and nothing but spaces, stops and digits stand between it and <paramref name="from"/>: LibreOffice cuts the paragraph's
+    /// whole text (GetPseudoCharRuns: ubidi_setPara over rTextNd.GetText()), so a space typed after "abc" goes with the letters once "def" follows it, however the keys were sent; "" otherwise.
+    /// </summary>
+    private static string Before(string paragraphXml, List<(int start, int end, string text)> runs, int runIndex, int from, bool isRightToLeft)
+    {
+        if (runIndex == 0 || from == 0) return "";
+        (int start, int end, string text) = runs[runIndex - 1];
+        if (text.Length == 0 || IsRightToLeft(paragraphXml.Substring(start, end - start)) == isRightToLeft) return "";
+        for (int i = 0; i < from; i++)
+            if (WordTextScript.IsComplexScript(runs[runIndex].text[i]) || WordTextScript.IsStrongLeftToRight(runs[runIndex].text[i])) return "";
+        return text;
+    }
+
+    /// <summary>The run's text put at the end of the run before it, when they stand together and have one look, as text typed on in that run.</summary>
+    private static string JoinedToRunBefore(string paragraphXml, int runIndex)
+    {
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
+        (int start, int end, string text) = runs[runIndex];
+        (int startBefore, int endBefore, string textBefore) = runs[runIndex - 1];
+        string run = paragraphXml.Substring(start, end - start);
+        if (endBefore != start || !TextOnly.IsMatch(run)
+            || DocxParagraphEditor.RunPropertiesOf(run) != DocxParagraphEditor.RunPropertiesOf(paragraphXml.Substring(startBefore, endBefore - startBefore))) return paragraphXml;
+        return DocxRunEditor.Apply(paragraphXml.Remove(start, end - start), new DocxRunInsertText(runIndex - 1, textBefore.Length, text));
+    }
+
+    private static readonly Regex TextOnly = new(@"^<(?:\w+:)?r\b[^>]*>\s*(?:<(?:\w+:)?rPr\b.*?</(?:\w+:)?rPr>\s*)?(?:<(?:\w+:)?t\b[^>]*>[^<]*</(?:\w+:)?t>\s*)+</(?:\w+:)?r>$",
+        RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     /// <summary>The parts of the text of the other direction than the run's.</summary>
     private static List<(int From, int To)> Others(string text, bool isRightToLeft)

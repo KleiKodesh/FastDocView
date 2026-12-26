@@ -246,6 +246,20 @@ public static class DocxParagraphMarkTest
         TestReport.Check(one.Contains($"<w:r>{Latin}<w:t>x</w:t></w:r>") && Regex.Matches(one, Regex.Escape(Hebrew)).Count == 2, "the rest of the look stays, in its order: " + one);
         one = DocxParagraphEditor.ReplaceText(one, 3, 0, "yz");
         Is(Runs(one), "R:של|L:xyz|R:ום", "typed on");
+        // the runs do not depend on how the keys were sent: a word at a time (the page's typing) as all at once (GetPseudoCharRuns cuts the whole text)
+        void Sent(string look, string text, string expected, params string[] words)
+        {
+            string xml = $"<w:p><w:r>{look}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+            foreach (string word in words) xml = DocxParagraphEditor.ReplaceText(xml, DocxParagraphEditor.Text(xml).Length, 0, word);
+            Is(Runs(xml), expected, $"\"{string.Join("|", words)}\" typed after \"{text}\"");
+        }
+        Sent(Hebrew, "גופן ", "R:גופן |L:abc def", "abc ", "def");
+        Sent(Hebrew, "גופן ", "R:גופן |L:abc def, ghi 12|R: ", "abc ", "def, ", "ghi ", "12 ");
+        Sent(Hebrew, "גופן ", "R:גופן |L:abc|R: ועוד |L:def", "abc ", "ועוד ", "def");
+        Sent(Hebrew, "גופן ", "R:גופן |L:abc|R: , ", "abc ", ", ");
+        Sent(Latin, "one ", "L:one |R:שלום לכל|L: two", "שלום ", "לכל ", "two");
+        string styled = DocxParagraphEditor.ReplaceText($"<w:p><w:r><w:rPr><w:i/></w:rPr><w:t>abc</w:t></w:r><w:r>{Hebrew}<w:t xml:space=\"preserve\"> </w:t></w:r></w:p>", 4, 0, "def");
+        Is(Runs(styled), "L:abc|L: def", "beside a run of another look, the space goes with the letters in a run of its own look");
         List<string> lines = DocxParagraphEditor.ReplaceRange([$"<w:p><w:r>{Hebrew}<w:t>שלום</w:t></w:r></w:p>"], 4, 4, ["", "אחד", "two", "שלוש", "four"]);
         Is(string.Join("/", lines.Select(Runs)), "R:שלום/R:אחד/L:two/R:שלוש/L:four", "pasted lines, each by its letters");
     }
