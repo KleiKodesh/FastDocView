@@ -845,7 +845,7 @@ export class PagedMeasurer {
     /** The text above a place without text in a cut row: all of the row's (none of it goes on, or the page would start at it). */
     let textAbove: number | null = null
     let best: PageStart | null = null
-    let cells: CutCell[] = [], isPassOfItsOwn = false
+    let cells: CutCell[] = [], isPassOfItsOwn = false, cellsAt: ((y0: number) => CutCell[]) | null = null
     const rows = [...block.querySelectorAll<HTMLTableRowElement>('tr')].filter(row => !row.closest('.paged-repeated-header'))
     if (rows.length > 0) {
       // a table: the first row with a piece in the column; a row cut by the page is searched cell by cell
@@ -864,14 +864,10 @@ export class PagedMeasurer {
           const cut = this.cutRowStart(block, index, row, [...row.cells, ...spanning], texts, search, rect => this.columnAt(rect, boxLeft, pitch) - column, boxTop, sections, geometry)
           textAbove = cut.textAbove
           cells = cut.cells
+          if (cut.y0 === null) cellsAt = cut.cellsAt
           // a merged cell's lines moved down by the page's end do not lengthen its rows in this pass (they run on over the rows below); from
           // the page's own start they are laid out anew
           isPassOfItsOwn = cut.hasMergedCells
-          // (a row that is not cut, only merged cells of rows above run on in it: named by a cell of its own as well, or the page before could not tell
-          // it from the row those cells are of, where its text begins that the next page goes on with)
-          const first = row.cells[0] && isRowBelow ? cellNumbers(block).get(row.cells[0]) : undefined
-          // (at the height it has in the block laid out whole: with its content moved up the merged cells' heights would all go to the rows above it, and it below them)
-          if (first !== undefined && spanning.length > 0) cells = [...cells.filter(({ cell }) => cell !== first), { up: 0, ...cells.find(({ cell }) => cell === first), cell: first, rowHeight: this.wholeRowHeight(block, row) }].sort((a, b) => a.cell - b.cell)
           if (cut.y0 !== null) best = { block: index, offset: cut.offset ?? placeOffset(cut.textAbove, cut.y0), y0: cut.y0 }
         } else { const range = textRange(texts, row); if (range) ranges.push(range) }
         // the first row of a run that keeps: what it keeps with may be the text after the table, which the page before does not hold
@@ -927,7 +923,7 @@ export class PagedMeasurer {
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
       // (blanks alone after a break begin the page as text does: a place beside the text before would be one before that break, which then broke the page again)
       const blanks = cutRow ? null : leaves[leaf]!.matches(BREAKING) ? (above < total ? above : null) : textRange(texts, leaves[leaf]!)?.[0] ?? null
-      return { block: index, offset: blanks !== null ? insideOffset(blanks, y0 ?? 0) : placeOffset(above, y0 ?? 0), y0: y0 ?? 0, ...withCells(cells) }
+      return { block: index, offset: blanks !== null ? insideOffset(blanks, y0 ?? 0) : placeOffset(above, y0 ?? 0), y0: y0 ?? 0, ...withCells(cellsAt?.(y0 ?? 0) ?? cells) }
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -942,7 +938,7 @@ export class PagedMeasurer {
     if (row) {
       const shown = [...this.rectsOf(row)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0)
       const y0 = this.probeTop(block, index, sections, geometry, probe => { const whole = this.wholeRowOf(block, probe, row); return whole ? this.rectOf(whole) : null }, -shown)
-      if (y0 !== null) return { block: index, offset: placeOffset(textAbove ?? total, y0), y0, ...withCells(cells) }
+      if (y0 !== null) return { block: index, offset: placeOffset(textAbove ?? total, y0), y0, ...withCells(cellsAt?.(y0) ?? cells) }
     }
     let y0 = 0
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
@@ -954,10 +950,10 @@ export class PagedMeasurer {
    * run on in it, `columnsOn` how many columns after the page's first one a box lies (below 0: on a page before). `y0`: the highest place
    * a cell goes on from, in the block laid out whole (null: none does); `offset`: the smallest text offset one goes on from, which grows from
    * page to page whichever cell is the highest (compareStarts); `cells`: how much further up each other cell's content goes, a cell with
-   * nothing left all of the way (PageStart.cells); `hasMergedCells`: one of them is a merged cell. A table in a cell is cut the same way, row and cells.
+   * nothing left all of the way (PageStart.cells), `cellsAt` the same for a place where only the row's height goes on; `hasMergedCells`: one of them is a merged cell. A table in a cell is cut the same way, row and cells.
    */
   private cutRowStart(block: HTMLElement, index: number, cutRow: HTMLTableRowElement, cells: HTMLTableCellElement[], texts: TextRun[], search: (from: number, to: number) => number,
-                      columnsOn: (rect: DOMRect) => number, boxTop: number, sections: PagedSection[], geometry: PageGeometry): { y0: number | null; offset: number | null; textAbove: number; cells: CutCell[]; hasMergedCells: boolean } {
+                      columnsOn: (rect: DOMRect) => number, boxTop: number, sections: PagedSection[], geometry: PageGeometry): { y0: number | null; offset: number | null; textAbove: number; cells: CutCell[]; hasMergedCells: boolean; cellsAt: (y0: number) => CutCell[] } {
     /** What a cell goes on with (null: nothing), read from the pass's own layout. */
     interface Rest { cell: HTMLTableCellElement; row?: HTMLTableRowElement; inner?: Rest[]; /** no text begins it: the characters before it */ textBefore?: number; element?: Element; text?: number; shownHeight?: number; lineOffset: number }
     const heights = (element: Element) => [...this.rectsOf(element)].filter(rect => rect.height > 0)
@@ -1046,14 +1042,27 @@ export class PagedMeasurer {
     }
     /**
      * The rows above `row` of a merged cell cut in it keep their heights in the whole block: a cell's content moved up asks less of them, and
-     * what the page shows would stand higher than y0 says.
+     * what the page shows would stand higher than y0 says. `row` itself is named too (buildFlow rowsBegunWith), with the height it has there, but no more than
+     * what is left of the merged cells asks of it beside the rows below. All of them or none: Chromium gives what a merged cell needs first to the rows without a height.
      */
-    const holdRows = (row: HTMLTableRowElement) => {
+    const holdRows = (row: HTMLTableRowElement, list: Rest[], y0: number) => {
       const above = [...spanningCells(row), ...cellsPastTheirRows(row, cell => this.contentPieces(cell).some(rect => columnsOn(rect) >= 0))].filter(cell => cell.rowSpan > 1)
       hasMergedCells ||= above.length > 0 || [...row.cells].some(cell => cell.rowSpan > 1)
-      if (above.length === 0 || found.length === 0) return
-      const rows = [...row.closest('table')!.rows], from = Math.min(...above.map(cell => rows.indexOf(cell.parentElement as HTMLTableRowElement)))
-      for (const { cells: [first] } of rows.slice(from, rows.indexOf(row))) if (first && numbers.has(first)) hold(first, this.rectOf(wholeCells[numbers.get(first)!]!.parentElement!).height)
+      const [first] = row.cells
+      if (above.length === 0 || !first || !numbers.has(first)) return
+      if (found.length === 0 && heights(row).some(rect => columnsOn(rect) < 0)) return   // (nothing moved up, the row cut where the whole block has it)
+      const wholeOf = (cell: HTMLTableCellElement) => wholeCells[numbers.get(cell)!]!, rowOf = (cell: HTMLTableCellElement) => this.rectOf(wholeOf(cell).parentElement!)
+      const rows = [...row.closest('table')!.rows], indexOf = (cell: HTMLTableCellElement) => rows.indexOf(cell.parentElement as HTMLTableRowElement), at = rows.indexOf(row)
+      for (const { cells: [first] } of rows.slice(Math.min(...above.map(indexOf)), at)) if (first && numbers.has(first)) hold(first, rowOf(first).height)
+      const wholeRows = [...wholeOf(first).closest('table')!.rows], { top, bottom, height } = rowOf(first)
+      const asked = Math.max(...above.map(cell => {
+        const { lastElementChild } = wholeOf(cell), place = placeOf(list.find(rest => rest.cell === cell)!)
+        const below = Math.max(0, this.rectOf(wholeRows[Math.min(indexOf(cell) + cell.rowSpan, rows.length) - 1]!).bottom - bottom)
+        return place === null || !lastElementChild ? 0 : this.rectOf(lastElementChild).bottom - wholeTop - place - below
+      }))
+      // (nor less than the height the row itself has: tabfrm.cxx lcl_CalcMinRowHeight)
+      const own = wholeOf(first).parentElement!.computedStyleMap().get('height')
+      hold(first, Math.min(height, Math.max(own instanceof CSSUnitValue && own.unit === 'px' ? own.value : 0, y0 + asked - (top - wholeTop))))
     }
     /** The cells' contents that go further up than `y0`, those of a nested table's cells further than their own cell's. */
     const collect = (list: Rest[], y0: number) => {
@@ -1061,24 +1070,26 @@ export class PagedMeasurer {
         const cell = wholeCells[numbers.get(rest.cell)!]!, last = cell.lastElementChild
         const place = placeOf(rest) ?? (last ? this.rectOf(last) : this.rectOf(cell)).bottom - wholeTop
         if (place - y0 > 0.25) found.push({ cell: numbers.get(rest.cell)!, up: place - y0 })
-        if (rest.inner) { collect(rest.inner, Math.max(place, y0)); holdRows(rest.row!) }
+        if (rest.inner) { collect(rest.inner, Math.max(place, y0)); holdRows(rest.row!, rest.inner, Math.max(place, y0)) }
       }
     }
     const places = rests.map(placeOf).filter(place => place !== null)
     const y0 = places.length > 0 ? Math.max(0, Math.min(...places)) : null
-    if (y0 !== null) {
+    const cellsAt = (y0: number) => {
       collect(rests, y0)
-      holdRows(cutRow)
+      holdRows(cutRow, rests, y0)
       if (found.length === 0) found.push({ cell: numbers.get(cells[0]!)!, up: 0 })
-      const first = cutRow.cells[0] && numbers.get(cutRow.cells[0])
-      if (first !== undefined && heights(cutRow).some(rect => columnsOn(rect) < 0)) {
-        const known = found.find(({ cell }) => cell === first)
-        if (known) known.isCut = true; else found.push({ cell: first, up: 0, isCut: true })
+      const [first] = cutRow.cells
+      if (first && heights(cutRow).some(rect => columnsOn(rect) < 0)) {
+        const number = numbers.get(first)!, known = found.find(({ cell }) => cell === number)
+        if (known) known.isCut = true; else found.push({ cell: number, up: 0, isCut: true })
       }
+      return found.sort((a, b) => a.cell - b.cell)
     }
+    if (y0 !== null) cellsAt(y0)
     // (a row without text: the text above the row, or the start would stand before the rows above it)
     const textAbove = Math.max(texts.filter(run => cutRow.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...cells.map(cell => textRange(texts, cell)?.[1] ?? 0))
-    return { y0, offset, textAbove, cells: found.sort((a, b) => a.cell - b.cell), hasMergedCells }
+    return { y0, offset, textAbove, cells: found, hasMergedCells, cellsAt }
   }
 
   /** The cells of the block laid out whole whose contents stand at their tops for cutRowStart, and their own alignment. */
@@ -1215,12 +1226,6 @@ export class PagedMeasurer {
     const block = row.classList.contains('paged-row-outside') ? row.closest<HTMLElement>('.paged-block') : null, clone = block && this.wholeOf(block)
     const whole = clone && this.wholeRowOf(block, clone, row)
     return whole ? this.rectOf(whole).height : this.heightOf(row)
-  }
-
-  /** The height of a row of the pass in the block laid out whole. */
-  private wholeRowHeight(block: HTMLElement, row: HTMLTableRowElement): number {
-    const clone = this.wholeOf(block), whole = clone && this.wholeRowOf(block, clone, row)
-    return this.heightOf(whole || row)
   }
 
   private heightOf(element: Element): number { return [...this.rectsOf(element)].reduce((sum, rect) => sum + rect.height, 0) }

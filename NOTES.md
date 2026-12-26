@@ -6864,9 +6864,8 @@ rows took four times as long, and a table with header rows never ended.
   hidden, their boxes stay); two pages in a row starting at empty paragraphs of a cell in a nested table without text after them got the same place, and the
   second broke rows it need not (`cutRowStart`: after the nested row's own text); a note reference in the part of a paragraph shown on the page before, its line's
   bottom read from the next, higher line, brought its note a second time (`footnotes` of the first column: the reference's own box above the page's top too).
-- Still wrong, seeds 7000 to 7099: seven documents of the kind mixed (tables three deep with page breaks, merged cells and header rows in them), in random-known.json, each
-  reduced in playwright/random-reduced (`randomPagesCheck.mjs <file.json>`). Of master's code two were laid out: wrong too, and by more; the other five
-  were not done after 60 s, at 204 to 1,896 pages and going on, where ours are done at 16 to 116 pages.
+- Seeds 7000 to 7099, seven documents of the kind mixed that were wrong: right since 2026-12-26 ("The row a page begins with beside a merged cell that runs on"). Reduced in playwright/random-reduced,
+  which random-pages.yml runs (`randomPagesCheck.mjs reduced`).
 - Checks: tableWindowCheck.mjs (every line on a page, equal columns from page to page; `--time <other paged-view>`), randomPagesCheck.mjs (random-pages.yml; what is still wrong
   is in random-known.json, with its cause).
 
@@ -7583,6 +7582,22 @@ alone still has the page too many.
   Check: breakWordsCheck "a long word in a heading in a table".
 - A page that begins at a row that keeps, beside a merged cell of the row above that goes on. The page before was ended at the row whose text goes on, not at the one the page begins with, so what stood in
   the row above was on neither page (`rowStartingNextPage`); and that row, its content moved up to the page's top but its box far down, was kept whole and went on to the next page with it. The row's own
-  first cell is named now with its height (`splitStart`), and the row may be cut (`keepRowsShownBefore`). LibreOffice: tabfrm.cxx `SwTabFrame::Split`, a new row in the follow table for the cut one.
+  first cell is named now with its height (`cutRowStart` holdRows), and the row may be cut (`rowsBegunWith`). LibreOffice: tabfrm.cxx `SwTabFrame::Split`, a new row in the follow table for the cut one.
   Documents: playwright/random-reduced/mixed-6-*.json (randomPagesCheck.mjs <file>).
-Open: in mixed 6 whole, one word (w2744) is on two pages: such a row's content is shown at the page's top while the merged cell beside it runs on for pages, and again where the row itself stands.
+
+**The row a page begins with beside a merged cell that runs on** (2026-12-26; seeds 6 of `mixed` and the seven known ones of 7000 to 7099). What such a row is given on the page, `cutRowStart` holdRows / buildFlow:
+- In a table in a cell too: only the block's own table had it, so a nested row that may not split went to the next page with its content moved up (mixed-7008).
+- Its height: the one of the whole block, but no more than what is left of the merged cells asks of it beside the rows below. In the whole block it carries what those cells need for all their lines; kept whole
+  it pushed the rows below it off the page (mixed-7007), or was higher than the page (mixed-7026). Never less than the height the row itself has (row-height-beside-merged-cell).
+- All rows of the merged cell held or none: with one held, Chromium gives what the cell needs first to the rows without a height, and the rows after stood elsewhere (mixed-7039).
+- Where only a row's height goes on, the merged cells done before it are lifted as well: their last line showed again (mixed-7026-only-height-goes-on, w1029; w2744 of seed 6 went with these).
+- `CutCell.isCut` was not in the saved layout: a page drawn from it held a cut row for one the page begins with. Format 3 has it; randomPagesCheck.mjs compares every start with its saved one.
+
+| LibreOffice (file:function) | Ours | Difference and reason |
+|---|---|---|
+| tabfrm.cxx `SwTabFrame::Split`: the follow table begins with the row itself, or with a row span line for merged cells that go on (`lcl_InsertNewFollowFlowLine`, bRowSpanLine) | The rows above stay in the page's table, moved above its top; the merged cell's content is moved up to the top | Chromium has no row for the rest of a merged cell; what shows is the same |
+| `Split`: a row that may not be split is split when it is higher than the page can be (`SetForceRowSplitAllowed`), else it moves whole | The row a page begins with may be cut (`paged-row-cut`): it stands at the page's top, so it is cut only where it is higher than the page | Same |
+| `lcl_CalcMinRowHeight`: a cell of one row asks its own height; a merged cell asks of its last row what the rows before it leave; the row's own height is a least one | holdRows: the height in the whole block, no more than what is left of the merged cells asks beside the rows below, no less than the row's own | Chromium shares what a merged cell needs among its rows, LibreOffice gives it to the last. Kept: the rows stand as on the pages before |
+
+soffice on row-height-beside-merged-cell's table: three pages, w89 and its row of 640 pt alone beside the merged cell on the second, w90 on the third; ours the same. It moves two lines of the
+merged cell (w44, w45) on to the third page too, ours shows them on the second, where there is room.

@@ -10,7 +10,7 @@ import { sameColumns, type TableColumns } from './tableWindow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 3   // 3: the columns of a table a page goes on with (PageStart.columns). 2: a start where no text begins is a fraction (pagedFlow placeOffset), and the cells of a cut row
+const FORMAT_VERSION = 3   // 3: the columns of a table a page goes on with (PageStart.columns), the row it is cut in (CutCell.isCut). 2: a start where no text begins is a fraction (pagedFlow placeOffset), and the cells of a cut row
 const PIXEL_STEPS = 64
 const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, ENDS_PAGE_BEFORE = 32, BREAKS_ANYWHERE = 64, IS_PLACE = 128, HAS_CELLS = 256, HAS_LAST_LINE_GAP = 512, HAS_COLUMNS = 1024
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
@@ -60,7 +60,7 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
   if (flags & HAS_BLANKS_BEFORE) out.varint(start.blanksBefore!)
   if (flags & HAS_CELLS) {
     out.varint(start.cells!.length)
-    for (const { cell, up, rowHeight } of start.cells!) { out.varint(cell); out.pixels(up); out.pixels(rowHeight === undefined ? 0 : rowHeight + 1) }
+    for (const { cell, up, rowHeight, isCut } of start.cells!) { out.varint(cell * 2 + (isCut ? 1 : 0)); out.pixels(up); out.pixels(rowHeight === undefined ? 0 : rowHeight + 1) }
   }
   if (flags & HAS_COLUMNS) {
     // (0: those of the page before)
@@ -88,7 +88,8 @@ function readStart(input: Reader, previousBlock: number, flags: number, previous
   if (flags & BREAKS_ANYWHERE) start.breaksAnywhere = true
   if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
   if (flags & HAS_CELLS) start.cells = Array.from({ length: input.varint() }, () => {
-    const cut: CutCell = { cell: input.varint(), up: input.pixels() }, held = input.pixels()
+    const named = input.varint(), cut: CutCell = { cell: named >> 1, up: input.pixels() }, held = input.pixels()
+    if (named % 2 === 1) cut.isCut = true
     if (held > 0) cut.rowHeight = held - 1
     return cut
   })

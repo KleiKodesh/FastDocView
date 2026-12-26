@@ -600,7 +600,9 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         if (element && up > 0) { element.classList.add('paged-cut-cell'); element.style.setProperty('--paged-cut-up', `${up}px`) }
         if (row && rowHeight !== undefined) { row.classList.add('paged-row-held'); row.style.setProperty('--paged-row-height', `${rowHeight}px`) }
       }
-      hideCellsOver(block, start.cells)
+      const begun = rowsBegunWith(block, start.cells)
+      for (const row of begun) row.classList.add('paged-row-cut')
+      hideCellsOver(block, begun)
     }
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
@@ -711,13 +713,25 @@ function endPageAt(container: HTMLElement, end: PageStart): void {
   for (let i = 0; i < cut; i++) rows[i]!.classList.add('paged-stays')
 }
 
+/**
+ * The rows the page starts with, whole or cut, where merged cells of rows above run on beside them, in the block's table and in the tables of its cells: the lowest
+ * named (cutRowStart holdRows). Their contents are moved up to the page's top, their boxes stand further down; kept whole there, they went on to the next page with all they hold.
+ */
+function rowsBegunWith(block: HTMLElement, cells: readonly CutCell[]): Set<HTMLTableRowElement> {
+  const byNumber = new Map([...cellNumbers(block)].map(([cell, number]) => [number, cell])), lowest = new Map<Element, HTMLTableRowElement>()
+  for (const { cell, rowHeight } of cells) {
+    const row = byNumber.get(cell)?.parentElement as HTMLTableRowElement | undefined, table = row?.closest('table'), was = table && lowest.get(table)
+    if (row && table && rowHeight !== undefined && (!was || was.rowIndex < row.rowIndex)) lowest.set(table, row)
+  }
+  return new Set(lowest.values())
+}
+
 /** The cells of the rows above the page (CutCell.rowHeight) that do not reach into the page's own rows. */
-function hideCellsOver(block: HTMLElement, cells: readonly CutCell[]): void {
-  const table = splitTable(block), begun = table && !cells.some(({ isCut }) => isCut) ? table.rows[lastRowNamed(block, [...table.rows], cells)] : undefined     // (the row the page starts at is not above it)
-  const held = [...block.querySelectorAll<HTMLTableRowElement>('.paged-row-held')].filter(row => row !== begun)
-  for (const row of held) {
+function hideCellsOver(block: HTMLElement, begun: ReadonlySet<Element>): void {
+  for (const row of block.querySelectorAll<HTMLTableRowElement>('.paged-row-held')) {
+    if (begun.has(row)) continue
     let below = 0                                                    // rows of its group from it on that are held too
-    for (let next: Element | null = row; next !== begun && next?.classList.contains('paged-row-held'); next = next.nextElementSibling) below++
+    for (let next: Element | null = row; next?.classList.contains('paged-row-held') && !begun.has(next); next = next.nextElementSibling) below++
     for (const cell of row.cells) if (cell.rowSpan > 0 && cell.rowSpan <= below) cell.classList.add('paged-cell-over')
   }
 }
@@ -790,10 +804,9 @@ function keepRowsShownBefore(block: HTMLElement, start: PageStart): void {
   if (table?.tagName !== 'TABLE') return
   const rowStart = rowTextStarts(block)
   const rows = [...(table as HTMLTableElement).rows], cut = cutRowOf(block, rows, start), at = cut >= 0 ? cut + 1 : rows.findIndex(row => (rowStart.get(row) ?? 0) >= start.offset)
-  // a row the page starts at whole, merged cells above it running on: its content is moved up to the page's top, its box stands where the block laid
-  // out whole has it, further down; kept whole there, it went on to the next page from there with all it holds
+  // (a row the page starts at whole, merged cells above it running on: rowsBegunWith)
   const begun = cut < 0 && start.cells ? lastRowNamed(block, rows, start.cells) : -1
-  if (begun >= 0) { rows[begun]!.classList.add('paged-row-cut'); for (const row of rows.slice(0, begun)) row.classList.add('paged-row-keep'); return }
+  if (begun >= 0) { for (const row of rows.slice(0, begun)) row.classList.add('paged-row-keep'); return }
   const above = at < 0 ? rows : rows.slice(0, at)
   // the page starts inside the last of them: what is left of it is shown, and keeps with the next as the row itself does
   if (cut >= 0 || at < 0 || rowStart.get(rows[at]!) !== start.offset) above.pop()?.classList.add('paged-row-cut')

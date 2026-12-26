@@ -1,6 +1,6 @@
-import { DEFAULT_SECTION, PagedView, type PagedDocumentSource, type PagedSection } from '../src'
+import { DEFAULT_SECTION, PagedView, decodePagedLayout, encodePagedLayout, type PagedDocumentSource, type PagedSection } from '../src'
 import { textNodes } from '../src/pagedMeasurer'
-import type { PageStart } from '../src/pagedFlow'
+import { sameCells, type PageStart } from '../src/pagedFlow'
 import { createDemoViewport } from './demoViewport'
 
 // Random documents for playwright/randomPagesCheck.mjs: every word of the document is drawn whole in exactly one page, the page the layout
@@ -17,8 +17,8 @@ const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
 export type Kind = 'tables' | 'merged' | 'headers' | 'nested' | 'breaks' | 'breaks-mark-line' | 'columns' | 'doc' | 'rtf' | 'odt' | 'notes' | 'mixed' | 'first-page' | 'pictures' | 'cell-notes'
 interface Note { kind: 'footnote'; number: number; html: string }
 interface Block { html: string; notes?: Note[] }
-/** `stories`: the headers and footers, by id. */
-interface Doc { blocks: Block[]; sections: PagedSection[]; stories?: Record<number, string> }
+/** `stories`: the headers and footers, by id. `pages`: how many it has, where that is known (LibreOffice's; NOTES.md). */
+interface Doc { blocks: Block[]; sections: PagedSection[]; stories?: Record<number, string>; pages?: number }
 
 /** The same numbers again from the same seed. */
 class Random {
@@ -291,6 +291,10 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
     if (view.state().lastError) problems.push(`${name}: ${String(view.state().lastError)}`)
     for (let i = 1; i < starts.length; i++) if (!isBefore(starts[i - 1]!, starts[i]!)) { problems.push(`${name}: a page starts at or before the one before it: ${nameOf(starts[i - 1]!)} ${nameOf(starts[i]!)}`); break }
     if (isDrawn && view.state().isComplete) {
+      // (the pages of the next opening are drawn from the saved layout: every start the same there, px to 1/64)
+      const saved = decodePagedLayout(encodePagedLayout(view.snapshot().layout)).regions.flatMap(region => region.kind === 'run' ? Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.startAt(i)) : [])
+      const lost = starts.findIndex((start, i) => { const other = saved[i]; return !other || nameOf(start) !== nameOf(other) || !sameCells(start.cells, other.cells) })
+      if (lost >= 0 || saved.length !== starts.length) problems.push(`the saved layout has another page ${lost + 1}: ${JSON.stringify(saved[lost])} for ${JSON.stringify(starts[lost])}`)
       const isDrawnWhole = () => new Set([...host.querySelectorAll<HTMLElement>('.paged-page:not(.paged-page-loading)')].map(page => `${page.dataset.block}:${page.dataset.offset}`)).size >= starts.length
       for (let i = 0; i < 400 && !isDrawnWhole(); i++) await pause(5)
       await frame(); await frame()
@@ -320,6 +324,7 @@ async function checkDocument(kind: Kind, seed: number, only?: Doc): Promise<{ pr
     const inPasses = await layOut(size), other = inPasses ? difference(pages, inPasses) : ''
     if (other) problems.push(`other pages in passes of ${size}: ${other}`)
   }
+  if (pages && document.pages && pages.length !== document.pages) problems.push(`${pages.length} pages, not ${document.pages}`)
   return { problems: problems.slice(0, 8), timedOut, pages: pages?.length ?? 0, starts: pages ?? [], document }
 }
 
