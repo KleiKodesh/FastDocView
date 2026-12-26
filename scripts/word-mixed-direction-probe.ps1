@@ -99,4 +99,10 @@ Pair 'digits-in-hebrew-two' $true @('R:של 12-34, 5% ועוד') @('R:של ', 'L
 Pair 'space-before-hebrew' $true @('L:abc def', 'R: ועוד') @('L:abc def ', 'R:ועוד')
 Pair 'stop-before-hebrew' $true @('L:abc def', 'R:. ועוד') @('L:abc def. ', 'R:ועוד')
 Pair 'space-at-the-end' $true @('R:גופן ', 'L:abc def', 'R:. ') @('R:גופן ', 'L:abc def. ')
+# digits before a Latin letter, brackets and an accent: "whole" as ICU's ubidi_setPara decides (LibreOffice's GetPseudoCharRuns), "cut" as FastDocView wrote at e1926e65
+Pair 'digit-before-latin' $true @('R:סרט ', 'L:3D', 'R: ועוד') @('R:סרט 3', 'L:D', 'R: ועוד')
+Pair 'digit-before-latin-letters' $true @('R:סרט ', 'L:2nd', 'R: ועוד') @('R:סרט 2', 'L:nd', 'R: ועוד')
+Pair 'brackets-in-hebrew' $true @('R:של ', 'L:abc (def)', 'R: ועוד') @('R:של ', 'L:abc (def', 'R:) ועוד')
+Pair 'brackets-in-latin' $false @('L:one ', 'R:של (לכל)', 'L: two') @('L:one ', 'R:של (לכל', 'L:) two')
+Pair 'accent' $true @("L:cafe$([char]0x301)", 'R: של') @('L:cafe', "R:$([char]0x301) של")
 Complete-WordCases
