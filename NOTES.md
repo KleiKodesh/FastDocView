@@ -6534,20 +6534,30 @@ hyphenation; page break, blank page, headers and footers on the page (first page
 
 ### Margins, orientation, paper size (DocxSetPageSetup)
 
-- Edit: `Docx/DocxSectionEditor.cs` `DocxSetPageSetup(FirstSection, LastSection, PageWidth, PageHeight, IsLandscape, Top, Right,
-  Bottom, Left, Header, Footer, Gutter)`; the w:sectPr of each section in the range gets a new w:pgSz and w:pgMar, the old ones taken
-  out and the new placed by CT_SectPr's order (after headerReference / footerReference / footnotePr / endnotePr / type, as LibreOffice's
-  sw/source/filter/ww8/docxattributeoutput.cxx DocxAttributeOutput::StartSection aOrder). w:pgSz as LibreOffice's FormatFrameSize writes
-  it: w:orient="landscape" only for a landscape page, w:w / w:h the turned size. An old w:code (printer paper code, §17.6.13) is kept only
-  when the size is unchanged. w:pgMar with all seven attributes (§17.6.11 makes them required). One section a step (Word's "Apply
+- Edit: `Docx/DocxSectionEditor.cs` `DocxSetPageSetup(Section, PageWidth, PageHeight, IsLandscape, Top, Right,
+  Bottom, Left, Header, Footer, Gutter)`; only what differs from the section's own setup is written (`WithPageSetup`): a margin alone leaves
+  w:pgSz byte for byte (`w:orient="portrait"`, `21cm`, another vendor's attribute), as Word does (word-layout-probe.ps1, "orient: left margin"), and in a changed
+  element only the changed attributes. A missing w:pgSz / w:pgMar is made and placed by CT_SectPr's order (after headerReference / footerReference /
+  footnotePr / endnotePr / type, as LibreOffice's sw/source/filter/ww8/docxattributeoutput.cxx DocxAttributeOutput::StartSection aOrder), w:orient="landscape" only
+  for a landscape page as its FormatFrameSize writes it. w:code (printer paper code, §17.6.13) goes with the size. One section a step (Word's "Apply
   to: This section"; the app sends the section of the selection's first block): one splice, one undo step. Several sections in one
   step (Word's "Selected sections" / "Whole document") need an undo step of several splices - VS Code's SingleModelEditStackElement
   with several TextChanges (src/vs/editor/common/model/editStack.ts) - which the live body's stack (one splice a step,
   `DocxLiveBody.Pushed`; `continuesStep` joins only a splice at the same place) does not hold yet. Measured on the first CI run
   (harness 50558631337): two splices with continuesStep were two undo steps - the same holds for `DocxSetNoteProperties` over several
   sections (not changed here).
-- Limits: a paper side 1..31680 twips ([MS-OI29500] 2.1.220 note on §17.6.13, which LibreOffice's FormatFrameSize cites); the text
-  area at least 57 twips (1 mm: LibreOffice's MINBODY, PageMarginControl.hxx, as PageMarginControl::SetMetricFieldMaxValues uses it); a landscape page is wider than high.
+- Limits hold for what the command changes; a value the file has already never stands in the way (a paper of 40000 twips, a negative left margin, column widths
+  wider than the text). A paper side 1..31680 twips ([MS-OI29500] 2.1.220 note on §17.6.13, which LibreOffice's FormatFrameSize cites); the text
+  area at least 57 twips (1 mm: LibreOffice's MINBODY, PageMarginControl.hxx, as PageMarginControl::SetMetricFieldMaxValues uses it), in the direction changed.
+- Difference from LibreOffice: `Fitted` makes the larger margin smaller for Size and Margins too. There only ExecuteOrientationChange does it; ExecuteSizeChange and
+  SelectMarginHdl pass on margins that leave no room, and the layout keeps a least body. Here the file gets margins every reader can lay out.
+- Which w:sectPr (`DocxSectionEditor.SectionAt`): the block's last one outside tables and text boxes, as the index holds the last of several in one block (two breaks in
+  one content control: the first cannot be reached; such an edit rescans). The old one inside a w:sectPrChange is part of its section's, everywhere
+  (`SectionPropertiesOf`, by depth), and stays byte for byte. Before 2026-12-27 every Layout command failed on such a section in a document followed locally.
+  What Word does with a w:sectPrChange then: not known yet (scripts/word-section-probe.ps1).
+- A body without a w:sectPr of its own - none at all, or paragraphs after the last section break: those are a section with the defaults, as LibreOffice has it (DomainMapper.cxx
+  lcl_startSectionGroup: a new SectionPropertyMap after each section), and a command adds the body's w:sectPr, with no rescan (`TryIndexSpliceLocked`, `added`; its undo `takesLast`).
+  Until then the Pages view draws a tail after the last break with the page of the section before it. Word: not known yet (the same probe).
 - Local: the section's record is carried with the layout the new block's own scan reads (`TryIndexSpliceLocked`,
   `SameExceptCarriedProperties`: w:sectPr equal but for note properties / w:pgSz / w:pgMar), its header / footer story ids and first
   block kept; no whole rescan (harness: `WholeRescansForTest` unchanged over edits, undo, redo; `LiveIndexMatchesFreshScan`).
@@ -6574,7 +6584,10 @@ hyphenation; page break, blank page, headers and footers on the page (first page
   an Enter between a turn and its layout moved the numbers and the turn was taken for another section's, or for none.
 - Pages view: `PagedView.sectionsChanged(pairs)` - the blocks of each section whose page setup changed are marked dirty without
   dropping their HTML; the shown pages are laid out now, the rest in idle steps (as blocksChangedInPlace). The page view reads the
-  sections again only when an edit's blocks hold a section's end (`FastDocViewPagedView.vue followSections`).
+  sections again only when the edit's kind is a page setup or columns (app `pagedSectionChanges.ts follow`). The key it compares has `isColumnBalanceOff`: turning a continuous section
+  leaves the last page of the one before it unbalanced (PropertyMap.cxx, DontBalanceTextColumns on the previous section).
+- A menu or the Columns dialog stays on the section it was opened on while another window adds or deletes blocks before it (app `fastDocViewMovedPlace.ts`).
+- The Columns dialog: ticking "Equal column width" takes the first gap, unticking leaves the columns even (LibreOffice column.cxx SwColumnPage::AutoWidthHdl). An emptied field keeps its last length.
 - Mirrored margins (Word's "Mirrored" preset sets settings w:mirrorMargins, a document setting) are not in the gallery yet.
 
 - A page whose margins leave almost no body keeps 1 mm of it (`MIN_BODY_TWIPS`; 1 in before 2026-12-24, half an inch under a header), and every page

@@ -41,18 +41,22 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
 
     private int WidthGutter => WordDocumentPageSetup.GutterPlacement(Gutter, false, IsGutterAtTop).WidthGutter;
     private int OverHeight => Math.Abs(Top) + Math.Abs(Bottom) + WordDocumentPageSetup.TopGutter(Gutter, IsGutterAtTop) + MinBody - PageHeight;
+    private bool ChangesWidth(DocxPageSetup now) => (PageWidth, Left, Right, Gutter) != (now.PageWidth, now.Left, now.Right, now.Gutter);
+    private bool ChangesHeight(DocxPageSetup now) => (PageHeight, Top, Bottom, Gutter) != (now.PageHeight, now.Top, now.Bottom, now.Gutter);
 
     /// <summary>
-    /// The setup with margins that leave at least <see cref="MinBody"/>: as PageOrientationControl::ExecuteOrientationChange, the
-    /// larger margin of a pair (right when equal) shrinks by what is missing; the other one stays.
+    /// The setup with margins that leave at least <see cref="MinBody"/>, in the direction the edit changes: as PageOrientationControl::ExecuteOrientationChange, the
+    /// larger margin of a pair (right when equal) shrinks by what is missing; the other one stays. LibreOffice does this for its orientation command
+    /// only (PageSizeControl::ExecuteSizeChange and PageMarginControl::SelectMarginHdl pass their values on); here for size and margins too, so that no
+    /// command leaves a page without room for its text (NOTES.md names it).
     /// </summary>
-    public DocxSetPageSetup Fitted()
+    public DocxSetPageSetup Fitted(DocxPageSetup now)
     {
         DocxSetPageSetup fitted = this;
-        int overWidth = Left + Right + WidthGutter + MinBody - PageWidth;
+        int overWidth = ChangesWidth(now) ? Left + Right + WidthGutter + MinBody - PageWidth : 0;
         if (overWidth > 0)
             fitted = Left <= Right ? fitted with { Right = Right - overWidth } : fitted with { Left = Left - overWidth };
-        int overHeight = OverHeight;
+        int overHeight = ChangesHeight(now) ? OverHeight : 0;
         if (overHeight > 0)
             fitted = Math.Abs(Top) <= Math.Abs(Bottom)
                 ? fitted with { Bottom = Math.Sign(Bottom == 0 ? 1 : Bottom) * (Math.Abs(Bottom) - overHeight) }
@@ -60,19 +64,22 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
         return fitted;
     }
 
-    public void ThrowIfInvalid()
+    /// <summary>Refuses what Word would not write, of what the edit changes: a value the section has already (<paramref name="now"/>) is the file's own and stays.</summary>
+    public void ThrowIfInvalid(DocxPageSetup now)
     {
         if (Section < 0) throw new DocxEditRefusedException("The document has no such section.");
-        if (PageWidth < 1 || PageHeight < 1 || PageWidth > MaxPageSide || PageHeight > MaxPageSide)
-            throw new DocxEditRefusedException($"A paper side is from 1 to {MaxPageSide} twips.");
-        if (Right < 0 || Left < 0 || Header < 0 || Footer < 0 || Gutter < 0)
+        // the paper turned: its sides are the ones it has
+        bool IsSide(int side) => side is >= 1 and <= MaxPageSide || side == now.PageWidth || side == now.PageHeight;
+        if (!IsSide(PageWidth) || !IsSide(PageHeight)) throw new DocxEditRefusedException($"A paper side is from 1 to {MaxPageSide} twips.");
+        static bool IsMargin(int value, int had) => value >= 0 || value == had;
+        if (!IsMargin(Right, now.Right) || !IsMargin(Left, now.Left) || !IsMargin(Header, now.Header) || !IsMargin(Footer, now.Footer) || !IsMargin(Gutter, now.Gutter))
             throw new DocxEditRefusedException("The left, right, header, footer and gutter margins are not negative (ECMA-376 ST_TwipsMeasure).");
         // w:top / w:bottom are signed (ST_SignedTwipsMeasure: a negative one keeps the text from moving for a header); the text
         // area counts their size
         // too little room is fitted (Fitted, as LibreOffice shrinks a margin); refused only when shrinking cannot make it
-        DocxSetPageSetup fitted = Fitted();
-        if (fitted.Left < 0 || fitted.Right < 0 || fitted.PageWidth - fitted.Left - fitted.Right - WidthGutter < MinBody
-            || (OverHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom))))
+        DocxSetPageSetup fitted = Fitted(now);
+        if (ChangesWidth(now) && (!IsMargin(fitted.Left, now.Left) || !IsMargin(fitted.Right, now.Right) || fitted.PageWidth - fitted.Left - fitted.Right - WidthGutter < MinBody)
+            || ChangesHeight(now) && OverHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom)))
             throw new DocxEditRefusedException("The margins leave no room for the text.");
     }
 }
@@ -116,12 +123,14 @@ public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasS
     /// <summary>Twips the widths plus spaces may pass the text width by: rounding of values typed in cm or inches (one per column).</summary>
     public const int WidthTolerance = MaxColumns;
 
-    /// <summary>Refuses what Word would not write; <paramref name="textWidth"/> is the section's text area (page width less margins and gutter).</summary>
-    public void ThrowIfInvalid(int textWidth)
+    /// <summary>Refuses what Word would not write; <paramref name="textWidth"/> is the section's text area (page width less margins and gutter),
+    /// <paramref name="now"/> its columns: the file's own spacing and widths stay, whatever they are (LibreOffice scales widths that do not fill the text area,
+    /// PropertyMap.cxx SectionPropertyMap::ApplyColumnProperties, fRel).</summary>
+    public void ThrowIfInvalid(int textWidth, DocxColumns now)
     {
         if (Section < 0) throw new DocxEditRefusedException("The document has no such section.");
         if (Count < 1 || Count > MaxColumns) throw new DocxEditRefusedException($"A section has from 1 to {MaxColumns} columns.");
-        if (Space < 0 || Space > DocxSetPageSetup.MaxPageSide) throw new DocxEditRefusedException("The space between columns is from 0 to the paper's width.");
+        if (Space != now.Space && Space is < 0 or > DocxSetPageSetup.MaxPageSide) throw new DocxEditRefusedException("The space between columns is from 0 to the paper's width.");
         if (Widths is null)
         {
             if (Count > 1 && (textWidth - (long)Space * (Count - 1)) / Count < MinColumnWidth)
@@ -129,6 +138,7 @@ public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasS
             return;
         }
         if (Count < 2 || Widths.Length != Count) throw new DocxEditRefusedException("Columns of their own widths: one width for each of at least two columns.");
+        if (now.Widths is { } own && Widths.SequenceEqual(own)) return;
         if (Widths.Any(column => column.Width < MinColumnWidth || column.Width > DocxSetPageSetup.MaxPageSide || column.Space < 0 || column.Space > DocxSetPageSetup.MaxPageSide))
             throw new DocxEditRefusedException($"A column is at least {MinColumnWidth} twips wide, and the space after it is not negative.");
         // the widths and the spaces between them fill the text area (Word's Columns dialog keeps their sum at the text width); a few twips
@@ -161,11 +171,28 @@ internal static class DocxSectionEditor
     /// <summary>The children of CT_SectPr that come before w:cols (ECMA-376 §17.6.17 order; docxattributeoutput.cxx StartSection aOrder).</summary>
     private static readonly string[] BeforeColumns = ["headerReference", "footerReference", "footnotePr", "endnotePr", "type", "pgSz", "pgMar", "paperSrc", "pgBorders", "lnNumType", "pgNumType"];
 
+    /// <summary>
+    /// The w:sectPr of a block that ends its section, -1 when it has none: the last one, as the index holds the last of several in one block (a content
+    /// control around two section breaks; DocxBodyBlockScanner.OnSectionPropertiesClosed). Not one in a table or a text box (no section ends there),
+    /// nor the old one inside a w:sectPrChange.
+    /// </summary>
+    internal static int SectionAt(List<DocxEditXmlTag> tags)
+    {
+        int found = -1;
+        for (int i = 0; i < tags.Count; i++)
+        {
+            if (tags[i].Kind == DocxEditXmlTagKind.Close || tags[i].LocalName is not ("sectPr" or "tbl" or "txbxContent")) continue;
+            if (tags[i].LocalName == "sectPr") found = i;
+            if (tags[i].Kind == DocxEditXmlTagKind.Open) i = DocxEditXmlTags.CloseOf(tags, i);
+        }
+        return found;
+    }
+
     /// <summary>The block's w:sectPr with <paramref name="columns"/>'s w:cols in place of its own; null when the block holds no w:sectPr.</summary>
     public static string? WithColumns(string blockXml, DocxSetColumns columns)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = SectionAt(tags);
         if (section < 0) return null;
         DocxEditXmlTag sectPr = tags[section];
         string p = sectPr.Prefix;
@@ -198,7 +225,7 @@ internal static class DocxSectionEditor
             }
         string without = blockXml;
         tags = DocxEditXmlTags.Read(without);
-        section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        section = SectionAt(tags);
         int insertAt = tags[section].End;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
             if (BeforeColumns.Contains(tags[child].LocalName)) insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
@@ -209,7 +236,7 @@ internal static class DocxSectionEditor
     public static DocxColumns? ColumnsOf(string blockXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = SectionAt(tags);
         if (section < 0) return null;
         if (tags[section].Kind == DocxEditXmlTagKind.Empty) return DocxColumns.Default;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
@@ -337,50 +364,78 @@ internal static class DocxSectionEditor
         return kept.ToString();
     }
 
-    /// <summary>The block's w:sectPr with <paramref name="setup"/>'s w:pgSz and w:pgMar; null when the block holds no w:sectPr.</summary>
+    /// <summary>
+    /// The block's w:sectPr with <paramref name="setup"/>'s w:pgSz and w:pgMar; null when the block holds no w:sectPr. Only what differs from the
+    /// section's own setup is written: an element without a change stays byte for byte, and in a changed one every other attribute (dogma 10: what Word wrote is kept).
+    /// </summary>
     public static string? WithPageSetup(string blockXml, DocxSetPageSetup setup)
     {
+        if (PageSetupOf(blockXml) is not { } now) return null;
+        // the printer's paper code (§17.6.13 w:code) goes with the size
+        bool isSized = (setup.PageWidth, setup.PageHeight) != (now.PageWidth, now.PageHeight);
+        string sized = WithChild(blockXml, "pgSz", BeforePageSize, p => PageSizeXml(p, setup), (tag, p) =>
+        {
+            tag = WithAttribute(tag, p, setup.PageWidth, now.PageWidth, "w");
+            tag = WithAttribute(tag, p, setup.PageHeight, now.PageHeight, "h");
+            if (setup.IsLandscape != now.IsLandscape) tag = WithAttribute(tag, p, setup.IsLandscape ? "landscape" : null, "orient");
+            return isSized ? WithAttribute(tag, p, null, "code") : tag;
+        });
+        return WithChild(sized, "pgMar", [.. BeforePageSize, "pgSz"], p => PageMarginsXml(p, setup), (tag, p) =>
+        {
+            tag = WithAttribute(tag, p, setup.Top, now.Top, "top");
+            tag = WithAttribute(tag, p, setup.Right, now.Right, "right", "end");
+            tag = WithAttribute(tag, p, setup.Bottom, now.Bottom, "bottom");
+            tag = WithAttribute(tag, p, setup.Left, now.Left, "left", "start");
+            tag = WithAttribute(tag, p, setup.Header, now.Header, "header");
+            tag = WithAttribute(tag, p, setup.Footer, now.Footer, "footer");
+            return WithAttribute(tag, p, setup.Gutter, now.Gutter, "gutter");
+        });
+    }
+
+    /// <summary>The block with its w:sectPr's child <paramref name="name"/> changed (its start tag and the w:sectPr's prefix given), or made and put after the children <paramref name="before"/> it.</summary>
+    private static string WithChild(string blockXml, string name, string[] before, Func<string, string> made, Func<string, string, string> changed)
+    {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
-        if (section < 0) return null;
+        int section = SectionAt(tags);
         DocxEditXmlTag sectPr = tags[section];
-        string p = sectPr.Prefix;
         if (sectPr.Kind == DocxEditXmlTagKind.Empty)
         {
             int slash = blockXml.LastIndexOf('/', sectPr.End - 1);
-            return blockXml.Substring(0, slash) + ">" + PageSizeXml(p, setup, null) + PageMarginsXml(p, setup) + $"</{sectPr.Name}>" + blockXml.Substring(sectPr.End);
+            return blockXml.Substring(0, slash) + ">" + made(sectPr.Prefix) + $"</{sectPr.Name}>" + blockXml.Substring(sectPr.End);
         }
-        // the old elements out (end first, so the earlier offsets hold), the new ones where the order puts them
-        (int Start, int End)? oldSize = null, oldMargins = null;
-        string? code = null;
+        int insertAt = sectPr.End;
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
         {
-            int close = DocxEditXmlTags.CloseOf(tags, child);
-            if (tags[child].LocalName == "pgSz")
-            {
-                oldSize = (tags[child].Start, tags[close].End);
-                string old = blockXml.Substring(tags[child].Start, tags[child].End - tags[child].Start);
-                if (AttributeOf(old, "w") == setup.PageWidth && AttributeOf(old, "h") == setup.PageHeight) code = AttributeTextOf(old, "code");
-            }
-            else if (tags[child].LocalName == "pgMar") oldMargins = (tags[child].Start, tags[close].End);
+            DocxEditXmlTag tag = tags[child];
+            if (tag.LocalName == name) return blockXml.Substring(0, tag.Start) + changed(blockXml.Substring(tag.Start, tag.End - tag.Start), sectPr.Prefix) + blockXml.Substring(tag.End);
+            if (before.Contains(tag.LocalName)) insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
         }
-        var xml = new StringBuilder(blockXml);
-        foreach ((int Start, int End) old in new[] { oldSize, oldMargins }.Where(range => range is not null).Select(range => range!.Value).OrderByDescending(range => range.Start))
-            xml.Remove(old.Start, old.End - old.Start);
-        string without = xml.ToString();
-        tags = DocxEditXmlTags.Read(without);
-        section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
-        int insertAt = tags[section].End;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section))
-            if (BeforePageSize.Contains(tags[child].LocalName)) insertAt = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
-        return without.Substring(0, insertAt) + PageSizeXml(p, setup, code) + PageMarginsXml(p, setup) + without.Substring(insertAt);
+        return blockXml.Substring(0, insertAt) + made(sectPr.Prefix) + blockXml.Substring(insertAt);
+    }
+
+    /// <summary>The start tag with a length changed (<paramref name="names"/>: its name and the other one it may have); as it is while the length is what it <paramref name="had"/>.</summary>
+    private static string WithAttribute(string startTag, string p, int value, int had, params string[] names) => value == had ? startTag : WithAttribute(startTag, p, Twips(value), names);
+
+    /// <summary>The start tag with an attribute (the one of <paramref name="names"/> it has, else the first) given another value, or taken out (null); every other one as it was.</summary>
+    private static string WithAttribute(string startTag, string p, string? value, params string[] names)
+    {
+        int at = 1;
+        while (at < startTag.Length && startTag[at] is not (' ' or '\t' or '\n' or '\r' or '/' or '>')) at++;
+        for (System.Text.RegularExpressions.Match attribute = Attribute.Match(startTag, at); attribute.Success; attribute = attribute.NextMatch())
+        {
+            string name = attribute.Groups[1].Value;
+            at = attribute.Index + attribute.Length;
+            if (!name.StartsWith(p, StringComparison.Ordinal) || !names.Contains(name.Substring(p.Length))) continue;
+            return startTag.Substring(0, attribute.Index) + (value is null ? "" : $" {name}=\"{value}\"") + startTag.Substring(at);
+        }
+        return value is null ? startTag : startTag.Substring(0, at) + $" {p}{names[0]}=\"{value}\"" + startTag.Substring(at);
     }
 
     /// <summary>The page setup a block's w:sectPr holds (<see cref="DocxPageSetup.Default"/> for what it leaves out); null without a w:sectPr.</summary>
     public static DocxPageSetup? PageSetupOf(string blockXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = SectionAt(tags);
         if (section < 0) return null;
         DocxPageSetup setup = DocxPageSetup.Default;
         if (tags[section].Kind == DocxEditXmlTagKind.Empty) return setup;
@@ -410,7 +465,7 @@ internal static class DocxSectionEditor
     internal static string WithoutPageSetup(string sectPrXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = SectionAt(tags);
         if (section < 0) return sectPrXml;
         var result = new StringBuilder(sectPrXml);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
@@ -421,8 +476,8 @@ internal static class DocxSectionEditor
 
     private static string Twips(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static string PageSizeXml(string p, DocxSetPageSetup setup, string? code)
-        => $"<{p}pgSz {p}w=\"{Twips(setup.PageWidth)}\" {p}h=\"{Twips(setup.PageHeight)}\"{(setup.IsLandscape ? $" {p}orient=\"landscape\"" : "")}{(code is null ? "" : $" {p}code=\"{code}\"")}/>";
+    private static string PageSizeXml(string p, DocxSetPageSetup setup)
+        => $"<{p}pgSz {p}w=\"{Twips(setup.PageWidth)}\" {p}h=\"{Twips(setup.PageHeight)}\"{(setup.IsLandscape ? $" {p}orient=\"landscape\"" : "")}/>";
 
     // every attribute of CT_PageMar is required (ECMA-376 §17.6.11)
     private static string PageMarginsXml(string p, DocxSetPageSetup setup)

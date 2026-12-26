@@ -1196,17 +1196,18 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome SetPageSetupLocked(DocxSetPageSetup setup)
     {
         setup = setup with { IsGutterAtTop = _parts.Compatibility.IsGutterAtTop };
-        setup.ThrowIfInvalid();
-        setup = setup.Fitted();
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;
-        // a body without any w:sectPr (one section, every property its default): Word writes the body's w:sectPr when the page
+        // a body without a w:sectPr of its own (its last section has every property at its default): Word writes one when the page
         // setup changes; here it goes after the last block in the same splice, so the change is one undo step
-        bool addsBodySection = sectionEnds.Length == 0 && setup.Section == 0 && BlockCount > 0;
+        bool addsBodySection = IsBodySectionMissingLocked(setup.Section);
         if (setup.Section >= sectionEnds.Length && !addsBodySection) throw new DocxEditRefusedException("The document has no such section.");
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
         string current = CurrentBlockXmlLocked(block);
+        DocxPageSetup now = (addsBodySection ? null : DocxSectionEditor.PageSetupOf(current)) ?? DocxPageSetup.Default;
+        setup.ThrowIfInvalid(now);
+        setup = setup.Fitted(now);
         // the new element takes the prefix of the block's own element - a body child, so in the main namespace (its first tag)
         string prefix = BodyChildPrefix(current);
         string edited = DocxSectionEditor.WithPageSetup(addsBodySection ? current + $"<{prefix}sectPr/>" : current, setup)
@@ -1227,12 +1228,13 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;
-        bool addsBodySection = sectionEnds.Length == 0 && columns.Section == 0 && BlockCount > 0;
+        bool addsBodySection = IsBodySectionMissingLocked(columns.Section);
         if (columns.Section < 0 || (columns.Section >= sectionEnds.Length && !addsBodySection)) throw new DocxEditRefusedException("The document has no such section.");
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[columns.Section];
         string current = CurrentBlockXmlLocked(block);
         DocxPageSetup page = (addsBodySection ? null : DocxSectionEditor.PageSetupOf(current)) ?? DocxPageSetup.Default;
-        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - WordDocumentPageSetup.GutterPlacement(page.Gutter, false, _parts.Compatibility.IsGutterAtTop).WidthGutter);
+        columns.ThrowIfInvalid(page.PageWidth - page.Left - page.Right - WordDocumentPageSetup.GutterPlacement(page.Gutter, false, _parts.Compatibility.IsGutterAtTop).WidthGutter,
+                               (addsBodySection ? null : DocxSectionEditor.ColumnsOf(current)) ?? DocxColumns.Default);
         string prefix = BodyChildPrefix(current);
         string edited = DocxSectionEditor.WithColumns(addsBodySection ? current + $"<{prefix}sectPr/>" : current, columns)
                         ?? throw new DocxEditRefusedException($"Block {block} ends a section but holds no section properties.");
@@ -1241,6 +1243,14 @@ public sealed partial class DocxWindowedDocument
         SpliceBlocksLocked(live, block, block, edited, joinable: false);
         return new DocxEditOutcome(true) { ChangedBlocks = [block, block] };
     }
+
+    /// <summary>
+    /// Whether <paramref name="section"/> is the body's last one and has no w:sectPr: a body without any, or with paragraphs after the last one that ends a section
+    /// (Word always writes the body's own; LibreOffice gives those paragraphs a section of its own with every property at its default: DomainMapper.cxx
+    /// lcl_startSectionGroup pushes a new SectionPropertyMap after each section).
+    /// </summary>
+    private bool IsBodySectionMissingLocked(int section) =>
+        _index!.SectionLastBlocks is var ends && section == ends.Length && BlockCount > 0 && (ends.Length == 0 || ends[ends.Length - 1] < BlockCount - 1);
 
     /// <summary>The columns of section <paramref name="section"/> (index order) as its w:sectPr has them (Word's Columns dialog).</summary>
     public DocxColumns Columns(int section)
@@ -1252,7 +1262,7 @@ public sealed partial class DocxWindowedDocument
             {
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 int[] sectionEnds = _index.SectionLastBlocks;
-                if (sectionEnds.Length == 0) return DocxColumns.Default;
+                if (IsBodySectionMissingLocked(section)) return DocxColumns.Default;
                 if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
                 return DocxSectionEditor.ColumnsOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxColumns.Default;
             }
@@ -1273,7 +1283,7 @@ public sealed partial class DocxWindowedDocument
             {
                 if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
                 int[] sectionEnds = _index.SectionLastBlocks;
-                if (sectionEnds.Length == 0) return DocxPageSetup.Default;
+                if (IsBodySectionMissingLocked(section)) return DocxPageSetup.Default;
                 if (section < 0 || section >= sectionEnds.Length) throw new DocxEditRefusedException("The document has no such section.");
                 return DocxSectionEditor.PageSetupOf(CurrentBlockXmlLocked(sectionEnds[section])) ?? DocxPageSetup.Default;
             }
@@ -1293,7 +1303,8 @@ public sealed partial class DocxWindowedDocument
         return colon < 0 ? "" : blockXml.Substring(open + 1, colon - open);
     }
 
-    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it.</summary>
+    /// <summary>The section (index order, unmerged) holding block <paramref name="blockIndex"/>: the first whose last block is at or after it, or the one past them all for
+    /// paragraphs after the last w:sectPr (<see cref="IsBodySectionMissingLocked"/>).</summary>
     public int SectionOfBlock(int blockIndex)
     {
         lock (_readLock)
@@ -1305,7 +1316,7 @@ public sealed partial class DocxWindowedDocument
                 int[] ends = _index.SectionLastBlocks;
                 int at = Array.BinarySearch(ends, blockIndex);
                 if (at < 0) at = ~at;
-                return Math.Max(0, Math.Min(at, ends.Length - 1));
+                return ends.Length > 0 && ends[ends.Length - 1] >= BlockCount - 1 ? Math.Min(at, ends.Length - 1) : at;
             }
             finally { _releasableFile?.Release(); }
         }
@@ -2825,40 +2836,54 @@ public sealed partial class DocxWindowedDocument
     private static bool ReachesOtherBlocks(DocxBodyBlockScanner scanner) =>
         scanner.BlockOpenFieldIds.Any(id => id >= 0) || scanner.LeavesFieldState;
 
-    /// <summary>The bytes of the one w:sectPr in <paramref name="xml"/> (null when none); <paramref name="count"/>: how many there are.</summary>
+    /// <summary>The bytes of the one w:sectPr in <paramref name="xml"/> (null when none); <paramref name="count"/>: how many there are (2: one is not closed).</summary>
     private static byte[]? SectionPropertiesOf(ReadOnlySpan<byte> xml, out int count)
     {
         count = 0;
-        byte[]? found = null;
-        ReadOnlySpan<byte> rest = xml;
-        for (int at; (at = rest.IndexOf("<w:sectPr"u8)) >= 0;)
-        {
-            ReadOnlySpan<byte> from = rest.Slice(at);
-            int tagEnd = from.IndexOf((byte)'>');
-            if (tagEnd < 0) { count = 2; return null; }
-            int end = from[tagEnd - 1] == (byte)'/' ? tagEnd + 1 : from.IndexOf("</w:sectPr>"u8) is var close and >= 0 ? close + 11 : -1;
-            if (end < 0) { count = 2; return null; }
-            count++;
-            found = from.Slice(0, end).ToArray();
-            rest = from.Slice(end);
-        }
-        return count == 1 ? found : null;
+        if (xml.IndexOf(SectionName) < 0) return null;
+        List<byte[]>? found = SectionPropertiesOf(DocxPieceRun.OfBytes(xml.ToArray()));
+        count = found?.Count ?? 2;
+        return count == 1 ? found![0] : null;
     }
 
-    /// <summary>The bytes of every w:sectPr in a run, in order, read in chunks (only they are copied); null when one is not closed.</summary>
+    /// <summary>
+    /// The bytes of every w:sectPr in a run, whatever its prefix, in order, read in chunks (only they are copied); null when one is not
+    /// closed. The old w:sectPr inside its w:sectPrChange (ECMA-376 Part 1 §17.13.5.32) is part of it, not one of its own.
+    /// </summary>
     private static List<byte[]>? SectionPropertiesOf(DocxPieceRun run)
     {
         List<byte[]> found = [];
-        for (long at = run.IndexOf("<w:sectPr"u8); at >= 0; at = run.IndexOf("<w:sectPr"u8, at + 1))
+        long start = -1;
+        int depth = 0;
+        for (long name = run.IndexOf(SectionName); name >= 0; name = run.IndexOf(SectionName, name + 1))
         {
-            long tagEnd = run.IndexOf(">"u8, at);
-            if (tagEnd < 0) return null;
-            long end = run.Read(tagEnd - 1, 1)[0] == (byte)'/' ? tagEnd + 1 : run.IndexOf("</w:sectPr>"u8, at) is var close and >= 0 ? close + 11 : -1;
-            if (end < 0 || end - at > int.MaxValue) return null;
-            found.Add(run.Read(at, (int)(end - at)));
-            at = end - 1;
+            if (SectionTagAt(run, name) is not { } tag) continue;
+            long close = run.IndexOf(">"u8, name);
+            if (close < 0) return null;
+            if (tag.IsClose) { if (depth == 0) return null; depth--; }
+            else
+            {
+                if (depth == 0) start = tag.Start;
+                if (run.Read(close - 1, 1)[0] != (byte)'/') depth++;
+            }
+            if (depth > 0) continue;
+            if (close + 1 - start > int.MaxValue) return null;
+            found.Add(run.Read(start, (int)(close + 1 - start)));
         }
-        return found;
+        return depth == 0 ? found : null;
+    }
+
+    /// <summary>The w:sectPr tag (any prefix) whose name is at <paramref name="name"/>: where it starts, and whether it is a closing one; null when it is a text's or another tag's (w:sectPrChange).</summary>
+    private static (long Start, bool IsClose)? SectionTagAt(DocxPieceRun run, long name)
+    {
+        long after = name + SectionName.Length, from = Math.Max(0, name - 64);
+        if (after >= run.Length || run.Read(after, 1)[0] is not ((byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'>' or (byte)'/')) return null;
+        byte[] before = run.Read(from, (int)(name - from));
+        int at = before.Length - 1;
+        if (at >= 0 && before[at] == (byte)':') for (at--; at >= 0 && before[at] is not ((byte)'<' or (byte)'/' or (byte)'>' or (byte)' ' or (byte)'"'); at--) { }
+        bool isClose = at > 0 && before[at] == (byte)'/';
+        if (isClose) at--;
+        return at >= 0 && before[at] == (byte)'<' ? (from + at, isClose) : null;
     }
 
     /// <summary>Whether the run holds field markup (read in chunks).</summary>
@@ -2894,9 +2919,25 @@ public sealed partial class DocxWindowedDocument
         DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
         if (ReachesOtherBlocks(scanner)) return null;
         CarriedSection[] old = oldSections ?? [];
-        if (SectionPropertiesOf(inserted) is not { } newSectPr || newSectPr.Count != old.Length || scanner.SectionLastBlocks.Count != old.Length) return null;
+        if (SectionPropertiesOf(inserted) is not { } newSectPr || scanner.SectionLastBlocks.Count != newSectPr.Count) return null;
+        // the body's own w:sectPr added after the last block, or taken back: the last section gets a record, or loses it; no other one changes
+        int[] ends = _index!.SectionLastBlocks;
+        bool isAtEnd = first + removed == _blocks.BlockCount;
+        DocxBlockRecordTree.SectionRecord? added = null;
+        bool takesLast = isAtEnd && newSectPr.Count == 0 && old.Length == 1 && old[0].Block == _blocks.BlockCount - 1 && (ends.Length == 1 || ends[ends.Length - 2] < first);
+        if (takesLast) old = [];
+        else if (isAtEnd && newSectPr.Count == 1 && old.Length == 0 && scanner.SectionLastBlocks[0] == scanner.BlockStartOffsets.Count - 1)
+        {
+            WordDocumentSection layout = scanner.SectionLayouts[0] with
+            {
+                Start = StartOfSectionLocked(live, scanner, 0, ends.Length - 1),
+                Headers = ends.Length == 0 ? default : _index.SectionLayouts[ends.Length - 1].Headers,      // it names none: the ones before (SectionStories)
+            };
+            added = new(scanner.SectionLastBlocks[0], 0, layout, scanner.SectionFootnoteRules[0], scanner.SectionEndnoteRules[0]);
+        }
+        else if (newSectPr.Count != old.Length) return null;
         var carried = new DocxBlockRecordTree.SectionRecord[old.Length];
-        bool sectionMoved = false, isBeforeChanged = false;
+        bool sectionMoved = takesLast || added is not null, isBeforeChanged = false;
         (int Block, WordDocumentSectionStart Start)? following = null;
         for (int i = 0; i < old.Length; i++)
         {
@@ -2924,6 +2965,7 @@ public sealed partial class DocxWindowedDocument
             if (!same && i == old.Length - 1)
                 following = FollowingSectionLocked(live, old[i].Block, inserted.Length - (oldEnd - start), (carried[i].Layout.ColumnCount, scanner.SectionsAsDeclared[i].IsLandscape));
         }
+        if (added is { } bodySection) carried = [bodySection];
         if (openFields is not null && (HoldsFieldMarkup(inserted) || scanner.Headings.Count > 0)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
         DocxBlockRecordTree.TakenOut? taken = null;

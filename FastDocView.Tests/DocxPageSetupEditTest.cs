@@ -122,7 +122,7 @@ public static class DocxPageSetupEditTest
             TestReport.Check(odd.PageWidth == 12240 && odd.PageHeight == 15840 && odd.IsLandscape && odd.Top == 1000 && document.Sections[0].PageWidthTwips == 12240,
                              "w:orient=\"landscape\" on a taller page: the flag is read, the sides stay; single quotes and spaces around '=' read: " + odd);
             document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 12240, 15840, odd.IsLandscape, 720, 720, 720, 720, 720, 720, 0));
-            TestReport.Check(document.PageSetup(0).Top == 720 && document.BlockXml(document.BlockCount - 1).Contains("w:w=\"12240\" w:h=\"15840\" w:orient=\"landscape\""), "other margins keep the size and the flag: " + document.BlockXml(document.BlockCount - 1));
+            TestReport.Check(document.PageSetup(0).Top == 720 && document.BlockXml(document.BlockCount - 1).Contains("<w:pgSz w:w='12240' w:h = '15840' w:orient='landscape'/>"), "other margins keep the size and the flag: " + document.BlockXml(document.BlockCount - 1));
         }
         // QA: a body without any w:sectPr gets one in the same splice - one undo step, taken back whole
         string barePath = Path.Combine(folder, "page-setup-bare-v1.docx");
@@ -180,6 +180,9 @@ public static class DocxPageSetupEditTest
         }
         RunFollowingSection(folder, policy);
         RunGutterAtTop(folder, policy);
+        RunTrackedSection(folder, policy);
+        RunMissingBodySection(folder, policy);
+        RunKeptAsWritten(folder, policy);
         // the schema check (ECMA-376 / Office 2019 schemas, Open XML SDK validator): the saved main document part has no error
         using (var package = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(forWord, false))
         {
@@ -233,6 +236,115 @@ public static class DocxPageSetupEditTest
         After(new DocxSetColumns(2, 3, 720, false), 3, "three columns before a column break");
         After(new DocxSetColumns(3, 3, 720, false), 3, "three columns after a column break");
         TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");
+    }
+
+    private const string Turnable = "<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>";
+
+    private static string Lines(int from, int count) => string.Concat(Enumerable.Range(from, count).Select(i => $"<w:p><w:r><w:t>line {i}</w:t></w:r></w:p>"));
+
+    private static DocxSetPageSetup Turn(int section) => new(section, 15840, 12240, true, 1440, 1440, 1440, 1440, 720, 720, 0);
+
+    /// <summary>The edit, its undo and redo: each as a fresh scan has it, the page setup back with the undo, no whole rescan.</summary>
+    private static void CheckLocal(DocxWindowedDocument document, DocxParagraphEdit edit, Func<bool> isDone, string what)
+    {
+        int rescans = DocxWindowedDocument.WholeRescansForTest;
+        string before = string.Join("|", document.Sections);
+        document.ApplyParagraphEdit(0, edit);
+        string after = string.Join("|", document.Sections);
+        TestReport.Check(isDone() && document.LiveIndexMatchesFreshScan(out string problem), $"{what}: done, as a fresh scan {(document.LiveIndexMatchesFreshScan(out problem) ? "" : problem)}");
+        document.Undo();
+        TestReport.Check(!isDone() && string.Join("|", document.Sections) == before && document.LiveIndexMatchesFreshScan(out problem), $"{what}, undone");
+        document.Redo();
+        TestReport.Check(isDone() && string.Join("|", document.Sections) == after && document.LiveIndexMatchesFreshScan(out problem), $"{what}, redone");
+        TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"{what}: no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");
+    }
+
+    /// <summary>Tracked changes of the section (w:sectPrChange, holding the old w:sectPr): every Layout command, in a document big enough to be followed locally.</summary>
+    private static void RunTrackedSection(string folder, WordIndexPolicy policy)
+    {
+        const string Change = "<w:sectPrChange w:id=\"1\" w:author=\"a\"><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:cols w:space=\"300\"/></w:sectPr></w:sectPrChange>";
+        string path = Path.Combine(folder, "tracked-section-v1.docx");
+        DocxNoteEditTest.WritePackage(path, Lines(0, 400) + $"<w:p><w:pPr><w:sectPr>{Turnable}{Change}</w:sectPr></w:pPr></w:p>" + Lines(401, 400), null, Turnable + Change);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        for (int section = 0; section < 2; section++)
+        {
+            int at = section, block = section == 0 ? 400 : document.BlockCount - 1;
+            CheckLocal(document, Turn(section), () => document.PageSetup(at).IsLandscape, $"section {section} with a tracked change, turned");
+            CheckLocal(document, new DocxSetColumns(section, 2, 720, true), () => document.Columns(at).Count == 2, $"section {section} with a tracked change, two columns");
+            TestReport.Check(document.BlockXml(block).Contains(Change), "the old section stays in its w:sectPrChange: " + document.BlockXml(block));
+        }
+        CheckLocal(document, new DocxSetNoteProperties(WordDocumentNoteKind.Footnote, "beneathText", "upperRoman", 3, WordDocumentNoteRestart.EachSection),
+                   () => document.NoteProperties(WordDocumentNoteKind.Footnote).Start == 3, "note settings over tracked sections");
+    }
+
+    /// <summary>A body without a w:sectPr of its own, all of it or what follows the last section break: the last section gets one, the ones before are not touched.</summary>
+    private static void RunMissingBodySection(string folder, WordIndexPolicy policy)
+    {
+        string bare = Path.Combine(folder, "no-section-v1.docx"), tail = Path.Combine(folder, "tail-section-v1.docx"), both = Path.Combine(folder, "control-sections-v1.docx");
+        DocxNoteEditTest.WritePackage(bare, Lines(0, 1000), bodySectPr: false);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(bare, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            CheckLocal(document, Turn(document.SectionOfBlock(3)), () => document.PageSetup(0).IsLandscape && document.Sections[0].PageWidthTwips == 15840, "no w:sectPr at all, turned");
+            CheckLocal(document, new DocxSetColumns(0, 2, 720, false), () => document.Columns(0).Count == 2 && document.Sections[0].ColumnCount == 2, "then two columns");
+        }
+        DocxNoteEditTest.WritePackage(tail, Lines(0, 400) + $"<w:p><w:pPr><w:sectPr>{Turnable}</w:sectPr></w:pPr></w:p>" + Lines(401, 400), bodySectPr: false);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(tail, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.SectionOfBlock(400) == 0 && document.SectionOfBlock(401) == 1 && document.SectionOfBlock(800) == 1 && document.PageSetup(1) == DocxPageSetup.Default,
+                             "after the last section break, no w:sectPr: a section of its own, with the defaults");
+            CheckLocal(document, Turn(1), () => document.Sections.Count == 2 && document.Sections[1] is { FirstBlockIndex: 401, PageWidthTwips: 15840 } && document.Sections[0].PageWidthTwips == 12240, "that section turned");
+        }
+        // two section breaks inside one content control: the index holds the last one, and that one is read and written
+        DocxNoteEditTest.WritePackage(both, Lines(0, 3) + $"<w:sdt><w:sdtContent><w:p><w:pPr><w:sectPr>{Turnable}<w:cols w:num=\"3\"/></w:sectPr></w:pPr></w:p><w:p><w:pPr><w:sectPr>{Turnable}</w:sectPr></w:pPr></w:p></w:sdtContent></w:sdt>" + Lines(4, 3), null, Turnable);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(both, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxSetColumns(0, 2, 720, false));
+            TestReport.Check(document.Columns(0).Count == 2 && document.Sections[0].ColumnCount == 2 && document.BlockXml(3).Contains("<w:cols w:num=\"3\"/>") && document.LiveIndexMatchesFreshScan(out _),
+                             "two section breaks in a content control: the one the view goes by changes: " + document.BlockXml(3));
+        }
+    }
+
+    /// <summary>What the command does not change stays as the file has it, and is not refused: w:pgSz with its own spelling, sizes and margins no command would write.</summary>
+    private static void RunKeptAsWritten(string folder, WordIndexPolicy policy)
+    {
+        DocxWindowedDocument Opened(string name, string sectPr)
+        {
+            string path = Path.Combine(folder, name);
+            DocxNoteEditTest.WritePackage(path, Lines(0, 3), null, sectPr);
+            DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+            document.ScanAhead(int.MaxValue);
+            return document;
+        }
+        static string Section(DocxWindowedDocument document) => document.BlockXml(document.BlockCount - 1);
+        static DocxSetPageSetup Same(DocxPageSetup p) => new(0, p.PageWidth, p.PageHeight, p.IsLandscape, p.Top, p.Right, p.Bottom, p.Left, p.Header, p.Footer, p.Gutter);
+        const string Size = "<w:pgSz w:w=\"21cm\" w:h=\"16838\" w:orient=\"portrait\" w:code=\"9\" w14:x=\"1\"/>", Margins = "<w:pgMar w:top=\"1in\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>";
+        using (DocxWindowedDocument document = Opened("kept-size-v1.docx", Size + Margins))
+        {
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { Left = 720, Right = 720 });
+            TestReport.Check(Section(document).Contains(Size + "<w:pgMar w:top=\"1in\" w:right=\"720\" w:bottom=\"1440\" w:left=\"720\" "), "margins: w:pgSz and the margins not changed stay as written: " + Section(document));
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { PageWidth = 16838, PageHeight = 11906, IsLandscape = true });
+            TestReport.Check(Section(document).Contains("<w:pgSz w:w=\"16838\" w:h=\"11906\" w:orient=\"landscape\" w14:x=\"1\"/>") && Section(document).Contains("w:top=\"1in\""), "turned: the paper code goes, another's attribute stays: " + Section(document));
+        }
+        using (DocxWindowedDocument document = Opened("kept-odd-v1.docx", "<w:pgSz w:w=\"12240\" w:h=\"40000\"/>" + Margins.Replace("w:left=\"1440\"", "w:left=\"-200\"")))
+        {
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { Top = 720, Bottom = 720 });
+            TestReport.Check(document.PageSetup(0) is { PageHeight: 40000, Left: -200, Top: 720 }, "a paper higher than Word writes and a negative margin do not stand in other margins' way: " + document.PageSetup(0));
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { PageWidth = 40000, PageHeight = 12240, IsLandscape = true });
+            TestReport.Check(document.PageSetup(0) is { PageWidth: 40000, PageHeight: 12240, IsLandscape: true, Left: -200 }, "nor in the way of turning it: " + document.PageSetup(0));
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { PageWidth = 11907, PageHeight = 16839 });
+            TestReport.Check(document.PageSetup(0) is { PageWidth: 11907, PageHeight: 16839, Left: -200 }, "nor of another paper: " + document.PageSetup(0));
+        }
+        using (DocxWindowedDocument document = Opened("kept-widths-v1.docx", "<w:pgSz w:w=\"12240\" w:h=\"15840\"/>" + Margins.Replace("w:right=\"1440\"", "w:right=\"2880\"").Replace("w:left=\"1440\"", "w:left=\"2880\"")
+                   + "<w:cols w:num=\"2\" w:equalWidth=\"0\"><w:col w:w=\"6000\" w:space=\"360\"/><w:col w:w=\"3000\"/></w:cols>"))
+        {
+            DocxColumns now = document.Columns(0);
+            document.ApplyParagraphEdit(0, new DocxSetColumns(0, 2, now.Space, true, now.Widths));
+            TestReport.Check(document.Columns(0) is { HasSeparator: true, Widths: [{ Width: 6000 }, { Width: 3000 }] }, "a line between columns wider than the text, their widths kept: " + document.Columns(0));
+        }
     }
 
     /// <summary>settings.xml w:gutterAtTop: the gutter takes from the height, so margins and columns that fill the width are not cut or refused for it.</summary>

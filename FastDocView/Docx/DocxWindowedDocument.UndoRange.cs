@@ -370,45 +370,6 @@ public sealed partial class DocxWindowedDocument
         ["jc", "tabs", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers", "suppressAutoHyphens", "outlineLvl", "textAlignment", "sectPr", "pPrChange"];
 
     /// <summary>Whether two runs hold the same w:sectPr elements, byte for byte, in the same order.</summary>
-    private static bool SameSections(DocxPieceRun one, DocxPieceRun other)
-    {
-        long at = NextSection(one, 0, out byte[]? a), otherAt = NextSection(other, 0, out byte[]? b);
-        while (at >= 0 && otherAt >= 0)
-        {
-            if (a is null || b is null || !a.AsSpan().SequenceEqual(b)) return false;
-            at = NextSection(one, at + 1, out a);
-            otherAt = NextSection(other, otherAt + 1, out b);
-        }
-        return at < 0 && otherAt < 0;
-
-        // where the next one starts (-1: none), and its bytes (null: no end found)
-        static long NextSection(DocxPieceRun run, long from, out byte[]? bytes)
-        {
-            bytes = null;
-            long start = run.IndexOf("sectPr"u8, from);
-            while (start >= 0 && !OpensTag(run, start)) start = run.IndexOf("sectPr"u8, start + 1);
-            if (start < 0) return -1;
-            long tagEnd = run.IndexOf(">"u8, start);
-            if (tagEnd < 0) return start;
-            // up to the next closing tag of the name (of the one inside a w:sectPrChange, which comes last: the properties are before it)
-            long end = tagEnd;
-            if (run.Read(tagEnd - 1, 1)[0] != (byte)'/')
-            {
-                end = run.IndexOf("sectPr"u8, tagEnd);
-                while (end >= 0 && OpensTag(run, end)) end = run.IndexOf("sectPr"u8, end + 1);
-            }
-            if (end >= 0) bytes = run.Read(start, checked((int)(end - start)));
-            return start;
-        }
-
-        // whether the name found there is an opening tag's ("<w:sectPr", any prefix), not a closing one's or a text's
-        static bool OpensTag(DocxPieceRun run, long name)
-        {
-            long from = Math.Max(0, name - 32);
-            byte[] before = run.Read(from, (int)(name - from));
-            int at = before.Length - 1;
-            if (at >= 0 && before[at] == (byte)':') for (at--; at >= 0 && before[at] is not ((byte)'<' or (byte)'/' or (byte)'>' or (byte)' ' or (byte)'"'); at--) { }
-            return at >= 0 && before[at] == (byte)'<';
-        }
-    }
+    private static bool SameSections(DocxPieceRun one, DocxPieceRun other) =>
+        SectionPropertiesOf(one) is { } a && SectionPropertiesOf(other) is { } b && a.Count == b.Count && a.Zip(b, (x, y) => x.AsSpan().SequenceEqual(y)).All(same => same);
 }

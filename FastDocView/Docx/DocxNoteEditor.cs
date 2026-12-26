@@ -240,7 +240,7 @@ public static class DocxNoteEditor
     public static string? WithNoteProperties(string blockXml, DocxSetNoteProperties properties)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = DocxSectionEditor.SectionAt(tags);
         if (section < 0) return null;
         DocxEditXmlTag sectPr = tags[section];
         string prefix = sectPr.Prefix;
@@ -269,7 +269,7 @@ public static class DocxNoteEditor
     internal static string WithoutNoteProperties(string sectPrXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = DocxSectionEditor.SectionAt(tags);
         if (section < 0) return sectPrXml;
         var result = new StringBuilder(sectPrXml);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
@@ -298,7 +298,7 @@ public static class DocxNoteEditor
     public static DocxNoteProperties? NotePropertiesOf(string blockXml, WordDocumentNoteKind kind)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(blockXml);
-        int section = tags.FindIndex(t => t.LocalName == "sectPr" && t.Kind != DocxEditXmlTagKind.Close);
+        int section = DocxSectionEditor.SectionAt(tags);
         if (section < 0) return null;
         WordDocumentNoteNumberRule rule = WordDocumentNoteNumberRule.Default(kind);
         string position = DocxSetNoteProperties.DefaultPosition(kind);
