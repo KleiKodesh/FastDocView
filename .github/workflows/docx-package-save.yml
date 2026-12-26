@@ -95,6 +95,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # three minutes of installing beside the harness's first step (5 minutes), so done before the steps that take times
+      - name: Word and LibreOffice, begun
+        shell: pwsh
+        run: ./scripts/beside.ps1 -Begin scripts/install-word.ps1, scripts/install-libreoffice.ps1
+
       - name: Harness - write the saved package
         shell: pwsh
         run: |
@@ -129,29 +134,10 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --edit-stress-file samples/dor-hamelaktim-shabbat.docx
           if ($LASTEXITCODE -ne 0) { throw "edit stress on the 12 MB sample failed: $LASTEXITCODE" }
 
-      - name: Install Word with the Office Deployment Tool (no activation)
+      - name: Word, installed beside the steps above (Office Deployment Tool, no activation)
         timeout-minutes: 15
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force odt | Out-Null
-          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
-          @'
-          <Configuration>
-            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
-              <Product ID="ProPlus2024Volume">
-                <Language ID="en-us" />
-                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
-                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
-                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
-              </Product>
-            </Add>
-            <Display Level="None" AcceptEULA="TRUE" />
-            <Property Name="AUTOACTIVATE" Value="0" />
-            <Updates Enabled="FALSE" />
-          </Configuration>
-          '@ | Set-Content odt\config.xml
-          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
+        run: ./scripts/beside.ps1 -Wait scripts/install-word.ps1 -Minutes 14
 
       - name: Word opens the saved package
         timeout-minutes: 10
@@ -583,10 +569,10 @@ jobs:
             } finally { $doc.Close(0) }
           } finally { $word.Quit(0) }
 
-      - name: Install LibreOffice
+      - name: LibreOffice, installed beside the steps above
         timeout-minutes: 20
         shell: pwsh
-        run: ./scripts/install-libreoffice.ps1
+        run: ./scripts/beside.ps1 -Wait scripts/install-libreoffice.ps1 -Minutes 19
 
       - name: LibreOffice opens the saved package
         shell: pwsh
@@ -650,29 +636,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Install Word with the Office Deployment Tool (no activation)
-        timeout-minutes: 15
+      # the build beside Word's installation: the harness step below then only runs
+      - name: Word begun, the harness built
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force odt | Out-Null
-          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
-          @'
-          <Configuration>
-            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
-              <Product ID="ProPlus2024Volume">
-                <Language ID="en-us" />
-                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
-                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
-                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
-              </Product>
-            </Add>
-            <Display Level="None" AcceptEULA="TRUE" />
-            <Property Name="AUTOACTIVATE" Value="0" />
-            <Updates Enabled="FALSE" />
-          </Configuration>
-          '@ | Set-Content odt\config.xml
-          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Office Deployment Tool: exit code $($p.ExitCode)" }
+          ./scripts/beside.ps1 -Begin scripts/install-word.ps1
+          dotnet build -c Release FastDocView.Tests -v q -nologo
+          if ($LASTEXITCODE -ne 0) { throw 'the harness does not build' }
+
+      - name: Word, installed beside the steps above (Office Deployment Tool, no activation)
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./scripts/beside.ps1 -Wait scripts/install-word.ps1 -Minutes 14
 
       # Word types Hebrew as a Hebrew writer does (KeyboardBidi) only where there is such a keyboard
       - name: A Hebrew keyboard

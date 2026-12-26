@@ -37,11 +37,6 @@ jobs:
           libreoffice=false
           [[ $MODES =~ (^|[[:space:];])--(fidelity|tables|charts|odt-drawing)([[:space:];]|$) || ( $MODES == *--odt* && $MODES == *--real* ) ]] && libreoffice=true
           echo "libreoffice=$libreoffice" | tee -a "$GITHUB_OUTPUT"
-      - name: Install LibreOffice
-        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
-        timeout-minutes: 20
-        shell: pwsh
-        run: ./scripts/install-libreoffice.ps1
       - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
         if: ${{ inputs.fonts }}
         # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
@@ -55,12 +50,21 @@ jobs:
             $r = Add-WindowsCapability -Online -Name $c -ErrorAction Continue; "$c -> $($r.RestartNeeded)"
           }
           Get-ChildItem C:\Windows\Fonts -Include *gothic*,*hadas*,*monbaiti*,*yugoth* -Recurse -Name
+      - name: LibreOffice, begun
+        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
+        shell: pwsh
+        run: ./scripts/beside.ps1 -Begin scripts/install-libreoffice.ps1
       - name: Build (net48 + net10 library, harness)
         timeout-minutes: 20
         shell: bash
         run: |
           dotnet build FastDocView/FastDocView.csproj -c Release -nologo -v q
           dotnet build FastDocView.Tests -c Release -nologo -v q
+      - name: LibreOffice, installed beside the build
+        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: ./scripts/beside.ps1 -Wait scripts/install-libreoffice.ps1 -Minutes 19
       - name: Edit speed beside the baseline commit
         if: ${{ inputs.baseline != '' }}
         timeout-minutes: 30
