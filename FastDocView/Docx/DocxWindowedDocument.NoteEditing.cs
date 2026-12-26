@@ -34,7 +34,14 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs => DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems)));
+                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
+                {
+                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems));
+                    if (ReferenceEquals(edited, paragraphs) || edited.SequenceEqual(paragraphs)) return edited;
+                    List<string> settled = [.. edited];
+                    SettleLines(settled, range.Offset, range.Lines);
+                    return settled;
+                });
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();

@@ -43,9 +43,10 @@ public sealed partial class DocxWindowedDocument
             TableRowsRead read = RowsOfRangeLocked(live, blockIndex, enter.Offset, enter.Offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
             int at = enter.Offset - read.TextStart;
             return new DocxEditOutcome(PutRowsLocked(live, blockIndex, read,
-                DocxTableEditor.ReplaceRange(read.Table.Xml, at, at, lines, (made, _) => Look(made, read.Table.Xml), afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore)));
+                DocxTableEditor.ReplaceRange(read.Table.Xml, at, at, lines, (made, _) => Look(made, read.Table.Xml), afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore, settle: SettleLines)));
         }
         List<string> halves = DocxParagraphEditor.ReplaceRange([CurrentBlockXmlLocked(blockIndex)], enter.Offset, enter.Offset, lines, afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore);
+        SettleLines(halves, enter.Offset, lines);
         Look(halves, null);
         SpliceBlocksLocked(live, blockIndex, blockIndex, string.Concat(halves));
         return new DocxEditOutcome(true);
