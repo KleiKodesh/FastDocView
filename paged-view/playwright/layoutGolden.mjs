@@ -123,6 +123,9 @@ await vite.listen()
 const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
 const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
 let browser = await chromium.launch()
+// a golden file is one browser's: Chromium below 143 (137 seen, 143 not) cuts a table row's first line in two at a page's foot (NOTES.md)
+console.log(`BROWSER ${browser.version()}`)
+if (parseInt(browser.version()) < 143) { console.log('the golden files are of a Chromium from 143 on'); devServer?.kill(); process.exit(1) }
 // a call into the page with a time limit: null when it did not answer in time (the page is busy for that long: a frame
 // that takes minutes on a stress file), so the run's limit holds even while the page cannot be asked anything
 const within = async (promise, milliseconds) => {

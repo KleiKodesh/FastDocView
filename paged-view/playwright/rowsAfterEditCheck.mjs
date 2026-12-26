@@ -15,8 +15,8 @@ const option = (name, value) => { const i = argv.indexOf(name); return i >= 0 ? 
 const rounds = option('--rounds', 30), firstSeed = option('--seed', 1)
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
-const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : { channel })
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : {})
 let failures = 0
 try {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })

@@ -1,6 +1,7 @@
 # Pages view: every word of random paragraphs around page / column breaks is on exactly one page (paged-view/playwright/
 # breakWordsCheck.mjs), at the normal pass size and at one page per pass, at other zooms and screen scales too; and the layout of
 # a 50,000 paragraph document beside the baseline commit's, by turns on one machine (times and the renderer's memory in the log).
+# The words in both Chromiums of .github/actions/paged-chromium, the times in the current one.
 # And break-end-*.docx / .doc / .rtf / .odt on the pages LibreOffice has them on (breakEndCheck.mjs).
 name: Pages view words around breaks
 
@@ -12,15 +13,10 @@ on:
         default: ''
   push:
     branches: [master]
-    paths: ['paged-view/src/**', 'paged-view/playwright/break*Check.mjs', 'paged-view/playwright/pagedDrawingCheck.mjs', 'test-data/paged-breaks/**', '.github/workflows/break-words.yml']
+    paths: ['paged-view/src/**', 'paged-view/playwright/break*Check.mjs', 'paged-view/playwright/pagedDrawingCheck.mjs', 'test-data/paged-breaks/**', '.github/actions/paged-chromium/**', '.github/workflows/break-words.yml']
   # by hand for every commit meant to land; each night on master (not on Shabbat)
   schedule:
     - cron: '17 1 * * 0-5'
-
-env:
-  # the Chromium of the other workflows (131), and a current one, as readers' WebView2 (its version is not set by the app)
-  PLAYWRIGHT: 1.49.1
-  PLAYWRIGHT_CURRENT: 1.66.1
 
 jobs:
   words:
@@ -29,9 +25,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        chromium: [current, old]
+        run:
           - { documents: 170, seed: 1001, options: '', breaks: true }
-          - { documents: 170, seed: 1001, options: '', breaks: true, chromium: current }
           - { documents: 170, seed: 2001, options: '' }
           - { documents: 170, seed: 3001, options: '' }
           - { documents: 60, seed: 4001, options: '--css-zoom 1.25' }
@@ -43,26 +39,25 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Build and install
-        shell: bash
-        run: |
-          dotnet build FastDocView.DevServer -c Release -nologo -v q
-          cd paged-view && npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@${{ matrix.chromium == 'current' && env.PLAYWRIGHT_CURRENT || env.PLAYWRIGHT }} && npx playwright install chromium
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
+      - name: Build
+        run: dotnet build FastDocView.DevServer -c Release -nologo -v q
       - name: The pages Word prints
-        if: ${{ matrix.breaks }}
+        if: ${{ matrix.run.breaks }}
         shell: bash
         run: cd paged-view && node playwright/breakEndCheck.mjs
       - name: A page's drawing typed into lays out as the file's
-        if: ${{ matrix.breaks }}
+        if: ${{ matrix.run.breaks }}
         shell: bash
         run: cd paged-view && node playwright/pagedDrawingCheck.mjs
-      - name: A break taken out of its run changes nothing else (the current Chromium only, 131 is wrong without)
-        if: ${{ matrix.chromium == 'current' }}
+      - name: A break taken out of its run changes nothing else (the current Chromium only, the old one is wrong without)
+        if: ${{ matrix.run.breaks && matrix.chromium == 'current' }}
         shell: bash
         run: cd paged-view && node playwright/breakLiftCheck.mjs
       - name: Every word on one page
         shell: bash
-        run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.documents }} --seed ${{ matrix.seed }} ${{ matrix.options }}
+        run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.run.documents }} --seed ${{ matrix.run.seed }} ${{ matrix.run.options }}
 
   speed:
     runs-on: ubuntu-latest
@@ -74,16 +69,16 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: Build and install, this commit and the baseline
+      - uses: ./.github/actions/paged-chromium
+      - name: Build, this commit and the baseline
         run: |
           base="${{ inputs.base }}"
           git worktree add ../base "${base:-origin/master}"
           git -C ../base submodule update --init --recursive
           for tree in "$PWD" "$PWD/../base"; do
             dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
-            (cd "$tree/paged-view" && npm ci --no-audit --no-fund)
           done
-          cd paged-view && npm i --no-save --no-audit --no-fund playwright@${{ env.PLAYWRIGHT }} && npx playwright install --with-deps chromium
+          (cd ../base/paged-view && npm ci --no-audit --no-fund)
       - name: 50,000 paragraphs, by turns
         run: |
           cd paged-view

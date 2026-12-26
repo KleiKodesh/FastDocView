@@ -85,6 +85,8 @@ jobs:
         with:
           node-version: 22
 
+      - uses: ./.github/actions/paged-chromium
+
       - name: Paged view - page count and every page's first words
         shell: bash
         env:
@@ -92,9 +94,6 @@ jobs:
         run: |
           dotnet build FastDocView.DevServer -c Release -nologo -v q
           cd paged-view
-          npm ci --no-audit --no-fund
-          npm i --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install chromium
           export PAGED_PAGE_TEXTS=1 PAGED_PAGE_LINES="${{ inputs.pageLines }}"
           export PAGED_EVAL="$EVAL_EXPRESSION"
           node playwright/breaksCheck.mjs "$GITHUB_WORKSPACE/${{ inputs.file }}" 2>&1 | tee ../compare-out/paged-pages.txt

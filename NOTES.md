@@ -7214,3 +7214,19 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
   whose last step keeps its own name and places (`ApplyNamedEditLocked`; test `RunNothingChanged`).
 - Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo (in a table: of the rows it changed).
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).
+
+## The browsers the Pages view is checked in (2026-12-26)
+
+Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).
+
+| Leg | Browser | Stands for | Runs |
+|---|---|---|---|
+| current | Playwright 1.59.1, Chromium 147 | the WebView2 most readers have (it updates itself) | the golden files, speed, Word's pages beside ours, and every check below |
+| old | Playwright 1.49.1, Chromium 131 | WebView2 125 (the least the app runs on: `WebView2Requirement.cs` MinimumMajor) to 137 | `page-checks.yml`, `break-words.yml`; no golden file |
+
+- The two differ: up to 137 no column breaks between two rows of a table and a row's first line is cut in two there; not in 143, 147 and 159 (run locally; 138-142 not looked at).
+- `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone.
+- The current pin moves only together with a new recording: `paged-layout-golden.yml` with sides `["base"]` on the commit the golden files were last compared with (all shards), so
+  that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. No change of the layout goes in with it.
+- For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
+  the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.
