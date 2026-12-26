@@ -7227,6 +7227,8 @@ Chromium breaks the pages, so a page's start is a fact of one browser. The one p
 - The two differ: up to 137 no column breaks between two rows of a table and a row's first line is cut in two there; not in 143, 147 and 159 (run locally; 138-142 not looked at).
 - `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone.
 - The current pin moves only together with a new recording: `paged-layout-golden.yml` with sides `["base"]` on the commit the golden files were last compared with (all shards), so
-  that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. No change of the layout goes in with it.
+  that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. `node playwright/recordGolden.mjs <the logs> [--write]` makes both
+  files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
+  that page, or neither (`other`: read one by one). No change of the layout goes in with it.
 - For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
   the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.
