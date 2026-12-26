@@ -17,6 +17,8 @@ interface PagedMeasuredPage {
   geometry: PageGeometry
   /** The text's height on this page: the page body less its footnotes (CSS px). */
   bodyHeight: number
+  /** How far its last line's box reaches below that (withLastLineGap). */
+  lastLineGap?: number
   /** The footnotes at the page's foot, in reference order. */
   notes: PagedPageNote[]
 }
@@ -662,7 +664,7 @@ export class PagedLayout {
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
       if (this.joinFollowing(index, page.start)) return true
-      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
+      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
@@ -945,10 +947,11 @@ export class PagedLayout {
    * Word's multiple line spacing puts a line's gap after the line, so the page's last line needs only its text height
    * (PagedMeasurer.nextPageFirstLineGap; Word's PDF of hon-yosef.doc page 5: its last line's text ends at 615.3 pt, the
    * separator at 615.76 pt, the line's gap below that). The next page's first line comes onto this page when it fits so and
-   * its notes still fit; the body height (the notes area's top) stays.
+   * its notes still fit; the body height (the notes area's top) stays, and the page is drawn with the gap below it (lastLineGapAt): drawn at the body height
+   * alone, Chromium 147 put a table row with that line on the next page, which began after it, and the row was on neither (abi11870-2.odt).
    */
   private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
-                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
+                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number },
                           needOf: (references: MeasuredNoteReference[]) => number, full: number) {
     const next = chosen.pass.starts[1]
     if (!next || chosen.pass.starts.length < 2) return chosen
@@ -973,7 +976,7 @@ export class PagedLayout {
     if (textBottom === null || textBottom > chosen.height + 0.5) return chosen
     const references = pass.footnotes.get(0) ?? []
     if (needOf(references) > full - chosen.height + 0.5) return chosen
-    return { height: chosen.height, pass, references }
+    return { height: chosen.height, pass, references, lastLineGap: gap }
   }
 
   /**
@@ -1095,7 +1098,7 @@ export class PagedLayout {
       }
       height = target
     }
-    let chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
+    let chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number } = cut && (!best || cut.height > best.height) ? cut : best ?? last!
     chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
@@ -1116,6 +1119,6 @@ export class PagedLayout {
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
+    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes }, next, carry }
   }
 }

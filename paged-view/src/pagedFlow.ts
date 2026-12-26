@@ -166,8 +166,8 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
-/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's. */
-export interface FlowItem { index: number; html: string; kept?: { last: number; height: number } }
+/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's, `firstHtml` the first one's. */
+export interface FlowItem { index: number; html: string; kept?: { last: number; firstHtml: string; height: number } }
 
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
@@ -208,6 +208,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   // out after it - every flow from the same start must agree
   let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
   let previousEndsWithBreak = false
+  /** The space after of the block before, less what the next one takes back of it (spaceTakenBack). */
+  const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`) }
   /** The block before is a break alone: this one begins a page. */
   let previousIsBreakOnly = false
   /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
@@ -233,6 +235,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   if (previousHtml) goOnAfter(items[0]!.index - 1, previousHtml)
   for (const [place, item] of items.entries()) {
     if (item.kept) {
+      takeBack(spaceTakenBack(item.kept.firstHtml, pagePoints))
       const box = document.createElement('div')
       box.className = 'paged-kept'
       box.dataset.block = String(item.index)
@@ -249,7 +252,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const under = drawn && [decoratedBy, pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
       item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
-    const nextTakes = drawn !== undefined && takesSpaceBack(document, items[place + 1]?.html)
+    const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
@@ -257,7 +260,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
-        if (old.takesBack && previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
+        takeBack(old.takesBack)
         columnsWrapper = paragraph = null
         columnsSection = -1
         previousBreakWaits = old.leaves.breakWaits
@@ -329,19 +332,12 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // Each block is its own formatting context (.paged-block flow-root), so CSS adds the spacings; where Word takes the larger,
     // the second paragraph's space before keeps only what exceeds the first's space after
     const isParagraph = root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline')
-    // Contextual spacing takes back a space as high as the page: the space would end the page before the negative one could take
-    // it back on the next, so neither is laid out (Word has no space between the two at all)
-    const takesBack = isParagraph && root.style.marginTop.startsWith('calc(')
-    if (takesBack) {
-      setSpace(root, 'marginTop', '0pt')
-      if (previousParagraph?.element) setSpace(previousParagraph.element, 'marginBottom', '0pt')
-    }
-    // A negative space before (contextual spacing: it takes back the previous paragraph's space after) has nothing to take back
-    // at the top of a page - after a page / column break in the flow, or as the page's first block: Word never draws a paragraph
-    // above the top margin (hon-yosef.doc: the heading after a page break inside its paragraph starts below it, word-pdf.yml
-    // paragraphInfo 78.75 pt; we drew it 15 pt above the margin)
-    // decided by content only (the block before ends with a forced break), so the measurer and the page always agree
-    if (isParagraph && previousEndsWithBreak && (pointsOf((root as HTMLElement).style.marginTop) ?? 0) < 0) setSpace(root as HTMLElement, 'marginTop', '0pt')
+    // A negative space before (contextual spacing: WordParagraphFormatting.ToCss) takes back the space after of the paragraph before. That space is left out there, and this paragraph
+    // has none: a page may end between the two, and the paragraph stood half above the page's top. LibreOffice flowfrm.cxx SwFlowFrame::CalcUpperSpace: 0 between the two,
+    // never less, and the first of a page has no frame before it; Word never draws a paragraph above the top margin (hon-yosef.doc, word-pdf.yml paragraphInfo 78.75 pt).
+    // Decided by the content alone, so the measurer and the page always agree. After a page / column break the space before stays with its break.
+    const takesBack = isParagraph ? Math.max(0, -(pointsOf(root.style.marginTop) ?? 0)) : 0
+    if (takesBack > 0) { setSpace(root as HTMLElement, 'marginTop', '0pt'); takeBack(takesBack) }
     // .docx: the paragraph that takes the page break waiting from the one before has no space before, in every compatibility mode (LibreOffice
     // DomainMapper.cxx lcl_startParagraphGroup: PROP_PARA_TOP_MARGIN 0 under isBreakDeferred(PAGE_BREAK), set before the paragraph's own)
     if (isParagraph && takesWaitingBreak && (pointsOf(root.style.marginTop) ?? 0) !== 0) setSpace(root, 'marginTop', '0pt')
@@ -444,25 +440,22 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
 
 /**
  * A block as a page drew it: standing alone in the page's one column, from its text and what it stood under (`under`: what the block before leaves to it, its section, the page's
- * start in it, what its decoration goes by; `nextTakes`: the one after takes the space between them back). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
+ * start in it, what its decoration goes by; `nextTakes`, `takesBack`: what the one after takes back of its space after, and it of the one before, pt). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
  */
 export interface DrawnBlock {
   index: number
   html: string
   under: string
-  nextTakes: boolean
-  takesBack: boolean
+  nextTakes: number
+  takesBack: number
   element: HTMLElement
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
 }
 
-/** A paragraph whose space before takes back the space after the one before it (contextual spacing as high as a page): buildFlow leaves both out. */
-function takesSpaceBack(document: Document, html: string | undefined): boolean {
-  if (!html?.includes('calc(')) return false
-  const template = document.createElement('template')
-  template.innerHTML = html
-  const root = template.content.firstElementChild
-  return root instanceof HTMLElement && /^(P|H[1-6])$/.test(root.tagName) && !root.hasAttribute('data-paged-inline') && root.style.marginTop.startsWith('calc(')
+/** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
+function spaceTakenBack(html: string | undefined, pagePoints: number): number {
+  const space = html && /^\s*<(?:p|h[1-6])\b[^>]*?[\s;"]margin-top:(-[\d.]+pt|calc\([^;"]*\))/i.exec(html.slice(0, html.indexOf('>') + 1))
+  return space && !/^\s*<[^>]*\bdata-paged-inline\b/.test(html) ? Math.max(0, -(spacePoints(space[1]!, pagePoints) ?? 0)) : 0
 }
 
 /**
