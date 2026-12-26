@@ -1201,7 +1201,7 @@ public sealed partial class DocxWindowedDocument
         int[] sectionEnds = _index!.SectionLastBlocks;
         // a body without a w:sectPr of its own (its last section has every property at its default): Word writes one when the page
         // setup changes; here it goes after the last block in the same splice, so the change is one undo step
-        bool addsBodySection = IsBodySectionMissingLocked(setup.Section);
+        bool addsBodySection = BlockCount > 0 && IsBodySectionMissingLocked(setup.Section);
         if (setup.Section >= sectionEnds.Length && !addsBodySection) throw new DocxEditRefusedException("The document has no such section.");
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[setup.Section];
         string current = CurrentBlockXmlLocked(block);
@@ -1228,7 +1228,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody live = LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
             : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
         int[] sectionEnds = _index!.SectionLastBlocks;
-        bool addsBodySection = IsBodySectionMissingLocked(columns.Section);
+        bool addsBodySection = BlockCount > 0 && IsBodySectionMissingLocked(columns.Section);
         if (columns.Section < 0 || (columns.Section >= sectionEnds.Length && !addsBodySection)) throw new DocxEditRefusedException("The document has no such section.");
         int block = addsBodySection ? BlockCount - 1 : sectionEnds[columns.Section];
         string current = CurrentBlockXmlLocked(block);
@@ -1250,7 +1250,7 @@ public sealed partial class DocxWindowedDocument
     /// lcl_startSectionGroup pushes a new SectionPropertyMap after each section).
     /// </summary>
     private bool IsBodySectionMissingLocked(int section) =>
-        _index!.SectionLastBlocks is var ends && section == ends.Length && BlockCount > 0 && (ends.Length == 0 || ends[ends.Length - 1] < BlockCount - 1);
+        _index!.SectionLastBlocks is var ends && section == ends.Length && (ends.Length == 0 || ends[ends.Length - 1] < BlockCount - 1);
 
     /// <summary>The columns of section <paramref name="section"/> (index order) as its w:sectPr has them (Word's Columns dialog).</summary>
     public DocxColumns Columns(int section)
@@ -2921,13 +2921,15 @@ public sealed partial class DocxWindowedDocument
         CarriedSection[] old = oldSections ?? [];
         if (SectionPropertiesOf(inserted) is not { } newSectPr || scanner.SectionLastBlocks.Count != newSectPr.Count) return null;
         // the body's own w:sectPr added after the last block, or taken back: the last section gets a record, or loses it; no other one changes
-        int[] ends = _index!.SectionLastBlocks;
+        // (the sections are listed only for the command that adds it: every bold, Enter and undo comes through here)
         bool isAtEnd = first + removed == _blocks.BlockCount;
         DocxBlockRecordTree.SectionRecord? added = null;
-        bool takesLast = isAtEnd && newSectPr.Count == 0 && old.Length == 1 && old[0].Block == _blocks.BlockCount - 1 && (ends.Length == 1 || ends[ends.Length - 2] < first);
+        bool takesLast = isAtEnd && newSectPr.Count == 0 && old.Length == 1 && old[0].Block == _blocks.BlockCount - 1;
         if (takesLast) old = [];
-        else if (isAtEnd && newSectPr.Count == 1 && old.Length == 0 && scanner.SectionLastBlocks[0] == scanner.BlockStartOffsets.Count - 1)
+        else if (isAtEnd && newSectPr.Count == 1 && old.Length == 0 && scanner.SectionLastBlocks[0] == scanner.BlockStartOffsets.Count - 1
+                 && newSectPr[0].AsSpan().IndexOf("erReference"u8) < 0)        // (one with headers of its own: their stories come from the whole scan)
         {
+            int[] ends = _index!.SectionLastBlocks;
             WordDocumentSection layout = scanner.SectionLayouts[0] with
             {
                 Start = StartOfSectionLocked(live, scanner, 0, ends.Length - 1),

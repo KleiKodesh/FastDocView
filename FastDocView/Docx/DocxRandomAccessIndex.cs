@@ -99,6 +99,7 @@ public sealed class DocxRandomAccessIndex
         if ((_rangeItemsInRecords & kind) == 0) return;
         DocxBlockRecordTree records = FreshRecords!;
         _rangeItemsInRecords &= ~kind;
+        if (kind == RangeItems.Sections) SectionsListedForTest++;
         switch (kind)
         {
             case RangeItems.OpenFields:
@@ -321,6 +322,9 @@ public sealed class DocxRandomAccessIndex
     /// made sure the replaced and the new blocks hold nothing whose effect reaches other blocks (list items, fields, notes,
     /// bookmarks, section breaks, index entries). Needs <see cref="Records"/>; null when the index has none (sidecar).
     /// </summary>
+    /// <summary>For tests: how many times an edited index listed all its sections.</summary>
+    internal static int SectionsListedForTest;
+
     /// <summary>For tests: Stopwatch ticks spent in <see cref="WithBlocksReplaced"/> (the index update of a block-changing edit).</summary>
     internal static long WithBlocksReplacedTicks;
 

@@ -123,12 +123,16 @@ public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasS
     /// <summary>Twips the widths plus spaces may pass the text width by: rounding of values typed in cm or inches (one per column).</summary>
     public const int WidthTolerance = MaxColumns;
 
+    /// <summary>Whether only the line between the columns may differ from <paramref name="now"/>.</summary>
+    internal bool IsSameButSeparator(DocxColumns now) => new DocxColumns(Count, Space, now.HasSeparator, Widths).Equals(now);
+
     /// <summary>Refuses what Word would not write; <paramref name="textWidth"/> is the section's text area (page width less margins and gutter),
-    /// <paramref name="now"/> its columns: the file's own spacing and widths stay, whatever they are (LibreOffice scales widths that do not fill the text area,
+    /// <paramref name="now"/> its columns: the file's own stay, whatever they are (LibreOffice scales widths that do not fill the text area,
     /// PropertyMap.cxx SectionPropertyMap::ApplyColumnProperties, fRel).</summary>
     public void ThrowIfInvalid(int textWidth, DocxColumns now)
     {
         if (Section < 0) throw new DocxEditRefusedException("The document has no such section.");
+        if (IsSameButSeparator(now)) return;
         if (Count < 1 || Count > MaxColumns) throw new DocxEditRefusedException($"A section has from 1 to {MaxColumns} columns.");
         if (Space != now.Space && Space is < 0 or > DocxSetPageSetup.MaxPageSide) throw new DocxEditRefusedException("The space between columns is from 0 to the paper's width.");
         if (Widths is null)
@@ -138,7 +142,6 @@ public sealed record DocxSetColumns(int Section, int Count, int Space, bool HasS
             return;
         }
         if (Count < 2 || Widths.Length != Count) throw new DocxEditRefusedException("Columns of their own widths: one width for each of at least two columns.");
-        if (now.Widths is { } own && Widths.SequenceEqual(own)) return;
         if (Widths.Any(column => column.Width < MinColumnWidth || column.Width > DocxSetPageSetup.MaxPageSide || column.Space < 0 || column.Space > DocxSetPageSetup.MaxPageSide))
             throw new DocxEditRefusedException($"A column is at least {MinColumnWidth} twips wide, and the space after it is not negative.");
         // the widths and the spaces between them fill the text area (Word's Columns dialog keeps their sum at the text width); a few twips
@@ -207,6 +210,10 @@ internal static class DocxSectionEditor
                 // only what is modelled is rewritten (dogma 10: what Word wrote is kept): w:num / w:space / w:sep / w:equalWidth and the
                 // w:col children; any other attribute or child of the old w:cols (another namespace's, a later schema's) stays as it was
                 string start = blockXml.Substring(tags[child].Start, tags[child].End - tags[child].Start);
+                // the line alone: one attribute
+                if (ColumnsOf(blockXml) is { } now && columns.IsSameButSeparator(now))
+                    return now.HasSeparator == columns.HasSeparator ? blockXml
+                        : blockXml.Substring(0, tags[child].Start) + WithAttribute(start, p, columns.HasSeparator ? "1" : null, "sep") + blockXml.Substring(tags[child].End);
                 // w:col by namespace, not by spelling: each tag's prefix resolved in its own element's scope (WordNamespaces)
                 bool[] isWord = WordNamespaces(tags, blockXml, p);
                 var kept = new StringBuilder();
@@ -380,15 +387,22 @@ internal static class DocxSectionEditor
             if (setup.IsLandscape != now.IsLandscape) tag = WithAttribute(tag, p, setup.IsLandscape ? "landscape" : null, "orient");
             return isSized ? WithAttribute(tag, p, null, "code") : tag;
         });
-        return WithChild(sized, "pgMar", [.. BeforePageSize, "pgSz"], p => PageMarginsXml(p, setup), (tag, p) =>
+        return WithChild(sized, "pgMar", [.. BeforePageSize, "pgSz"], p => PageMarginsXml(p, setup), (had, p) =>
         {
+            string tag = had;
             tag = WithAttribute(tag, p, setup.Top, now.Top, "top");
             tag = WithAttribute(tag, p, setup.Right, now.Right, "right", "end");
             tag = WithAttribute(tag, p, setup.Bottom, now.Bottom, "bottom");
             tag = WithAttribute(tag, p, setup.Left, now.Left, "left", "start");
             tag = WithAttribute(tag, p, setup.Header, now.Header, "header");
             tag = WithAttribute(tag, p, setup.Footer, now.Footer, "footer");
-            return WithAttribute(tag, p, setup.Gutter, now.Gutter, "gutter");
+            tag = WithAttribute(tag, p, setup.Gutter, now.Gutter, "gutter");
+            if (tag == had) return had;
+            // every attribute of CT_PageMar is required (§17.6.11): one the file left out is written with the others
+            foreach ((int value, string[] names) in new (int, string[])[] { (setup.Top, ["top"]), (setup.Right, ["right", "end"]), (setup.Bottom, ["bottom"]), (setup.Left, ["left", "start"]),
+                                                                            (setup.Header, ["header"]), (setup.Footer, ["footer"]), (setup.Gutter, ["gutter"]) })
+                if (names.All(name => AttributeTextOf(tag, name) is null)) tag = WithAttribute(tag, p, Twips(value), names);
+            return tag;
         });
     }
 
@@ -416,18 +430,23 @@ internal static class DocxSectionEditor
     /// <summary>The start tag with a length changed (<paramref name="names"/>: its name and the other one it may have); as it is while the length is what it <paramref name="had"/>.</summary>
     private static string WithAttribute(string startTag, string p, int value, int had, params string[] names) => value == had ? startTag : WithAttribute(startTag, p, Twips(value), names);
 
-    /// <summary>The start tag with an attribute (the one of <paramref name="names"/> it has, else the first) given another value, or taken out (null); every other one as it was.</summary>
+    /// <summary>The start tag with an attribute (the first of <paramref name="names"/> it has, as <see cref="PageSetupOf"/> reads them, else the first name) given another
+    /// value, or taken out (null); every other one as it was.</summary>
     private static string WithAttribute(string startTag, string p, string? value, params string[] names)
     {
         int at = 1;
         while (at < startTag.Length && startTag[at] is not (' ' or '\t' or '\n' or '\r' or '/' or '>')) at++;
+        System.Text.RegularExpressions.Match? found = null;
+        int rank = names.Length;
         for (System.Text.RegularExpressions.Match attribute = Attribute.Match(startTag, at); attribute.Success; attribute = attribute.NextMatch())
         {
             string name = attribute.Groups[1].Value;
             at = attribute.Index + attribute.Length;
-            if (!name.StartsWith(p, StringComparison.Ordinal) || !names.Contains(name.Substring(p.Length))) continue;
-            return startTag.Substring(0, attribute.Index) + (value is null ? "" : $" {name}=\"{value}\"") + startTag.Substring(at);
+            int one = name.StartsWith(p, StringComparison.Ordinal) ? Array.IndexOf(names, name.Substring(p.Length)) : -1;
+            if (one >= 0 && one < rank) (found, rank) = (attribute, one);
         }
+        if (found is not null)
+            return startTag.Substring(0, found.Index) + (value is null ? "" : $" {found.Groups[1].Value}=\"{value}\"") + startTag.Substring(found.Index + found.Length);
         return value is null ? startTag : startTag.Substring(0, at) + $" {p}{names[0]}=\"{value}\"" + startTag.Substring(at);
     }
 
@@ -461,12 +480,15 @@ internal static class DocxSectionEditor
         return setup;
     }
 
-    /// <summary>A w:sectPr's XML without the children a page setup or columns edit writes (w:pgSz, w:pgMar, w:cols): two sections that differ only there compare equal.</summary>
+    /// <summary>A w:sectPr's XML without the children a page setup or columns edit writes (w:pgSz, w:pgMar, w:cols): two sections that differ only there compare equal,
+    /// an empty element (<c>&lt;w:sectPr/&gt;</c>) and one with nothing left in it too.</summary>
     internal static string WithoutPageSetup(string sectPrXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(sectPrXml);
         int section = SectionAt(tags);
         if (section < 0) return sectPrXml;
+        if (tags[section].Kind == DocxEditXmlTagKind.Empty)
+            return sectPrXml.Substring(0, sectPrXml.LastIndexOf('/', tags[section].End - 1)).TrimEnd() + $"></{tags[section].Name}>" + sectPrXml.Substring(tags[section].End);
         var result = new StringBuilder(sectPrXml);
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, section).AsEnumerable().Reverse())
             if (tags[child].LocalName is "pgSz" or "pgMar" or "cols")

@@ -6566,10 +6566,14 @@ hyphenation; page break, blank page, headers and footers on the page (first page
 - Which w:sectPr (`DocxSectionEditor.SectionAt`): the block's last one outside tables and text boxes, as the index holds the last of several in one block (two breaks in
   one content control: the first cannot be reached; such an edit rescans). The old one inside a w:sectPrChange is part of its section's, everywhere
   (`SectionPropertiesOf`, by depth), and stays byte for byte. Before 2026-12-27 every Layout command failed on such a section in a document followed locally.
-  What Word does with a w:sectPrChange then: not known yet (scripts/word-section-probe.ps1).
+  Word, tracking off (word-section-probe.ps1, open run 52021835065): the old look stays there too, author and date with it. Not copied: setting two columns over an old look of two loses its w:num there.
+- The pages in view are laid out again in rounds, at most 6 (`MAX_SHOWN_ROUNDS`, where LibreOffice has no limit): 472 changes of margins and paper over 118 files of test-data took one round 460 times and two 12 times.
+- Tracking on (settings.xml w:trackRevisions) is not read: our commands run and mark nothing. Word then keeps ONE w:sectPrChange with the look from before the first change, its author and date the new
+  ones, and touches none where the command changes nothing.
 - A body without a w:sectPr of its own - none at all, or paragraphs after the last section break: those are a section with the defaults, as LibreOffice has it (DomainMapper.cxx
   lcl_startSectionGroup: a new SectionPropertyMap after each section), and a command adds the body's w:sectPr, with no rescan (`TryIndexSpliceLocked`, `added`; its undo `takesLast`).
-  Until then the Pages view draws a tail after the last break with the page of the section before it. Word: not known yet (the same probe).
+  Until then the Pages view draws a tail after the last break with the page, columns and note numbers of the section before it, while the menus show the defaults: a fault, open. Word gives it a page of its own
+  with the defaults (the same probe), LibreOffice too. A last content control that holds the break and paragraphs after it is one block: they still count to the section that ends in it.
 - Local: the section's record is carried with the layout the new block's own scan reads (`TryIndexSpliceLocked`,
   `SameExceptCarriedProperties`: w:sectPr equal but for note properties / w:pgSz / w:pgMar), its header / footer story ids and first
   block kept; no whole rescan (harness: `WholeRescansForTest` unchanged over edits, undo, redo; `LiveIndexMatchesFreshScan`).

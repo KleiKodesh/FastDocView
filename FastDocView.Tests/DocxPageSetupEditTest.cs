@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.Docx;
 
@@ -289,6 +290,19 @@ public static class DocxPageSetupEditTest
             CheckLocal(document, Turn(document.SectionOfBlock(3)), () => document.PageSetup(0).IsLandscape && document.Sections[0].PageWidthTwips == 15840, "no w:sectPr at all, turned");
             CheckLocal(document, new DocxSetColumns(0, 2, 720, false), () => document.Columns(0).Count == 2 && document.Sections[0].ColumnCount == 2, "then two columns");
         }
+        string empty = Path.Combine(folder, "empty-section-v1.docx"), none = Path.Combine(folder, "no-blocks-v1.docx");
+        DocxNoteEditTest.WritePackage(empty, Lines(0, 400) + "<w:p><w:pPr><w:sectPr/></w:pPr></w:p>" + Lines(401, 200), null, "");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(empty, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            CheckLocal(document, Turn(0), () => document.PageSetup(0).IsLandscape, "an empty w:sectPr, turned");
+        }
+        DocxNoteEditTest.WritePackage(none, "", bodySectPr: false);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(none, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            TestReport.Check(document.PageSetup(document.SectionOfBlock(0)) == DocxPageSetup.Default && document.Columns(document.SectionOfBlock(0)) == DocxColumns.Default, "a body with nothing in it: the defaults");
+        }
         DocxNoteEditTest.WritePackage(tail, Lines(0, 400) + $"<w:p><w:pPr><w:sectPr>{Turnable}</w:sectPr></w:pPr></w:p>" + Lines(401, 400), bodySectPr: false);
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(tail, policy))
         {
@@ -296,6 +310,20 @@ public static class DocxPageSetupEditTest
             TestReport.Check(document.SectionOfBlock(400) == 0 && document.SectionOfBlock(401) == 1 && document.SectionOfBlock(800) == 1 && document.PageSetup(1) == DocxPageSetup.Default,
                              "after the last section break, no w:sectPr: a section of its own, with the defaults");
             CheckLocal(document, Turn(1), () => document.Sections.Count == 2 && document.Sections[1] is { FirstBlockIndex: 401, PageWidthTwips: 15840 } && document.Sections[0].PageWidthTwips == 12240, "that section turned");
+        }
+        // (a small change costs a small change: only a command on a section lists them)
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(tail, policy))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(3, new DocxParagraphSplit(0, 1));
+            int listed = DocxRandomAccessIndex.SectionsListedForTest;
+            foreach (int block in new[] { 5, document.BlockCount - 1 })
+            {
+                document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 1));
+                document.Undo();
+                document.Redo();
+            }
+            TestReport.Check(DocxRandomAccessIndex.SectionsListedForTest == listed, $"an Enter, its undo and redo, also in the last paragraph, do not list the sections ({DocxRandomAccessIndex.SectionsListedForTest - listed})");
         }
         // two section breaks inside one content control: the index holds the last one, and that one is read and written
         DocxNoteEditTest.WritePackage(both, Lines(0, 3) + $"<w:sdt><w:sdtContent><w:p><w:pPr><w:sectPr>{Turnable}<w:cols w:num=\"3\"/></w:sectPr></w:pPr></w:p><w:p><w:pPr><w:sectPr>{Turnable}</w:sectPr></w:pPr></w:p></w:sdtContent></w:sdt>" + Lines(4, 3), null, Turnable);
@@ -344,6 +372,22 @@ public static class DocxPageSetupEditTest
             DocxColumns now = document.Columns(0);
             document.ApplyParagraphEdit(0, new DocxSetColumns(0, 2, now.Space, true, now.Widths));
             TestReport.Check(document.Columns(0) is { HasSeparator: true, Widths: [{ Width: 6000 }, { Width: 3000 }] }, "a line between columns wider than the text, their widths kept: " + document.Columns(0));
+        }
+        foreach (string file in new[] { "<w:cols w:num=\"3\" w:space=\"6000\"/>", "<w:cols w:num=\"60\" w:space=\"10\"/>",
+                                        "<w:cols w:num=\"2\" w:space=\"40000\" w:equalWidth=\"0\"><w:col w:w=\"3000\" w:space=\"360\"/><w:col w:w=\"3000\" w:space=\"77\"/></w:cols>" })
+            using (DocxWindowedDocument document = Opened("kept-columns-v1.docx", file))
+            {
+                DocxColumns now = document.Columns(0);
+                document.ApplyParagraphEdit(0, new DocxSetColumns(0, now.Count, now.Space, true, now.Widths));
+                TestReport.Check(Regex.Replace(Section(document), " w:sep=\"1\"", "") == $"<w:sectPr>{file}</w:sectPr>" && document.Columns(0).HasSeparator, "the line alone: one attribute more: " + Section(document));
+                document.ApplyParagraphEdit(0, new DocxSetColumns(0, now.Count, now.Space, false, now.Widths));
+                TestReport.Check(Section(document) == $"<w:sectPr>{file}</w:sectPr>", "and off again: " + Section(document));
+            }
+        using (DocxWindowedDocument document = Opened("kept-start-left-v1.docx", "<w:pgMar w:start=\"1300\" w:left=\"1400\" w:top=\"1000\"/>"))
+        {
+            document.ApplyParagraphEdit(0, Same(document.PageSetup(0)) with { Left = 720 });
+            TestReport.Check(document.PageSetup(0) is { Left: 720, Top: 1000 } && Section(document).Contains("<w:pgMar w:start=\"1300\" w:left=\"720\" w:top=\"1000\" w:right=\"1440\" w:bottom=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>"),
+                             "w:left is changed beside w:start, and the attributes left out are written: " + Section(document));
         }
     }
 
