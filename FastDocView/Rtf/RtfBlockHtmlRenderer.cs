@@ -261,9 +261,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         WordRunFormatting runFormatting;
         if (_listTextTarget is null)
         {
-            bool isComplex = IsComplexScript(text);
-            if (!string.IsNullOrWhiteSpace(text)) _isLastTextComplex = isComplex;
-            runFormatting = RunFormatting(_runState, isComplex);
+            runFormatting = RunFormatting(_runState, IsComplexScript(text));
         }
         else
         {
@@ -296,11 +294,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         int textStart = target.Length;
         WordHtmlText.AppendScaled(target, encoded, _runState.CharacterScale);
         if (isLine) lines?.Note(runFormatting, styleAt, textStart, target.Length, hasOwnLineHeight);
-        else lines?.NoteSpace(runFormatting, styleAt, target.Length, hasOwnLineHeight);
+        else lines?.NoteSpace(styleAt, hasOwnLineHeight);
         if (css.Length > 0) target.Append("</span>");
     }
-
-    private bool? _isLastTextComplex;      // the paragraph's last text: a line break has the size of its script
 
     /// <summary>Hebrew / Arabic text takes the complex-script slot (Word picks the slot by the characters' script).</summary>
     private static bool IsComplexScript(string text)
@@ -521,7 +517,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (isSectionEnd && isTopLevel) html.Append("<hr class=\"section-break\">");
         _flow.Inline.Clear();
         _flow.LineBoxes.Clear();
-        _isLastTextComplex = null;
         _flow.HasInline = false;
         if (openLink is not null) _flow.Inline.Append(openLink);
         if (isTopLevel) _isFirstParagraph = false;
@@ -698,14 +693,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         FlushRun();
         StringBuilder target = _listTextTarget ?? _flow.Inline;
-        if (word is RtfWord.Page or RtfWord.Column && _listTextTarget is null) _flow.LineBoxes.NoteLineStart();
         if (word == RtfWord.Page) target.Append("<span class=\"page-break\"></span>");
         // \column: a column break (RTF 1.5 spec "Special Characters"); the paged view breaks the column there, or the page in a section
         // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
         else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");
         else if (word == RtfWord.Line)
-        {
-            int breakAt = target.Length;
             target.Append((state.Flags & RtfStateFlags.LineBreakClearMask) switch
             {
                 RtfStateFlags.LineBreakClearLeft => "<br style=\"clear:left\">",
@@ -713,8 +705,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 RtfStateFlags.LineBreakClearMask => "<br style=\"clear:both\">",
                 _ => "<br>",
             });
-            if (_listTextTarget is null && RunFormatting(state, isComplex: _isLastTextComplex ?? state.RunType is RtfRunType.RightToLeftFirst or RtfRunType.LeftToRightThenRightToLeft) is { IsHidden: false } run) _flow.LineBoxes.NoteBreak(run, breakAt, target.Length);
-        }
         _flow.HasInline = true;
     }
 
@@ -813,7 +803,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             return;
         }
         WordPictureLayout layout = new(picture.WidthTwips / 20.0, picture.HeightTwips / 20.0, WordPictureWrap.Inline, WordPictureSide.Left, 0, 0, 0, 0);
-        if (picture.Placement is null) _flow.LineBoxes.NoteObject();
         if (picture.Placement is { } shape) layout = ShapeLayout(shape, layout.WidthPt, layout.HeightPt);
         WordPictureHtml.Append(_listTextTarget ?? _flow.Inline, layout with { Crop = picture.Crop, Effects = picture.Effects ?? picture.Placement?.PictureEffects }, pictureId);
         _flow.HasInline = true;

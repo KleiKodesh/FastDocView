@@ -58,69 +58,6 @@ public static class RaisedStylesTest
             TestReport.Check(html.EndsWith($"{Super.Replace("\"vertical", "\"text-decoration:underline;vertical")}u</span>{Super}a</span>{Super}b</span><span style=\"font-weight:bold;\">{Super}c</span>d</span></p>"), "text:span in text:span, a line under raised text with it: " + html);
         }
 
-        // runs raised by themselves where each run has its own line (no strut): a span as the run would stand unraised gives a line of raised text alone its height, 18.4 / 9.2 /
-        // 13.8 pt for 16 / 8 / 12 pt as LibreOffice's PDF of the file, and leaves a line that also holds other text as high as it was
-        foreach (string file in new[] { "raised-runs-v2.docx", "raised-runs-v2.doc", "raised-runs-v2.rtf" })
-        {
-            using var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles"));
-            string[] html = set.Use(set.Open(Path.Combine(folder, file), WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 10).Select(block => block.Html).ToArray(); });
-            void Is(int block, bool hasStrut, string content, string what) => TestReport.Check(Regex.Replace(html[block], "^<p [^>]*>|</p>$|(word\\d+ ?)+", "") == content
-                && Regex.Match(html[block], "^<p [^>]*>").Value.Contains("line-height:0;") != hasStrut, $"{file}: {what}: {html[block]}");
-            static string Line(string look, string text) => $"<span style=\"line-height:1.1499;{look}\">{text}</span>";
-            static string Raised(string text, string size, string shift = "super", string face = "") => $"<span style=\"vertical-align:{shift};font-size:{size};line-height:0;{face}\">{text}</span>";
-            const string Sans = "font-family:'Liberation Sans';";
-            Is(0, true, "Same " + Raised("", "smaller"), "the paragraph's own size and face: its strut is the line, no span more");
-            // (the text drawn as large as before: "smaller" counted from the paragraph's 12 pt)
-            Is(1, false, Line("font-size:16pt;", "Larger ") + Line("font-size:16pt;", Raised("up ", "62.5%")) + Line("font-size:16pt;", " on"), "a larger run");
-            Is(2, false, Line("font-size:8pt;", "Smaller ") + Line("font-size:8pt;", Raised("up", "125%")) + Line("font-size:8pt;", " "), "a smaller run");
-            Is(3, false, Line(Sans, "Face ") + Line(Sans, Raised("down ", "smaller", "sub", Sans)) + Line(Sans, " on"), "a run of another face");
-            Is(4, false, Line("font-size:8pt;", Raised("All ", "125%")), "all of it raised, another size than the mark's");
-            Is(5, false, Line("font-size:16pt;", "Space") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:16pt;", "on"), "white space sets no line");
-            // blank lines, 18.4 pt each as in LibreOffice: a line break has its run's line
-            foreach (int block in new[] { 6, 7 })
-                TestReport.Check(Regex.Matches(html[block], "<br>").Count == 2 && Regex.IsMatch(html[block], "(<br>(</span>)*<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?|<span style=\"line-height:1.1499;font-size:16pt;\"><span style=\"vertical-align:super;[^>]*>(one)?<br>)<br>"),
-                                 $"{file}: a blank line in raised text has its run's line: {html[block]}");
-            Is(8, false, Line("font-size:8pt;", "Blank ") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:8pt;", ""), "raised white space sets no line, and is raised by its own size");
-            TestReport.Check(Regex.IsMatch(html[9], "<span style=\"line-height:[\\d.]+;font-size:16pt;[^\"]*\"><span style=\"vertical-align:super;font-size:62.5%;line-height:0;"), $"{file}: a raised symbol has its line: {html[9]}");
-        }
-
-        // .docx: the breaks of raised text in runs of an insertion and beside it end one blank line between them; a paragraph of many raised runs is drawn in the time of its runs
-        string tracked = Path.Combine(TestReport.OutputDirectory, "raised-breaks-v1.docx");
-        const string Up = "<w:rPr><w:sz w:val=\"32\"/><w:vertAlign w:val=\"superscript\"/></w:rPr>", Plain = "<w:rPr><w:sz w:val=\"32\"/></w:rPr>";
-        string Verses(int count) => "<w:p>" + string.Concat(Enumerable.Range(0, count).Select(i => $"<w:r>{Plain}<w:t>w</w:t></w:r><w:r>{Up}<w:t>1</w:t></w:r>")) + "</w:p>";
-        DocxNoteEditTest.WritePackage(tracked, $"<w:p><w:r>{Plain}<w:t>a</w:t></w:r><w:ins w:id=\"1\" w:author=\"x\"><w:r>{Up}<w:br/></w:r></w:ins><w:r>{Up}<w:br/></w:r><w:r>{Plain}<w:t>b</w:t></w:r></w:p>" + Verses(2000) + Verses(16000));
-        using (DocxWindowedDocument document = DocxWindowedDocument.Open(tracked, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
-        {
-            document.ScanAhead(int.MaxValue);
-            string html = document.RenderBlocks(0, 1)[0].Html;
-            TestReport.Check(Regex.Matches(html, "<span style=\"line-height:[\\d.]+;font-size:16pt;[^\"]*\"><span style=\"vertical-align:super;[^>]*><br>").Count == 1, "one blank line between a break in an insertion and one beside it: " + html);
-            double Time(int block) { document.RenderBlocks(block, 1); var watch = System.Diagnostics.Stopwatch.StartNew(); document.RenderBlocks(block, 1); return watch.Elapsed.TotalMilliseconds; }
-            double small = Math.Min(Time(1), Time(1)), large = Math.Min(Time(2), Time(2));
-            TestReport.Check(large < small * 40 + 50, $"8 times the raised runs, not 64 times the work: {small:0.0} ms, {large:0.0} ms");
-        }
-
-        // .rtf: a note starts from the defaults, not from the raised heading its mark stands in; after it the heading goes on as it was
-        string noted = Path.Combine(TestReport.OutputDirectory, "raised-note-v1.rtf");
-        File.WriteAllText(noted, @"{\rtf1\ansi\deff0{\fonttbl{\f0 Liberation Serif;}{\f1 Liberation Sans;}}\pard\plain\qc\f1\b\fs36 Heading{\super $a{\footnote $\pard\plain\fs20  note}b}c\par}");
-        using (var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles")))
-        {
-            (string heading, string note) = set.Use(set.Open(noted, WordIndexMode.InMemory, null, default), document =>
-                { document.ScanAhead(int.MaxValue); return (document.RenderBlocks(0, 1)[0].Html, document.RenderNotesForDisplay(0, 10).Single().Html); });
-            TestReport.Check(note.Contains("$") && !note.Contains("vertical-align") && !note.Contains("18pt") && !note.Contains("bold") && !note.Contains("center"), "an .rtf note's typed mark is not as large and raised as its heading: " + note);
-            TestReport.Check(heading.Contains("center") && Regex.Matches(heading, "vertical-align:super").Count >= 2 && Regex.IsMatch(heading, "font-size:18pt[^>]*>c<"), "the heading after the note is as before it: " + heading);
-        }
-
-        // .rtf: a break beside text takes the line it stands in (LibreOffice porrst.cxx SwBreakPortion::Format), on a blank line it is as high as its run, in Hebrew by \afs
-        string broken = Path.Combine(TestReport.OutputDirectory, "raised-breaks-v1.rtf");
-        File.WriteAllText(broken, @"{\rtf1\ansi\deff0{\fonttbl{\f0 Liberation Serif;}}\pard\plain{\fs16 one}\line{\fs16 two}\line\line{\fs16 three}\par\pard\plain{\ltrch\fs24\rtlch\afs40 \u1488?\line\line \u1489?}\par\pard\plain{\fs16 a}\line{\v hidden}\line{\fs16 b}\par}");
-        using (var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles")))
-        {
-            string[] html = set.Use(set.Open(broken, WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 3).Select(block => block.Html).ToArray(); });
-            TestReport.Check(html[0].Contains("one</span><br><span") && Regex.IsMatch(html[0], "two</span><br><span style=\"line-height:1.1499;(font-size:12pt;)?\"><br></span>"), "one break takes its line, the next ends a blank one: " + html[0]);
-            TestReport.Check(html[2].Contains("<br><span style=\"line-height:1.1499;\"><br></span>") || Regex.IsMatch(html[2], "<br><span [^>]*>.*?</span><span style=\"line-height:1.1499;(font-size:12pt;)?\"><br></span>"), "hidden text leaves a line blank: " + html[2]);
-            TestReport.Check(Regex.IsMatch(html[1], "<br><span style=\"line-height:1.1499;font-size:20pt;[^\"]*\"><br></span>"), "a blank Hebrew line by the Hebrew size: " + html[1]);
-        }
-
         string copy = Path.Combine(TestReport.OutputDirectory, "raised-styles-typing-v1.docx");
         File.Copy(Path.Combine(folder, "raised-styles-v2.docx"), copy, overwrite: true);
         using DocxWindowedDocument typed = DocxWindowedDocument.Open(copy, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
