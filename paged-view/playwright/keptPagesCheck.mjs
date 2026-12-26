@@ -165,7 +165,7 @@ try {
       observer.disconnect()
       return { result, before, after: rows.size, came: doc.view.rowCount - pagesBefore, made, pages, kept: [...rows.values()].filter(row => elements.has(row)).length }
     }
-  }, '/@fs' + path.join(here, '../src/index.ts'))
+  }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`)
 
   const tell = (name, detail) => { console.log(`${detail === null ? 'PASS' : 'FAIL'}  ${name}${detail === null ? '' : ' ' + JSON.stringify(detail)}`); if (detail !== null) failures++ }
 
