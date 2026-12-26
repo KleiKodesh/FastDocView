@@ -1,0 +1,356 @@
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+keyboards: en-US he
+================ CASE ask-stop-ltr-typed
+Word 16.0 build 16.0.17932, process 9168
+  left to right, text [one של. two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [.two] CourierNewPSMT 10
+CASE ask-stop-ltr-typed made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [. two]  
+================ CASE ask-stop-ltr-pasted
+  left to right, text [one של. two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [.two] CourierNewPSMT 10
+CASE ask-stop-ltr-pasted made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [. two]  
+================ CASE ask-stop-ltr-runs-with-letter
+  left to right, text [one של. two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [.לש] Arial-BoldMT 20 | [two] CourierNewPSMT 10
+CASE ask-stop-ltr-runs-with-letter made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של. ]  <w:rtl />
+  saved, run: ltr [two]  
+================ CASE ask-stop-ltr-runs-before-sign
+  left to right, text [one של. two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [.two] CourierNewPSMT 10
+CASE ask-stop-ltr-runs-before-sign made
+  saved, paragraph: 
+  saved, run: ltr [one]  
+  saved, run: rtl [ של]  <w:rtl />
+  saved, run: ltr [. two]  
+================ CASE ask-stops-ltr-typed
+  left to right, text [one של, לכל: two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לכל,לש] Arial-BoldMT 20 | [:two] CourierNewPSMT 10
+CASE ask-stops-ltr-typed made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של, לכל]  <w:rtl />
+  saved, run: ltr [: two]  
+================ CASE ask-stops-ltr-pasted
+  left to right, text [one של, לכל: two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לכל,לש] Arial-BoldMT 20 | [:two] CourierNewPSMT 10
+CASE ask-stops-ltr-pasted made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של, לכל]  <w:rtl />
+  saved, run: ltr [: two]  
+================ CASE ask-stops-ltr-runs-with-letter
+  left to right, text [one של, לכל: two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [:לכל,לש] Arial-BoldMT 20 | [two] CourierNewPSMT 10
+CASE ask-stops-ltr-runs-with-letter made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של, לכל: ]  <w:rtl />
+  saved, run: ltr [two]  
+================ CASE ask-stops-ltr-runs-before-sign
+  left to right, text [one של, לכל: two]
+  drawn, left to right: [one] CourierNewPSMT 10 | [לכל,לש] Arial-BoldMT 20 | [:two] CourierNewPSMT 10
+CASE ask-stops-ltr-runs-before-sign made
+  saved, paragraph: 
+  saved, run: ltr [one]  
+  saved, run: rtl [ של, לכל]  <w:rtl />
+  saved, run: ltr [: two]  
+================ CASE ask-number-runs-with-letter
+  right to left, text [של 12 ועוד]
+  COM, [1] at 3: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 4: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לש] Arial-BoldMT 20
+CASE ask-number-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של 12 ועוד]  <w:rtl />
+================ CASE ask-number-runs-before-sign
+  right to left, text [של 12 ועוד]
+  COM, [1] at 3: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 4: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לש] Arial-BoldMT 20
+CASE ask-number-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של 12 ועוד]  <w:rtl />
+================ CASE ask-digit-before-latin-runs-with-letter
+  right to left, text [סרט 3D ועוד]
+  COM, [3] at 4: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [D] CourierNewPSMT 10 | [3טרס] Arial-BoldMT 20
+CASE ask-digit-before-latin-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [סרט 3]  <w:rtl />
+  saved, run: ltr [D ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-digit-before-latin-runs-before-sign
+  right to left, text [סרט 3D ועוד]
+  COM, [3] at 4: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [3D] CourierNewPSMT 10 | [טרס] Arial-BoldMT 20
+CASE ask-digit-before-latin-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [סרט]  <w:rtl />
+  saved, run: ltr [ 3D]  
+  saved, run: rtl [ ועוד]  <w:rtl />
+================ CASE ask-digits-after-latin-runs-with-letter
+  right to left, text [גופן part 12 ועוד]
+  COM, [1] at 10: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 11: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [part12] CourierNewPSMT 10 | [ןפוג] Arial-BoldMT 20
+CASE ask-digits-after-latin-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [גופן ]  <w:rtl />
+  saved, run: ltr [part 12 ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-digits-after-latin-runs-before-sign
+  right to left, text [גופן part 12 ועוד]
+  COM, [1] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 11: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [part] CourierNewPSMT 10 | [ןפוג] Arial-BoldMT 20
+CASE ask-digits-after-latin-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [גופן]  <w:rtl />
+  saved, run: ltr [ part]  
+  saved, run: rtl [ 12 ועוד]  <w:rtl />
+================ CASE ask-brackets-after-latin-runs-with-letter
+  right to left, text [של abc (def) ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc(def)] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-brackets-after-latin-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def) ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-brackets-after-latin-runs-before-sign
+  right to left, text [של abc (def) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-brackets-after-latin-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [ abc (def]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-latin-in-brackets-runs-with-letter
+  right to left, text [של (abc) ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc)] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-latin-in-brackets-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc) ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-latin-in-brackets-runs-before-sign
+  right to left, text [של (abc) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [(abc] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-latin-in-brackets-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [ (abc]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-stops-after-latin-runs-with-letter
+  right to left, text [של abc, def. ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc,def.] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-stops-after-latin-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc, def. ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-stops-after-latin-runs-before-sign
+  right to left, text [של abc, def. ועוד]
+  drawn, left to right: [דועו.] Arial-BoldMT 20 | [abc,def] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-stops-after-latin-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [ abc, def]  
+  saved, run: rtl [. ועוד]  <w:rtl />
+================ CASE ask-start-pair-of-both-runs-with-letter
+  right to left, text [abc (def של) ועוד]
+  drawn, left to right: [דועו)לש] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10
+CASE ask-start-pair-of-both-runs-with-letter made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: ltr [abc (def ]  
+  saved, run: rtl [של) ועוד]  <w:rtl />
+================ CASE ask-start-pair-of-both-runs-before-sign
+  right to left, text [abc (def של) ועוד]
+  drawn, left to right: [דועו)לש] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10
+CASE ask-start-pair-of-both-runs-before-sign made
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: ltr [abc (def]  
+  saved, run: rtl [ של) ועוד]  <w:rtl />
+================ CASE ask-start-percent-ltr-runs-with-letter
+  left to right, text [one של 5% two]
+  COM, [5] at 7: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [one] CourierNewPSMT 10 | [5%לש] Arial-BoldMT 20 | [two] CourierNewPSMT 10
+CASE ask-start-percent-ltr-runs-with-letter made
+  saved, paragraph: 
+  saved, run: ltr [one ]  
+  saved, run: rtl [של 5% ]  <w:rtl />
+  saved, run: ltr [two]  
+================ CASE ask-start-percent-ltr-runs-before-sign
+  left to right, text [one של 5% two]
+  COM, [5] at 7: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [one] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [5%two] CourierNewPSMT 10
+CASE ask-start-percent-ltr-runs-before-sign made
+  saved, paragraph: 
+  saved, run: ltr [one]  
+  saved, run: rtl [ של]  <w:rtl />
+  saved, run: ltr [ 5% two]  
+================ CASE ask-close-latin-typed
+  right to left, text [של abc (def)]
+  drawn, left to right: [abc(def)] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-typed made
+  before: R:של |L:abc (def, [)] put in at 11 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def)]  
+================ CASE ask-close-latin-pasted
+  right to left, text [של abc (def)]
+  drawn, left to right: [)] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-pasted made
+  before: R:של |L:abc (def, [)] put in at 11 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def]  
+  saved, run: rtl [)]  <w:rtl />
+================ CASE ask-close-latin-runs-with-letter
+  right to left, text [של abc (def)]
+  drawn, left to right: [abc(def)] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-runs-with-letter made
+  before: R:של |L:abc (def, [)] put in at 11 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def)]  
+================ CASE ask-close-latin-then-hebrew-typed
+  right to left, text [של abc (def) ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc(def)] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-then-hebrew-typed made
+  before: R:של |L:abc (def, [) ועוד] put in at 11 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def) ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-close-latin-then-hebrew-pasted
+  right to left, text [של abc (def) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-then-hebrew-pasted made
+  before: R:של |L:abc (def, [) ועוד] put in at 11 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-close-latin-then-hebrew-runs-before-sign
+  right to left, text [של abc (def) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [abc(def] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-close-latin-then-hebrew-runs-before-sign made
+  before: R:של |L:abc (def, [) ועוד] put in at 11 
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [abc (def]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-close-hebrew-typed
+  right to left, text [של (abc)]
+  drawn, left to right: [abc)] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-close-hebrew-typed made
+  before: R:של (|L:abc, [)] put in at 7 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc)]  
+================ CASE ask-close-hebrew-pasted
+  right to left, text [של (abc)]
+  drawn, left to right: [)] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-close-hebrew-pasted made
+  before: R:של (|L:abc, [)] put in at 7 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc]  
+  saved, run: rtl [)]  <w:rtl />
+================ CASE ask-close-hebrew-then-hebrew-typed
+  right to left, text [של (abc) ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc)] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-close-hebrew-then-hebrew-typed made
+  before: R:של (|L:abc, [) ועוד] put in at 7 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc) ]  
+  saved, run: rtl [ועוד]  <w:rtl />
+================ CASE ask-close-hebrew-then-hebrew-pasted
+  right to left, text [של (abc) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-close-hebrew-then-hebrew-pasted made
+  before: R:של (|L:abc, [) ועוד] put in at 7 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-close-hebrew-then-hebrew-runs-before-sign
+  right to left, text [של (abc) ועוד]
+  drawn, left to right: [דועו)] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [(לש] Arial-BoldMT 20
+CASE ask-close-hebrew-then-hebrew-runs-before-sign made
+  before: R:של (|L:abc, [) ועוד] put in at 7 
+  saved, paragraph: <w:bidi /><w:rPr><w:rtl /></w:rPr>
+  saved, run: rtl [של (]  <w:rtl />
+  saved, run: ltr [abc]  
+  saved, run: rtl [) ועוד]  <w:rtl />
+================ CASE ask-number-before-number-typed
+  right to left, text [של pq 512 ועוד]
+  COM, [5] at 6: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 7: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [pq5] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-number-before-number-typed made
+  before: R:של 12 ועוד, [pq 5] put in at 3 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [pq 5]  
+  saved, run: rtl [12 ועוד]  <w:rtl />
+================ CASE ask-number-before-number-pasted
+  right to left, text [של pq 512 ועוד]
+  COM, [5] at 6: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 7: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [pq5] CourierNewPSMT 10 | [לש] Arial-BoldMT 20
+CASE ask-number-before-number-pasted made
+  before: R:של 12 ועוד, [pq 5] put in at 3 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [pq 5]  
+  saved, run: rtl [12 ועוד]  <w:rtl />
+================ CASE ask-digit-before-latin-number-typed
+  right to left, text [של 512 ועוד]
+  COM, [5] at 3: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [1] at 4: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 5: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [12] CourierNewPSMT 10 | [5לש] Arial-BoldMT 20
+CASE ask-digit-before-latin-number-typed made
+  before: R:של |L:12|R: ועוד, [5] put in at 3 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של 5]  <w:rtl />
+  saved, run: ltr [12]  
+  saved, run: rtl [ ועוד]  <w:rtl />
+================ CASE ask-digit-before-latin-number-pasted
+  right to left, text [של 512 ועוד]
+  COM, [5] at 3: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [1] at 4: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 5: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [12] CourierNewPSMT 10 | [5לש] Arial-BoldMT 20
+CASE ask-digit-before-latin-number-pasted made
+  before: R:של |L:12|R: ועוד, [5] put in at 3 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: rtl [5]  <w:rtl />
+  saved, run: ltr [12]  
+  saved, run: rtl [ ועוד]  <w:rtl />
+================ CASE ask-after-unflagged-pasted
+  right to left, text [שלום ועוד עוד]
+  drawn, left to right: [דוע] Arial-BoldMT 20 | [דועוםולש] CourierNewPSMT 10
+CASE ask-after-unflagged-pasted made
+  before: L:שלום ועוד, [ עוד] put in at 9 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ועוד]  
+  saved, run: rtl [ עוד]  <w:rtl />
+CASES made 40 of 40
