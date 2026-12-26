@@ -1,4 +1,4 @@
-# Which run does Word put digits in, when they come into text with Hebrew: a right-to-left one (w:rtl: the look of the Hebrew, w:cs, w:szCs, w:bCs) or a left-to-right one of their own?
+# Which runs does Word make of text of two directions, first of all of digits beside Hebrew: a right-to-left one (w:rtl: the look of the Hebrew, w:cs, w:szCs, w:bCs) or a left-to-right one of their own?
 # Both are drawn in the same order (word-mixed-direction-probe.ps1, digits-in-hebrew), so only what Word saves tells. Each text is put in an empty document, one document a way:
 #   typed            Selection.TypeText of all of it, the keyboard left as it is
 #   typed-hebrew     the same with the Hebrew keyboard
@@ -9,7 +9,7 @@
 # Printed for each: the runs Word saves (text, w:rtl, the fonts, w:cs, w:lang), what COM says of each letter's look, and "drawn": the font and size of each letter in Word's PDF. The Latin look is
 # Courier New 10, the Hebrew one Arial 20 bold, so the PDF tells which a digit has. Nothing is asserted.
 # TypeText is not a key press: Word may take a keyboard from COM otherwise than from Windows; what it says is on is printed.
-# Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-digits-in-hebrew-probe.ps1" (some: "-Only pasted"). The files are in the artifact word-probe-output.
+# Run in GitHub Actions: word-automation-probe.yml, script "scripts/word-digits-in-hebrew-probe.ps1" (some: "-Only pasted"; "-Only" is a regular expression over <text>-<way>). The files are in the artifact word-probe-output.
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -86,7 +86,19 @@ $texts = @(
   @('number', $true, 'של 12 ועוד'),
   @('digit-before-latin', $true, 'סרט 3D ועוד'),
   @('numbers-and-stops', $true, "עמ' 5, 7-9 (ועוד 12)"),
-  @('in-latin', $false, 'one של 12 two')
+  @('in-latin', $false, 'one של 12 two'),
+  # letters of both kinds with digits, brackets, stops and an accent
+  @('latin-words', $true, 'גופן abc def ועוד'),
+  @('digits-after-latin', $true, 'גופן part 12 ועוד'),
+  @('letter-digit', $true, 'גופן A4 ועוד'),
+  @('digit-dash-letter', $true, 'גופן 3-D ועוד'),
+  @('brackets-after-latin', $true, 'של abc (def) ועוד'),
+  @('latin-in-brackets', $true, 'של (abc) ועוד'),
+  @('stops-after-latin', $true, 'של abc, def. ועוד'),
+  @('accent', $true, "cafe$([char]0x301) של"),
+  @('hebrew-in-brackets-in-latin', $false, 'one של (לכל) two'),
+  @('hebrew-words-in-latin', $false, 'one לכל שלום two'),
+  @('numbers-both-sides-in-latin', $false, 'one 12 של 34 two')
 )
 foreach ($entry in $texts) {
   foreach ($way in 'typed', 'typed-hebrew', 'keys-hebrew', 'keys-switching', 'inserted', 'pasted') {
