@@ -1,0 +1,1471 @@
+# Find by an expression or a plain text, and what each match becomes: one file for both engines. Read by DocxExpressionFindTest.RunCaseFile (the service, .NET)
+# and by the app's vsCodeFindCases.test.ts (the page, JavaScript). Made 2026-12-26 from random and hand-picked cases, the matches by JavaScript's engine in the page's find.
+# Tab separated, JSON strings: both | page (only the page reads it, the service must refuse); what is looked for; r expression, i case aside, w whole word, p preserve case;
+# the new text; the text; its marks (start, end; a field: -1); the matches: start+length=what it becomes.
+both	"(?!\\S)"	r	"[$&|$1]"	"\ud83d\ude00a \ud83d\ude00"	-	3+0="[|$1]" 6+0="[|$1]"
+both	"x*"	r	"[$&|$1]"	"xa"	-	0+1="[x|$1]" 1+0="[|$1]" 2+0="[|$1]"
+both	"a|"	r	"[$&|$1]"	"ba"	-	0+0="[|$1]" 1+1="[a|$1]"
+both	"^"	r	"[$&|$1]"	"ab\rcd"	-	0+0="[|$1]" 3+0="[|$1]"
+both	"$"	r	"[$&|$1]"	"ab\u0007"	-	2+0="[|$1]" 3+0="[|$1]"
+both	"^$"	r	"[$&|$1]"	""	-	0+0="[|$1]"
+both	"^$"	r	"[$&|$1]"	"a\u0007\u0007b"	-	2+0="[|$1]"
+both	"x*"	r	"[$&|$1]"	""	-	-
+both	"(?<n>a)(b)"	r	"[$&|$1]"	"ab"	-	0+2="[ab|a]"
+both	"(a)?\\1b"	r	"[$&|$1]"	"b"	-	0+1="[b|]"
+both	"[+-[]"	r	"[$&|$1]"	"a+Z["	-	1+1="[+|$1]" 2+1="[Z|$1]" 3+1="[[|$1]"
+both	"[]"	r	"[$&|$1]"	"a"	-	-
+both	"[^]"	r	"[$&|$1]"	"a"	-	0+1="[a|$1]"
+both	"\\x0a|\\u000a|\\cJ"	r	"[$&|$1]"	"a\nb"	-	-
+both	"\\W+"	r	"[$&|$1]"	"a \n b"	-	1+1="[ |$1]" 3+1="[ |$1]"
+both	"a{2,}?"	r	"[$&|$1]"	"aaa"	-	0+2="[aa|$1]"
+both	"\\b\\w+\\b"	r	"[$&|$1]"	"\u05d3\u05e3 \u05e2\"\u05d0, \u05e8\u05e9\"\u05d9"	-	0+2="[\u05d3\u05e3|$1]"
+both	"\\w"	r	"[$&|$1]"	"\u088f\u1ad0\ua7f1"	-	0+1="[\u088f|$1]" 1+1="[\u1ad0|$1]" 2+1="[\ua7f1|$1]"
+both	".*"	r	"[$&|$1]"	"one two"	-	0+7="[one two|$1]"
+both	"(\\w+) (\\w+)"	r	"[$&|$1]"	"one two"	-	0+7="[one two|one]"
+both	".*"	r	"<$&$1>"	"a\ufffcb"	1,-1	0+3="<ab$1>"
+both	"ab"	r	"<$&$1>"	"a\ufffcb"	1,-1	-
+both	"[^x]+"	r	"<$&$1>"	"a\ufffcb"	1,-1	0+3="<ab$1>"
+both	"a.b"	r	"<$&$1>"	"a\ufffcb"	1,-1	0+3="<ab$1>"
+both	"a..b"	r	"<$&$1>"	"a\ufffcb"	1,-1	-
+both	"\\s"	r	"<$&$1>"	"a\ufffcb"	1,-1	-
+both	"\\W"	r	"<$&$1>"	"a\ufffcb"	1,-1	1+1="<$1>"
+both	"\\w"	r	"<$&$1>"	"a\ufffcb"	1,-1	0+1="<a$1>" 2+1="<b$1>"
+both	"."	r	"<$&$1>"	"a\ufffcb"	1,-1	0+1="<a$1>" 1+1="<$1>" 2+1="<b$1>"
+both	"a.*"	r	"<$&$1>"	"a\ufffcb"	1,-1	0+3="<ab$1>"
+both	"(.)b"	r	"<$&$1>"	"a\ufffcb"	1,-1	1+2="<b>"
+both	".*"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+3="<ab$1>"
+both	"ab"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	-
+both	"[^x]+"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+3="<ab$1>"
+both	"a.b"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	-
+both	"a..b"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+3="<ab$1>"
+both	"\\s"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	-
+both	"\\W"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	1+1="<$1>"
+both	"\\w"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+1="<a$1>" 2+1="<b$1>"
+both	"."	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+1="<a$1>" 1+1="<$1>" 2+1="<b$1>"
+both	"a.*"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	0+3="<ab$1>"
+both	"(.)b"	r	"<$&$1>"	"a\ufffcb"	1,1,1,-1	1+2="<b>"
+both	".*"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+4="<ab$1>"
+both	"ab"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	-
+both	"[^x]+"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+4="<ab$1>"
+both	"a.b"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+4="<ab$1>"
+both	"a..b"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	-
+both	"\\s"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	-
+both	"\\W"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	1+1="<$1>"
+both	"\\w"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+1="<a$1>" 3+1="<b$1>"
+both	"."	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+1="<a$1>" 1+1="<$1>" 3+1="<b$1>"
+both	"a.*"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	0+4="<ab$1>"
+both	"(.)b"	r	"<$&$1>"	"a\ufffc\u00adb"	1,-1	1+3="<b>"
+both	".*"	r	"<$&$1>"	"ab"	1,1	0+2="<ab$1>"
+both	"ab"	r	"<$&$1>"	"ab"	1,1	-
+both	"[^x]+"	r	"<$&$1>"	"ab"	1,1	0+2="<ab$1>"
+both	"a.b"	r	"<$&$1>"	"ab"	1,1	0+2="<ab$1>"
+both	"a..b"	r	"<$&$1>"	"ab"	1,1	-
+both	"\\s"	r	"<$&$1>"	"ab"	1,1	-
+both	"\\W"	r	"<$&$1>"	"ab"	1,1	-
+both	"\\w"	r	"<$&$1>"	"ab"	1,1	0+1="<a$1>" 1+1="<b$1>"
+both	"."	r	"<$&$1>"	"ab"	1,1	0+1="<a$1>" 1+1="<b$1>"
+both	"a.*"	r	"<$&$1>"	"ab"	1,1	0+2="<ab$1>"
+both	"(.)b"	r	"<$&$1>"	"ab"	1,1	1+1="<b>"
+both	".*"	r	"<$&$1>"	"a1b"	1,2	0+3="<a1b$1>"
+both	"ab"	r	"<$&$1>"	"a1b"	1,2	-
+both	"[^x]+"	r	"<$&$1>"	"a1b"	1,2	0+3="<a1b$1>"
+both	"a.b"	r	"<$&$1>"	"a1b"	1,2	0+3="<a1b$1>"
+both	"a..b"	r	"<$&$1>"	"a1b"	1,2	-
+both	"\\s"	r	"<$&$1>"	"a1b"	1,2	-
+both	"\\W"	r	"<$&$1>"	"a1b"	1,2	-
+both	"\\w"	r	"<$&$1>"	"a1b"	1,2	0+1="<a$1>" 1+1="<1$1>" 2+1="<b$1>"
+both	"."	r	"<$&$1>"	"a1b"	1,2	0+1="<a$1>" 1+1="<1$1>" 2+1="<b$1>"
+both	"a.*"	r	"<$&$1>"	"a1b"	1,2	0+3="<a1b$1>"
+both	"(.)b"	r	"<$&$1>"	"a1b"	1,2	1+2="<1b1>"
+both	".*"	r	"<$&$1>"	"\ufffc"	0,-1	0+1="<$1>"
+both	"ab"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"[^x]+"	r	"<$&$1>"	"\ufffc"	0,-1	0+1="<$1>"
+both	"a.b"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"a..b"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"\\s"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"\\W"	r	"<$&$1>"	"\ufffc"	0,-1	0+1="<$1>"
+both	"\\w"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"."	r	"<$&$1>"	"\ufffc"	0,-1	0+1="<$1>"
+both	"a.*"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	"(.)b"	r	"<$&$1>"	"\ufffc"	0,-1	-
+both	".*"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	0+2="<a$1>" 3+2="<b$1>"
+both	"ab"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	-
+both	"[^x]+"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	0+2="<a$1>" 3+2="<b$1>"
+both	"a.b"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	-
+both	"a..b"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	-
+both	"\\s"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	-
+both	"\\W"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	1+1="<$1>" 4+1="<$1>"
+both	"\\w"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	0+1="<a$1>" 3+1="<b$1>"
+both	"."	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	0+1="<a$1>" 1+1="<$1>" 3+1="<b$1>" 4+1="<$1>"
+both	"a.*"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	0+2="<a$1>"
+both	"(.)b"	r	"<$&$1>"	"a\ufffc\rb\ufffc"	1,-1,4,-1	-
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u017f"	-	0+1="S \u017f S \u017f"
+both	"a"	pi	"x\u017f"	"a A"	-	0+1="x\u017f" 2+1="XS"
+both	".+"	rp	"xYz"	"\u017fb"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u0131"	-	0+1="I \u0131 I \u0131"
+both	"a"	pi	"x\u0131"	"a A"	-	0+1="x\u0131" 2+1="XI"
+both	".+"	rp	"xYz"	"\u0131b"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u00df"	-	0+1="SS \u00df SS \u00df"
+both	"a"	pi	"x\u00df"	"a A"	-	0+1="x\u00df" 2+1="XSS"
+both	".+"	rp	"xYz"	"\u00dfb"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7cf"	-	0+1="\ua7ce \ua7cf \ua7ce \ua7cf"
+both	"a"	pi	"x\ua7cf"	"a A"	-	0+1="x\ua7cf" 2+1="X\ua7ce"
+both	".+"	rp	"xYz"	"\ua7cfb"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7ce"	-	0+1="\ua7ce \ua7cf \ua7ce \ua7cf"
+both	"a"	pi	"x\ua7ce"	"a A"	-	0+1="x\ua7cf" 2+1="X\ua7ce"
+both	".+"	rp	"xYz"	"\ua7ceb"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7d3"	-	0+1="\ua7d2 \ua7d3 \ua7d2 \ua7d3"
+both	"a"	pi	"x\ua7d3"	"a A"	-	0+1="x\ua7d3" 2+1="X\ua7d2"
+both	".+"	rp	"xYz"	"\ua7d3b"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7d4"	-	0+1="\ua7d4 \ua7d5 \ua7d4 \ua7d5"
+both	"a"	pi	"x\ua7d4"	"a A"	-	0+1="x\ua7d5" 2+1="X\ua7d4"
+both	".+"	rp	"xYz"	"\ua7d4b"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7dc"	-	0+1="\ua7dc \u019b \ua7dc \u019b"
+both	"a"	pi	"x\ua7dc"	"a A"	-	0+1="x\u019b" 2+1="X\ua7dc"
+both	".+"	rp	"xYz"	"\ua7dcb"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u019b"	-	0+1="\ua7dc \u019b \ua7dc \u019b"
+both	"a"	pi	"x\u019b"	"a A"	-	0+1="x\u019b" 2+1="X\ua7dc"
+both	".+"	rp	"xYz"	"\u019bb"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u0264"	-	0+1="\ua7cb \u0264 \ua7cb \u0264"
+both	"a"	pi	"x\u0264"	"a A"	-	0+1="x\u0264" 2+1="X\ua7cb"
+both	".+"	rp	"xYz"	"\u0264b"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u1c89"	-	0+1="\u1c89 \u1c8a \u1c89 \u1c8a"
+both	"a"	pi	"x\u1c89"	"a A"	-	0+1="x\u1c8a" 2+1="X\u1c89"
+both	".+"	rp	"xYz"	"\u1c89b"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u1c8a"	-	0+1="\u1c89 \u1c8a \u1c89 \u1c8a"
+both	"a"	pi	"x\u1c8a"	"a A"	-	0+1="x\u1c8a" 2+1="X\u1c89"
+both	".+"	rp	"xYz"	"\u1c8ab"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7cb"	-	0+1="\ua7cb \u0264 \ua7cb \u0264"
+both	"a"	pi	"x\ua7cb"	"a A"	-	0+1="x\u0264" 2+1="X\ua7cb"
+both	".+"	rp	"xYz"	"\ua7cbb"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7cd"	-	0+1="\ua7cc \ua7cd \ua7cc \ua7cd"
+both	"a"	pi	"x\ua7cd"	"a A"	-	0+1="x\ua7cd" 2+1="X\ua7cc"
+both	".+"	rp	"xYz"	"\ua7cdb"	-	0+2="xyz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ua7da"	-	0+1="\ua7da \ua7db \ua7da \ua7db"
+both	"a"	pi	"x\ua7da"	"a A"	-	0+1="x\ua7db" 2+1="X\ua7da"
+both	".+"	rp	"xYz"	"\ua7dab"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u0130"	-	0+1="\u0130 i\u0307 \u0130 i\u0307"
+both	"a"	pi	"x\u0130"	"a A"	-	0+1="xi\u0307" 2+1="X\u0130"
+both	".+"	rp	"xYz"	"\u0130b"	-	0+2="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\u0391\u03a3"	-	0+2="\u0391\u03a3 \u03b1\u03c3 \u0391\u03a3 \u03b1\u03a3"
+both	"a"	pi	"x\u0391\u03a3"	"a A"	-	0+1="x\u03b1\u03c2" 2+1="X\u0391\u03a3"
+both	".+"	rp	"xYz"	"\u0391\u03a3b"	-	0+3="XYz"
+both	"(.+)"	r	"\\U$1 \\L$1 \\u$1 \\l$1"	"\ufb01"	-	0+1="FI \ufb01 FI \ufb01"
+both	"a"	pi	"x\ufb01"	"a A"	-	0+1="x\ufb01" 2+1="XFI"
+both	".+"	rp	"xYz"	"\ufb01b"	-	0+2="xyz"
+page	"(a*)*b"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<aba>" 3+3="<aabaa>"
+page	"(?:(a)|b)+"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<ab>" 3+3="<aab>"
+page	"((a)b)+"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<abab>" 4+2="<abab>"
+page	"(?<=(a))b"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	1+1="<ba>" 5+1="<ba>"
+page	"(?!(a))b"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	1+1="<b>" 5+1="<b>"
+page	"\\1(a)"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+1="<aa>" 3+1="<aa>" 4+1="<aa>"
+page	"(a)(?<=\\1)b"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<aba>" 4+2="<aba>"
+page	"\\p{L}+"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	0+2="<ab$1>" 3+3="<aab$1>"
+page	"\\P{L}"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	2+1="< $1>" 6+1="< $1>" 7+2="<\ud83d\ude00$1>"
+page	"a{1234567890}"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	-
+page	"[\\u{10000}-\\u{10010}]"	r	"<$&$1>"	"ab aab \ud83d\ude00"	-	-
+page	"(a)\\1"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	0+2="<aA>"
+page	"\u00df"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	3+1="<\u00df>" 4+1="<\u1e9e>"
+page	"\u03c3"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	6+1="<\u03c3>" 7+1="<\u03a3>" 8+1="<\u03c2>"
+page	"[\u0430-\u044f]"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	10+1="<\u0414>" 11+1="<\u0430>"
+page	"\ua7ce"	ri	"<$&>"	"aA \u00df\u1e9e \u03c3\u03a3\u03c2 \u0414\u0430 \ua7cf"	-	13+1="<\ua7cf>"
+both	"[^a]?a??|[^\\s\u05d0]{2}"	ri	"\\u$$$12"	""	-	-
+both	"\u05d1{1,2}"	riw	""	"\u05d1\u2019"	-	0+1=""
+both	"b"	ri	"$12$$"	"_:"	-	-
+both	"(?:$x+(?! ))"	r	"aB"	"\ud83d\ude00;\ufffc\"\ufffc\u212aK\u00a0\u05d0"	0,0,3,-1,5,-1	-
+both	"(?!\\Ba+?\\.)\\x41*?|"	rip	"x_y"	"\u0007'/\u05c1Z\u1ad0Z\u088f"	2,2,5,5,8,8	1+0="x_y" 2+0="x_y" 3+0="x_y" 4+0="x_y" 5+0="x_y" 6+0="x_y" 7+0="x_y" 8+0="x_y"
+both	"-[\\W\\u088f] "	ri	"\\x$12"	"\u05f4\ufffc\u05f3\u05d0\ud83d\ude00-b"	1,-1	-
+both	"\\W+|\\u1ad0\\W1{2}"	r	"\\L$0"	"b:\u05d0\u212a\u05f3b1k"	3,3	1+1=":" 4+1="\u05f3"
+both	"\\w[^\\Wa]{1,2}"	r	""	"\u088f\u00df\",a\u05bex"	-	0+2=""
+both	"\u05d0"	p	"xyz"	"b"	-	-
+both	"\\x41??\\W"	r	"\\t$0\\l"	"-xs\u0663bba"	-	0+1="\t-"
+both	"\\.([\u05d0-\u05ea]+)|\\u088f"	r	""	"-a\n\u2019\u05be"	4,4	-
+both	"'"	ri	"X\\xaB"	"' \u05f31Kx\u0007x\u00ad\u00df"	6,6	0+1="X\\xaB"
+both	" ?(s\\b\\B|(?=a_*?\"))\""	rp	"x-y"	"-\u00dfb\u05b8\r\u0007\n"	3,3	-
+both	"a{2}$|"	rw	""	"\u05be\u00df,\u05b8K"	-	0+0=""
+both	"k1$|"	ri	"--\\u"	"\u05f3\u0085bZ"	-	0+0="--" 1+0="--" 2+0="--" 3+0="--" 4+0="--"
+both	"^"	rwp	"\u00df"	"\ud83d\ude00\u00a0\ud83d\ude00\u2019"	-	0+0="\u00df"
+both	"\\b|b(a\\d|(?:'?b)x)?"	riw	"$\\\\"	"\r;\ufffcK"	2,-1	1+0="$\\\\" 2+0="$\\\\"
+both	"([^\\w\\W]+?(?=b??-\u05b8{2}|\u05d1)\\b)?'"	rw	""	"\u0007''K\u05c1\u05d0\ufffc'"	4,4,6,-1	1+1="" 7+1=""
+both	"$|\\u088f+"	r	"\\\\"	"\u05c1\u05ea\u05c1"	-	3+0="\\"
+both	"\\.{1,2}|\\S"	r	"X\\x$0"	"\u05d0b\u00df\u05d0 \u088f\ufffc\u05b8':"	6,-1	0+1="X\\x\u05d0" 1+1="X\\xb" 2+1="X\\x\u00df" 3+1="X\\x\u05d0" 5+1="X\\x\u088f" 6+1="X\\x" 7+1="X\\x\u05b8" 8+1="X\\x'" 9+1="X\\x:"
+both	"[^\\s\u05d0]"	r	"\\t"	"'\u1ad0\n__.s\u1ad0"	0,0,5,5	0+1="\t" 1+1="\t" 3+1="\t" 4+1="\t" 5+1="\t" 6+1="\t" 7+1="\t"
+both	"\u05d0"	ri	"\\l\\\\"	"K\u00a0\u05d0"	-	2+1="\\"
+both	"[^\\Wa]|(?:s\\u1ad0??)\\u088f?\\W??"	ri	"X$&"	"\ud83d\ude00s1"	3,4	2+1="Xs" 3+1="X1"
+both	"K\\W|\\b\u05d0"	ri	"aB"	""	-	-
+both	"$"	riw	""	"\u00adK\u0007a\u05b8x\ua7ce/"	5,5	8+0=""
+both	"\u05b8b"	iwp	""	"\ua7ce\ud83d\ude00\r\"\u1ad0\u05f3\u05be"	-	-
+both	"\\b"	rw	"\\L$2"	"a\ufffc"	1,-1	2+0="$2"
+both	"a"	iwp	""	""	-	-
+both	"[^a][\\w\"]+?^|"	ri	"\\x\\\\"	"\u1ad0\ud83d\ude00a\u05d1aa\ua7ce1"	1,1,4,4	0+0="\\x\\" 1+0="\\x\\" 3+0="\\x\\" 4+0="\\x\\" 5+0="\\x\\" 6+0="\\x\\" 7+0="\\x\\" 8+0="\\x\\" 9+0="\\x\\"
+both	" ?"	riw	"$2$12$0"	".ka"	-	0+0="$2$12"
+both	"[^\\w]"	ri	"$0$2$0"	"\u00adba\u0007Z\u00ad"	-	-
+both	"\\bx*(?:$)"	ri	"\\l"	"\u05d0\u00adZ.:\ud83d\ude00"	-	7+0=""
+both	"^^"	ri	"$&\\L\u00df"	";\"\u05f3 _.\u00a0b"	0,0	0+0="\u00df"
+both	"[^\\Wa]{1,2}"	ri	"$1"	"\u05ea\u088f\u0663\u00df"	-	0+2="$1" 2+2="$1"
+both	" a"	-	"$1"	"\ud83d\ude00\u05b8\r-,"	-	-
+both	" "	ip	"x-y"	"\u05d1 \u0007\u1ad0a"	1,1	1+1="X-Y"
+both	"\\b"	ri	"\\U"	"\u05c1-\"\u088f\u05d0\ua7ce\u05d1"	-	0+0="" 1+0="" 2+0="" 3+0="" 7+0=""
+both	"b"	i	"X"	"\"\u00ad\u017f..\u05c1"	-	-
+both	"\u05d1ks{1,2}|"	rp	"\u05e9\u05dc\u05d5\u05dd"	"kb\ud83d\ude00\u1ad0\u088f."	5,5	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"K"	riw	"$0$"	"\"a\u0663b.1\u05d0\u05f3"	0,0,4,4	-
+both	"b\u05d1|"	ri	"\u00df$"	"\"_a"	-	0+0="\u00df$" 1+0="\u00df$" 2+0="\u00df$" 3+0="\u00df$"
+both	"[^\\w\\W]{1,2}$\u05d0"	rip	"\u05e9\u05dc\u05d5\u05dd"	"a _"	-	-
+both	"\\B(?<=\\b\\W|)\u05d0+?"	riw	"\\U$2$"	""	-	-
+both	"$(?![^a]{1,2})_??"	ri	"$$$$$12"	"\r\u05b8s,"	3,3	4+0="$$$12"
+both	"(?:[ab])|"	r	"$$&"	"b\u2019\u00a0\u0007'b\u00a0.x"	4,4,5,5	0+1="$&" 1+0="$&" 2+0="$&" 3+0="$&" 4+0="$&" 5+0="$&" 5+1="$&" 6+0="$&" 7+0="$&" 8+0="$&" 9+0="$&"
+both	"[^\\W]*[^][ab]|(?:\\d\\W)\\B\u05d1{2}"	ri	"\\U$1"	",;\u05ea\u00a0\ua7ce.\u00a0K\u05f4"	5,5,6,6	-
+both	"[^\\s\u05d0]"	rp	"\u00df"	"-\u05d1\u00ad\u05f4\u05f4\n\n\u0007\u05eaa"	-	0+1="SS" 1+1="SS" 3+1="SS" 4+1="SS" 8+1="SS" 9+1="\u00df"
+both	"\\x41{2}\\.(?:[\u05d0-\u05ea])"	r	""	"\u05be"	-	-
+both	"\\B"	ri	"$0"	"\u05b8\u1ad0a\u212a"	-	1+0="" 3+0=""
+both	"[^\\w]"	ri	""	"1s\u05d0k\u00ad\u00df\".x"	-	6+1="" 7+1=""
+both	"[\\W\\w]+?x??"	r	"\\t"	"\u00ad\ufffc_\u0085\ufffc"	1,-1,4,-1	1+1="\t" 2+1="\t" 3+1="\t" 4+1="\t"
+both	"(?:(?!K_x??)(-1\")s)1[^\\W\\u1ad0]|(?:\u05d11? |\\w(?<!k\u05d0*?))"	rw	"\\t$12"	".\u0085\u05d0'\u05d0,\u0007;_\u05d0"	-	2+1="\t2" 4+1="\t2" 9+1="\t2"
+both	"k"	iw	"X"	"K\u0085\u2019\u0085\ud83d\ude00K\n\""	-	0+1="X" 6+1="X"
+both	"^"	riw	"$&$"	""	-	0+0="$"
+both	"[\\W\\w]+\u05d0??"	r	"$$\\taB"	" \ua7ces-\u05d0_\u00a0\ufffc"	7,-1	0+8="$\taB"
+both	"\\b|[\\W\\u088f]+K"	rip	"xyz"	"\u05d0\u00ad\u05be,\u05d0bx"	-	0+0="xyz" 2+0="xyz" 3+0="xyz" 4+0="xyz" 7+0="xyz"
+both	"\\B"	rp	""	"a\u2019\u05d0\u0663 \u088fba"	-	1+0="" 2+0="" 3+0="" 6+0="" 7+0=""
+both	"\"k((?<!ax|_ +\")\\.')"	ri	"$0"	""	-	-
+both	"[a-k][^]"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\ud83d\ude00\u05f4:\u0085x/k1"	8,9	7+2="\u05e9\u05dc\u05d5\u05dd"
+both	".{2}"	ri	"\\t$1"	"::\u0007"	2,2	0+2="\t$1"
+both	"(?=\\D?(?:'))|"	r	"X"	"\u00a0;a\u212a_\u05d0;\u00ad\n"	-	0+0="X" 1+0="X" 2+0="X" 3+0="X" 4+0="X" 5+0="X" 6+0="X" 8+0="X" 9+0="X"
+both	"^"	r	"$0$1\\x"	".\ud83d\ude00ba\u05b8_\ua7ce"	3,3	0+0="$1\\x"
+both	"[\\W\\u088f]"	r	"\\x"	"\u00df\u05b8\u00ad'\u0007\u20191\u2019"	2,2,6,7	3+1="\\x" 5+1="\\x" 7+1="\\x"
+both	"\\w[\\W\\u088f]?"	rw	""	"\u05d1\u00a01\"\u1ad0;\u212a"	-	6+1=""
+both	"[^\\Wa]*?|\\B\\d*[^\\w]"	r	"\\U$&"	".\u05d1\u0085b\u05b8"	4,4	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0=""
+both	"s.\\.?"	riw	""	"\u05f4-\ufffc/\r/:\u00ad\u0085,"	1,1,2,-1	-
+both	"(\\b(?:\u05d1+|K*?\\u088f+)\\d){2}[\\w\"]|\\D(x\u05d1+\\1|)"	r	"$$-\u00df"	"\u0007,a\"\ufffc\u212a_;'\u05d1"	4,-1,7,7	1+1="$-\u00df" 2+1="$-\u00df" 3+1="$-\u00df" 4+1="$-\u00df" 5+1="$-\u00df" 6+1="$-\u00df" 7+1="$-\u00df" 8+1="$-\u00df" 9+1="$-\u00df"
+both	"\\.??^\\b"	rp	"x-y"	":\u1ad0"	-	0+0="x-y"
+both	"(?!(?!x\\._*))"	r	"$"	"-ak\ud83d\ude00_"	-	-
+both	"s+?|"	rp	"\u00df"	"\u00ad\u05d0"	1,1	1+0="\u00df" 2+0="\u00df"
+both	"\u05b8??(\\u088f[^\\W\\u1ad0]|\u05b8*?\\S??[\\W\\w]?)"	ri	"$&"	"\u00df\u00ad\ud83d\ude00_\u05ea"	4,4	0+1="\u00df" 2+2="\ud83d\ude00" 4+1="_" 5+1="\u05ea"
+both	"[^\\s\u05d0]\\W"	r	""	".'\ua7ce\ud83d\ude00"	5,5	0+2="" 2+3=""
+both	"(?:[\\W\\u088f]??)\\b\\b"	r	""	"\u00df"	-	0+0="" 1+0=""
+both	"-"	p	"\u05e9\u05dc\u05d5\u05dd"	"_.\u088f\n1\u05d1\u088f "	1,1,2,2,4,4	-
+both	"\\S|\""	ri	""	"\u212a_\u00ada\u05d0\u05f4\u05b8Z"	6,6	0+1="" 1+1="" 3+1="" 4+1="" 5+1="" 6+1="" 7+1=""
+both	"(\\b[ab]^|)\\x41"	ri	"\\t\\u"	"\u0007/\u05d1k\u05bea\u212a'\"b"	10,10	5+1="\t"
+both	"a^"	r	"\\L$"	"b\ud83d\ude00"	-	-
+both	"\\b"	r	"\\U"	"\u212a\u0085"	-	0+0="" 1+0="" 2+0=""
+both	"[^\\w]b1|\\B"	r	"$&"	"\r\u05ea\u0663\u0085'\ud83d\ude00\u00a0\u05d0"	1,1,8,8	2+0=""
+both	"x\\b|"	ri	"\u00df"	"\ua7ceZ\r,\u1ad0."	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df"
+both	"\\b"	r	"$&"	"\u017f\n\u1ad0"	-	0+0="" 1+0="" 2+0="" 3+0=""
+both	"(?:(?<!a\u05b8)$\\b|\\u088fs?)\\b[^\\w]*"	ri	"\\\\X"	"s"	-	1+0="\\X"
+both	" "	-	"$1"	"b\u00df"	1,1	-
+both	"b*?|\"+?b{2}[^\\w]"	r	""	"_\n,\u0007\u0663\u0007,"	3,3	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0=""
+both	"[^\\w\\W]((?:\\u088f)\\s)+|"	rip	"x-y"	"x"	-	0+0="x-y" 1+0="x-y"
+both	"\\u1ad0{1,2} "	r	""	"\u0663\u05c11\u05d0k\u00ad'"	2,3,6,6,7,7	-
+both	"[ab]"	riw	"\\U"	"b\u00a0s\u05eaa\ufffc\u00ad"	3,3,4,4,5,-1	0+1="" 4+1=""
+both	"\u05d0{1,2}$[^\\W\\u1ad0]"	rip	"x_y"	"\u1ad0\r/b\u05d0\ufffc\u05d0"	2,2,5,-1	-
+both	"^\\b|[\\W\\w]?[^a](?<= Kb)"	ri	"$1"	"\u05be\ud83d\ude00\u05be1\u05d0//\u05d0"	4,5	0+0="$1"
+both	"(?<!'\\w_)[^\\w]\\u1ad0"	ri	"$$"	""	-	-
+both	"(?<!')_\\b|"	r	"\\u"	"\ufffc\u00ad\u0007Z1"	0,-1,4,5	0+0="" 2+0="" 3+0="" 4+0="" 5+0=""
+both	"x|[^a]"	rip	"\u05e9\u05dc\u05d5\u05dd"	"b\r\u00ad\rs\u05ea"	-	0+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd" 5+1="\u05e9\u05dc\u05d5\u05dd"
+both	"[^\\W\\u1ad0]"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u05d0'\u05f3a\u05d1/"	-	0+1="\u05e9\u05dc\u05d5\u05dd" 3+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"\\B|x\\.'"	ri	"-"	"\u0085:"	-	-
+both	"[\\w-]\\.*|"	ri	"$\\u\\U"	",\u05b8-\u1ad0,"	-	0+0="$\\u" 1+1="$\\u" 2+1="$\\u" 3+1="$\\u" 4+0="$\\u" 5+0="$\\u"
+both	"(?:'*?\u05d1??)"	ri	""	";"	-	0+0="" 1+0=""
+both	"\u05d1(?:[ab][^\\s\u05d0]1)"	r	""	"\u05b8\u0085"	-	-
+both	"(?<![^\\W]$)\\w"	rip	"xyz"	"\u05d0\u05f4\u00ad\u212a\u2019\u2019\u05b8\u212a"	7,7	0+1="XYZ" 3+1="XYZ" 6+1="XYZ" 7+1="XYZ"
+both	"_"	r	"-\\\\"	"_-\u00ad\r\u05f3,,."	2,2	0+1="-\\"
+both	"k"	i	"X"	""	0,0	-
+both	"(?:(sk+?K)??[^\\W\\u1ad0]|\\b\\B\"+?)??"	r	"X\u00df"	"\u017f\u088f\n1\u0085\u00ad,\ud83d\ude00\ua7ce\ufffc"	0,0,3,4,10,10,10,-1	0+0="X\u00df" 1+0="X\u00df" 2+0="X\u00df" 3+0="X\u00df" 4+0="X\u00df" 6+0="X\u00df" 7+0="X\u00df" 9+0="X\u00df" 10+0="X\u00df" 11+0="X\u00df"
+both	"[^\\w]\"K|"	r	"$1$0\u00df"	"-;\n\n\ud83d\ude00\u00ad;\r;\u1ad0"	1,1,7,7	0+0="$1\u00df" 1+0="$1\u00df" 2+0="$1\u00df" 3+0="$1\u00df" 4+0="$1\u00df" 7+0="$1\u00df" 8+0="$1\u00df" 9+0="$1\u00df" 10+0="$1\u00df" 11+0="$1\u00df"
+both	"(.|^[\\W\\u088f]\\D){1,2}"	ri	"\\x$0"	""	-	-
+both	"\\.*?"	r	"\\L\\t$"	"\u0007\nx\ua7ce"	-	1+0="\t$" 2+0="\t$" 3+0="\t$" 4+0="\t$"
+both	"x((?:K?k)(?:')(x*)|\\b)-"	ri	"\\t$&X"	",\u0007\u1ad0 "	-	-
+both	"[^\\W\\u1ad0]|\u05d1(\\b\\d)\\W"	ri	""	"_\r\u05ea\u017fa\u05bek\u00a0;x"	-	0+1="" 2+1="" 3+1="" 4+1="" 6+1="" 9+1=""
+both	"$(?!(?:\\u088f\\u088f{1,2})(?:\\u088fk\u05b8|'*))|(?=\\u1ad0\\b)"	rwp	"x_y"	"k\u017f;a\u05be"	-	5+0="x_y"
+both	"$[^\\w][^\\w\\W]|"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u05eaZ\u05f4\u05c1\u00ad:\u00df"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"'[^\\w\\W][^a]"	r	""	"\u05d0\u088f\u05c1\u017f\u1ad0\u00df\u017f\ua7ce\ud83d\ude00k"	-	-
+both	"(?:[ab]*?1|\\S)+"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ua7cek\u0663bbx"	1,1	0+6="\u05e9\u05dc\u05d5\u05dd"
+both	"\u05b8"	ip	""	"\u05c1\u05c1/\u00ad\u00df'-\u088f_\u0007"	-	-
+both	"\\B\\u1ad0*?"	r	"\\U"	"\u2019.\u05f4_\ud83d\ude00a\u05d0"	-	7+0=""
+both	"^"	riw	"-\\l\\l"	"\ufffc"	0,-1	0+0="-"
+both	"\\u1ad0+?\\."	r	""	"x.\"\u00df"	-	-
+both	"\\S"	r	""	"\u05d0\"\u00df\u05d0\u00ad\u05d0b\u017f"	4,4,5,5	0+1="" 1+1="" 2+1="" 3+1="" 5+1="" 6+1="" 7+1=""
+both	"x*?$"	r	"aB\\L\\x"	"1\u05b8\u05f4xZ_a\u1ad0_\u05c1"	-	10+0="aB\\x"
+both	"\\W*'"	r	""	"b\u05d1\u05f3\r\u05d1.b\u0007\u0007"	4,4	-
+both	"[\\w-]??\\W"	r	"\\l"	"\u05b8\u00ad\ufffc\u212ak"	2,2,2,-1,3,3	0+2="" 2+1=""
+both	"\\b"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ud83d\ude00Z\ufffc\ud83d\ude00"	3,-1	0+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\\u1ad0\u05d0"	ri	"$$\\L\\t"	"\u05b8-/\u05beb'\ud83d\ude00"	-	-
+both	"^\u05d0b|.\\b"	rip	"x_y"	"\u00ad-\u212a\ufffcsb\u2019b "	3,-1	1+1="X_Y" 2+1="X_Y" 3+1="x_y" 7+1="x_y" 8+1="X_Y"
+both	"[^a]"	rw	"-$2X"	"\u05c1\u1ad0 \u0085"	-	3+1="-$2X"
+both	"\\b"	ri	"\\t\\t\\L"	"\u00dfa_."	-	0+0="\t\t" 3+0="\t\t" 4+0="\t\t"
+both	"a "	ip	"xyz"	"bs1"	1,1,2,3	-
+both	"[\\w-]+\\WK"	rw	"\\u\u00df"	"\u00df\ua7cex;a\u05d0K\n\ra"	1,1,6,6	4+3="\u00df"
+both	"[^\\w]*?"	r	"\\x\\x"	"/\u088f_\u05b8,\u00df\u05ea\u05b8"	-	0+0="\\x\\x" 1+0="\\x\\x" 2+0="\\x\\x" 3+0="\\x\\x" 4+0="\\x\\x" 5+0="\\x\\x" 6+0="\\x\\x" 7+0="\\x\\x" 8+0="\\x\\x"
+both	"[^\\W\\u1ad0]*"	rp	"xyz"	"s\u05c1\""	3,3	0+2="xyz" 2+0="xyz" 3+0="xyz"
+both	"s\u05b8"	wp	"xyz"	"\u05d0\u00ad\u00ad\u017f "	4,4	-
+both	"(?=\\s)(?![\u05d0-\u05ea]??[^a]+?\\W|\\W)|"	rw	"$&$$$12"	",\u00ad,"	-	0+0="$$12" 2+0="$$12" 3+0="$$12"
+both	"\\b"	r	"$$"	"\u05f3/\u05d0\u05c1\rsb"	2,2,3,3	0+0="$" 1+0="$" 2+0="$" 3+0="$" 4+0="$" 5+0="$" 7+0="$"
+both	"\\b\\W|b+\u05d0k"	ri	""	"\u00ada\u05f4\r/'\u0663\u05f4"	2,2	2+1="" 4+1="" 5+1="" 7+1=""
+both	"\\u088f\u05b8?|(?:\\w?b*?[\\W\\w])"	ri	"\\\\"	"-Zb.KZa"	2,2	0+1="\\" 1+1="\\" 2+2="\\" 4+2="\\" 6+1="\\"
+both	"\\W|_x{2}"	ri	"\\U"	"\u05d0b\ufffc'\u1ad0\ufffcb"	2,-1,4,4,5,-1	2+1="" 3+1="" 5+1=""
+both	"$"	r	""	"'\u0007-\u0007"	-	1+0="" 3+0="" 4+0=""
+both	"\\b"	rw	"$$12"	"\u00ad\u00a0_\u05d0"	-	1+0="$12" 2+0="$12"
+both	"[^\\s\u05d0]"	rip	"x-y"	"\u0085\u05c1\u00ad--"	-	0+1="X-Y" 1+1="X-Y" 3+1="x-y" 4+1="x-y"
+both	"-"	-	""	"\u05d0/\u05be_\ud83d\ude00,'x"	0,0	-
+both	"(?:_\"??[\\W\\w]*)|\\D\\b"	riw	"$2"	"\u017f'/\ufffck\u05d0,K\ufffc\u00df"	3,-1,8,-1,10,10	0+1="$2" 2+1="$2" 7+1="$2" 9+1="$2"
+both	"\\.|\\W*?"	ri	"$2\\U"	"\n.\u05c1\u05f3\ud83d\ude00/"	-	0+0="$2" 1+1="$2" 2+0="$2" 3+0="$2" 4+0="$2" 6+0="$2" 7+0="$2"
+both	"K*?[^a]?\\b"	rip	""	"\u0663\ud83d\ude00\"\u088f\n/"	0,0,4,4,6,6	0+1="" 1+2="" 3+1="" 4+1="" 6+1=""
+both	"[^\\Wa]??x\\w{1,2}|^^[a-k]"	ri	"$$\\l\\U"	""	-	-
+both	"\\x41??"	r	"$1\\U"	"\u05f3\u0007\ua7ce\r\ua7ce"	1,1	0+0="$1" 1+0="$1" 2+0="$1" 3+0="$1" 4+0="$1" 5+0="$1"
+both	"\\b\\S"	r	""	"\u05ea"	-	0+1=""
+both	"k"	i	""	"b\"'\u05ea-K\u05f3\u05ea\u212a;"	0,0,5,5,7,7	5+1="" 8+1=""
+both	"[\\w\"]{1,2}[\\w\"]+?\u05d1"	r	"\\l"	"\u088f\u05d0_\u00ad\u05d1K\u00ad\u05f3\u1ad0\u05d1"	-	0+5=""
+both	"[^\\s\u05d0]"	rp	"x_y"	"\u05f4\u00a0;;.K:,\nK"	3,3	0+1="X_Y" 2+1="X_Y" 3+1="X_Y" 4+1="X_Y" 5+1="X_Y" 6+1="X_Y" 7+1="X_Y" 9+1="X_Y"
+both	"k"	i	"$1"	"\ud83d\ude00;k\u088fa\u017f\u00ad\ud83d\ude00"	10,10	3+1="$1"
+both	"\"?\\b"	riw	"$\\taB"	"/\u05d0\u00df\u05ea\u05f4\u05c1\u2019"	3,3	0+0="$\\taB" 7+0="$\\taB"
+both	"\\d ?"	r	"$1"	"a1\ua7ce-\u0663\u05d1\ud83d\ude00"	-	1+1="$1"
+both	"-"	i	"X"	"\u05be/ \u088f1\u05d0\u0085\ud83d\ude00\u212as"	-	-
+both	"(?:\\s?)"	ri	"$1"	"\ud83d\ude00_k\u0085sb"	-	0+0="$1" 2+0="$1" 3+0="$1" 4+0="$1" 5+0="$1" 6+0="$1" 7+0="$1"
+both	"$"	rip	"\u00df"	""	-	0+0="\u00df"
+both	"_\\b|[\u05d0-\u05ea]??"	r	"\\U\\t"	"\u0663\u05d0\u088f."	-	0+0="\t" 1+0="\t" 2+0="\t" 3+0="\t" 4+0="\t"
+both	"\\w?[^\\s\u05d0]+[a-k]|[^]"	ri	"\u00df"	"\u05f4',\u00ad"	1,1	0+1="\u00df" 1+1="\u00df" 2+1="\u00df"
+both	"\\w\u05d0[^\\s\u05d0]"	ri	"$1$0"	":s_\u05f3\u05f4"	2,2	-
+both	"[\\W\\w]|(?=[a-k]_) *\u05d0"	ri	"\\l\\u"	" \u05be:.\u00ad"	-	0+1="" 1+1="" 2+1="" 3+1=""
+both	"K+?|\\b\\u088f?"	r	""	"\u212a\u00ad"	0,0	0+0="" 2+0=""
+both	"(s)"	ri	"$12\\x"	"\u05bea-\u2019.\u1ad0\u088fa_"	-	-
+both	"\\B(?:\\b)|[\u05d0-\u05ea]b\\D"	rp	"x_y"	"\u2019\u05be\u0663\u05d0b\ud83d\ude00\ud83d\ude00  "	10,10	3+4="x_y"
+both	"[^\\W]"	r	"$&X-"	"_K\u05b8\u0085\n/_\ufffc"	6,6,7,-1	0+1="_X-" 1+1="KX-" 2+1="\u05b8X-" 6+1="_X-"
+both	"^_??"	ri	"$&"	"K1\u05b8"	1,1	0+0=""
+both	"(?:[\\w-][a-k]{2}\\b)[^]^"	r	"\u00df"	"\u05d1\u1ad0\u05be\"1'\ud83d\ude001/\u05d0"	2,2	-
+both	"\"*?"	ri	""	"\u05d1\u05d1"	-	0+0="" 1+0="" 2+0=""
+both	"k{1,2}[^\\s\u05d0]?"	rw	"$2"	"':b"	3,3	-
+both	"'??[^a]?|"	r	""	"\u1ad0b\ufffck.\u05d0\u05b8\u05c1\u0085"	2,-1	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1="" 6+1="" 7+1="" 8+1=""
+both	"[\\W\\u088f]?[\\W\\w]"	r	"$12"	"\ufffc.\"1"	0,-1	0+2="$12" 2+2="$12"
+both	"[a-k]"	ri	""	"_a\ufffc1\u05f3 Z"	2,-1,3,4	1+1=""
+both	"1??"	rip	"\ua7cf"	"\"\u05c1s"	-	0+0="\ua7cf" 1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf"
+both	".*?|"	rwp	"x_y"	"\u05f3'-"	-	0+0="x_y" 1+0="x_y" 2+0="x_y" 3+0="x_y"
+both	"(x[ab])_{2}|"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u0007\u00df.\u05d0 \u212a\u05ea"	-	1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"(?!(?:\")k*(?:x*?aK))"	ri	"\\L$0"	"\u00a01\ua7ce1\u05c1;\u1ad0a"	1,1,3,4	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"\\u1ad0+?^"	rw	"aB\\\\"	"\ud83d\ude00"	-	-
+both	"b"	-	""	"\u00a0:\u00a0\ud83d\ude00\""	-	-
+both	"\\u1ad0"	r	"$12-"	";\u00ad;\ud83d\ude00b\r\u1ad0-_\ua7ce"	0,0,2,2	7+1="$12-"
+both	"$"	ri	"aB$0\u00df"	"\n\u0007\ua7ce\u017f"	-	0+0="aB\u00df" 1+0="aB\u00df" 4+0="aB\u00df"
+both	"1b"	i	"X"	"KbZ\u2019\u1ad0k"	-	-
+both	"\\s*"	ri	"$$aB"	"x\u088fb\u05ea"	-	0+0="$aB" 1+0="$aB" 2+0="$aB" 3+0="$aB" 4+0="$aB"
+both	"[\\w\"]"	rip	""	";\r\u05be\ufffc1a\u088f\u05ea\u05f4"	1,1,3,-1	4+1="" 5+1="" 6+1="" 7+1=""
+both	"$"	rp	"\ua7cf"	""	-	0+0="\ua7cf"
+both	" "	i	""	"b\u05c1K\u05d0 \r/ /\ua7ce"	9,9	4+1="" 7+1=""
+both	"([\\W\\w]*?)|[^\\Wa]"	r	"\\L\\U"	"\u05d0\ud83d\ude00 1'-b"	-	0+0="" 1+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"(?:(?<=s?\u05d0| --+)[ab]+|\\B(?<=1*\u05b8*|s*?K-))[^\\s\u05d0]?\\W|[a-k]^"	r	"\\x$&\\u"	"\u05b8ax:'"	0,0,1,1	0+1="\\x\u05b8" 2+2="\\xx:"
+both	"\u05d0"	i	"X"	"\u05d1\u0663"	-	-
+both	"'|"	rwp	"xyz"	":.-\u05d1ba\n'\u212a\n"	5,5	0+0="xyz" 1+0="xyz" 2+0="xyz" 10+0="xyz"
+both	"\\B-"	rp	"\u00df"	""	-	-
+both	"\\.*"	ri	"$"	"bK:\n\u05d1"	-	0+0="$" 1+0="$" 2+0="$" 3+0="$" 4+0="$" 5+0="$"
+both	"b"	r	""	"\"b\u00df\u05d0\ud83d\ude00\u05ea\u017f\u1ad0"	1,1	1+1=""
+both	"\\wx{2}-??"	r	""	"\ud83d\ude00\r\n;k\"b\u2019"	5,5,6,6,9,9	-
+both	"'*?"	riw	""	"\r\ua7ce\u212a\u05be"	0,0	0+0="" 4+0=""
+both	"[\\w-]"	rp	"\u00df"	"\ua7ceK\u05b8'\u088f\u212a.,_\u05c1"	-	0+1="SS" 1+1="SS" 2+1="SS" 4+1="SS" 5+1="SS" 8+1="SS" 9+1="SS"
+both	"\u05b8"	ip	"xyz"	"\n\u088f\u00df"	-	-
+both	"1"	i	"$1"	"\u2019\r.\u05d11xx\u05bea\ud83d\ude00"	4,5	4+1="$1"
+both	"\u05d0"	wp	"\u00df"	"1\u212a\u00a0\u00a0\u0663\ua7ce\u05d0"	2,2,6,6	6+1="SS"
+both	".\\."	rp	"\u00df"	"\u088f/"	-	-
+both	"((?=\u05d1?)\\d(1\u05b8{1,2}\")|)"	r	"\\u"	"\u212a."	-	0+0="" 1+0="" 2+0=""
+both	"\\B\\b"	ri	""	"\ud83d\ude00\u05b8:\u05c1\ufffc\u05c1\u05ea"	5,-1	-
+both	"[\\W\\u088f]k"	ri	"$X"	"\u0007'\u0007\n\u088fb\u088f\u05ea"	-	-
+both	"$K*|\\w\\u1ad0*(?!\\Bk|(?:bsx?)(?<!b)-)"	ri	""	"s\u0663\u00ad\ufffc\u088f\u05d0a\u00df\ufffc\r"	3,3,3,-1,5,5,8,8,8,-1	0+1="" 1+1="" 4+1="" 5+1="" 6+1="" 7+1="" 9+0=""
+both	".[^\\s\u05d0]"	r	"\\t\\\\$2"	"'\u05d1\u05d0\u0007Z"	-	0+2="\t\\$2"
+both	"\\W+|\"k[^a]"	rw	"$"	"\u00df\u2019\u05be\u00df"	1,1	-
+both	"k"	-	""	" \u00adk\u0007\na"	6,6	2+1=""
+both	"$"	ri	"aB\\\\"	"\u05d1\u2019\ud83d\ude001\u212a\u05bea'\u05ea\ud83d\ude00"	4,5	12+0="aB\\"
+both	"(?:\u05d0)*|"	riw	"\\t$$"	""	0,0	0+0="\t$"
+both	"k[^\\W]"	rw	"$1"	"x\u00ad\u00ad'"	2,2	-
+both	" "	p	"\u05e9\u05dc\u05d5\u05dd"	"\u00ad;\u0007 "	1,1	3+1="\u05e9\u05dc\u05d5\u05dd"
+both	"(?:.\\b(?<=a?))"	r	""	"b\u00ad\u00a0\u00ad\"."	-	0+1="" 2+1="" 4+1="" 5+1=""
+both	"-^^|\\b$"	rw	""	"\r\u00a0"	-	2+0=""
+both	"$[^\\W]|"	r	"\\x"	"a"	-	0+0="\\x" 1+0="\\x"
+both	"\u05b8 (?:\u05d0\u05d0)|"	r	""	"\u212a;a\u05f3x\n\u1ad0\n\u0007"	1,1,4,4	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"\u05d1*[^a]1"	ri	"\u00df$&"	"\u017f\ufffc1b;\u05be"	1,-1,4,4	1+2="\u00df1"
+both	"(?:[\u05d0-\u05ea]{2}|)"	rp	"x-y"	"\u05d1\u05c1\u05f3\ua7ce\u0007:Z"	-	0+0="x-y" 1+0="x-y" 2+0="x-y" 3+0="x-y" 4+0="x-y" 5+0="x-y" 6+0="x-y" 7+0="x-y"
+both	"a\\w +|\\D"	r	"$12"	"\u00adZ.1\u2019"	4,4	1+1="$12" 2+1="$12" 4+1="$12"
+both	"\u05d0+?^|(?!(?:\\.-)1b)(?![^\\s\u05d0]^)"	ri	"\u00df"	"\u05d0;xb\u05ea--;-"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df" 8+0="\u00df" 9+0="\u00df"
+both	"[\\w-]+"	rw	"$"	"\n\u00dfb\u0007\""	-	1+2="$"
+both	"[^\\s\u05d0]\\s+|"	r	"\\t\\l\\l"	"\u0085\u05ea\u05d1\u00a0,\u0085\u1ad0 \u05f3\u212a"	4,4	0+0="\t" 1+0="\t" 2+2="\t" 4+0="\t" 5+0="\t" 6+2="\t" 8+0="\t" 9+0="\t" 10+0="\t"
+both	"[^\\Wa]K(?:[^])?"	ri	"aB$&$0"	"1\u017f\u05b8\u0007:\u05c1k"	0,1	5+2="aB\u05c1k\u05c1k"
+both	"\\.*?"	riw	"X"	"\u00a0\r;\"\u0007_.\na "	0,0	0+0="X" 1+0="X" 2+0="X" 3+0="X" 4+0="X" 5+0="X" 6+0="X" 7+0="X" 10+0="X"
+both	"(?<![ab](?:\\x41))$[^\\s\u05d0]|[^\\w]??"	riw	"\u00df"	".\u00a0\r'\ud83d\ude00b"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df"
+both	"[\\W\\u088f]?"	rp	"\ua7cf"	"\u0663\u0663s\u05be\u0663\u05be\u0007;\r\u088f"	3,3,8,8,9,9,10,10	0+0="\ua7cf" 1+0="\ua7cf" 2+0="\ua7cf" 3+1="\ua7ce" 4+0="\ua7cf" 5+1="\ua7ce" 7+1="\ua7ce" 9+1="\ua7ce"
+both	".??\\S{2}[a-k]"	rip	"\u00df"	"\rs:\ufffc"	3,-1,4,4	-
+both	"\\b"	ri	"$1$12\\l"	"_\u2019"	-	0+0="$1$12" 1+0="$1$12" 2+0="$1$12"
+both	"\\W{1,2}"	ri	"\u00df"	"\"\u1ad0K\u0085\u05c1,\u00a0k"	1,1,8,8	0+1="\u00df" 3+1="\u00df" 5+2="\u00df"
+both	"\\.+s{2}(?:[\u05d0-\u05ea]{2}[^\\W\\u1ad0]*[^]??)+"	riwp	"\u00df"	"\u1ad0\ud83d\ude00x\u017f\u05f4\r\ufffc\u05d0\u0085"	7,-1	-
+both	"\\d[a-k]"	ri	"\u00df"	"\u088f\u1ad0\ufffc\u00ad\u05d0;\u00ad"	1,1,2,-1	-
+both	"\\s*(?:s[a-k]??|\\x41)?|-[\\w-][^a]"	rw	"\\t\\\\$0"	"K\u0085\u1ad0'\u05f4\u00df\u0085\u1ad0\u0085\u05d0"	2,2	2+0="\t\\" 4+0="\t\\"
+both	".(?<![^]?|\\w?(?<!\u05d0_))\\b|[a-k]*?(?![^\\s\u05d0]??[^\\Wa]^|)[a-k]"	riwp	"xyz"	"\u0007\u05d0"	-	-
+both	"^(\u05b8[a-k])\u05d0|"	ri	""	"\"\u088f\u0007\u05b8\u0007\u05d0\u017f\u05c1\u212a\n"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0="" 10+0=""
+both	" "	-	""	"\u1ad0 \u05ea\u2019b\u017f;'\u05d0\u2019"	10,10	1+1=""
+both	"1a"	rip	"\u05e9\u05dc\u05d5\u05dd"	"k\u2019\u05d0\r\n\ufffc\u05f4\u0007"	5,-1	-
+both	"\\s\\S(?:x)|"	rwp	"x-y"	" :,'\u0085\u0085\u00df\n:"	3,3	0+0="x-y" 1+0="x-y" 2+0="x-y" 3+0="x-y" 4+0="x-y" 5+0="x-y" 8+0="x-y" 9+0="x-y"
+both	"[^a]*\\u088f(?<!^)|(?<=\\x41\\d+?\u05d1)$"	rp	"\u00df"	"\u017f\u088f\u05f3:\u00a0\"\u1ad0\u2019"	-	0+2="\u00df"
+both	"(?:a\\u1ad0)??a?"	ri	""	"\u00ad.\ud83d\ude00\ufffc,\u05d0\u0007;\u017f\ud83d\ude00"	2,2,4,-1,7,7	1+0="" 2+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0="" 10+0="" 12+0=""
+both	"[^\\W\\u1ad0][^\\s\u05d0]"	rw	"$&$1"	"\u00ad\u05d1\u0663\u1ad0\u212a;"	-	-
+both	"\u05d0+?[\\W\\w]\\w*?|"	rp	""	"a\u05f4:\u00ada\u00ad"	-	0+0="" 1+0="" 2+0="" 4+0="" 6+0=""
+both	"[\\W\\u088f]\\x41??|\u05b8"	ri	""	"/"	-	0+1=""
+both	"\\B"	rp	"\u00df"	"K\u05ea\u017f\u05be"	-	1+0="\u00df" 2+0="\u00df"
+both	"\u05d1??[^\\Wa]{2}|\"+"	rip	"xyz"	"\ufffc\ua7ce\ua7cea\"\ns\u1ad0\u00ad"	0,-1,1,1,3,3	1+2="XYZ" 4+1="XYZ" 6+2="xyz"
+both	"\\d|.\\B"	ri	"X$1"	""	0,0	-
+both	"\\D|\\b-"	r	""	"/::k"	-	0+1="" 1+1="" 2+1="" 3+1=""
+both	"(?<=(?<!\\u088fx+?)(?! \\u1ad0{1,2}))'+?1??"	r	""	"\n\u212a\u017fa\u05f3_-K"	8,8	-
+both	"[^a][\\w\"]{2}"	ri	"\\U$"	"\u0085_\u00df\u05d0\"\u2019\u05b8"	2,2,7,7	2+2="$"
+both	"[^\\w\\W]??\\d*?^"	ri	"aB"	"k\u00ad\ud83d\ude00\ufffc\u212a\u00ad\ud83d\ude00\u212a/"	0,0,4,-1,11,11	0+0="aB"
+both	"[\u05d0-\u05ea]??(?<=\")"	ri	"$2-$&"	"\u05f4"	-	-
+both	"(.+?)"	riw	"$"	"b:\ua7ce'\u0085b\ua7ce\u088f\u05b8"	3,3,5,5,7,7	0+1="$" 2+1="$" 3+1="$" 4+1="$"
+both	"\\b([\\W\\w]\\s.|[\\W\\w])"	rp	"\u00df"	"\rK\ufffc \u00ad"	2,-1	1+1="SS" 2+1="\u00df" 3+1="SS"
+both	"\\b.|[\\W\\u088f]"	r	"\\t$2\\x"	"\u00ad.b:\u0085\ua7ce"	3,3	1+1="\t$2\\x" 2+1="\t$2\\x" 3+1="\t$2\\x" 4+1="\t$2\\x" 5+1="\t$2\\x"
+both	"\\x41"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\ua7ce\u05f3b\u0085aK\u05d1\u00ad\u05d0"	-	4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"^\u05d1[\\W\\u088f]+"	riw	""	"K/\u05be\u05d1aZba-\u00df"	-	-
+both	"(?:[^\\W][ab]*(?:x_*|\\x41)+)^\\b|"	riw	""	"\u017f\u0085ab'_\ufffc\n\u05ea"	6,-1	5+0="" 6+0="" 7+0=""
+both	"^"	r	"$&\\U"	"\u0085b'_"	-	0+0=""
+both	"\\w"	r	"$&"	"kb\u05f4\u05eaZ"	3,3	0+1="k" 1+1="b" 3+1="\u05ea" 4+1="Z"
+both	"\\s{1,2}"	ri	""	"1\u088f\u017f"	3,3	-
+both	"[\\W\\u088f]"	r	""	"\u088f\u05d1Z"	-	0+1=""
+both	"([^\\w\\W]|\\u088f_^)"	r	"$\\U"	"\ud83d\ude00,"	2,2	-
+both	"$"	ri	""	""	-	0+0=""
+both	"(?:a)??"	r	"$2$1$0"	"\r\ufffc\u0007\u00df"	1,-1	1+0="$2$1" 2+0="$2$1" 3+0="$2$1" 4+0="$2$1"
+both	"^"	ri	""	"bx-\u00a0\u05b8\u00df\ufffc"	0,0,6,-1	0+0=""
+both	"((?:\\x41*?))"	ri	"-\\L"	"\ud83d\ude00;\u017f\u05b8\u2019\u2019"	-	0+0="-" 2+0="-" 3+0="-" 4+0="-" 5+0="-" 6+0="-" 7+0="-"
+both	"x*"	ri	""	"\u05f4b\ufffc\u00ad\u05d0\n\u088fa\u05c1"	2,-1	0+0="" 1+0="" 2+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0=""
+both	"([^]-+|\\b[^\\s\u05d0]?)"	r	"\\l"	"\r\u0663\u05f3"	-	1+1="" 3+0=""
+both	"\\x41?(?<=\\b[^\\w\\W](?!\\u088f)|\\u088f?^.*)[^\\W\\u1ad0]*?"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"/\ufffcb\u05d0'\u1ad0"	1,-1,6,6	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\u05d0|"	rw	""	"\u00a0\u212ax\u05d0\u00ads_\u00df\u017f"	1,1,6,6	0+0="" 1+0="" 6+0=""
+both	"ss"	i	"$1"	"\u2019\u0663\ua7ce-kK\u00df\u05bes\u05f4"	-	-
+both	"\\b\\W*?"	ri	"X\\\\"	"\u00df\u0663"	1,1	0+0="X\\" 1+0="X\\" 2+0="X\\"
+both	"(?:b+?|[\\w-](?:'*?\u05d0)?)"	r	"XaB$&"	"/K-\r\ufffc'\ufffc\u0007\n\u05b8"	1,1,4,-1,6,-1,8,8	1+1="XaBK" 2+1="XaB-" 9+1="XaB\u05b8"
+both	"\u05b8"	i	"X"	"\r\u00ad;\u05f4\u00ad_\u05b8\u05b8\u05f4:"	-	6+1="X" 7+1="X"
+both	"ba"	i	"X"	"\u212a\u2019a\u05c1/\u05d0\u017f"	7,7	-
+both	"\\W"	ri	"$\\l\u00df"	";\u00ad\ufffc\u05b8x\ua7ce1"	2,-1	0+1="$\\l\u00df" 2+1="$\\l\u00df"
+both	"1"	i	""	"\ufffc\u05bexs\ud83d\ude00\u05be\ufffc1\ud83d\ude00"	0,0,0,-1,1,1,7,-1,8,9	8+1=""
+both	".|[^]+?"	r	"$0$0"	"aa \u05f3"	-	0+1="aa" 1+1="aa" 2+1="  " 3+1="\u05f3\u05f3"
+both	"((?<!\\u1ad0Kk*?))[^\\W]??|"	riw	"\\L"	"\u05f4-"	-	0+0="" 1+0="" 2+0=""
+both	"(?:a[^\\W])[a-k]?"	rip	"\ua7cf"	"Z\u05f4\u05d0\u05d0\u05c1/akb\u05d1"	-	6+3="\ua7cf"
+both	"(?:(?:\\.*?|)[\u05d0-\u05ea])"	rip	"xyz"	"\u0663\u05d0;\n"	-	1+1="XYZ"
+both	"\\D\\B|"	ri	""	"\ua7ce\u05f4-K\u00851x"	5,6	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0=""
+both	"\\B(K)\""	rw	"\\x\\x"	"___\ufffc-\u05ea\ud83d\ude00\ud83d\ude00\n"	3,-1,8,8	-
+both	"\u05d1*"	r	""	"\"Z\ud83d\ude00k"	-	0+0="" 1+0="" 2+0="" 4+0="" 5+0=""
+both	"\\b\\b"	riwp	"\u05e9\u05dc\u05d5\u05dd"	",\u0007"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd"
+both	"[^\\s\u05d0]"	rip	"\u00df"	"\u05ea\u05eabZ\u05f4\u0007\u212a\u05f4 "	-	0+1="SS" 1+1="SS" 2+1="\u00df" 3+1="SS" 4+1="SS" 6+1="SS" 7+1="SS"
+both	"[\\w\"]+?\u05b8|(?<!\\b\\B')\\u1ad0??"	r	""	"/"	-	0+0="" 1+0=""
+both	"\\.+?(?:(?:1\u05d1\u05d0+?)[ab][\\w\"])[^a]"	r	"\\L$0"	"\""	-	-
+both	"\\u1ad0+[^\\w\\W]|"	riwp	"x_y"	"-\u00df\r,K\u05f4\ud83d\ude00"	4,4	0+0="x_y" 3+0="x_y" 4+0="x_y" 6+0="x_y" 8+0="x_y"
+both	"([ab]|[\\w\"] [\\w\"])\\d|x*[\\W\\u088f]"	r	"\\u"	"Z\u00a0\u05d0\u05ea;_;\u00df\u05b8"	0,0,2,2,4,4,9,9	1+1="" 4+1="" 6+1=""
+both	"$"	r	""	"\ud83d\ude00\u05d1\u00ad\u212a\ud83d\ude00\ua7ce\u05d0"	8,8	9+0=""
+both	"\\b"	riw	""	"\u05d1"	-	-
+both	"K+|(?!^\\D)"	riw	""	"-\u05f4\u05d1\u0085"	2,2	1+0="" 2+0="" 4+0=""
+both	"(\\b)"	rw	"X\\L$12"	"\u05d1.KZ\u0663a\u00df/"	1,1	1+0="X2" 8+0="X2"
+both	"k"	ip	"x-y"	"\u05b8\u05d1k\u0007;\u05f4_1"	3,3	2+1="x-y"
+both	"\\b\\S*?|[^\\w]b??([\u05d0-\u05ea])"	rw	""	"x\u05f3\u00df\u00a0;_\u00a0"	-	4+0="" 5+0="" 6+0="" 7+0=""
+both	"\\b"	ri	"\\U-\\u"	"-a\u0007\u05f3.Z"	0,0,3,3	0+0="-" 1+0="-" 2+0="-" 3+0="-" 6+0="-"
+both	"\\s|s"	r	"$0\\u-"	"\u00a0"	-	0+1="\u00a0-"
+both	".\\u1ad0"	ri	"$"	"\"Z\ufffc\r\u00df\u212a\u0085"	2,-1,3,3	-
+both	"_|"	rw	""	"_\ufffc\u00a0\u2019\u088f,_"	1,-1	0+1="" 1+0="" 2+0="" 3+0="" 6+1=""
+both	"[a-k]"	ri	"aB"	"\ufffc\u088fa_,\u05d1\n"	0,-1	2+1="aB"
+both	"[^a]"	rip	"xyz"	"\u05f3_\u05b8/"	-	0+1="XYZ" 1+1="XYZ" 2+1="XYZ" 3+1="XYZ"
+both	"\\x411\\D|K?"	ri	"$1-"	"-s\ud83d\ude00/b.k"	2,2	0+0="$1-" 1+0="$1-" 2+0="$1-" 4+0="$1-" 5+0="$1-" 6+0="$1-" 7+1="$1-"
+both	"K[^\\W\\u1ad0]\\S"	rp	"\ua7cf"	"\rax'\u0085"	-	-
+both	"[^\\w\\W]"	rip	"\ua7cf"	"\u05ea\r\u05d0K\u05f3\ua7ce\""	-	-
+both	"a\\u1ad0|x"	r	"X\\u"	"'\ufffc\u088f\ufffc\u00a0x\ud83d\ude00sa"	1,-1,2,2,3,-1,5,5	5+1="X"
+both	"\\s+?[^\\W]"	r	"X$$"	"\u05f3\u1ad0\u0663.ZK\u1ad0"	0,0,1,1	-
+both	"\\W\u05d0|[^\\w]"	riwp	"\u00df"	" b\u05f3\ufffc_"	3,-1	3+1="\u00df"
+both	"[^\\s\u05d0]"	rip	"x-y"	"b\u05f4\u05d1"	2,2	0+1="x-y" 1+1="X-Y" 2+1="X-Y"
+both	"x"	ri	"-\\lX"	"1x\u088f"	0,1,2,2	1+1="-X"
+both	"[^\\Wa]{1,2}\\B[^\\s\u05d0]"	rp	"\u00df"	"_\u05f3''\u1ad0\u088fb,"	-	0+2="SS" 4+3="\u00df"
+both	"((?<=s*? K)\\W) ??"	ri	"$"	"\u05d1s;,\"b\u00a0"	-	-
+both	"\\w[^\\s\u05d0]"	rp	"\u00df"	"\ufffc\u2019'\"K\u0663Z,\ua7ce"	0,-1	4+2="SS" 6+2="SS"
+both	"[\u05d0-\u05ea]*"	r	"\\U\u00df"	"\u05b8aa\u1ad0"	3,3	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df"
+both	".[^]"	rp	"xyz"	"'\u05f3\"\u00df-a\"\u00ad\u212a\u05d0"	-	0+2="XYZ" 2+2="xyz" 4+2="xyz" 6+3="XYZ"
+both	"[^\\W]"	ri	"X"	"\u05d0\u088f\n:\u05f4\u05ea-"	0,0,2,2	0+1="X" 1+1="X" 5+1="X"
+both	"[^]??"	riw	"$$"	"Z;\u0085\u00ad"	-	2+0="$" 4+0="$"
+both	"\\w|\u05b8??\\B"	r	"$&$12$0"	""	-	-
+both	"a*?|(?=.\\b)(?<=^(?:\"\u05b8|b))"	ri	"$12"	"\u05f3ab\ufffc_"	3,-1	0+0="$12" 1+0="$12" 2+0="$12" 3+0="$12" 4+0="$12" 5+0="$12"
+both	"(?!\\b)"	ri	"aB\\L"	"Z,\u05c1\u0007\ud83d\ude00\ua7ceb\u05f3\u00df\ufffc"	10,-1	2+0="aB" 7+0="aB" 8+0="aB" 9+0="aB"
+both	".\\S\\b"	ri	"$1$0\\u"	"\ud83d\ude00'\u00ad"	-	0+3="$1\ud83d\ude00'"
+both	"(?![^\\w]|\"??[^\\s\u05d0]+)(?:\\u1ad0(?=_+)1{2})[^]??"	rw	"$&"	"-:.\u05d1\u0663\u00ada"	5,5	-
+both	"(?:\\b.{2}\u05d1|\\b)"	rw	"\\U"	" :;\"\ud83d\ude00a\u05d0\u00ad'\u05b8"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0=""
+both	"K\\B(?='s??(x\u05b8*?\\x41))"	riw	"\\u\\\\"	"\u05b8_\u0085,;\u05b8\n"	5,5	-
+both	"[^\\Wa](?<!b\"?|1)"	ri	""	"kx\ufffc\nK"	2,-1	0+1="" 1+1="" 4+1=""
+both	"'\"{2}|[^a] ??"	ri	"\\u\\L$1"	"\u017f\u00a0b\u00ad\u2019\u05b8x\ua7ce\u00ad\u0663"	-	0+1="$1" 1+1="$1" 2+1="$1" 4+1="$1" 5+1="$1" 6+1="$1" 7+1="$1" 9+1="$1"
+both	"(?:K?\u05d0{1,2}\\s|)"	r	"\\U\\\\$$"	"/\u00ad\ud83d\ude00\u088f'k\n,/\u00ad"	4,4	0+0="\\$" 2+0="\\$" 4+0="\\$" 5+0="\\$" 6+0="\\$" 7+0="\\$" 8+0="\\$" 9+0="\\$" 11+0="\\$"
+both	"(\\b(?:x+?|a\\x41)){1,2}"	rp	"\u00df"	"\u088f\u017f\n_a"	-	-
+both	"\\b|s"	ri	"\\U"	"K\u05c1\ud83d\ude00\u05f4\u0007'\u05d1"	8,8	0+0="" 2+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"[^\\w]|[^a]*?((?:1\u05d1*')*)(?=(?:\u05d1\\x41\\x41+?)(\\.1*?)?)"	r	"\u00df\\t"	"a/\u0085\u1ad0\rx"	6,6	1+1="\u00df\t" 2+1="\u00df\t"
+both	"[^\\s\u05d0]\\b"	r	""	"\u05d0\n\u00ad/a"	3,3	3+1="" 4+1=""
+both	"(?=x??\\w)"	ri	"\\x"	"x\ud83d\ude00\u05f4"	-	0+0="\\x"
+both	"([^\\W\\u1ad0](s\")\u05d0)"	ri	"$0\\LX"	"\n\u0007._1:"	5,5	-
+both	"\\b([^\\W]^[^\\w])*?"	rip	"x_y"	"\u017f\u00ad\u212abxs\u05d0\u0007"	-	0+0="x_y" 7+0="x_y"
+both	"x"	riw	"\\l"	".\u05f3\ua7cek\ua7ce"	-	-
+both	".[^\\w]?$|\u05d0'"	ri	"$&\\u"	";\u00df\u017f-\u212a;\u05ea\u212a\ud83d\ude00"	0,0	7+3="\u212a\ud83d\ude00"
+both	"[^\\w\\W]-*$"	r	"\\LX"	"/\u0007xk\u017fa\r\u00ada\ud83d\ude00"	8,8,11,11	-
+both	"[^\\W\\u1ad0]?"	rip	"x_y"	"\u088f\u0663,\ud83d\ude00\u05c1\r\ua7ce\ua7ce\u00ad "	0,0,3,3,6,6,7,7	0+0="x_y" 0+1="X_Y" 1+1="X_Y" 2+0="x_y" 3+0="x_y" 5+1="X_Y" 6+0="x_y" 7+0="x_y" 7+1="X_Y" 8+1="X_Y" 10+0="x_y" 11+0="x_y"
+both	"\\B\\.?"	r	""	"Zk\ua7ce\n\u00ad\u1ad0a\u212a,\u2019"	4,4,8,8	1+0="" 2+0="" 5+0="" 7+0=""
+both	"s"	-	"X"	"\ud83d\ude00bs\u05ea\u05f31\ufffck"	7,-1	3+1="X"
+both	"[^]^"	r	"\\\\"	"\ud83d\ude00 a\u00ad\u05d0\u088f\ud83d\ude00"	-	-
+both	"-[^\\w]"	r	"$0-"	"\ud83d\ude00\r\u05d0\u0085\ud83d\ude00s'Ka."	-	-
+both	"\\b[^\\W\\u1ad0]{1,2}"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"s\u212a,-Z"	-	0+2="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"\\S\\u1ad0??(?<!(?:\"+?x*1))"	rip	"\u00df"	"\n:"	-	1+1="SS"
+both	"(?<=(?<=s{2} '| *?b{1,2}K))|"	rip	"\ua7cf"	"\u00ad\u017fb\ufffc1\u212a:\u00ad"	3,-1,4,5	1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf" 4+0="\ua7cf" 5+0="\ua7cf" 6+0="\ua7cf" 8+0="\ua7cf"
+both	"([^\\s\u05d0]\\x41??)*"	riw	"X\u00df$12"	"\nk/\ud83d\ude00\ufffc"	5,-1	0+0="X\u00df2" 1+5="X\u00df2"
+both	"\\b(?=(?!_{1,2} \")|(?!\u05d1-??|-\u05d0+)-+)"	ri	"-"	"\u05b8 -\u00df,\u0007\u212a:"	0,0	0+0="-" 1+0="-" 2+0="-" 3+0="-" 4+0="-" 5+0="-" 6+0="-" 7+0="-" 8+0="-"
+both	" "	i	"X"	" \u212a\u1ad0b\r\u00ad\u05ea;;k"	9,9	0+1="X"
+both	"[^\\Wa]"	rip	"\ua7cf"	"\u2019\r\u05c1"	-	2+1="\ua7ce"
+both	"k*?|\\B[\\w\"]\\W"	ri	"aB$"	"\u2019\ud83d\ude00x\u00adxaa"	3,3	0+0="aB$" 1+0="aB$" 3+0="aB$" 5+0="aB$" 6+0="aB$" 7+0="aB$" 8+0="aB$"
+both	" (?:(K)+?)K|(?:\\1)(?<!1-*?|[^]?\\u1ad0[^\\Wa])."	r	"$$$&aB"	"\n\ud83d\ude00\u0663\ufffc\u0663\u00ad\u212a\u00a0"	4,-1,9,9	1+2="$\ud83d\ude00aB" 3+1="$\u0663aB" 4+1="$aB" 5+1="$\u0663aB" 7+1="$\u212aaB" 8+1="$\u00a0aB"
+both	"^$^"	rp	"\u00df"	"/-\n\u00dfa\u05d0\u2019\r\u088f"	2,2	-
+both	"\\W"	riwp	""	",/\u0085\u00adZ-a\r"	-	0+1="" 1+1=""
+both	"\\b"	rip	""	"\u2019K\u2019\r"	-	0+0="" 1+0="" 2+0="" 3+0=""
+both	"^\\b "	rwp	""	",\ud83d\ude00s"	1,1	-
+both	"(?<!(?<=-)[^\\W]+\\W|)^\\W|"	riw	"\\\\$&-"	"-\u00ad'\ud83d\ude00"	-	0+0="\\-" 2+0="\\-" 3+0="\\-" 5+0="\\-"
+both	"a+?([\\w\"]{1,2}[^\\w\\W])|[^\\W]?"	ri	"$2\\L"	"x"	-	0+1="$2"
+both	"[^\\Wa]\\S+?"	rip	"xyz"	"a\u00adbb"	3,3	2+1="xyz"
+both	"[^\\s\u05d0]*?[^\\Wa]?"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u088f:\""	-	0+1="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd"
+both	"(?:[^\\s\u05d0]|\\w{2}^\\w+?)*"	ri	"$0"	":"	0,0	0+1=":"
+both	"k+|.*?"	ri	"$$"	"\u05f3\u05be\u0663\u212a\u05d0\u05d0\ufffc\u0663s"	6,-1	0+0="$" 1+0="$" 2+0="$" 3+1="$" 4+0="$" 5+0="$" 6+0="$" 7+0="$" 8+0="$" 9+0="$"
+both	"\\.??|(?:(\\u088f'?)(?!1\"))-"	rp	"x_y"	"\u0663x\ud83d\ude00\u017f\u00a0K"	1,1	0+0="x_y" 1+0="x_y" 2+0="x_y" 4+0="x_y" 5+0="x_y" 6+0="x_y" 7+0="x_y"
+both	"(?<!\\w)\\w"	r	"$0"	"\u0663\u05ea\u0663\u017f"	1,1	0+1="\u0663" 1+1="\u05ea"
+both	"bk"	i	"$1"	""	-	-
+both	"(?!(?:a)+b+[^\\W\\u1ad0])"	rip	"x-y"	"bk\u00df\u2019\u0663\ud83d\ude00\u2019\r\ufffca"	5,5,9,-1,11,11	0+0="x-y" 1+0="x-y" 2+0="x-y" 3+0="x-y" 4+0="x-y" 5+0="x-y" 7+0="x-y" 8+0="x-y" 9+0="x-y" 10+0="x-y" 11+0="x-y"
+both	"^\u05d1??\\b"	rp	"x_y"	"\u00ad\u05d0\u0085\u05d0\ud83d\ude00\u2019\u05f4"	3,3,6,6	1+0="x_y"
+both	"^[^\\W]*\\s|[^\\Wa]"	rip	"\u00df"	"\u05b8\u05d1\u05d0\ufffc\n\u05ea'"	3,-1	0+1="SS" 1+1="SS" 2+1="SS" 5+1="SS"
+both	"\u05b8"	i	"X"	"/a\u05be\ud83d\ude00\u017f\u05b8/k\u05be"	-	6+1="X"
+both	"\\b"	riw	""	"/\u212a\ud83d\ude00\n\u05f3\ud83d\ude00\u0085:\u00ad;"	8,8	0+0="" 4+0="" 5+0="" 6+0="" 8+0="" 9+0="" 11+0="" 12+0=""
+both	"[^]*(?!\\W*[^a]_)"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\ud83d\ude00a"	-	0+3="\u05e9\u05dc\u05d5\u05dd"
+both	"(?:\u05b8*?)\\w|(?=(?:k*a{2}a{1,2})1|(a\")(?!\u05d0))."	r	""	"\u05d1.x\u05f4\ufffc/' "	4,-1,5,5,6,6,8,8	0+1="" 2+1=""
+both	"(?:[^a]*)\\w"	riw	"$"	"1\ua7cea"	-	0+3="$"
+both	"[\\W\\u088f]*?"	ri	"aB\\\\"	"\u088f\u088f\u05d1"	-	0+0="aB\\" 1+0="aB\\" 2+0="aB\\" 3+0="aB\\"
+both	"\"*?\\B(?<!(?<!\\u1ad0{1,2}|a)[a-k]b*?)"	riw	"$$0$"	"\u017f"	-	-
+both	"^\\u1ad0??"	ri	"$&$12$1"	"\u017f\u017f"	-	0+0="$12$1"
+both	"[^\\W\\u1ad0]*?\u05d1[\\W\\w]|"	ri	"\\L\\U"	"\r\u212a \ufffc\u05f4"	2,2,3,-1	1+0="" 2+0="" 3+0="" 4+0="" 5+0=""
+both	"(?:$)"	ri	"\\\\\\u"	"\u00df\ufffc\u2019\ufffcK\u05d0_\u05d0\u05b8"	1,-1,3,3,3,-1,4,4	9+0="\\"
+both	"\\D(\"{1,2}\\u1ad0\\u1ad0{1,2})|\\w*\\b"	rw	""	"\u00df"	0,0	0+0="" 0+1=""
+both	"(?!^|\u05b8)"	r	"$12X\\t"	"k"	-	1+0="$12X\t"
+both	"_(?:\u05d0)*'*"	ri	""	"b\u05ea"	-	-
+both	"  a|\\u088f\\S\\b"	r	"$&$12"	"\u0007\u0085\";_b:b;\u05ea"	5,5,6,6	-
+both	"."	riwp	"x-y"	",\ud83d\ude00\u0663\ua7ce\ufffc\u05d0sK"	5,-1,9,9	0+1="X-Y"
+both	"[\\w\"]s?|\\.(?![\\w\"][\\W\\w])"	riw	"\\t$12aB"	"\u1ad0\r\"\u0007k\u05be"	0,0	0+1="\t$12aB" 2+1="\t$12aB" 4+1="\t$12aB"
+both	"_?(?<!.) "	riw	"\u00df$$1"	"-' \u0663"	-	-
+both	" "	ri	""	";\u05d0\u05f3"	0,0	-
+both	"\\W1*"	ri	"$1\\L"	";\ufffcb\u2019k-\u2019"	1,-1	0+1="$1" 1+1="$1" 3+1="$1" 5+1="$1" 6+1="$1"
+both	"(?=\\b[ab]*)"	ri	"\u00df\u00df$1"	"s_\u00a0Z:"	0,0	0+0="\u00df\u00df$1" 2+0="\u00df\u00df$1" 3+0="\u00df\u00df$1" 4+0="\u00df\u00df$1" 5+0="\u00df\u00df$1"
+both	" "	ip	"\u05e9\u05dc\u05d5\u05dd"	"K\n\ud83d\ude00K\u05b8\u05d1\u00df\nx\r"	-	-
+both	"[^\\w]"	r	"\\L\\\\"	"1b/Z\u00a0\u212a\u05c1a"	1,1	2+1="\\" 4+1="\\"
+both	"1*"	ri	"\u00df$2"	""	-	-
+both	"[^\\s\u05d0]"	r	""	"a"	-	0+1=""
+both	"\\b\\W"	riw	"\\x$$\\x"	"\" \u017f\ufffc\n\u05ea\u212a"	3,3,3,-1	0+1="\\x$\\x" 3+1="\\x$\\x"
+both	"K[^\\Wa]??"	riwp	"\ua7cf"	"\u0085:"	-	-
+both	"(?!(?:\u05d1\u05b8{2}|b\\u1ad0)+)"	ri	"\\LaB$$"	"\u00ad1\u0663\ud83d\ude00\u017fk"	-	1+0="aB$" 2+0="aB$" 3+0="aB$" 5+0="aB$" 6+0="aB$" 7+0="aB$"
+both	"[^a]{1,2}"	ri	"\u00df"	"1 \u212a"	-	0+2="\u00df" 2+1="\u00df"
+both	"\\u088f|\""	ri	"$0\\L\\U"	"\ufffc,\u00ad\u00ad\u00df\u088f\u0007"	0,-1	5+1="\u088f"
+both	"\\b|a\u05b8\\u1ad0"	rp	"\u00df"	"\u00adab\u0085\u1ad0,\u0663\u00ad\u05f3"	-	1+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df" 9+0="\u00df"
+both	"[^a]\u05b8\\W{1,2}"	r	"\\l"	"\u05d0__\u05d0\ufffck\u00df\u00adaK"	4,-1,8,8	-
+both	"[^\\W]\\B"	r	"X"	"\ufffc\u0663ax\u00df-\"\u00a0\u05d0\u0007"	0,-1,5,5,7,7	1+1="X" 2+1="X" 3+1="X"
+both	"a*\\b"	rp	"xyz"	"\u05be\ud83d\ude00'\u00ad\u05d1"	0,0,3,3	0+0="xyz" 1+0="xyz" 3+0="xyz" 5+0="xyz" 6+0="xyz"
+both	"\\b"	rip	"\u00df"	"\u00a0\u05be"	0,0,1,1	0+0="\u00df" 1+0="\u00df" 2+0="\u00df"
+both	"b"	p	""	"_\ua7ce\u017f"	0,0	-
+both	"(?<!$\\B)^"	r	"$&\\x"	"\u00a0b\u2019\u00a0s'\u05c1\u088f\u1ad0"	4,4	0+0="\\x"
+both	"(?<![ab](?<!x1))"	rip	"\u00df"	"\u2019\u05d0aZ_"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 4+0="\u00df" 5+0="\u00df"
+both	"\u05b8"	p	"x-y"	"\ud83d\ude00.\u00ad-\u00df"	3,3	-
+both	"\\u088f([^\\w\\W](?:\u05d1+\"|\\x41{1,2}))\\u1ad0?|"	ri	"\\U\u00df$12"	"\ufffca-\u0007"	0,-1	0+0="\u00df2" 1+0="\u00df2" 2+0="\u00df2" 3+0="\u00df2"
+both	"k"	ip	"\u05e9\u05dc\u05d5\u05dd"	"\u088f\u05ea\ufffcK\ra;"	2,-1	3+1="\u05e9\u05dc\u05d5\u05dd"
+both	"\\b"	r	""	"\u05d0\u05b8\ud83d\ude00,\u05f3a"	4,4	0+0="" 2+0="" 4+0="" 5+0="" 7+0=""
+both	"[^]|[\\W\\w]( ?[\\w\"])??b*?"	ri	"$$"	"a\u05c1\"\r1xs\u088fs"	-	0+1="$" 1+1="$" 2+1="$" 4+1="$" 5+1="$" 6+1="$" 7+1="$" 8+1="$"
+both	"K+?\\x41+?"	riw	"\\u"	"\u212aa\n"	-	0+2=""
+both	"(?:\\D??|(?:k\\.|\\u1ad0+a{1,2})_)b??"	ri	"$"	"\u0085\ufffc\ufffc\u0663\ua7ceKx\u05f4a"	1,-1,2,-1,8,8	0+0="$" 1+0="$" 2+0="$" 3+0="$" 4+0="$" 5+0="$" 6+0="$" 7+0="$" 8+0="$" 9+0="$"
+both	"'*_\\B"	r	"$$$&\\l"	"b,\ufffc\u05d0\u212as\u2019"	2,-1	-
+both	"(?!K\\s\\b|\\x41[\\W\\u088f])"	r	""	"\u05c1"	-	0+0="" 1+0=""
+both	"(?:(?:x){1,2}[\\W\\w]|[^\\W]K*?)+-[\\W\\u088f]"	ri	""	"k/\u00a0a's \ua7ce"	0,0,3,3,5,5,7,7	-
+both	"(?:\\b)(\u05d0[\\W\\u088f]+?$)\\B|"	r	"$&"	"\"\u05ea\ud83d\ude00"	-	0+0="" 1+0="" 2+0="" 4+0=""
+both	"$\\D\\w?"	rw	"aB"	"\ud83d\ude00\u00a0\n\u05bek"	2,2,5,5	-
+both	"^[a-k]*|([^\\W])\\D"	r	""	"\u05b81\u088f\u05c1\u0663"	-	0+0="" 1+2="" 3+2=""
+both	"(?:[^a]\\u088f{2})*"	rp	"xyz"	"b\u00df\r\ud83d\ude00"	5,5	0+0="xyz" 1+0="xyz" 2+0="xyz" 3+0="xyz" 5+0="xyz"
+both	"s"	i	"X"	",:"	-	-
+both	"[\\W\\u088f]"	rip	"\u00df"	"\ua7ce\ufffc'\u05d1\u05d1"	1,-1,2,2	1+1="\u00df" 2+1="SS"
+both	" k+[^\\W]"	rw	""	"bb\ud83d\ude00 \u0007\n'__:"	-	-
+both	"(?<=\\b\\D$|\\B)"	rw	"\\u$$"	"\u00ad\nk\u00a0\n"	-	4+0="$"
+both	"[\u05d0-\u05ea]"	rip	"\u00df"	"k-x\u05d1\u0663a,"	-	3+1="SS"
+both	"K*|(-(?<!\\.{1,2}x{2}s*?)\\b) ?K"	ri	"$12\\\\"	"\ufffc\u00ad,b\u05be\u1ad0\ufffc\u0663sZ"	0,-1,6,-1	0+0="2\\" 2+0="2\\" 3+0="2\\" 4+0="2\\" 5+0="2\\" 6+0="2\\" 7+0="2\\" 8+0="2\\" 9+0="2\\" 10+0="2\\"
+both	"\\b^|((?<= )\\S??)"	riw	"$&"	"\u0085\u017f'x\r\ud83d\ude00,Kx"	-	0+0="" 5+0=""
+both	"(\"\\x41|)\\W\\D"	r	"$$$2\\l"	"\ua7ce\ud83d\ude00\ufffc\u05d0"	3,-1	1+3="$$2"
+both	"s"	ri	"\\L-aB"	"\u0007\ufffc\ud83d\ude00\u00ad\u0007,\u05b8"	0,0,1,-1,4,4,5,5	-
+both	"^"	rip	"\u00df"	"\u00ad\u05bea\u2019\u05f3\u05eab\u017f\ua7ce_"	-	1+0="\u00df"
+both	"\\b[\u05d0-\u05ea]|((\\.){1,2}.[^\\W]|)"	rip	"\u00df"	"\u00a0x_"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df"
+both	"[^a]\"\\b|"	rp	"\u00df"	"-\u00df\r\u0007\u05f4-x\ufffc"	7,-1	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df" 8+0="\u00df"
+both	"[\\w\"]a??\u05d1"	rip	"\u00df"	"\ufffc\u00df\u00df\u0085\u2019\u0085\ua7ceb-a"	0,-1,2,2	-
+both	"a"	i	""	";\u00df\u0007a\ud83d\ude00\u1ad0"	3,3	3+1=""
+both	"\\b[^\\Wa].+"	rp	"x_y"	",;\u00df;\ua7ce\u00ad"	-	2+3="x_y"
+both	"\\W*?[^\\s\u05d0]{1,2}[^\\w]"	rip	"x_y"	" ,\u05d0;\ufffca"	4,-1	3+2="X_Y"
+both	"b"	i	"X"	"\ud83d\ude00\u212a.\"b/"	3,3	5+1="X"
+both	"[ab]*"	rp	"\ua7cf"	"\u2019\u0663\u05f4\u05b8"	-	0+0="\ua7cf" 1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf" 4+0="\ua7cf"
+both	"\\W"	ri	""	"\u088f_Kb\u00a0\ua7ce"	2,2	4+1=""
+both	"\\b\u05d1|b?b*?\\W+?"	ri	""	"1\u05f4\u05c1\ua7ceK\u05f4a"	-	1+1="" 5+1=""
+both	"(?:[^a]?)"	r	""	"\u212a\u0663\u0663\u05d0\u212a s\u088f\ud83d\ude00"	-	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1="" 6+1="" 7+1="" 8+2=""
+both	"\"|^"	rp	"\ua7cf"	"\ua7ce\u00a0"	-	0+0="\ua7cf"
+both	"[^\\w]+"	r	"$0$"	"\ufffc\"\u05f4\r\u05f4x\u00a0\u05f4\u05ea\u05c1"	0,-1,7,7	0+3="\"\u05f4$" 4+1="\u05f4$" 6+2="\u00a0\u05f4$"
+both	"[^a](\\B)|(?:b?(?:b+?)$)*\\W(.{2}\\W *)+"	rw	"\\U\\x"	"/\u088f/"	-	-
+both	"^"	rp	"\u05e9\u05dc\u05d5\u05dd"	"_"	-	0+0="\u05e9\u05dc\u05d5\u05dd"
+both	"^(?:(?!k)\\S)??[^\\W]"	ri	"$12"	"\u05d0\u1ad0\r\u05ea;.\r/\u05b8\u00a0"	-	0+1="$12" 3+1="$12" 7+2="$12"
+both	"\\b"	ri	"$12"	".\u00a0\ud83d\ude00"	-	0+0="$12" 1+0="$12" 2+0="$12" 4+0="$12"
+both	"$|[^a]K[^a]+"	r	"aB"	":\u00df\u05d0\u05f4"	2,2	4+0="aB"
+both	"$[^\\W]?|^"	r	"$0-$&"	"\u0663\u05c1\ua7ce"	-	0+0="-" 3+0="-"
+both	"\\D"	rp	"\ua7cf"	"ab\ua7ce\ufffc_\r\u00a0\ufffc"	3,-1,7,-1	0+1="\ua7cf" 1+1="\ua7cf" 2+1="\ua7ce" 3+1="\ua7cf" 4+1="\ua7ce" 6+1="\ua7ce" 7+1="\ua7cf"
+both	"((?:K)??)"	r	"\\l"	"'\u2019a\u0085\u088f\u05f4:\u05c1\u00ad\u017f"	2,2	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 9+0="" 10+0=""
+both	"([\\W\\u088f]\\w*?)\\b|\\x41*?"	ri	"\u00df\u00df$1"	"\u1ad0\u05c1-\u00ad\"_\u05be\u00ad"	1,1	0+0="\u00df\u00df" 1+1="\u00df\u00df\u05c1" 2+1="\u00df\u00df-" 4+1="\u00df\u00df\"" 5+0="\u00df\u00df" 6+1="\u00df\u00df\u05be"
+both	"-\u05b8"	iw	""	""	-	-
+both	"(?:(\"+|\\u1ad0s\\.+?){1,2}(?:b)(?:\"))??"	r	""	"\u00df\n\ud83d\ude00\u05c1-1-\u00ad"	-	0+0="" 1+0="" 2+0="" 4+0="" 5+0="" 6+0="" 7+0="" 9+0=""
+both	"[\u05d0-\u05ea]|"	ri	""	"\ud83d\ude00Zx\u00a0"	0,0	0+0="" 2+0="" 3+0="" 4+0="" 5+0=""
+both	"\\b"	ri	""	"\u05d0;"	-	0+0="" 1+0="" 2+0=""
+both	"\u05b8a"	w	""	"\u00a0K\ufffc"	2,-1	-
+both	"\\w+|bK"	r	"\\U$&$1"	"\n\r\u00df_\u00a0\ufffc \u05ea\u00ad"	5,-1,6,6	2+2="SS_$1" 7+1="\u05ea$1"
+both	"(?<!\\b\\D*?[^\\w\\W])\\.[^\\s\u05d0]{2}|\\b"	r	""	"..\u05be\u05ea\u05b8a\n,"	1,1,6,6	0+2="" 2+0="" 3+0="" 6+0="" 7+0="" 8+0=""
+both	"\\b"	r	"\\x$12"	"\u05ea\u05c1"	-	0+0="\\x$12" 2+0="\\x$12"
+both	"\\d\u05b8"	riwp	""	"\u0085\u05d1\u0085"	-	-
+both	"\\W"	rip	""	"\u05d0\u0663\ufffc-;:"	2,-1	2+1="" 3+1="" 4+1="" 5+1=""
+both	"'(?<!a)"	r	"\\t\\t$0"	"/\u05b8bx\u0663\u05d0.'\u212a"	0,0,8,8	7+1="\t\t'"
+both	"(?=\u05d0[^\\Wa])|\\W\\.{2}"	r	"\\u\\L"	"- \u05d1\ufffcab"	3,-1,4,4	-
+both	"[^\\W\\u1ad0]\\d?(?:[a-k]?)"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u0663s\u05d0\ufffc\u00ad"	3,-1	0+1="\u05e9\u05dc\u05d5\u05dd" 1+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd"
+both	"\"(?=-(?<=kx)[^\\w\\W]?)\\b"	rp	"x-y"	"\u00df\u05ea;\u05b8,\u05b8\u2019"	3,3	-
+both	"\\D{1,2}(?:[\\W\\w])"	r	"\\laB\\\\"	",K\u00ad"	-	0+2="aB\\"
+both	"\\W*?"	r	"\\t\\UX"	"k\ufffca-/\ud83d\ude00s"	1,1,1,-1	0+0="\tX" 1+0="\tX" 2+0="\tX" 3+0="\tX" 4+0="\tX" 5+0="\tX" 7+0="\tX" 8+0="\tX"
+both	"[^\\W](?<!(?: |\u05d1b??\u05d1))\\w|[a-k]'{1,2}(?!\\W*?)"	r	"\\t"	"\ufffc-\u05f4\u05ea\ud83d\ude00\u00df\ufffc,x\u05ea"	0,-1,6,6,7,7,7,-1	9+2="\t"
+both	"(?:(?:-)[\u05d0-\u05ea]*?[^a]{1,2})*?s*"	riw	"\\laB"	"K/\ua7ce\ud83d\ude00'\u05c1\u05b8\u05d0\u088f"	6,6	5+0="aB" 6+0="aB"
+both	"(?<![\\W\\u088f])^\\B|"	ri	"$2"	"\u0007\u05d0,b"	4,4	1+0="$2" 2+0="$2" 3+0="$2" 4+0="$2"
+both	"(?:(\\x41*\\x41*))"	riwp	""	"\u2019,\u0085\u017f--\u05f3;\u05ea\ua7ce"	7,7	0+0="" 1+0="" 2+0="" 5+0="" 6+0="" 7+0=""
+both	"\\b"	r	"X"	"-"	-	0+0="X" 1+0="X"
+both	"\\b\\D"	r	""	":1\u05f4,\u05d1\u05f4"	0,0,6,6	0+1="" 2+1="" 3+1="" 4+1="" 5+1=""
+both	"\\u088f"	ri	"$2"	"\u088fZ\ud83d\ude00/K "	4,4	0+1="$2"
+both	"$"	r	""	"-"	-	1+0=""
+both	"b"	i	"X"	"\u05f3-"	-	-
+both	"[^\\Wa](?:(?<!\\.))"	r	""	",k\ua7ce1\ua7ce"	3,4	1+1="" 2+1="" 3+1="" 4+1=""
+both	"(?<='\\u088f*\\b)s?_{2}"	rip	""	"\u0085 "	-	-
+both	"\\D\\.|^"	ri	"-$aB"	"\ud83d\ude00\u1ad0\u00ad\u0663"	2,2	0+0="-$aB"
+both	"[a-k]|(?!a|[\\w-])1?"	r	"$2$$"	"b'\u05d1\r-\u2019xk\u0007\u2019"	-	0+1="$2$" 1+0="$2$" 3+0="$2$" 5+0="$2$" 7+1="$2$" 9+0="$2$" 10+0="$2$"
+both	"[^\\Wa]"	rip	""	"\"\u00ad:,\u05f3b \ufffc"	7,-1	5+1=""
+both	"(k+?|[\\w\"](?:k\\x41?x{2}))??"	r	"\\L"	"\u00ad\ua7ce\u0007"	1,1	1+0="" 2+0=""
+both	"(?:[\\W\\w].|(?=\\x41{2}'|\u05d0\\u1ad0a))"	rip	"xyz"	"\u05d1\u05d0a\u05f3\u212a\u05ea1\u05d11\ud83d\ude00"	3,3	0+2="XYZ" 2+1="xyz" 3+2="XYZ" 5+2="XYZ" 7+2="XYZ"
+both	"\\D|'{2}"	riw	"$2$2"	"a"	-	0+1="$2$2"
+both	"\\B1"	ri	"$12$12"	"\u05d1\u0007"	-	-
+both	" $"	rp	"\ua7cf"	"\u00df\u2019-\u05d0 "	-	4+1="\ua7ce"
+both	"(?<!\u05d0)"	riw	"$&\\L"	"'a\u1ad0\ud83d\ude00\ud83d\ude00--\u0007"	-	0+0="" 5+0="" 7+0="" 8+0="" 9+0=""
+both	"(?:\\.+|._)+\u05d0[\\w-]"	rip	""	"\u1ad0\u00df\u0085\u1ad0\ufffc"	0,0,4,-1,5,5	-
+both	"[\\w-]b??(?:\\B)|k?\\W"	ri	"$&$&"	"1x"	0,1,2,2	0+1="11"
+both	" "	i	""	" /\u05d0'\ud83d\ude00"	0,0,3,3	0+1=""
+both	"\\S\\b|((?:\u05d1??\u05d1)\u05d1)\\S"	r	"$X"	"\n/\u2019K"	-	1+1="$X" 2+1="$X" 3+1="$X"
+both	"\\u088f?\\b(?<!\\u1ad0)|'+(?: (\\u088f_)??[\\W\\u088f]|)(?:_{1,2})"	rp	"x_y"	"\u05be\u05f3\u2019\u2019"	0,0,4,4	0+0="x_y" 1+0="x_y" 2+0="x_y" 3+0="x_y" 4+0="x_y"
+both	" "	p	"xyz"	"kb\ufffc\u05c1\u0007\ud83d\ude00;\ufffc\u05be"	2,2,2,-1,8,8,8,-1	-
+both	" 1"	i	""	"x\u05ea\u00a0a\u06631a\u017f\u00df"	5,6	-
+both	"\\b|"	ri	"\\t$2"	"_\u00adK\ud83d\ude00Zbsb\u00df"	-	0+0="\t$2" 2+0="\t$2" 3+0="\t$2" 5+0="\t$2" 6+0="\t$2" 7+0="\t$2" 8+0="\t$2" 9+0="\t$2" 10+0="\t$2"
+both	"\u05d1*|(?:[^]')"	rip	"\u00df"	"\u0085\u00ad"	-	0+0="\u00df" 2+0="\u00df"
+both	"(?=\\.{1,2}(x|'\")\\1)"	r	"$1"	"1a\u0663 \u00ada"	0,1	-
+both	"$"	ri	"\\L\\U\\x"	"\u2019\u017f\u00a0,\u05f4,\u05b8"	5,5	7+0="\\x"
+both	"\\B[\u05d0-\u05ea]\\W{1,2}|"	riw	"$&"	"\u05d0\u0007b"	3,3	3+0=""
+both	"s1"	-	"X"	"\u05d0\u05ea\ua7cesb\ua7ce"	-	-
+both	"\\b"	riw	"\\lX"	"\ua7ce\u05c1\u017f\u0085\u0663\u05d0b\u05d0\u00ad"	8,8	9+0="X"
+both	"K"	rip	"xyz"	"\u05b8\ufffc\u05f4/- k;\u05ea\u00df"	1,-1,2,2,3,3	6+1="xyz"
+both	"[^\\Wa]+"	ri	""	"\u00ad\u00a0\u05ea"	-	2+1=""
+both	"\u05b8|^\\u1ad0*?\\b"	ri	"\\L\\\\\u00df"	"\u088f\ua7ce\u0085"	-	0+0="\\\u00df"
+both	"[\\w-]*|x+[\u05d0-\u05ea]?"	riwp	"\u00df"	"\n\ua7ce\ufffc\u05f4\u2019\ud83d\ude00\u05f3\u1ad0a\u05d0"	2,-1,5,5	0+0="\u00df" 1+1="SS" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 7+0="\u00df" 8+3="\u00df"
+both	" +[^]*\u05b8|\\B[^\\W]?"	rp	"\u00df"	"\u088f\u1ad0.'kK1bk"	2,2,4,4,6,7,8,8	1+1="SS" 5+1="SS" 6+1="SS" 7+1="\u00df"
+both	"[^\\Wa][\u05d0-\u05ea].|[\\W\\w]*\\b"	rw	""	"\u00a0\u05d1\u00ad\ud83d\ude00"	1,1	0+5=""
+both	"b"	rp	"\ua7cf"	"Z\na\u00df\ufffc:k\ua7ce"	3,3,4,-1	-
+both	"k"	-	"X"	"\ua7cea\u212ak,\u05d0\u0007\ud83d\ude00b\u05be"	-	3+1="X"
+both	"k"	-	""	"\u212a\u0663-k\u05ea\u088f\u2019xab"	8,8	3+1=""
+both	"[^a]??\\b"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ufffc\ua7ce-1\u0007\u05be\u0663\u0085"	0,-1,3,4	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd" 8+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\u05b8-"	ip	"\u00df"	"\u088f\n"	-	-
+both	"K(?<=(?<!'|\"1)|\\.a)|"	r	"\u00df"	"a1x"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df"
+both	"(?!(?!\")\"\\w)"	r	""	"\u212a\u05d0\n1b\u05d0,\ud83d\ude00"	0,0,3,4,9,9	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 9+0=""
+both	"[\\w-]"	r	"X"	"\u05c1/\ufffc\u212a"	2,-1	0+1="X" 3+1="X"
+both	"a?|\\w(?='\\B)"	rip	""	"\u2019s-_xs\u0007\u088f\u05d0"	6,6	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0=""
+both	"(?:k*?^\\x41)*"	riw	"\\L\\\\"	"1;\u05d1\u05d0\ua7ce\u05d0':"	-	7+0="\\" 8+0="\\"
+both	"(\\w)\u05d1"	rip	""	".\u017fZ\u00df\u0007\u2019\u0007\u212a.\u05f4"	7,7	-
+both	"$(?:\\s??')*?"	rip	"\ua7cf"	" a\ud83d\ude00"	-	4+0="\ua7cf"
+both	"\\b(\u05d0?$|)"	r	""	"\u05ea\u00ad\u05be'\u05b8\u1ad0\u05c1\u00df\u05f4\ud83d\ude00"	0,0,5,5	0+0="" 2+0="" 3+0="" 5+0="" 7+0="" 8+0="" 9+0="" 11+0=""
+both	"kb"	w	"X"	"\u05ea"	-	-
+both	"^"	ri	"\\\\$12aB"	"\u00ad\u00a0''K\u05ea\ufffcZ"	6,6,6,-1	1+0="\\$12aB"
+both	"[\\w\"]\\b"	ri	"\\l$2"	""	0,0	-
+both	"'|"	r	""	"\ud83d\ude00"	-	0+0="" 2+0=""
+both	"\"{1,2}^|(\\w[^\\Wa]*?)"	rw	"\\U\u00df\\U"	",\u00a0\u05d0\u05be"	-	2+1="\u00df"
+both	"[\\W\\w]$"	rp	"\u00df"	"\n\u017f:1"	-	3+1="SS"
+both	"(?<!^)"	riw	"-"	"'\u05f3/\u00df\u0085\u05f3\u05be\u05d1\u0085\u05be"	5,5,8,8	1+0="-" 2+0="-" 5+0="-" 6+0="-" 8+0="-" 9+0="-" 10+0="-"
+both	"((?:1 +x+)[\\w\"][^\\w\\W])\\1\\W|\\S"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u05f3a\"/\u05d1"	-	0+1="\u05e9\u05dc\u05d5\u05dd" 1+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd" 3+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"\u05b8s"	-	""	"\ua7ce\u05d0\u05be/\u05b8s'"	2,2	4+2=""
+both	"\u05d1?"	r	"-\\u-"	"Z\u05d0\u05f3\u05ea\u0007\u05d1"	-	0+0="--" 1+0="--" 2+0="--" 3+0="--" 4+0="--" 5+1="--"
+both	"\u05d0"	r	"X$&$12"	"'\u00a0\u05d0\u212a\u00dfx"	4,4	2+1="X\u05d0$12"
+both	"\\w(\u05b8[^](?:K1{1,2}\\x41*?){1,2})|[ab]?[\\w-]\"??"	ri	"$&$2"	"-\ud83d\ude00_'-a"	-	0+1="-$2" 3+1="_$2" 5+1="-$2" 6+1="a$2"
+both	"\\w|-[^\\w]"	ri	"$12$12"	"\u05b8:\n'\u05c1 -a./"	-	0+1="$12$12" 4+1="$12$12" 7+1="$12$12"
+both	"\\b\\W"	ri	"$$&"	":\u00ad1/\u05d0:\u05be\n/"	2,3,5,5	0+1="$&" 3+1="$&" 5+1="$&" 6+1="$&" 8+1="$&"
+both	"\\S+?"	ri	"$$\\x"	"\u017f\u00ad\ud83d\ude00\u05d1\u05d0x\u0663\u05d0"	-	0+1="$\\x" 2+2="$\\x" 4+1="$\\x" 5+1="$\\x" 6+1="$\\x" 7+1="$\\x" 8+1="$\\x"
+both	"\\D"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"\u05c1\ufffcb\u0085a"	1,-1	0+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"s\u05d0"	iwp	""	"/\u05f4.\u0663\u00ad\u05ea"	-	-
+both	"[^\\s\u05d0]"	rip	"x_y"	"\u00ad\u05ea\n\"\u0085"	1,1	1+1="X_Y" 3+1="X_Y" 4+1="X_Y"
+both	"b\\D|\\w*[^\\W]\u05d0*"	riw	""	"b\u05b8\u00a0"	-	0+2=""
+both	"\u05b8\u05b8[^\\W]|^(?!\\u088f)((\\x41+b?b)\u05b8*|\u05d1?k??)"	ri	"$$12"	"\ud83d\ude00\u2019\r\r\u212a"	-	0+0="$12" 5+0="$12"
+both	"1"	-	"X"	"\u05f4\ud83d\ude00/.\u00a0\ua7ce\u05c1"	-	-
+both	"\\w"	rip	"\u00df"	"\u05d01\n\r\u05f41Z."	1,2	0+1="SS" 1+1="SS" 5+1="SS" 6+1="SS"
+both	"s(?<! +$)"	ri	""	"\u05d0\ufffcs"	1,-1,2,2	2+1=""
+both	"(?:s\u05d1{1,2})\\D*(?:-){1,2}"	ri	"\\u\\l"	"\u00a0/"	2,2	-
+both	"[\\w-]+?"	riw	"$0$12"	"\ud83d\ude00\ufffc\u2019b\u00adb\u0007\u017f"	2,-1	8+1="\u017f$12"
+both	"\\B"	rp	"x_y"	"\u05d1\u0663.\u05f4\u088f\ua7ce'aa\u05ea"	-	1+0="x_y" 5+0="x_y" 6+0="x_y" 7+0="x_y" 8+0="x_y" 9+0="x_y"
+both	"\\D+"	rwp	"xyz"	"b\u05d1\u0007\ufffckKK\u05d0\u00ad"	2,2,3,-1,5,5	0+2="xyz" 3+5="xyz"
+both	"(?:1(?!\\u1ad0))\\w"	r	""	"11\u00ad \ua7ce/"	0,1	0+2=""
+both	"[\\W\\w]"	r	"\\L\\u"	"\u05d0\u05f3"	-	0+1="" 1+1=""
+both	"b"	i	"X"	"/\n\u05be\u05b8kb_/"	4,4	5+1="X"
+both	"-"	rip	"xyz"	"b\"\u05f4\u0663b"	4,4	-
+both	"\\W*?[\\w-]|[ab]\\b"	ri	"\\l$1"	"s\"s"	3,3	0+1="$1" 1+2="$1"
+both	" -"	iwp	""	"Zk\ufffca,'\u212a\u05d0\ud83d\ude00\u05c1"	2,-1	-
+both	"(?:(?<!-a??)\\B).{1,2}|ks*?[\\w-]"	ri	"\\L\\\\$2"	"ka\u05b8\u05d0_/\u05be\u05d0\u05b8"	-	0+2="\\$2" 2+2="\\$2" 4+2="\\$2" 8+1="\\$2"
+both	"$"	r	"\\U\u00df\\u"	"Z\"\u05b8\rb"	4,4,5,5	3+0="\u00df" 5+0="\u00df"
+both	"\\b"	ri	"$1\\L"	"Z\r\u05be s"	-	0+0="$1" 1+0="$1" 2+0="$1" 3+0="$1" 4+0="$1" 5+0="$1"
+both	"b"	p	"x_y"	"\ufffc\u00adx"	0,-1	-
+both	"\\D\\b|$"	rp	""	"\u05d0\ud83d\ude00k'\u05d1\u05d0\u05be\ud83d\ude00\u05f4\""	-	0+1="" 1+2="" 6+1="" 7+1="" 8+2="" 10+1="" 11+1=""
+both	"b??"	riw	"$12"	"\"'\u05b8"	-	0+0="$12" 1+0="$12"
+both	"(?:\\w\u05b8(?<!\" ?|\u05d0 *?))[^\\Wa][\\W\\w]"	r	"X"	"\ua7ce\u00ad\ufffc\u05be\u0007\u00a0\u00ad"	2,-1	-
+both	"x\\W"	r	"\u00df"	"\u05d1-\u05f4-\u05c1\u05d0\u05c1x\ufffc"	7,7,8,-1	7+2="\u00df"
+both	"(?<=\\W\")\\b[\\W\\w]|[^\\Wa]"	r	""	"\u05d0\u017f'\u017f\u05f3\u1ad01\u0007\"\u05b8"	4,4	0+1="" 1+1="" 3+1="" 5+1="" 6+1="" 9+1=""
+both	"[a-k]\\s"	rp	"xyz"	"1'\u212a\u0663"	1,1	-
+both	"(?=[\\W\\w]{1,2})[^\\W\\u1ad0]??[\u05d0-\u05ea]"	r	""	"s\ua7ce"	-	-
+both	"b$(?:^(?:_\"_|k\\u088f1*?){2}(?=\\x41\\.))|\\D\\B"	r	"\\t"	"a\u1ad0/"	0,0	0+1="\t"
+both	"\\w[\\W\\w]"	ri	"$2aB"	".k\u1ad0\r\ud83d\ude00\u212a_K\n\ua7ce"	1,1,7,7,11,11	1+2="$2aB" 6+1="$2aB" 7+2="$2aB" 10+1="$2aB"
+both	" ??\u05b8?[\\W\\w]"	rip	"\u00df"	"\u00ad\u05c1\u0085-\u0663.\u2019\u1ad0k"	4,4,6,6,7,7	1+1="SS" 2+1="SS" 3+1="SS" 4+1="SS" 5+1="SS" 6+1="SS" 7+1="SS" 8+1="\u00df"
+both	"[\\w-]\""	rip	"x_y"	"\u2019;\u05c1_"	2,2	-
+both	"\u05d0"	w	"$1"	"\u05d0\u0085\u212a\u2019x\u05ea\n\u05d1"	-	0+1="$1"
+both	"[\\W\\w]?"	r	"aB\\t\\x"	"\ud83d\ude00\u05ea\u05c1"	-	0+2="aB\t\\x" 2+1="aB\t\\x" 3+1="aB\t\\x"
+both	"\u05b8"	ri	"$$\\L$0"	"\u05b8.\u05d0 \u1ad0\u088f\ud83d\ude00"	-	0+1="$\u05b8"
+both	"\u05b8"	-	"X"	"-\u05f4\u2019_\r\"\u05f4;Z"	-	-
+both	"\\b"	rip	"xyz"	"-\u00df\u00ad\u05ea ,\u05c1\ufffc\u05f4"	7,-1	0+0="xyz" 1+0="xyz" 4+0="xyz" 5+0="xyz" 7+0="xyz" 8+0="xyz" 9+0="xyz"
+both	"(?:\u05d0{2})*?\\b.|([^\\w][ab]+?(?<!x\\u088f\\u1ad0))"	r	""	"\u00ad\u212aa_\"\ua7ce\u00a0"	-	1+1="" 4+1="" 5+1="" 6+1=""
+both	"[\\w\"]?K*?"	r	"$"	"\u05f3\ufffc\na\ufffc\u05be\u0007b"	1,-1,4,-1	0+0="$" 1+0="$" 2+0="$" 3+1="$" 4+0="$" 5+0="$" 6+0="$" 7+1="$"
+both	"1| {2}\\b\\d??"	rp	"xyz"	"\u00dfk--\u00a01a\u05d0k "	2,2,5,6	5+1="XYZ"
+both	"[^\\w]{1,2}\\u1ad0(?<=\\w|[a-k])|"	rip	"\u05e9\u05dc\u05d5\u05dd"	"_:b: "	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd"
+both	"[^\\Wa][a-k]{1,2}"	r	"$"	"\ns"	0,0	-
+both	"^(?<!_k)"	ri	"\\t"	"'  1\u0007\u05b8\u00adx\u05d0"	-	0+0="\t" 5+0="\t"
+both	"(?:\\w|(x-??)[a-k]_+)|"	rw	""	"\u00ad\ufffc"	1,1,1,-1	1+0="" 2+0=""
+both	"\\b$"	r	"$12X\\t"	"\ufffc/\ud83d\ude00\u2019 1x"	0,-1,6,7	8+0="$12X\t"
+both	"\\D*|[\\w\"]k?"	ri	"\\x"	"\u05c1\u017fZs\ufffc_\ud83d\ude00-x"	1,1,4,-1	0+10="\\x"
+both	"\u05d0*"	rw	""	"_\u00a0\u05d1\rx\u0085 \u00a0"	5,5	0+0="" 1+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"s"	w	"$1"	"\ra\u0085\u1ad0.\u00a0\u05d0\ufffc\u00ad:"	1,1,7,-1	-
+both	"(?![\u05d0-\u05ea]\\w??$)|\\W{1,2}.?(?![\u05d0-\u05ea]\\B|'(?:1\\u088f\u05d1*?|\u05d0)+?)"	rp	"\u00df"	"\u017f\u00df' \u0085,a'"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df" 8+0="\u00df"
+both	"\\b[^\\s\u05d0]+\\b|\\w(?:\\B\\d(a\\.+-|K)|)\\W"	r	""	"a-\u017f\u05f3\u05d1\u0007.-\u05b8;"	-	0+5="" 6+4=""
+both	"\u05d0s"	-	"X"	"\u0007.\u2019"	-	-
+both	"\\S(?<!\\.)s*?"	r	"\\x"	"\u05c1,Z\u00df\u05f3\u05c1s_"	-	0+1="\\x" 1+1="\\x" 2+1="\\x" 3+1="\\x" 4+1="\\x" 5+1="\\x" 6+1="\\x" 7+1="\\x"
+both	"\\d\\."	ri	""	"\u05f4\u00ad"	-	-
+both	"[\\w\"]\\b"	rp	"xyz"	"\u212a\u05ea\nx\u00a0\u05d1a"	-	1+1="XYZ" 3+1="xyz" 6+1="xyz"
+both	"[\\W\\u088f]"	riw	"\\\\aB"	":\n"	-	0+1="\\aB"
+both	"\\W"	rw	""	"\u017f:\"b\n\ufffc.\ufffcKb"	5,-1,6,6,7,-1	5+1="" 6+1=""
+both	"\u05b8(\\D\\w[\\w-]+)((?:a*?)x|\\w??)"	ri	"\\L$&"	"\u0007K\u0085'"	-	-
+both	"\u05d1"	r	"$1aB$0"	"'\u05d1\u05d0\u00df\u1ad0\u1ad0a\u1ad0"	3,3	1+1="$1aB\u05d1"
+both	"((?:\\x41\"*\\u088f|\u05b8K)??)\\u088f|\\b"	riw	""	"\"\u00ad\u05c1kx1\ufffc_\u0085"	5,5,6,-1	0+0="" 7+0="" 8+0="" 9+0=""
+both	"K??b$"	rw	""	"\n"	1,1	-
+both	"b[a-k]k"	r	""	"/\u1ad0;,"	0,0,4,4	-
+both	"^"	rip	"\u00df"	"k\u00adks1\u00ad1"	2,2,6,7,7,7	0+0="\u00df"
+both	"k? ??[^\\s\u05d0]"	ri	""	"1\"\u05d0\"\u00a0\u05b8\ud83d\ude00b\u05d0b"	-	0+1="" 1+1="" 3+1="" 5+1="" 6+2="" 8+1="" 10+1=""
+both	"_\\sa"	ri	""	""	-	-
+both	"([^\\s\u05d0]+?\\W*?(?:a\u05d1)|\\D){2}\\1|\\b"	rp	""	"\ua7ce"	0,0	0+0="" 1+0=""
+both	"_K"	ri	""	"\u00ad"	-	-
+both	"[\\w-]\\S*"	rp	"\ua7cf"	"K\u05d0./ b\u05f3\n:\""	-	0+4="\ua7ce" 5+2="\ua7cf"
+both	"a??$x?"	rip	"\ua7cf"	"\ua7ce"	-	1+0="\ua7cf"
+both	"([ab]| )$"	rw	"aB$X"	"\u1ad0a\u1ad0"	-	-
+both	"[^a](?:(?:-k*?|\\.a)[^\\w\\W]?|)"	riw	"$2\\\\$12"	"_"	-	0+1="$2\\$12"
+both	" "	i	"X"	", \u2019"	-	1+1="X"
+both	"$"	rwp	"\ua7cf"	",b\u05c1\ua7cea"	0,0,5,5	5+0="\ua7cf"
+both	"[ab]+?"	rip	"x_y"	"\u00a0/\ua7ceab\u1ad0b"	-	3+1="x_y" 4+1="x_y" 6+1="x_y"
+both	"[\\W\\u088f]"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"\u088fk\"\u05f3\u05bea1'\u00ad"	8,8	3+1="\u05e9\u05dc\u05d5\u05dd"
+both	"_*?\\b(?:\\s|)|"	r	"\\U"	"\u088f\u0663\"\u05f3b\ufffc\ufffc\u05d0\u0007\ua7ce"	5,-1,6,6,6,-1,10,10	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0="" 10+0=""
+both	"$|[\\w\"]-*?[^\\w\\W]?"	ri	"\\u\\u"	"\u05c11a\u05d0\n\u05ea"	6,6	0+1="" 1+1="" 2+1="" 3+1="" 5+1="" 6+0=""
+both	"\\B"	rw	"aB\\x"	"\u05f4\u05d0\ufffc"	2,-1	-
+both	" ?s"	rip	"\u00df"	"\u0085\u0663\u05easKK\u05d1\"\u05d0"	-	3+1="\u00df"
+both	"(?:\\b(?:\\x41'-)|_*?(k\"*k+?|1?\\u088f)??)\\w"	rw	"$&\u00df"	"s\u017f\u05be\u05d0,\ud83d\ude00/\u00a0"	-	3+1="\u05d0\u00df"
+both	"([\\W\\w])[\u05d0-\u05ea]"	ri	""	"'s-x\u05f3x\u2019\u05f4"	-	-
+both	"\\w*\\W"	rw	"\\U\\l\\t"	"/\u05ea'11\u0663\ufffca\u212a\u0007"	6,-1,7,7,8,8	3+4="\t"
+both	"k{2}|"	ri	"$&$2"	"\r\ud83d\ude00\u0663s"	-	1+0="$2" 3+0="$2" 4+0="$2" 5+0="$2"
+both	"\u05b8\\s"	ri	""	"\u1ad0"	-	-
+both	"\\S*?\\x41^|\\b"	r	"\\x$12aB"	"x-"	2,2	0+0="\\x$12aB" 1+0="\\x$12aB" 2+0="\\x$12aB"
+both	"[^\\s\u05d0](?:K{2})*"	r	"$&\\L"	"\u05f3"	-	0+1="\u05f3"
+both	"\\D"	rw	"$12\\\\$"	"\ud83d\ude00\u05b8Zx\u017f:b\u05be"	9,9	7+1="$12\\$"
+both	"[^\\W]|'"	rip	"x-y"	"\u05d0 \u088f  "	-	0+1="X-Y" 2+1="X-Y"
+both	"a"	i	""	"_\u0663\u05d1\ud83d\ude00Kb\"b\u00adb"	9,9	-
+both	"\u05d0"	-	"X"	"\ud83d\ude00\ua7cea\u017f\u05f3\u05d0"	0,0,5,5	6+1="X"
+both	"\\u1ad0|"	r	"\\x\\U\\u"	"\u0085b\u212a\ud83d\ude00\u0007a\u05f4\u05f4:\ufffc"	10,-1	0+0="\\x" 1+0="\\x" 2+0="\\x" 3+0="\\x" 5+0="\\x" 6+0="\\x" 7+0="\\x" 8+0="\\x" 9+0="\\x" 10+0="\\x" 11+0="\\x"
+both	"\u05d1[\\w-](?<=^\\b(?<=\\x41\\.))|(?:\\x41[\\W\\w](?:b))k?"	ri	""	"\u088f\u00a0\u05d0\n"	2,2	-
+both	"(?!(?:\\x41 )(?:\\u088f)(?<=K))s?"	ri	"$1$0"	"_\u00df\u05f4:"	-	0+0="$1" 1+0="$1" 2+0="$1" 3+0="$1" 4+0="$1"
+both	"[^\\w][\\W\\w]??"	rip	"x_y"	"\u0085\u05b8\u05c1-\ufffc_\u05d0"	4,-1	0+1="X_Y" 3+1="X_Y" 4+1="x_y"
+both	"-{1,2}\\B\"{2}|"	rwp	"x_y"	"\u05f4\u1ad0b\u0007Kk-"	-	0+0="x_y" 7+0="x_y"
+both	"[^\\Wa]"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"\u05d0\u00ad"	-	0+1="\u05e9\u05dc\u05d5\u05dd"
+both	"(?:\\wk*?\u05d0)? ?"	ri	"-$$"	"\ufffc\u1ad0\u2019\u05f4\u05f3a\u2019\u1ad0\u0007-"	0,0,0,-1,8,8	0+0="-$" 1+0="-$" 2+0="-$" 3+0="-$" 4+0="-$" 5+0="-$" 6+0="-$" 7+0="-$" 8+0="-$" 9+0="-$" 10+0="-$"
+both	"\\b"	r	"\\U$12"	"a \u05d0\ud83d\ude00-\u00ad\u00ad\ufffc"	6,6,8,-1	0+0="$12" 1+0="$12" 2+0="$12" 3+0="$12" 5+0="$12" 6+0="$12" 8+0="$12" 9+0="$12"
+both	"^\\w"	ri	"$2"	"_\u2019,"	2,2	0+1="$2"
+both	"^"	ri	"\u00df$$$"	"\u05c1'\u00a0"	2,2	0+0="\u00df$$"
+both	"(?<=\u05b8(?:K\"?\u05d0){1,2}\\x41)\\B"	rip	"x_y"	""	-	-
+both	"[^\\Wa]"	ri	"$$\\u\\x"	"/b\r\u017f\u0007\u05d0\u05d1\u05f4\ud83d\ude00"	1,1	1+1="$\\x" 3+1="$\\x" 5+1="$\\x" 6+1="$\\x"
+both	"\\b"	ri	"$2\\L$2"	",.\ufffcb"	2,-1,3,3	0+0="$2$2" 1+0="$2$2" 2+0="$2$2" 3+0="$2$2" 4+0="$2$2"
+both	"\\B\\s??(?:\u05b8\\Bk|\\s\\u1ad0(?:\u05d0\\.))"	riwp	"x-y"	"a'\u00a0_b\ua7ce"	4,4	-
+both	"b??\\s*?_*|\\B"	riw	""	"'\nbb\u05d0\u0085\u00ad\u05c1"	-	0+0="" 1+0=""
+both	"\\B|[^a]"	riw	"$1"	"\u0007\u00df1b"	-	-
+both	"^"	rp	"\u00df"	"\r\ud83d\ude00as\u05ea\u00ad"	3,3	0+0="\u00df" 1+0="\u00df"
+both	"[^\\s\u05d0]\u05d1|^[^\\W\\u1ad0]??\\W"	r	"$&\\U\\u"	"a\r\u05c1\u00adk;\"\ufffc;x"	7,-1,9,9	-
+both	"[\\W\\w]"	ri	""	";\"\u212ax\u017f\u05d1"	4,4	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1=""
+both	"\\Dk*?|s??"	riw	"\\u"	"\r1\u212a ,_\u1ad0\u212a"	-	4+1=""
+both	"[^\\W\\u1ad0]'+?|-*[^\\s\u05d0][^\\s\u05d0]"	riw	"$0X$"	"x,"	-	0+2="x,X$"
+both	"\\u088f\"(?:\\x41+?[\u05d0-\u05ea]{1,2})|"	r	"-\\l$$"	".\u00a0\u00ad_\u00ad,\u05c1;"	4,4	0+0="-$" 1+0="-$" 3+0="-$" 4+0="-$" 5+0="-$" 6+0="-$" 7+0="-$" 8+0="-$"
+both	"(\\s*?)\\w+\\w?"	rp	"xyz"	"\u1ad0:Z\"\u05f3\u017f/a"	5,5,8,8	0+1="XYZ" 2+1="XYZ" 5+1="xyz" 7+1="xyz"
+both	"\\b"	r	"X-$0"	" "	-	0+0="X-" 1+0="X-"
+both	"^"	riw	"\\t\\\\$"	"\u05f4\u2019\u0085/"	-	0+0="\t\\$"
+both	".{2}$|"	riw	"\\\\$12$"	"\u05f4\u05f4\u05b8\u00a0\u00a0\u05f3,\u05ea\u05d1"	5,5	0+0="\\$12$" 1+0="\\$12$" 4+0="\\$12$" 5+0="\\$12$" 6+0="\\$12$" 7+2="\\$12$"
+both	"1"	-	""	"\u05f4 :"	0,0	-
+both	"a"	iw	"$1"	"\u1ad0\ud83d\ude00\u05d0\u05c1"	-	-
+both	"\u05d0\u05d0"	w	"$1"	",bs"	0,0	-
+both	"\\W\\b(?=\\B\\u088f)|"	r	"$$-"	"\u05c1"	-	0+0="$-" 1+0="$-"
+both	"(\\b)"	r	"\\L\\u"	"\u088f-\u0085\u1ad0"	0,0	0+0="" 1+0="" 2+0="" 3+0="" 4+0=""
+both	"\\u088f*|\u05b8+?( )??"	ri	"\\x"	"\u2019sx\u05c1\u05f3\ua7ce"	-	0+0="\\x" 1+0="\\x" 2+0="\\x" 3+0="\\x" 4+0="\\x" 5+0="\\x" 6+0="\\x"
+both	"[\\W\\u088f]\\b|\u05d1"	r	"aB$$"	"\ud83d\ude00-\u088f\ud83d\ude00\ufffc/1;'\u05d0"	6,-1	0+2="aB$" 2+1="aB$" 3+1="aB$" 4+2="aB$" 6+1="aB$" 7+1="aB$" 9+1="aB$" 10+1="aB$"
+both	"\\w|\\W "	ri	""	"\u05d0a\u1ad0"	-	0+1="" 1+1="" 2+1=""
+both	"k??_??"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u088fa\u212a\n1\ud83d\ude00\u05be\n,"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd" 8+0="\u05e9\u05dc\u05d5\u05dd" 9+0="\u05e9\u05dc\u05d5\u05dd" 10+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\\W"	rp	"xyz"	",x\u05d0\"\u017f\ufffc"	1,1,5,-1	0+1="XYZ" 3+1="XYZ" 5+1="xyz"
+both	"^(?:\u05d0(?=K\u05d0)(?:a-))??(\u05d1)*"	ri	"$1-$$"	"b\ufffcb\u088fZ\ufffc\ud83d\ude00_Z"	1,-1,5,-1	0+0="-$"
+both	"\u05b8"	i	""	"\u05f4\u00df\u05d0Zax"	5,5	-
+both	"[a-k]^|[\\W\\u088f](?:[\\w\"]|[\u05d0-\u05ea][^a]??)??"	rp	"xyz"	"\u05f3\ua7ces\u05b8_\u212a\u0007/a\ufffc"	4,4,9,-1	0+1="XYZ" 7+1="XYZ" 9+1="xyz"
+both	"-{2}\\x41|\\.*?"	ri	"\\\\\\\\"	"'Z \u05c1\r\u0663"	3,3	0+0="\\\\" 1+0="\\\\" 2+0="\\\\" 3+0="\\\\" 4+0="\\\\" 5+0="\\\\" 6+0="\\\\"
+both	"k"	w	"X"	""	-	-
+both	"a"	p	"x-y"	"'a\u088f"	-	1+1="x-y"
+both	"\\B[ab]*? *?"	rip	""	"\u0663\u017f\u2019"	-	1+0=""
+both	"(?:^|a{2})"	ri	"\u00df"	"\u00a0\u05b8 "	2,2	0+0="\u00df"
+both	"a"	iw	""	"\u05d0"	-	-
+both	"$"	r	"$&$12"	"K\ud83d\ude00s\u05c1\u0663b"	7,7	7+0="$12"
+both	"[a-k][\\W\\u088f]$"	riw	"X"	"\u00ad\u00ad:\"\r\u05d0\u2019"	0,0	-
+both	"$"	ri	"$\\LaB"	"a\ufffc\u0007:\u00ad\""	1,-1	2+0="$\\LaB" 6+0="$\\LaB"
+both	"[^\\W]"	ri	"\\\\$"	"\u0663a\ud83d\ude00\ud83d\ude00b"	-	0+1="\\$" 1+1="\\$" 6+1="\\$"
+both	"[^\\s\u05d0]sa|\\b(?:\\u1ad0*\\b)\\u088f{1,2}"	ri	"\\t"	"\n\u05f3\u0007-\u2019\u017f"	-	-
+both	"[^\\W]"	riw	""	"\u0007\u017f,\ua7ce\u017f\u05d0\u05b8,\u2019\ua7ce"	-	1+1="" 9+1=""
+both	"[^a]$[\u05d0-\u05ea]|"	riw	"\\L"	","	0,0	0+0="" 1+0=""
+both	"$"	rp	"\u05e9\u05dc\u05d5\u05dd"	" \n\u05f4\u05d0\u0085x-.:"	3,3	1+0="\u05e9\u05dc\u05d5\u05dd" 9+0="\u05e9\u05dc\u05d5\u05dd"
+both	"(\\B[\\w-]??('x_))(K(?:\u05d1b*|\u05d1 \\u1ad0{1,2}))??\""	ri	"X$1$"	"\u2019"	-	-
+both	"[^a]\u05d0\\b"	ri	""	"\ud83d\ude00Z\"\u05d0\u00df_s \u05d0"	-	8+2=""
+both	"\\w[\\W\\w]*?[\\W\\w]+?|\\b\\w"	rw	"$1\\L$&"	"\u212a\n\ud83d\ude00\u05c1"	-	0+1="$1k"
+both	"1-"	ip	"\u05e9\u05dc\u05d5\u05dd"	"\u05c1\ufffcZ\u05d0\u0085"	1,-1,2,2	-
+both	"\\W[ab]+?[\\W\\w]|[^a]\\B[a-k]"	rip	""	"-bb"	-	0+3=""
+both	"\\b|\\b((\u05b8+?K)(\\.'\\u1ad0+?)*?$)"	rip	""	"\ud83d\ude00\u05be\u00adx\u05d0_"	-	0+0="" 2+0="" 4+0="" 7+0=""
+both	"'??(\\u1ad0{2})"	r	"$0-X"	"s:_-\u05d0b__\u05be\u05f4"	-	-
+both	"\\W*(?<=b??(?:k)*)"	ri	""	"\u212ax"	0,0	0+0="" 1+0="" 2+0=""
+both	"b[a-k]+-{1,2}"	r	"aB"	"x\u05f3\ud83d\ude00\u0663"	0,0,5,5	-
+both	"[^\\W\\u1ad0]"	rw	"\\L-"	"1"	1,1	0+1="-"
+both	"\\b"	ri	""	"a"	-	0+0="" 1+0=""
+both	"(?![^\\W]??\\W+?)(k+?)+?\u05d1"	ri	""	"\u0007;\u2019\u05b8"	2,2,3,3	-
+both	"\\b"	ri	"\\\\$"	"\ud83d\ude00\u088f,\ua7ce\u05d0xsZ1"	-	0+0="\\$" 2+0="\\$" 3+0="\\$" 4+0="\\$" 10+0="\\$"
+both	"(?:[\\W\\w]s{1,2})"	ri	"\\x"	""	-	-
+both	"\\b"	r	""	"b\u05b8\u0007s\r"	2,2	0+0="" 2+0="" 3+0="" 4+0=""
+both	"[^a].|"	ri	"$$\u00df$"	"x\u0007"	0,0	0+1="$\u00df$"
+both	"s"	i	"$1"	"bx\ufffc\ns\u0007\u05d0\ufffc/\u0663"	2,-1,6,6,7,-1	4+1="$1"
+both	"[^\\s\u05d0]\\S|(\\D[\\W\\w]+\\s{2})+[^\\W]a+?"	r	"aB$$"	".\u05d0\"\u05eaa"	-	0+2="aB$" 2+2="aB$"
+both	"\\w{1,2}"	rip	"x_y"	" \u0663\ud83d\ude00,-\u088fK\ud83d\ude00\u00ad"	0,0	1+1="X_Y" 6+2="X_Y"
+both	"(\\S+?\\S??)"	rip	""	"\ud83d\ude00a\u05b8s\ud83d\ude00"	3,3,4,4	0+2="" 2+1="" 3+1="" 4+1="" 5+2=""
+both	"\\w??[^\\w\\W]??"	rip	"x_y"	"\u00a0\u00ad\u1ad0:\u2019\u088f\u00df\u1ad0"	4,4,5,5	0+0="x_y" 2+0="x_y" 3+0="x_y" 4+0="x_y" 5+0="x_y" 6+0="x_y" 7+0="x_y" 8+0="x_y"
+both	"\\u1ad0[ab]+?[^\\w]*"	rip	"x_y"	"/\u088f\u05c1\u05d0a\u0663\ufffc/x"	2,2,5,5,6,-1	-
+both	"[ab]a??"	ri	"$\\u\\t"	":\"a\u00a0"	2,2	2+1="$\\u\t"
+both	"\\x41[^\\w]|\"\\b"	ri	"\\t"	"\"\u05d1\u00df\rZ1\u05b8"	-	0+1="\t"
+both	"11"	p	"\ua7cf"	"\u05d1/b\u0085__\u05c1b.\u00a0"	2,2	-
+both	"(?<!(?:-\\x41\\x41))\\wk{1,2}|[^\\W]\\x41[\u05d0-\u05ea]"	r	"$2$$"	"\ua7ce\ufffc\u088f\u05d1ab\u1ad0k\n"	1,-1	6+2="$2$"
+both	"\u05b8*?\\D|\\b[a-k]$"	rip	"\ua7cf"	"\ud83d\ude00 \u05f4"	2,2	0+2="\ua7ce" 2+1="\ua7ce" 3+1="\ua7ce"
+both	"[\\W\\w]{1,2}"	riwp	"\ua7cf"	"\u05ea\u00ada/\u00df."	-	0+3="\ua7cf"
+both	"[\u05d0-\u05ea]?[^\\w]+?[^\\w]*?"	rwp	"\ua7cf"	",\u0007\ud83d\ude00\u05b8Z"	-	0+1="\ua7ce"
+both	"\\b^[^\\s\u05d0]"	rp	"\u00df"	"\ua7ce\"\ufffc"	2,-1	0+1="SS"
+both	"\\w{2}"	ri	"aB"	"\u00ad\r/\u00adb\u05c1k:Z"	-	4+2="aB"
+both	"[^\\Wa]s^"	r	"$"	"\n\u00a0Z\u088f\u05d0b"	3,3,5,5	-
+both	"(?=a|[\u05d0-\u05ea]+?)"	ri	""	"Z\u05d1\u05c1\rK'\u2019\u05f4-\u00ad"	-	1+0=""
+both	"((x\\u1ad0){2}(K*\\x41))\\u1ad0{1,2}|[^\\w]"	riw	"$$12"	", \r"	-	0+1="$12" 1+1="$12"
+both	"^"	r	"\\l\\LaB"	"\ufffc"	0,-1	0+0="aB"
+both	"[^\\Wa]|[^\\W\\u1ad0]"	rw	""	"\ua7ce\u00ad/\ud83d\ude00\u0663\u00a0\n"	-	0+1="" 5+1=""
+both	"(?<!\\B$|Ks\\w)|[^\\s\u05d0]{2}"	r	""	"\"/"	-	0+0="" 1+0="" 2+0=""
+both	"[^\\w]\\w"	r	"X\u00df"	"b\u05be\ud83d\ude00a'b:\ufffcs"	0,0,2,2,7,7,8,-1	0+1="X\u00df" 2+3="X\u00df" 5+2="X\u00df" 8+2="X\u00df"
+both	"(\")*?\\b"	r	"$12$&\u00df"	"\ud83d\ude00\u00ad\r\u00a0"	0,0	0+0="2\u00df" 3+0="2\u00df" 4+0="2\u00df" 5+0="2\u00df"
+both	"\\w"	r	"\\L"	"\u017f\u05d1"	2,2	0+1="" 1+1=""
+both	"(?<!_[\u05d0-\u05ea])(?=[^\\s\u05d0][\\w\"]{1,2})"	ri	""	"\u05d0\u00ad"	-	-
+both	"(?<=x\\Dx|^(?:- 1|\\u1ad0{1,2})*?)[\\W\\w]|[^\\s\u05d0]\\x41*"	r	"\\u$1"	"\u05f4\ufffc"	1,-1	0+1="$1" 1+1="$1"
+both	"^\\.|\\B"	rip	"\ua7cf"	"Z\u05d0\u2019Z\n\u05d0\u2019a"	-	1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf" 6+0="\ua7cf" 7+0="\ua7cf"
+both	"[\\W\\w]|a"	ri	"aB"	"\u1ad0.a\u1ad0K"	4,4	0+1="aB" 1+1="aB" 2+1="aB" 3+1="aB" 4+1="aB"
+both	"\"$|(?:\\B$)$$"	r	"$1"	"\u05b8\ud83d\ude00\ua7ceb\u2019a\u05be\u00ad\u05be "	5,5	-
+both	" ?(?=\\b)\\b"	rwp	""	""	-	-
+both	"\\s|"	r	""	"\u00a0\u00ad\u088f\u05f3\u212a\ufffc \u05d1Z\u05f4"	5,-1	0+1="" 2+0="" 3+0="" 4+0="" 5+0="" 6+1="" 7+0="" 8+0="" 9+0="" 10+0=""
+both	"1"	-	"$1"	"\u05d0b\u00df\u00dfb1\u05eab"	5,6	5+1="$1"
+both	"$"	ri	"$12X\\t"	"b\u05c1\u017fb\u05f4\u1ad0\u2019'\u088f\ud83d\ude00"	-	11+0="$12X\t"
+both	"[^]"	riw	"$1X"	";\u05d0\r\u05f3_:"	-	1+1="$1X" 3+1="$1X" 4+1="$1X" 5+1="$1X"
+both	"\u05b8"	i	"X"	"\u1ad0\u05be\u00a0\ud83d\ude00bK\u05d0,\u017f\u05d0"	-	-
+both	"[\u05d0-\u05ea]$"	r	"\\\\X"	"\ufffc\u088fZ\u00a0\u05d0"	0,-1	4+1="\\X"
+both	"'|(?!\\W)\\u088f?"	ri	""	"\u088f.\"_a\ud83d\ude00\u1ad0"	-	0+1="" 3+0="" 4+0="" 7+0="" 8+0=""
+both	"\\s+?K\"|"	ri	"\\U"	"\"\n\u1ad0\ufffc\u1ad0\u00ad\u05be\u00ad\u212a"	3,-1	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 6+0="" 8+0="" 9+0=""
+both	"x+"	r	"\\L\\t$$"	"a\u00ad\u05f3 \u05f3\u0663\u0007"	6,6	-
+both	"-"	i	"X"	"-/"	-	0+1="X"
+both	"\\S{1,2}^|[^][^\\W]"	rwp	"x_y"	"\u00a0\u088fb\u0663\u0007\ufffc\r\u06631-"	1,1,5,-1	7+2="X_Y"
+both	"\u05b8\u05b8"	ip	"x-y"	"\u00df"	-	-
+both	"[\\W\\w]b.{1,2}|\\x41?\\b[^\\Wa]{2}"	ri	""	"\u00071\u0007\u05d0k\u00ad\ua7ce\u05f3"	0,0	3+2=""
+both	" "	ip	""	"\u0663\u05f4\r;k \u017f\u05d0\u1ad0"	-	5+1=""
+both	"$"	ri	""	"1\u0007\u0085a'"	0,1	1+0="" 5+0=""
+both	"^"	ri	"$1\\t$1"	"\u0007\u212ab\ud83d\ude00\u00df\u05d0\u05f3\u05f3"	-	0+0="$1\t$1" 1+0="$1\t$1"
+both	"\\.?[^\\W]"	rip	""	"a\u00ad-'\r\ua7ce\u05f3"	-	0+1="" 5+1=""
+both	"\\D"	r	"\\\\$0"	"\u212a \"\u00ad\u05f4\u05be"	-	0+1="\\\u212a" 1+1="\\ " 2+1="\\\"" 4+1="\\\u05f4" 5+1="\\\u05be"
+both	"\\b[^\\s\u05d0]*?|[a-k]+(?=x)\\x41*?"	rp	"x_y"	"\u1ad0"	-	0+0="x_y" 1+0="x_y"
+both	"[ab]*$"	rp	"\u05e9\u05dc\u05d5\u05dd"	"1\u088fba\"bx"	-	7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"."	r	"$0"	".\u05ea\":"	-	0+1="." 1+1="\u05ea" 2+1="\"" 3+1=":"
+both	"\\b[^][\\w-]+"	ri	"$1"	"b\u05d1,s"	-	0+2="$1" 2+2="$1"
+both	"[\u05d0-\u05ea]*?|"	ri	""	"'K\u00ad\u05f3\ud83d\ude00b"	-	0+0="" 1+0="" 3+0="" 4+0="" 6+0="" 7+0=""
+both	"^(?!x+)"	r	"X$&\\u"	"\""	-	0+0="X"
+both	"\u05d0-"	iw	"X"	"aa\u00dfs\u05b8\u088f \u05d0/"	-	-
+both	"[^\\W\\u1ad0]\\B"	r	"$$X\\x"	"/b\u017f\"k"	-	1+1="$X\\x"
+both	"1\u05b8"	i	"$1"	"\n"	-	-
+both	"[^\\Wa]|\\u088f?"	r	""	"\u05eaZ\r"	-	0+1="" 1+1=""
+both	"b?"	ri	"$\\\\\\l"	"\u0663\u05d0"	1,1	0+0="$\\\\l" 1+0="$\\\\l" 2+0="$\\\\l"
+both	"\\b\\D*[\\W\\u088f]"	rp	"xyz"	" \u017f1"	-	0+1="XYZ"
+both	"\\b\\.*?(?=K1\\W)"	r	"$12-"	"/\u05eaZ\ud83d\ude00\ua7cex\u05f3\ufffc\u05f4"	2,2,3,3,8,-1	-
+both	"[^\\W\\u1ad0]"	rip	""	"\u00ad\u0085a\ud83d\ude00"	-	2+1=""
+both	"[^a]"	ri	"$1\\\\"	"\u05d0\"\u05be"	-	0+1="$1\\" 1+1="$1\\" 2+1="$1\\"
+both	"[^\\Wa]\\x41"	r	"-"	"\u05d1\u05ea\ua7ce'k\u0085b\u212a\n"	3,3,4,4	-
+both	"^\\b"	rp	""	"x:\ufffc1"	2,-1,3,3	0+0=""
+both	".|[\\W\\u088f]"	rp	"\u00df"	"\u05b8.\u05f3-"	-	0+1="SS" 1+1="SS" 2+1="SS" 3+1="SS"
+both	"\\b\\S{2}(?<=[^]??)"	rw	"$12$$\\U"	"Z,\u088f\ua7ce\u05f3\u2019"	-	2+2="$12$"
+both	"\u05d1s?|k+"	riwp	"xyz"	"\u00df"	-	-
+both	"(?:\\b(\\u088f\\u1ad0_+|b\"{1,2})*?\\1|'*?)($)"	r	"\\x"	"\u2019\u05d0Z\u017f\ud83d\ude00\ud83d\ude00a."	-	10+0="\\x"
+both	"(?!\u05d0)"	ri	"$2\u00df\\U"	"k\ua7ce\u017fb\u1ad0\u05be\u05d1-\ufffc"	8,-1	0+0="$2\u00df" 1+0="$2\u00df" 2+0="$2\u00df" 3+0="$2\u00df" 4+0="$2\u00df" 5+0="$2\u00df" 6+0="$2\u00df" 7+0="$2\u00df" 8+0="$2\u00df" 9+0="$2\u00df"
+both	"\\W(?:\\s$)"	r	"\\U$&$12"	""	-	-
+both	"(?:(?:\u05d1??\\u1ad0+?x))*?[^\\w\\W]*\\b"	ri	""	"\u2019k\" \u0007K\ufffc\u05bea"	6,-1	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0=""
+both	"kb"	-	"$1"	"\u05f4Z;\ra\n"	-	-
+both	"\\D(\\b)"	ri	"\\\\"	"\ufffc\u05c1\","	0,-1	1+1="\\" 2+1="\\" 3+1="\\"
+both	"[\\w\"]s+?"	ri	"\\L"	"\u017fa"	-	-
+both	"k[^\\s\u05d0]"	rip	"\ua7cf"	"\u05c1b\u1ad0\nZK\u0085 k"	-	5+2="\ua7ce"
+both	"([^\\w\\W]^)|\\W"	rip	"x_y"	"\u05b8\ufffck/\r\u05f4Zxb\u0663"	1,-1	1+1="x_y" 3+1="X_Y" 5+1="X_Y"
+both	".|[a-k]+?a{2}"	r	"$&$&"	"\u05f4\u05b8\u2019\u0007K\u00ad"	0,0	0+1="\u05f4\u05f4" 1+1="\u05b8\u05b8" 2+1="\u2019\u2019" 4+1="KK"
+both	"\\u1ad0??$"	r	"\\\\$1"	"\u05f3\u2019\u2019\u2019"	2,2	4+0="\\$1"
+both	"[a-k]|"	rp	"xyz"	"\u00df"	-	0+0="xyz" 1+0="xyz"
+both	"(?=(?!\u05b8\\.))"	ri	"$2\\l"	" "	-	0+0="$2" 1+0="$2"
+both	"[\\W\\u088f]*?(?:\\W[^\\Wa]?)|"	rip	"x-y"	".,\u05c1\u05f3'"	0,0	0+1="X-Y" 1+2="X-Y" 3+1="X-Y" 4+1="X-Y"
+both	"[^\\s\u05d0]|\\w(?=\u05d0[^\\W\\u1ad0]*\u05b8)_+?"	ri	"-\\\\\\L"	"x\u05ea"	-	0+1="-\\" 1+1="-\\"
+both	"\\w?"	riw	"\\U\\U\\\\"	"\u088f1s\u212a"	1,2,4,4	4+0="\\"
+both	"K\\.|KK?\u05d1"	r	"\\t$$$1"	"\u05be,K\ua7ce.ak"	1,1,4,4	-
+both	"(?:[^\\w\\W](?<!\u05d0)|(?=\u05d1Kk) )|\\b"	r	""	",\u05f3\u05c1\u05ea"	3,3	0+0="" 1+0="" 3+0="" 4+0=""
+both	"-'*?|(?<!\\W$\\s)\\u1ad0\\u1ad0*"	ri	"$1\\L"	"\u00ad\ud83d\ude00-\u05d0\ufffcZ\u0007\ua7ce:"	5,-1	3+1="$1"
+both	"$"	rwp	"xyz"	"\ufffck''\u00ad"	0,-1	5+0="xyz"
+both	"\\b"	r	"\\x"	"'\u05be"	-	0+0="\\x" 1+0="\\x" 2+0="\\x"
+both	"\u05d0"	rip	""	"\u1ad0\"Z;'k\u05d0\u05b8"	-	6+1=""
+both	"[^\\W\\u1ad0]"	ri	"\\x"	"kk1\u212a\u0663b\u05f4\n\ud83d\ude00\u088f"	-	0+1="\\x" 1+1="\\x" 2+1="\\x" 3+1="\\x" 4+1="\\x" 5+1="\\x" 10+1="\\x"
+both	"\\w*-s"	riw	"$&"	"\u05be.\u2019"	-	-
+both	"s$[\\w-]+|\\b"	rp	"\u00df"	"/\u05f3'bK;\u05f4\u0085\""	-	0+0="\u00df" 1+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df" 8+0="\u00df" 9+0="\u00df"
+both	"\u05d1*\\W_??|ka"	r	"\\\\"	"\u00ad'\u2019k\u05f3 \u05c1"	-	1+1="\\" 2+1="\\" 4+1="\\" 5+1="\\"
+both	"\u05b8"	ri	""	";_\u00a0s\u05b8\u00ad:"	5,5	4+1=""
+both	"$"	r	""	"\u017f\ufffc"	1,-1	2+0=""
+both	"([^\\W\\u1ad0]1.??)*?|\\u088f\\u088f[^]"	r	""	"Z"	-	0+0="" 1+0=""
+both	"(?:-\u05b8[^\\W]+)\\d?\u05d0"	rw	"\\U"	" a_ \ufffcZ;\u1ad0\u05ea\ud83d\ude00"	2,2,4,4,4,-1	-
+both	"\u05b8"	i	""	"\u0663\u1ad0\r\ud83d\ude00\""	-	-
+both	"k"	ip	"x-y"	"k/\ua7ce\u05d1\ufffc"	4,-1	0+1="x-y"
+both	"k\\u1ad0|\\w+?[\\w-]"	rip	"\u00df"	"\ufffc\u05f3\"\u05be.b\ua7ce"	0,-1	5+2="\u00df"
+both	"\\B[^\\w][ab]|(?:\"*?[^\\Wa]'*)\\b"	r	"\\L\\u"	"\u212a\ufffc:"	1,1,1,-1	0+1=""
+both	"\\W"	ri	"\\\\"	"\u212a\u2019\u0663"	-	1+1="\\"
+both	"[^\\s\u05d0][\\W\\w]+\u05d1|[\\W\\w][\u05d0-\u05ea]+?"	ri	"$&"	"\u05d1a\u05c1\u212a\u0663\u05d1\u00ad"	-	0+6="\u05d1a\u05c1\u212a\u0663\u05d1"
+both	"(?=(?=\\u088f1|)(?:\\.))\\.[\\w\"]*"	r	"\\x$12\\x"	"\u05d1\u05f3\u2019 \u05bea\r\u05f3"	-	-
+both	"\\s|(k+'a|)[^a]"	ri	""	"\u0007x\u05ea\r\ufffc\u088f\u0007a"	4,-1,7,7	1+1="" 2+1="" 4+1="" 5+1=""
+both	"\\B\\w\\b|[\\w-]{2}_"	r	"\\u\\\\$1"	"\u1ad0\u05d0\r1\ns_:"	4,4	6+1="\\$1"
+both	"_K\\b"	riw	""	""	-	-
+both	"KK^|\\x41"	riw	"\\U"	"\ud83d\ude00s\u00ad \"_a"	-	7+1=""
+both	"a-"	-	"$1"	"\u2019\ufffca'\"\u0085\u05d1\u088fs"	1,-1	-
+both	"\\b\\w"	rw	"-$&X"	" a\u00a0"	-	1+1="-aX"
+both	"[a-k]"	ri	""	"\"b\u05d0.\u0085\ud83d\ude00\u1ad0-\ufffc"	7,7,9,-1	1+1=""
+both	"[^\\W\\u1ad0]|"	r	"-aB"	"\u2019\u00a0\ud83d\ude00\u0663\u088f1\u00dfx\u00a0"	6,7	0+0="-aB" 1+0="-aB" 2+0="-aB" 4+1="-aB" 5+1="-aB" 6+1="-aB" 7+1="-aB" 8+1="-aB" 9+0="-aB" 10+0="-aB"
+both	".[\\W\\w]"	ri	"X"	""	-	-
+both	"[^\\w\\W]*?"	ri	""	".\ufffc\u212a\u212ab;1"	1,-1,6,7	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0=""
+both	"([\u05d0-\u05ea])"	ri	"$\\L"	"\u05ea\u05f3\u05be\"\u0663 \ufffc_\u05b8\u05b8"	2,2,6,-1	0+1="$\\L"
+both	"(?:$_+?[^\\w\\W])?"	r	"\\u-"	"'b\u212aK;,\u05be/,"	0,0,1,1,2,2,9,9	0+0="-" 1+0="-" 2+0="-" 3+0="-" 4+0="-" 5+0="-" 6+0="-" 7+0="-" 8+0="-" 9+0="-"
+both	"\\W[^\\w]"	ri	"\\L$&"	"sxa\u0663\ud83d\ude00\u05d0"	6,6	4+2="\ud83d\ude00"
+both	"\\u088f"	r	"\\l$&"	"\ud83d\ude00\u088f\u00df\"a\u05d1"	-	2+1="\u088f"
+both	"\\b(?<![^]|(?:1a+) )[^a]?"	r	"$0\\L$2"	"\ua7ce. \u00ad\ud83d\ude00\u05f4"	-	0+1="\ua7ce$2"
+both	"\\b"	r	"$$"	"\ud83d\ude00b\u1ad0\u0663\u2019\u1ad0a\u0085"	-	0+0="$" 2+0="$" 5+0="$" 7+0="$" 8+0="$" 9+0="$"
+both	"[\u05d0-\u05ea](1)^"	ri	""	".\n\u05f3\ud83d\ude00\u017f.-"	1,1,2,2	-
+both	" *?"	rw	""	"\u212a\u0085\u0663bZ\u05d0\u05f4\ufffc\u1ad0"	7,7,7,-1,9,9	7+0="" 9+0=""
+both	"\\b(?:[^\\s\u05d0]?|\\u1ad0\\s\\B)|[^\\W]+?"	rip	"\u05e9\u05dc\u05d5\u05dd"	"Z\u0007\u1ad0\u05d1-aK\ud83d\ude00"	4,4	0+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd" 3+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd" 5+1="\u05e9\u05dc\u05d5\u05dd" 6+1="\u05e9\u05dc\u05d5\u05dd" 7+2="\u05e9\u05dc\u05d5\u05dd"
+both	"\\B|\\Bs{1,2}b?"	rip	"\u00df"	"s\u05ea;\u05c1 \"a"	7,7	1+0="\u00df" 3+0="\u00df"
+both	"(?<!\\D(?<='*)\\w|')"	ri	"$2$2"	"\"\ufffc\"\u00a0:"	0,0,1,-1	0+0="$2$2" 1+0="$2$2" 2+0="$2$2" 3+0="$2$2" 4+0="$2$2" 5+0="$2$2"
+both	"\\b"	riw	"$0$12$12"	"b\u00ad\""	-	3+0="$12$12"
+both	"(?!\u05b8*\\D)"	rwp	"x-y"	"\rb\u0007::\u05be\u0663\u00ad1\u0663"	6,6	-
+both	"\\B[\\W\\w]?"	r	"\\u"	"\ufffc\nxK\ufffcsK\u05d1\u212a"	0,-1,4,-1,6,6	3+1="" 7+1="" 8+1=""
+both	" '|"	r	"$2aB"	"\u05be\u05d0: \u05ea"	-	0+0="$2aB" 1+0="$2aB" 2+0="$2aB" 3+0="$2aB" 4+0="$2aB" 5+0="$2aB"
+both	"\\B\u05b8??\\u088f"	riw	"$$X\\u"	"1k\u05c1/\u0663\u00ad\u0007\u05d0\u00df"	0,0,0,1,1,1,6,6	-
+both	"\\W??"	rip	"\u00df"	"1\u088f\u05d0\u00adk"	5,5	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 4+0="\u00df" 5+0="\u00df"
+both	"(?<!_*?\\W\u05d0*)[\\W\\u088f](?<!\u05d1s+?(?=\\u1ad0{2})|[^\\w])|\\s??"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ufffc\u05b8\u212a-\ufffca\u05d0s"	0,0,0,-1,4,-1	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd" 8+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\\d[\\w\"]+?s|"	ri	"\\L$\\L"	"'\u00ad\r.\u0007"	4,4,5,5	0+0="$\\L" 2+0="$\\L" 3+0="$\\L" 4+0="$\\L" 5+0="$\\L"
+both	"[a-k]\u05d0[\\w\"]?|-??"	ri	"\\l"	"\ufffc\u05b8\u088f\u0007:Z\ud83d\ude00a\u05b8"	0,-1,3,3,6,6	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 8+0="" 9+0="" 10+0=""
+both	"[^\\W]+?\\b_??"	ri	""	"b'\u05d0"	-	2+1=""
+both	"k-"	-	"X"	"\u0085\u0663\u05f31\u0007"	1,1,4,4	-
+both	"(?:[\\w\"][^a]*)"	r	"$12"	"\u212aK\u017f,-\u212a \u2019\u05d0"	-	0+9="$12"
+both	"\\s\\x41|[a-k]"	rip	"\u00df"	"xb-\u088fbbZ\u0663\""	-	1+1="\u00df" 4+1="\u00df" 5+1="\u00df"
+both	"$|\\B"	ri	"$&\\l"	"bb.1 \ud83d\ude001\u05b8\u00ad_"	10,10	1+0="" 8+0="" 11+0=""
+both	"a"	i	"X"	"\u00ad\u2019\u05bea\u05c1b\u088f1;"	3,3	3+1="X"
+both	"(?<!\\u088f[\\W\\w]*)"	rw	"-"	"\u05f3"	-	0+0="-" 1+0="-"
+both	"$"	rp	"x_y"	"/-\u05d1Z\u212a\u05b8\u1ad0\u05c1."	0,0	9+0="x_y"
+both	"K+?[\\W\\u088f]??"	riw	"aB$\\\\"	"\u05d1,x.bxb;\u0663b"	-	-
+both	"$"	r	"$2$$"	"\ua7cek"	-	2+0="$2$"
+both	"[\\w\"](?=(?:\"{1,2}s )\u05d1\\.|\u05b8--?)"	ri	""	"\ud83d\ude00 \ud83d\ude00,\u05f3\u05ea\u212a,\ud83d\ude00\""	-	-
+both	"(\\b|k{1,2}[^](a|))\\.??"	ri	"$"	".s"	-	0+0="$" 1+0="$" 2+0="$"
+both	"x(?:\\b[^\\Wa]\\x41?)|.$"	ri	"\\l$$"	"\u0663a:\u212a\u0007\u05d01"	0,0,1,1,5,5	3+1="$" 6+1="$"
+both	"a\\b(_{2}x*?\\.)*|(?=1|(?<=\\u088f\\u088f??\u05b8|\u05d1'-)(?!\"\\.K|))\\u088f"	r	"$12\\U"	"\u088f\u05ea-\u0085\u017f\u05f3x"	5,5	-
+both	"\"{2}.?[^\\W]|[\\w-]"	riw	""	"b\ufffc-\u05d1-"	1,-1	0+1="" 3+1=""
+both	"x?\\W{2}\\b"	riwp	"\u00df"	"\u05b8\u0663\u05b8\u05d0x\ud83d\ude00\u05f3\u05f4\u00ad\u05f4"	-	8+3="SS"
+both	"[\u05d0-\u05ea]*?"	r	"$&\\U"	"\u05eak'Z\ua7ce\u00df"	2,2	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0=""
+both	"ab"	-	""	"sZ\ua7ce,\u00df\u1ad0\ufffc\u0663\u212ab"	6,-1	-
+both	" +? |[\\W\\u088f]{1,2}"	ri	"$X"	"\ud83d\ude00:,b"	0,0,4,4	0+2="$X" 2+2="$X"
+both	"[^\\Wa]?"	rp	"\u00df"	"\ufffc\u05f3\n,\ud83d\ude00\u05f4\u05d0s\u05be"	0,-1	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 6+0="\u00df" 7+1="SS" 8+1="\u00df" 9+0="\u00df" 10+0="\u00df"
+both	"\\D(?!\\B(?=kb')(?:\u05d1\\u088f_))[ab]|\\B."	riw	"\\t"	"\u0007\n.\u05b8\u0085\u05b8\"\ud83d\ude00"	-	3+1="\t"
+both	"[\u05d0-\u05ea]{2}"	riw	"\u00df$0"	"\u088fbZ\u0663:"	-	-
+both	"[\\w\"]"	r	"$&\\tX"	"\u05d0\u0085s;K"	-	0+1="\u05d0\tX" 2+1="s\tX" 4+1="K\tX"
+both	"^"	r	"\\UX"	""	-	0+0="X"
+both	"_|"	rip	"xyz"	"k\u088f\u0007"	3,3	0+0="xyz" 1+0="xyz" 2+0="xyz" 3+0="xyz"
+both	"\u05d0"	wp	"x-y"	"\r\u088f\ud83d\ude00"	-	-
+both	"^"	riw	"$2"	"\u05f3\u05d1Z"	-	0+0="$2"
+both	"\\w"	ri	"\\L\\L$1"	"\u0007\u05d1,\u05d0"	-	1+1="$1" 3+1="$1"
+both	"^"	riw	"X$\\l"	":\u0663x\u05ea\u05f4\u05d1"	-	0+0="X$\\l"
+both	"(?<![\\W\\u088f](?!k)\u05b8??)"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u2019\u088f\nbb"	1,1	0+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd"
+both	"a1"	-	""	"\u05be\u0663;\u05f3\u0085\u1ad0\u05c1\u0663"	6,6	-
+both	"[^\\W\\u1ad0]-??\\b"	rp	"x_y"	"\u05d0K\u00a0\u017f\u0085"	-	1+1="X_Y" 3+1="x_y"
+both	"'*|\u05d0*?x\\W"	rp	"x_y"	"\u00df\u0007:\u1ad0\u05b8K\u05be\u05f3"	1,1,6,6	0+0="x_y" 1+0="x_y" 2+0="x_y" 3+0="x_y" 4+0="x_y" 5+0="x_y" 6+0="x_y" 7+0="x_y" 8+0="x_y"
+both	"x*?."	ri	"$0$0-"	"\u00df\ufffc"	0,0,1,-1,2,2	0+1="\u00df\u00df-" 1+1="-"
+both	"'"	r	"-"	"\ufffc\u2019\u05c1\u05d0"	0,-1,3,3	-
+both	"\\.*?\\D\\u1ad0*|k{2}"	ri	"$\u00df$1"	"1,\u05d1s\u2019,\ufffc"	6,-1	1+1="$\u00df$1" 2+1="$\u00df$1" 3+1="$\u00df$1" 4+1="$\u00df$1" 5+1="$\u00df$1" 6+1="$\u00df$1"
+both	"(?!s(?<=k?a*?|K??x\u05d0+))\\b\\W"	rip	"x-y"	"\u05ea"	-	-
+both	"\\D*?"	riwp	"x-y"	"\u00a0\ufffc\u212a\u05c1\u05d1\u00a0\ufffc\u2019-x"	1,-1,6,-1	0+0="x-y" 1+0="x-y" 6+0="x-y" 7+0="x-y" 8+0="x-y"
+both	".\\b"	rp	"xyz"	"Z\u212a"	-	1+1="XYZ"
+both	"(?:\"){1,2}(?:'[^\\W\\u1ad0]\\.)"	r	"aB"	"\u1ad0\u0663k\u05c1\u00a0-"	-	-
+both	"(?<!^)"	r	"-"	"\u0007x\ua7ce"	-	2+0="-" 3+0="-"
+both	"\\B"	r	"$$"	"1s"	-	1+0="$"
+both	"[^\\w]{1,2}[\\w-]"	rip	"\u05e9\u05dc\u05d5\u05dd"	"Kb\u05d0\ud83d\ude00\ua7ce;\u00ad\u05c1"	-	3+3="\u05e9\u05dc\u05d5\u05dd" 6+3="\u05e9\u05dc\u05d5\u05dd"
+both	"(1k|[\\w-])"	rp	"x-y"	"\u05ea:."	-	0+1="X-Y"
+both	"\\w\\w"	r	""	"-\ud83d\ude00\rk\u05eaa:-\u088f\u05f4"	-	4+2=""
+both	"(?=[\\W\\w](?!s\u05d0))"	ri	"\\x"	".\u0007\u05c1\ud83d\ude00"	-	0+0="\\x" 2+0="\\x" 3+0="\\x"
+both	"1\\u1ad0+|\\W\\b"	ri	"\\x$12"	"sK\ud83d\ude00"	-	2+2="\\x$12"
+both	"-^|"	ri	"X$$$&"	"\u05ea\u00dfbk;\u0007\u05f4\"\u017f\u00a0"	-	0+0="X$" 1+0="X$" 2+0="X$" 3+0="X$" 4+0="X$" 5+0="X$" 6+0="X$" 7+0="X$" 8+0="X$" 9+0="X$" 10+0="X$"
+both	"[^\\W]*?|\\x41 "	r	"aBX$&"	"\ufffcKx"	0,-1,1,1	0+0="aBX" 1+0="aBX" 2+0="aBX" 3+0="aBX"
+both	"[\\w\"]\\u088f|k{2}^"	rw	"\\u$&$12"	"\u0663k-x\u05b8"	-	-
+both	"[ab]|\\x41+\\x41[^\\w\\W]{1,2}"	r	"\\x"	"\u05b8\ud83d\ude00\u00adb\u212a,K"	-	4+1="\\x"
+both	"\u05d0*|"	ri	"\\u$2$$"	"\u05f4_\ud83d\ude00\ua7ce\u05f4;"	-	0+0="$2$" 1+0="$2$" 2+0="$2$" 4+0="$2$" 5+0="$2$" 6+0="$2$" 7+0="$2$"
+both	"$\\u088f*?"	r	"$1\\u"	"\r\u0007b\u1ad0"	-	4+0="$1"
+both	"1"	i	""	""	-	-
+both	"\\w(?:(?!')\\w[^\\Wa]|)((?:a\u05d0{1,2}\u05d0?)*?[\\W\\w][\\W\\w])|^(.(?:1)$)"	riwp	"xyz"	"\u088f\ufffc\u0663x\n\u00a0\u212a\u1ad0\u05c1"	1,-1,4,4,9,9	6+3="XYZ"
+both	"\\Wa|\\u1ad0\\x41{1,2}\\B"	ri	""	"\u00ad\u0663\u0663\u017f"	2,2	-
+both	"xx\\.?|"	r	"$$"	"b\u05ea\u05ea\u05ea\u00ad"	-	0+0="$" 1+0="$" 2+0="$" 3+0="$" 5+0="$"
+both	"k[\\W\\w]"	ri	""	";;\u212ab\u05c1\ua7ce_\u05d0\u05f3"	8,8	2+2=""
+both	"\\u1ad0??\\b|"	ri	""	"\u088f\u05d0\u088f_"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0=""
+both	"^[\\w-] |([^\\Wa]s|(?!k )\\w)$"	ri	""	"\u05f3\ufffc\u00a0_"	1,-1,2,2	3+1=""
+both	"^|."	r	"$0"	"\u1ad0\u05f4\r\ud83d\ude00/k\u05ea"	-	0+0="" 1+1="\u05f4" 3+0="" 5+1="/" 6+1="k" 7+1="\u05ea"
+both	"(?:[^\\Wa])\\u088f??"	rwp	"\ua7cf"	"\u00a0s\n-/b"	-	1+1="\ua7cf" 5+1="\ua7cf"
+both	"\u05b8?"	ri	"\\\\$0\u00df"	"a\u1ad0\u00df/b\u212a\u0085\u00a0Zb"	-	0+0="\\\u00df" 1+0="\\\u00df" 2+0="\\\u00df" 3+0="\\\u00df" 4+0="\\\u00df" 5+0="\\\u00df" 6+0="\\\u00df" 7+0="\\\u00df" 8+0="\\\u00df" 9+0="\\\u00df" 10+0="\\\u00df"
+both	"a"	r	"\\U\\l\\\\"	":a\u0085\ufffc\u05b8\ud83d\ude00\n\u00a0"	3,-1,5,5	1+1="\\"
+both	"a"	iw	"X"	" \u0007\ufffc\u05f4s;\ufffc"	2,-1,6,-1	-
+both	"(?![^])\\x41??"	ri	"$&"	"b\ua7ce\u05ea"	-	3+0=""
+both	"\u05d0\\u088f?k|"	r	"\\t$$"	"\ua7ce\u0085\u017faZa\u00ad"	1,1	0+0="\t$" 1+0="\t$" 2+0="\t$" 3+0="\t$" 4+0="\t$" 5+0="\t$" 7+0="\t$"
+both	"ba"	-	"$1"	"\u05f4\r\u212aK"	-	-
+both	"(?=(\u05d11*b))b(?:\"+?_(?:\"\u05b8?b?)+?)?|([^\\w]|'\"(?<!_'b+?))+?[^\\W]"	ri	""	"\n-:\u0663 "	-	1+3=""
+both	"\\d|"	r	"\\l-$&"	"\u05d11\r\u05c1Z\u05d0\r"	-	0+0="-" 1+1="-1" 3+0="-" 4+0="-" 5+0="-" 6+0="-"
+both	"x\\w|\\D"	r	"\\U\\U\\u"	"\u05b8"	-	0+1=""
+both	"[^\\W\\u1ad0]{1,2}"	r	"X"	"a\u05f3 "	-	0+1="X"
+both	"b"	-	"X"	"-b\u212a\ud83d\ude001\u00ad\u212a"	-	1+1="X"
+both	"\\b[^\\w\\W]|(?=\\B\\w?1)[^\\W]"	r	"$&"	"_\u212a\n\u0085k1_\u00df\ua7ce"	1,1	5+1="1"
+both	"'|"	r	"$\\t"	"\u088f\u088f,\u0085"	-	0+0="$\\t" 1+0="$\\t" 2+0="$\\t" 3+0="$\\t" 4+0="$\\t"
+both	"[^\\w\\W]\\u088f\\W{1,2}"	rp	"\ua7cf"	"\u05eaZb\u05be\u212a\u00df/\u05d0"	2,2,4,4,5,5	-
+both	"\\w\"|\"[^\\s\u05d0]\u05d0"	rp	"\u00df"	"\ua7ce"	-	-
+both	"[ab]|[ab](?:\\w?'? +|[^a]^)\\W"	ri	"\\l$0\\x"	"a\u00df\n"	-	0+1="a\\x"
+both	"\\d*^"	r	"X\\x$"	"a'-Z\u05be\u017f/\u017f\u05d1"	4,4	0+0="X\\x$"
+both	"(?:$)\\b"	ri	"$2"	"b,"	2,2	2+0="$2"
+both	"b"	i	"$1"	"\u05d0a,a\u088f\u00ada,bZ"	1,1,8,8	8+1="$1"
+both	"'"	r	""	"\u05f3xa\u088f\u05f3\u0085'\u0663\u017f\u00a0"	3,3	6+1=""
+both	"\\u1ad0s+?|"	rw	"$1\\x"	" \u1ad0\u2019bk"	-	0+0="$1\\x"
+both	"[\\w\"]"	ri	"$12"	"\u0085\ud83d\ude00s"	1,1	3+1="$12"
+both	"[^a]{1,2}"	rip	"xyz"	":b\u05eas-"	-	0+2="xyz" 2+2="xyz" 4+1="XYZ"
+both	"a"	iw	"$1"	"'\u05f3"	-	-
+both	"[\\w\"]"	r	"$2$"	"\ufffc:\u017f/\u0007 "	0,-1,2,2,6,6	2+1="$2$"
+both	"$[^\\W\\u1ad0]"	r	"\\u"	"\ufffc\u1ad0Ka-\ufffc\u05be-"	0,-1,5,-1	-
+both	"[^\\Wa]*"	ri	"$1"	"\u2019\u05c1\ud83d\ude00"	1,1	0+0="$1" 1+0="$1" 1+1="$1" 2+0="$1" 4+0="$1"
+both	"b+?"	rip	""	"/b1\u00ad\u05f4\u05d0\u0663\u017f\ud83d\ude00\ufffc"	0,0,1,1,10,-1	1+1=""
+both	"_*?|[^\\W\\u1ad0](?<=[^\\W]^)(?<!x|[^\\w\\W])"	r	"\\l"	"\u212a\ua7ce;sa\u0663\u1ad0\u00ad-"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 8+0="" 9+0=""
+both	"(?!\\.)[a-k]"	ri	""	"\u00df,\ufffc\u05d1x\u00ad.Z\u00ad"	2,-1	-
+both	"\\u088f$\\u088f|[\\W\\u088f][a-k]*?"	r	""	"\u00df_\u1ad0\u05d0;\ufffc\u05eaab"	5,-1	4+1="" 5+1=""
+both	"a"	ip	"\ua7cf"	"\n\u2019,\u1ad0sa\u05d0\u212a_"	-	5+1="\ua7cf"
+both	"b1"	-	""	"\u00ad\u05d1\u00df\u05d1\u05b8\r \u05d1\u05ea\u0663"	3,3	-
+both	"[\\W\\u088f].*"	r	""	"\ua7ce\u0007"	0,0	0+1=""
+both	"s"	-	""	"\r\ud83d\ude00\nx1\u05f3"	-	-
+both	"."	ri	"$2\u00df"	"\u00a0\u05c1\u05ea\ud83d\ude00\u05f4_\u0007"	-	0+1="$2\u00df" 1+1="$2\u00df" 2+1="$2\u00df" 3+2="$2\u00df" 5+1="$2\u00df" 6+1="$2\u00df"
+both	"k\u05d0"	i	"X"	"b\u0007-"	1,1	-
+both	"(?:[^\\Wa](\\x41+K)(?=_*?_)|[^a]$)|[\u05d0-\u05ea](?:a)"	ri	"$1\\L"	"\"\u2019\u0007s"	1,1	1+1="" 3+1=""
+both	"a?"	rip	"x_y"	"_b\u00adkak"	5,5	0+0="x_y" 1+0="x_y" 3+0="x_y" 4+1="x_y" 5+0="x_y" 6+0="x_y"
+both	"\\Da"	rwp	"\u05e9\u05dc\u05d5\u05dd"	"\u017f;a"	-	-
+both	"[^]??"	rip	"x-y"	"s/s.\""	5,5	0+0="x-y" 1+0="x-y" 2+0="x-y" 3+0="x-y" 4+0="x-y" 5+0="x-y"
+both	"\u05b8"	i	""	" \u05f4\ua7ce:\nZ\ua7cea"	4,4,5,5	-
+both	"[^\\W\\u1ad0]\\u1ad0[\\W\\u088f]|"	riw	"\\t\\x$0"	"a\ua7ce\u017fZ\u017f-"	-	6+0="\t\\x"
+both	"[\\W\\u088f]"	r	"\\x"	"\ufffc\u212as\ud83d\ude00\u05be\u05f3\u00a0\n\u05b8\ufffc"	0,-1,10,-1	0+1="\\x" 3+2="\\x" 5+1="\\x" 6+1="\\x" 7+1="\\x" 10+1="\\x"
+both	"\\W+a-??"	r	""	".\r.k"	-	-
+both	"[^\\w]\\u1ad0?|1"	r	""	"\u05d0\u05be\u05b8"	2,2	1+1=""
+both	"$"	ri	"aB"	"\u05f4b\u2019\ufffc\"\u05b8\u05be_ \u00ad"	0,0,3,-1,6,6	10+0="aB"
+both	"\""	r	"\u00df\\u"	"\u00a0\u05d0\u017fZ;s \u05d0\u05f3\u2019"	10,10	-
+both	"\\u088f*"	r	"$12"	"\u05c1\u05d1 \u1ad0"	-	0+0="$12" 1+0="$12" 2+0="$12" 3+0="$12" 4+0="$12"
+both	"'*"	r	"aB"	"x\u088f\u00a0"	-	0+0="aB" 1+0="aB" 2+0="aB" 3+0="aB"
+both	"sb"	-	"$1"	"\u088fZ\u0663b,\ufffc"	5,-1	-
+both	"(?:a\\u1ad0{2})+?\\B\\B"	r	"aB\\U"	"\u05d0 b"	-	-
+both	"[^\\W\\u1ad0]+?"	ri	""	"\u0663\u00ad1\u212a\u0085,\u05f4"	-	0+1="" 2+1="" 3+1=""
+both	"_|k*?"	ri	"$\\L"	"\u00ad\u017fa\ud83d\ude00a"	0,0	0+0="$\\L" 1+0="$\\L" 2+0="$\\L" 3+0="$\\L" 5+0="$\\L" 6+0="$\\L"
+both	"[^\\w]"	rp	"\u00df"	"\u05d0\u05f4\ufffc/a\u05d1a,\u088f"	2,-1,9,9	1+1="SS" 2+1="\u00df" 3+1="SS" 7+1="SS"
+both	" ?|[^\\W\\u1ad0]"	r	"$aB\\t"	"\u2019\u212a"	-	0+0="$aB\t" 1+0="$aB\t" 2+0="$aB\t"
+both	"--"	w	"$1"	""	-	-
+both	"([^\\W\\u1ad0]\\.(?:_\\u1ad0{1,2}|))*([a-k]+?)|_+\\.(?<=(?:'+?)??\\D(?<!\u05d1)|^')"	rw	"$"	"b"	-	0+1="$"
+both	"\\S+?"	ri	""	"K_\u0085\u05f3\u05f3:"	-	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1=""
+both	"s\u05b8"	i	"$1"	"\u017f\u2019\u00ad\u0663\ua7ce"	4,4	-
+both	"\u05d0"	w	"$1"	"\u00a0\u00a0\ufffc'\u05d0'\r\u05b8\u212a\u05f3"	2,-1	4+1="$1"
+both	"\""	r	"\\x\\t"	"\ufffc\u05d0\ud83d\ude00-\""	0,-1	5+1="\\x\t"
+both	"[^\\Wa]\\S"	rip	""	"\ud83d\ude00,;b\u05be/\u212a1x\u05c1"	9,9	4+2="" 7+2="" 9+2=""
+both	"b"	rp	"\u00df"	"K_ bK"	5,5	3+1="\u00df"
+both	"[\\w-]?"	r	"$"	"\ufffc.\r\u0007\u05f41\ufffc\ua7ce,"	0,0,0,-1,6,-1	0+0="$" 1+0="$" 2+0="$" 4+0="$" 5+1="$" 6+0="$" 7+1="$" 8+0="$" 9+0="$"
+both	"\\b[a-k]"	riw	"aB"	"\u00ad"	-	-
+both	"$(?!b)|(?:_$\\W)\u05d0\u05d0"	ri	"\\laB\\u"	"\u05d1\"\u0085\u05d1x\u00adx.\n"	-	8+0="aB" 9+0="aB"
+both	"(?<!\\s+?)"	rip	"\u00df"	"\u1ad0\"'\u0663"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df"
+both	"[\\w-]{1,2}"	r	"aB\\U"	" '\ua7ce"	-	2+1="aB"
+both	"(\\b(\\u1ad0s)\u05d0)?"	ri	""	":x.\u05c1"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0=""
+both	"^"	riw	"$12"	"x\u212a\n\ud83d\ude001\u05f3\u00a0"	-	3+0="$12"
+both	"'\\u088f+?[^\\W]|$\\x41*"	rw	"$1"	"\u00ad\u0007;'\ua7ce/,"	-	7+0="$1"
+both	"-"	-	""	"\u00ad\u05f3-a\u00ad\u05ea\u05d1:\ufffc\u0007"	8,-1	2+1=""
+both	"\u05d0??"	r	"$$\\l"	"\u017f\u0085\u05d0b\ud83d\ude00\u05d0\u212a'\u05d0"	6,6	0+0="$" 1+0="$" 2+0="$" 3+0="$" 4+0="$" 6+0="$" 7+0="$" 8+0="$" 9+0="$" 10+0="$"
+both	"[^]b"	r	"$1\u00df$0"	"\u05d0\u017f\ud83d\ude00k\ud83d\ude00k\u0663\r\"\u017f"	8,8	-
+both	"\u05d0"	ri	"$&"	"\u05d0\u05d0x\u05f4\u05b8\ud83d\ude00"	-	0+1="\u05d0" 1+1="\u05d0"
+both	"b??"	ri	"$12\\L\\u"	"\u05be\u05be\u017f.\u0085x\u05f4;\n"	-	0+0="$12" 1+0="$12" 2+0="$12" 3+0="$12" 4+0="$12" 5+0="$12" 6+0="$12" 7+0="$12" 8+0="$12" 9+0="$12"
+both	"\u05b8"	-	"X"	"_\u05f3,\u05b8\u05ea\n"	1,1,2,2	3+1="X"
+both	"[^a]\\b|\\B"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u017fk\nb\u212a\u212a\u017f\u05be"	5,5	1+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd" 6+1="\u05e9\u05dc\u05d5\u05dd" 7+1="\u05e9\u05dc\u05d5\u05dd"
+both	"(?<=(?:K\u05b8))\\B\u05d0|"	ri	"$12"	"1\u00a0\u05d0\ufffc\u1ad0\u00df\u017f/\u05d0'"	3,-1	0+0="$12" 1+0="$12" 2+0="$12" 3+0="$12" 4+0="$12" 5+0="$12" 6+0="$12" 7+0="$12" 8+0="$12" 9+0="$12" 10+0="$12"
+both	"\\W*[^\\W]"	riwp	""	"b\r\u00ad1\u0085s-\u00a0\u00adb"	3,3,3,4,6,6	0+1="" 3+1=""
+both	"[^]"	r	"\\\\$12"	"\u05be\r/:"	-	0+1="\\$12" 2+1="\\$12" 3+1="\\$12"
+both	"\u05d0|$(\")"	r	"\\U\\U\\\\"	"\u05ea\u0085Kskb/a\u05d0"	-	8+1="\\"
+both	"(?<=(?:\\u1ad0\u05b8*?))|.\\w"	ri	""	"\u0663/b\u212ak\u05d0\u00a0\ud83d\ude00-"	-	1+2="" 3+2=""
+both	"\""	ri	"\\l\\L"	"\u1ad0\u017f,kK"	-	-
+both	"x{2}\u05d1{1,2}[^\\Wa]|"	riw	"\\u"	"\u00ad\u212a\u0663\u0007\""	1,1,4,4	1+0="" 4+0="" 5+0=""
+both	"[^]+?$$|[a-k]x"	riw	"\\x"	"_\u05d1:k\u05c1\u2019\u1ad0\u0085\u05ea"	-	0+9="\\x"
+both	"."	ri	"\\t"	":"	-	0+1="\t"
+both	"[^\\w\\W]'+?\\x41|(\\u1ad0(?:s\\u088f\\.+?)|(?=\\x41+\u05d0)[\\w-][^\\w\\W])??^\\w"	ri	""	":Ka \u1ad0\u0007\u05c1\u05d0\u05f4\u00ad"	-	6+1=""
+both	"\\b"	riw	"-\\u"	"\ua7ceb\u0085\u05f4xa\u00df\ud83d\ude00\u0663\u1ad0"	2,2,5,5,11,11	2+0="-" 3+0="-" 11+0="-"
+both	"(?!(?<!\\x41? \\x41)1\\W)"	rp	"xyz"	"s\u00a0x-;"	3,3	0+0="xyz" 1+0="xyz" 2+0="xyz" 3+0="xyz" 4+0="xyz" 5+0="xyz"
+both	"\\b ??|(?<!\\b)"	rip	"xyz"	"\u212ax\u05be"	0,0	0+0="xyz" 1+0="xyz" 2+0="xyz" 3+0="xyz"
+both	"k"	iw	"$1"	"\u212a"	-	0+1="$1"
+both	"a{1,2}b-+"	ri	""	"\u05f3Z"	-	-
+both	"\\w?[^\\w]+\\w+"	ri	"X"	"Z\u0007\u05ea\u05ea"	3,3	2+2="X"
+both	"\\D\\D+?(?:\")??|\u05b8"	rip	"\ua7cf"	"\u05f3sb/\u00ad\n\ud83d\ude00\u05f3"	-	0+2="\ua7cf" 2+2="\ua7cf" 6+3="\ua7ce"
+both	"([\\w-]|)\"??1"	r	"\\t\\U$&"	"\n\u088f\u05d1\u212a/\u05b8kZx"	3,3,7,7	-
+both	"[\\w\"]|[a-k][^\\Wa]"	r	"$2"	"\u1ad0\u00ad\u05ea\u05d0"	-	0+1="$2" 2+1="$2" 3+1="$2"
+both	"as"	iw	"$1"	"b\ud83d\ude00\u05b8Z\ufffc\u2019b"	5,-1	-
+both	"\\w"	ri	"$$"	"\u2019a\r\u05f4"	-	1+1="$"
+both	"\\S"	rw	"-"	"/\u212as,\u0663\u0085\u05b8x"	8,8	4+1="-"
+both	"\\w"	riw	"X$12"	"\u088f;"	-	0+1="X$12"
+both	"$"	rw	"X"	"\r\ufffc\u05b8\u0007"	1,-1	0+0="X" 4+0="X"
+both	"[\u05d0-\u05ea]\u05b8b"	rwp	"\ua7cf"	"\n"	-	-
+both	"k"	-	""	"\u00a0k\u00a0\u05f4\u0085\u017f\u017f\u05f3"	-	1+1=""
+both	"\u05d1"	ri	"\\u"	"'\"_b"	-	-
+both	"[a-k]K|"	riw	"X"	"\u1ad0\u00a0"	-	2+0="X"
+both	"(?<!(?:K*s+b){2}\u05b8\\B| _*?-)"	rip	"\u00df"	"\u2019\u0663\"\ud83d\ude00\r\u212a"	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df"
+both	"(?<!1)s*"	rw	""	"-\u00ad\u05f3\u05f4\u2019\u212a\ud83d\ude00"	5,5	0+0="" 2+0="" 3+0="" 4+0="" 5+0="" 8+0=""
+both	"[^\\w]{2}"	ri	""	"\u088f-\ud83d\ude00- \u00ad'a "	8,8	1+3="" 4+2="" 7+1=""
+both	"\\B(?<=\u05b8[^\\w\\W]?)|"	rw	"$1$0"	"Z'\u00ad\u05d0,\u05d0\u2019\u00a0\u212aZ"	-	7+0="$1"
+both	"(?!a[^\\w])\"*^"	r	"\u00df\\x"	"/\u00a0\u05f4"	-	0+0="\u00df\\x"
+both	" ^"	rwp	"x_y"	"\ufffc\ud83d\ude001\u0663\u0007\ua7ce"	0,-1,3,4	-
+both	"\\w|-[a-k]??[\\w-]"	r	"$&\\\\"	"b\u05d1b"	-	0+1="b\\" 1+1="\u05d1\\" 2+1="b\\"
+both	"$\\w*"	ri	"$$$"	"\u05d0_\u00ad\u00ad\u00ad\u05d0\u00df\u05be\u05b8\u05d0"	7,7,8,8	10+0="$$"
+both	"\\W(?:\\w|)|(?!\\B)"	rip	"\ua7cf"	"\u05be\u05d0x "	-	0+2="\ua7ce" 3+1="\ua7ce"
+both	"s[^\\s\u05d0]a|"	r	"X"	"'\u05be"	-	0+0="X" 1+0="X" 2+0="X"
+both	"((\"\\u088f{2}\u05b8|kx+)*)[\\W\\u088f]?"	r	""	"Za"	0,0	0+0="" 1+0="" 2+0=""
+both	"((?:\\.){2}\\u1ad0(sx{1,2})|)\\w|"	ri	"$$$0"	"\u2019\u05f4\u05b8'"	0,0	0+0="$" 1+0="$" 2+1="$\u05b8" 3+0="$" 4+0="$"
+both	"(\\b\\S{1,2}|\"\\W?){1,2}"	rp	"x_y"	"\u00df\u05f3_-b"	-	0+2="x_y" 3+2="x_y"
+both	"[^\\Wa]\\u1ad0"	ri	"\u00df$&$2"	"aKx\u1ad0\u00a0b\ufffc"	1,1,6,-1	2+2="\u00dfx\u1ad0$2"
+both	"'\\S"	r	""	"\u1ad0\u05d1.\u00a0"	-	-
+both	"(^k{1,2})??"	rip	"\u05e9\u05dc\u05d5\u05dd"	"a\rK\u212a\u00a0-\u05ea"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\\S?"	r	"\\L"	"\u05d0\u05c1,x\u05c1\u2019"	6,6	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1=""
+both	"[^a]*?(x)\\D"	r	"$0"	"\u1ad0\u00a0\u05f3.-\u017f"	-	-
+both	"\\x41((?<!\\x41b{2}1)|(\"??b){1,2}\\.K{2})|"	ri	"\\\\"	"\u0085\r.\u05f3\u05d0\u05d0\u05f3\u00df"	-	0+0="\\" 1+0="\\" 2+0="\\" 3+0="\\" 4+0="\\" 5+0="\\" 6+0="\\" 7+0="\\" 8+0="\\"
+both	"x??[a-k](?= )"	rp	"xyz"	"ab "	0,0,3,3	1+1="xyz"
+both	"\u05b8\\W"	rp	"xyz"	"\ufffc\n\ufffc"	0,-1,2,-1	-
+both	"b"	-	"$1"	"\u05b8Z\u05f4b\u212a.\u00ad"	-	3+1="$1"
+both	"\u05d0"	r	""	"\u05d0bsb1"	4,4,4,5	0+1=""
+both	"(?=[\\w-]?(?:aK|-+?_?x)|)-"	r	"\\l\\l"	"\u0007"	1,1	-
+both	"(?:(\u05d1)??)|"	rw	"\\\\\\u"	"\u00a0\ufffc \u05f3"	1,1,1,-1	0+0="\\" 1+0="\\" 2+0="\\" 3+0="\\" 4+0="\\"
+both	"[^\\W\\u1ad0]k*?\\w|k"	rip	"x-y"	"\u05f4\ud83d\ude00\".\u05beZ\u05b8"	8,8	6+2="X-Y"
+both	"^"	r	""	"\r\u05d0\ufffc  \u017f\ud83d\ude00b;\u05d0"	2,-1	0+0="" 1+0=""
+both	"\\d?\"|[^\\w]+?"	ri	"\\L\\u"	"b-:"	-	1+1="" 2+1=""
+both	"[^\\w]"	riwp	"x_y"	"\ufffc\u05ea\u05d0;\r\u05f3"	0,-1	5+1="X_Y"
+both	"\\B"	ri	"X$2"	"\u00df/b\u05d0\u00a0"	-	3+0="X$2"
+both	"\\BK*?s|\\S"	r	""	" ;Kx\u0085b\ud83d\ude00k\u0085"	5,5	1+1="" 2+1="" 3+1="" 4+1="" 5+1="" 6+2="" 8+1="" 9+1=""
+both	"\\D"	rp	"x-y"	";Z\ud83d\ude00\u0663"	1,1	0+1="X-Y" 1+1="X-Y" 2+2="X-Y" 4+1="X-Y"
+both	"k\u05b8"	i	""	"\u00df\u05d0\u2019Kb\ud83d\ude00\u05d0\u05d0\u00df"	-	-
+both	"[^]"	rwp	"x-y"	"\u0663\r\u05b8"	-	0+1="X-Y" 2+1="X-Y"
+both	"([^\\W]{1,2})+^|[^\\s\u05d0]*"	rp	"\u05e9\u05dc\u05d5\u05dd"	"s"	-	0+1="\u05e9\u05dc\u05d5\u05dd"
+both	"^.|[^]"	r	"$12\\xaB"	";\u017f\u05d1\u00df\u212a"	-	0+1="$12\\xaB" 1+1="$12\\xaB" 2+1="$12\\xaB" 3+1="$12\\xaB" 4+1="$12\\xaB"
+both	"\\b[a-k]?\\s"	r	""	"b \u05d1"	-	0+2=""
+both	"^"	rw	""	"\u017fK\"ak\ud83d\ude00\u05c1\u0007"	-	9+0=""
+both	"ak"	-	""	"\u00ad-'/"	-	-
+both	"[^\\w]"	ri	"X"	"/\u05d1xb\ufffc\u05eaZ\u05c1,a"	4,-1	0+1="X" 4+1="X" 8+1="X"
+both	"\\u1ad0|"	rw	"\u00df"	"\u0007\ud83d\ude00"	-	1+0="\u00df" 3+0="\u00df"
+both	"\u05d1[\\W\\u088f]"	rip	""	"\n"	-	-
+both	" ?(?=\\u1ad0*)"	riw	"\\l\\l-"	"\ufffcbb\u05d0\u00a0\u00df\u1ad0\u00ad"	0,-1,5,5	0+0="-" 5+0="-"
+both	"(?<=\\w\\b)"	ri	""	"b\"\r"	-	1+0=""
+both	"-"	-	"$1"	"ab\u00ad"	-	-
+both	"\u05b8"	p	"\u05e9\u05dc\u05d5\u05dd"	":\u05d1b\u05d0"	-	-
+both	"\\s(?:\\u1ad0)*"	r	"\\t"	"\ufffc\u00a0\u0663\u017f\u0663\u00adk\u00a0"	0,-1	1+1="\t" 7+1="\t"
+both	"\\B[\\w-]*?|\\."	ri	""	"\u00df\u2019\u212aa\u088f\u00df\u05b8\u05c1-"	0,0,3,3	1+0="" 2+0="" 4+0="" 5+0="" 6+0="" 7+0=""
+both	"b*?(?:(?:\u05d1 *?)(xa*|'*a??k))|"	ri	"\\\\\\U"	"K "	-	0+0="\\" 1+0="\\" 2+0="\\"
+both	"a"	i	"X"	"/\u05d01\u212a\r\u00a0\ufffc\u1ad0"	6,6,6,-1	-
+both	" "	iwp	"\ua7cf"	"1\u00a0\u05d0\ud83d\ude00K"	-	-
+both	"\u05d0*?\u05b8\\S|[^\\W]"	rw	""	"\rK\u00ad/\ud83d\ude00\""	2,2	1+1=""
+both	"\\D[^]|\\W(?:(?:\\u088f??b{1,2}\\u1ad0{2})(?=\u05d0)\\b)\\W{1,2}"	ri	"\\L"	"\ud83d\ude00b \u00ad/"	5,5	0+3="" 3+2=""
+both	"\\W.??|[^\\Wa]{2}_"	ri	"\u00df"	"k,"	-	1+1="\u00df"
+both	"k"	w	"$1"	"\u00adxk"	2,2	2+1="$1"
+both	"[^\\W]"	r	"$12"	"\ufffca._sZ"	0,-1	1+1="$12" 3+1="$12" 4+1="$12" 5+1="$12"
+both	"\u05d1+?\\u088f*"	ri	"\\U\\L-"	"\u0007s\u00a0\u05b81"	4,4	-
+both	"[^]"	rip	"xyz"	"\u05b8\u05c1\u05d0\u1ad0"	-	0+1="XYZ" 1+1="XYZ" 2+1="XYZ" 3+1="XYZ"
+both	"\\u1ad0+?|"	ri	""	"\u00ad\u05d0\u2019"	-	1+0="" 2+0="" 3+0=""
+both	" ?"	r	"$1-"	"xx\u212a:Z\ufffc\ua7ce\"1\n"	5,-1	0+0="$1-" 1+0="$1-" 2+0="$1-" 3+0="$1-" 4+0="$1-" 5+0="$1-" 6+0="$1-" 7+0="$1-" 8+0="$1-" 9+0="$1-" 10+0="$1-"
+both	"(?:\\u088f{1,2}\\s*?)*?[a-k]b"	r	""	"\u00ad\ufffc\u0663\u0085KZx"	1,-1,2,2	-
+both	"\\W+?$-?"	ri	"$12aB\\l"	"b/\u2019\r\n\u088f\u2019"	0,0,7,7	1+2="$12aB" 6+1="$12aB"
+both	"(?:\\B\u05d1*\\u088f)??(?:s[^\\W\\u1ad0]??(_'s))\\b|[a-k]"	rip	"x_y"	"\u05d0\u00ad;\u00ad\u00df;a,\u05d01"	-	6+1="x_y"
+both	"\u05d0"	ip	"\u05e9\u05dc\u05d5\u05dd"	"Z\u05d0\u1ad0x\ud83d\ude00\u088f."	-	1+1="\u05e9\u05dc\u05d5\u05dd"
+both	" \\b|\\b"	ri	"$$2\u00df"	"\ufffc\u05f4"	0,-1	0+0="$2\u00df" 1+0="$2\u00df" 2+0="$2\u00df"
+both	".(?=(?:\\u1ad0\\u088f\u05b8{2})(?:\u05d0??x|-{2}\\x41{1,2})*?\\w) {1,2}|\\b"	riw	"$2"	"'\u05d0\ufffc\n-\u05ea\n\u1ad0\u05f3"	2,-1	0+0="$2" 3+0="$2" 4+0="$2" 9+0="$2"
+both	"^"	r	"\\U"	"\u0007\u05b8\u05be\u05d0k"	5,5	0+0="" 1+0=""
+both	"\u05d0\u05b8"	i	"$1"	"\u05b8"	-	-
+both	"\\D*"	ri	"$0"	"1b\rba\u1ad0\u00df"	1,1	0+0="" 1+1="b" 3+4="ba\u1ad0\u00df"
+both	"(?:\\S)[^\\W\\u1ad0]"	ri	"$$"	"b_\u017f\u00ad\u05f4\ud83d\ude00\u088f"	-	0+2="$" 5+3="$"
+both	" "	ip	"\u05e9\u05dc\u05d5\u05dd"	"\u00df\u212a\ufffc\ufffc\u05b8\u05f3K\u05beKx"	2,-1,3,3,3,-1	-
+both	"(?<!\\B)(?<= *(?:_){2}[^\\W]|)"	r	"$&$12"	"\u088f"	-	0+0="$12" 1+0="$12"
+both	"\\b"	r	"$$"	"\ud83d\ude00._\u05c1\ud83d\ude00 1"	8,9	0+0="$" 2+0="$" 3+0="$" 5+0="$" 7+0="$" 8+0="$" 9+0="$"
+both	".[\\w-][^\\W\\u1ad0]"	r	"$2$"	"\u017f.\u05d1\u05d1\u00a0\ufffcb,bk"	5,5,5,-1	1+3="$2$" 7+3="$2$"
+both	"\u05d1?^"	rp	"x-y"	"\u00ad\n\"'/"	-	1+0="x-y" 2+0="x-y"
+both	"^\\b\\B|[\\W\\u088f][ab]\\b"	r	"$12aBX"	"1\u0085\r\u2019"	-	-
+both	"[^a]?[\\w-](?<! +?[a-k](?<!\\u088f\u05b8+?))|-+?"	rp	"\ua7cf"	"\u212a"	-	0+1="\ua7ce"
+both	"b"	-	"$1"	";\ud83d\ude00ab\u00a0"	0,0	4+1="$1"
+both	"x\\b|\\W[\\w\"]+^"	r	""	"\u05eas\ufffc\u212a"	2,-1	-
+both	"(?![a-k]s{1,2}[\u05d0-\u05ea])"	ri	""	"\ud83d\ude00Z;ab\u05f3\ud83d\ude00\u05b8"	-	0+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 9+0="" 10+0=""
+both	"\\B"	ri	"$$aB\\x"	"\u05bek\u00df"	-	2+0="$aB\\x"
+both	"a|[^\\W\\u1ad0]"	ri	""	"\u0007\u05eaZ\rK:\u05d0_"	-	1+1="" 2+1="" 4+1="" 6+1="" 7+1=""
+both	"[\\W\\w]\u05b8+[\\W\\u088f]"	r	"\\t$0"	"\u05d1\u2019\u212a\u05f4-"	1,1	-
+both	"\\b"	ri	"-\\l"	"Z k\ufffc\u0007b\u05f3/ax"	3,-1	0+0="-" 1+0="-" 2+0="-" 3+0="-" 4+0="-" 5+0="-" 7+0="-" 8+0="-" 10+0="-"
+both	"$[^\\s\u05d0].+"	rip	"x_y"	"a\ufffc\n\u05f3\u2019\ud83d\ude00aZ\ud83d\ude00"	1,-1,9,9,11,11	-
+both	"k"	i	"$1"	"K\u212a"	-	0+1="$1" 1+1="$1"
+both	"$"	r	"X-"	"\ufffc\u05c1\ud83d\ude00\u2019Z"	0,-1	6+0="X-"
+both	"x|[^a]{2}($\\b(?:x|-\\.))*(?:[a-k])??"	ri	"$$"	"\u05b8\u1ad0Kb\u05b8k\u05f3:"	-	0+2="$" 2+2="$" 4+2="$" 6+2="$"
+both	"(?!\\sss|)|"	r	""	"s;\u05d1_"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0=""
+both	"b"	i	"$1"	"Z"	-	-
+both	"\\w"	r	""	"\ua7ce\u017f"	-	0+1="" 1+1=""
+both	"(( \\u088f )?|[\\W\\u088f])"	rip	"\u00df"	".\u2019-b\u088f"	0,0	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df"
+both	"\\u088f|"	r	"\\u"	"\u05c1"	-	0+0="" 1+0=""
+both	"K+-\\d"	rp	"\u05e9\u05dc\u05d5\u05dd"	"b'\ufffc\u2019"	2,-1	-
+both	"(?:\\.[^\\W]^|)\\S{1,2}|[^\\w\\W]\\S*?"	r	"\\u$0"	"\u0007x-,b'_\u05d0"	3,3,5,5,7,7,8,8	1+2="X-" 3+1="," 4+1="B" 5+2="'_" 7+1="\u05d0"
+both	"(?<=^^)|[^\\w]{1,2}"	riw	"aB"	"/\ua7ce"	-	0+0="aB"
+both	"([a-k])1+?|"	ri	"\\u"	"\u1ad0\u05ea\ud83d\ude00\u00ad\u05d0\u00ads-\u05c1\""	7,7	0+0="" 1+0="" 2+0="" 5+0="" 7+0="" 8+0="" 9+0="" 10+0="" 11+0=""
+both	"[\\W\\w]"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\n-\u05c1\u05d0\r-"	-	1+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd" 3+1="\u05e9\u05dc\u05d5\u05dd" 5+1="\u05e9\u05dc\u05d5\u05dd"
+both	"ss"	ip	"\u00df"	"a\"\u088f"	-	-
+both	"\\b"	r	"\\t-"	"\u0007\u017f\u05d0ZK\ufffc\""	3,3,5,-1	1+0="\t-" 3+0="\t-" 5+0="\t-" 6+0="\t-" 7+0="\t-"
+both	"."	ri	"X"	"ab"	2,2	0+1="X" 1+1="X"
+both	"(?=\\W\\x41)|\\w"	rip	"xyz"	"\u00ad:Z\u05f4\ud83d\ude00\u05f4\u05d0\ufffc\ud83d\ude00"	8,-1,11,11	2+1="XYZ" 7+1="XYZ"
+both	"[a-k]|k+[^]"	riw	"\u00df$12aB"	"\u05d1\u00ad\u2019a\"\u05f3"	5,5	3+1="\u00df$12aB"
+both	"[^a]"	ri	"$12"	"\u2019\u05f4kK-/_\u017f\u05d1"	-	0+1="$12" 1+1="$12" 2+1="$12" 3+1="$12" 4+1="$12" 5+1="$12" 6+1="$12" 7+1="$12" 8+1="$12"
+both	"[\u05d0-\u05ea]*?"	rp	"\u05e9\u05dc\u05d5\u05dd"	"as"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd"
+both	"(?!(?= )-)([^\\Wa](?:k)|[^\\s\u05d0])\\W*"	rp	"\ua7cf"	"'\u05ea\u00ad.\ufffc\u05be;\u05d0x\r"	4,-1,7,7,8,8	0+1="\ua7ce" 1+6="\ua7ce" 8+1="\ua7cf"
+both	"[\\W\\w]\\W\\.*|'[\\w-]1{2}"	rp	"x-y"	"\u0007,a\u05be\n"	-	2+2="x-y"
+both	"\\W"	r	"$2"	"\u0007-kZ"	-	1+1="$2"
+both	"\"*?^"	ri	"\\laB$12"	"\u212a\u05ea .\u05ea\"\u00a0\ud83d\ude00"	4,4,5,5,6,6	0+0="aB$12"
+both	"s"	-	""	"\u088f\u05d0\u0085s\n1\u2019b\u00ad"	-	3+1=""
+both	"\\b"	riw	"\\\\"	"\n\u00df'\"\ufffc\n\ua7ce\u05be b"	4,-1	0+0="\\" 3+0="\\" 4+0="\\" 5+0="\\" 8+0="\\"
+both	"\u05b8[\\w-]|"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u00df,ZK\"b\u1ad0\ua7ce\nb"	3,3	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd" 8+0="\u05e9\u05dc\u05d5\u05dd" 9+0="\u05e9\u05dc\u05d5\u05dd" 10+0="\u05e9\u05dc\u05d5\u05dd"
+both	"\\B"	ri	"$-"	"-"	-	-
+both	"[^a]|[\\W\\w]"	r	"\\l\\u"	"\u05d0a\u2019\u05f4\u017f\n;"	3,3	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 6+1=""
+both	"\\x41*?K"	r	"-"	"\ud83d\ude00 \ud83d\ude00,\u0085Kx\u00a0 \u017f"	-	7+1="-"
+both	"(?<![a-k]\\B\u05b8{1,2}|-\u05d1)a\\W{1,2}"	r	""	"\u05b8\u05d0a\u05f3ak/a,\u0085"	0,0	2+2="" 7+3=""
+both	"([\\w-](?=a{1,2}))* \\B"	ri	""	"1;\u00a0\u212a"	0,1	-
+both	"(?:\u05d1_{2})??$'*?"	r	"$2"	"\u05f3\ufffc\u1ad0"	0,0,1,-1	3+0="$2"
+both	"[^a][ab][\\w-]|\\D"	rp	"\ua7cf"	"\u05d1\u05d1\u05d1\u05eaK\ufffc\u05ea.b"	5,-1	0+1="\ua7ce" 1+1="\ua7ce" 2+1="\ua7ce" 3+1="\ua7ce" 4+1="\ua7ce" 5+1="\ua7cf" 6+1="\ua7ce" 7+1="\ua7ce" 8+1="\ua7cf"
+both	"\\W"	ri	"$&$1X"	"\u0085k.\u05f3.Z\u05d0.1"	0,0,8,8	0+1="\u0085$1X" 2+1=".$1X" 3+1="\u05f3$1X" 4+1=".$1X" 7+1=".$1X"
+both	"(?=\u05b8'^)[\\W\\u088f]^"	r	""	""	-	-
+both	"$'|\\wb"	riw	"$1$"	"\nZb\u0007K"	-	1+2="$1$"
+both	"'?."	r	"\\u$12"	"\u05b8\ufffc\ufffc\u1ad0/a\ud83d\ude00"	1,1,1,-1,2,-1,3,3	0+1="$12" 1+1="$12" 2+1="$12" 3+1="$12" 4+1="$12" 5+1="$12" 6+2="$12"
+both	"\\b|[^\\Wa]*\\x41\\S+?"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u05d1\u05f3.:,/\u05be\ua7ce\ua7ce1"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd" 10+0="\u05e9\u05dc\u05d5\u05dd"
+both	"ak"	w	"$1"	".\ud83d\ude00\u05ea\u0007"	-	-
+both	"\\S"	rw	"$12$0"	"\u05d0-\u05d0b-b\r\u05c1"	1,1	0+1="$12\u05d0" 5+1="$12b" 7+1="$12\u05c1"
+both	"1*?_"	ri	""	"\u212a-1,\u212ax\u05b8_\u2019"	-	7+1=""
+both	"\\D$|(K?\u05b8)"	riw	"\\u$12$0"	":b\u0007\u1ad0\ra_x\u017f"	7,7	1+1="2b" 3+1="2\u1ad0"
+both	"[^\\s\u05d0][\\w-]"	r	""	""	-	-
+both	"[^a]\\u1ad0?|\\w{1,2}\\x41"	rp	"xyz"	"\u05f4 \u05eaa\u0007\ra\u05f3"	3,3,7,7	0+1="XYZ" 1+1="XYZ" 2+1="XYZ" 7+1="XYZ"
+both	" +"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ua7ce,\u05d0\u05d0,\"'\u05f3"	0,0	-
+both	"(?=\\x41|)|"	riwp	"\u00df"	"\ua7ce\u05f3\u05f4"	1,1	1+0="\u00df" 2+0="\u00df" 3+0="\u00df"
+both	"a*?"	r	"\\\\-\\l"	"K:-\u1ad0b\u0085\u2019"	7,7	0+0="\\-" 1+0="\\-" 2+0="\\-" 3+0="\\-" 4+0="\\-" 5+0="\\-" 6+0="\\-" 7+0="\\-"
+both	"\\W[\\W\\w]+?"	rip	"xyz"	"\u05beaa\n\u2019\ufffc\u2019"	5,-1	0+2="xyz" 4+2="XYZ"
+both	"\\w*?|\"??\\b[^\\w\\W]"	r	""	"\n\u0663\ufffca\ufffc\u2019k"	2,-1,4,-1	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0=""
+both	"k*"	r	""	"bZ\u2019\u00ad\u0007b\u05ea\u00ad"	-	0+0="" 1+0="" 2+0="" 4+0="" 5+0="" 6+0="" 8+0=""
+both	"^"	rip	"xyz"	"b\ufffc\u00ad/bk "	1,-1,6,6	0+0="xyz"
+both	"\\b"	r	"\\\\$12"	"\ud83d\ude00\u0085\"\ud83d\ude00Z"	6,6	0+0="\\$12" 2+0="\\$12" 3+0="\\$12" 4+0="\\$12" 6+0="\\$12" 7+0="\\$12"
+both	"(?:s)"	ri	"X$$$2"	"/_/\r\u0085\u2019s"	-	6+1="X$$2"
+both	"[^\\W\\u1ad0]([\\w\"]|[ab]\\b)\\b"	ri	""	"  x\u05b8b"	2,2	3+2=""
+both	"(?<=\\S\\d|[^\\Wa])\\b|(?!k\u05d1+|\\u088f\u05d1[\u05d0-\u05ea])[\\W\\u088f]"	ri	"$2\\U"	"\nb\u05d0Z1\ua7ce\u017f/"	-	7+0="$2"
+both	"-{1,2}[^\\Wa](?<!\u05b8)|\u05b8*"	ri	"\\u\\u"	"\na \rk\u05d0"	6,6	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0=""
+both	"a"	riw	"\\t"	"\u05be\ud83d\ude00\u00df"	-	-
+both	"^"	ri	"$"	"/\u00a0"	-	0+0="$"
+both	"(?<![^\\s\u05d0]+?\\u088f|\\u1ad0[^\\w\\W])"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ud83d\ude00\u05be\n1"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd"
+both	"b"	rw	""	"K\u088fab\u05ea"	-	-
+both	"\\B"	ri	""	"s\u05d0b"	3,3	1+0="" 2+0=""
+both	"[\u05d0-\u05ea]{2}(?<![\\w\"][^\\s\u05d0]|$(?: s))"	riwp	"\ua7cf"	"1b"	-	-
+both	"[\\W\\u088f]"	r	"$2"	".\ud83d\ude00\ufffc1\ud83d\ude00\n\u05eakKs"	0,0,3,-1,4,4,9,9	0+1="$2" 1+2="$2" 3+1="$2" 5+2="$2"
+both	"[\\W\\w]??^ ?| {2}(?<=\"+\\b\\b)[^\\w]"	ri	"$1\u00df"	""	-	-
+both	"\\b"	r	"aB\\x$0"	"k"	1,1	0+0="aB\\x" 1+0="aB\\x"
+both	"k[a-k](?:\"(?<= \\.|s?)$)|"	riwp	"xyz"	"\u05be-s-\ua7ce"	-	0+0="xyz" 1+0="xyz"
+both	"$$|\\x41"	riwp	"xyz"	"K\u00df"	2,2	2+0="xyz"
+both	"1|[ab]\\D[^]"	r	"$2"	";\u05ea\u00ad\u0663\u00ad\ud83d\ude00'1\u05d0\u05d1"	5,5,8,9	8+1="$2"
+both	"x{2}K"	rip	""	"\n\u05d0Z\ud83d\ude00"	-	-
+both	"\\.*"	riwp	"xyz"	"x\u017f \ua7ce\ufffcx"	4,-1	-
+both	"(?:'??\\x41*\\D{2})*?"	r	"\\U$&X"	":\n'\u05b8,\ua7ce\u00dfK"	-	0+0="X" 1+0="X" 2+0="X" 3+0="X" 4+0="X" 5+0="X" 6+0="X" 7+0="X" 8+0="X"
+both	"(?:(?!\\.*?b)[^\\w]{1,2}a*|(?!k{1,2})(?='??\\u1ad0_|x{1,2}\"{1,2})\\b)(?:[^\\W][^])*\\w"	r	"X"	"k-\u1ad0\u00ad:;\u00a0"	4,4	1+2="X"
+both	"x*?"	ri	"aB\u00df"	""	-	-
+both	"[a-k]??\\b|^[^\\W\\u1ad0]?\\u1ad0{1,2}"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u05eak\u0085\ua7ceZ\u05be"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+1="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd"
+both	"[\\W\\w]([^\\W])*?|'[\u05d0-\u05ea]\\b"	riwp	"\u05e9\u05dc\u05d5\u05dd"	"\u05ea\u05f4\u05f4\ufffc\u05f4 k\u017f\u05c1"	2,2,3,-1	0+1="\u05e9\u05dc\u05d5\u05dd" 2+1="\u05e9\u05dc\u05d5\u05dd" 3+1="\u05e9\u05dc\u05d5\u05dd" 4+1="\u05e9\u05dc\u05d5\u05dd"
+both	"^"	ri	"X"	"\u05be\u05ea\u1ad0\ud83d\ude00\ua7ce\u1ad0"	2,2	0+0="X"
+both	"(?:\\b)"	rp	"x-y"	"\u212a;\u0085xK"	1,1	0+0="x-y" 1+0="x-y" 2+0="x-y" 3+0="x-y" 5+0="x-y"
+both	"\\x41*?"	ri	"\\x$&"	"\n\u05be;\u0007\"a_"	2,2	0+0="\\x" 1+0="\\x" 2+0="\\x" 3+0="\\x" 4+0="\\x" 5+0="\\x" 6+0="\\x" 7+0="\\x"
+both	"\\u1ad0|\\b[^]"	r	"$$"	"\u00df"	-	0+1="$"
+both	"\u05d01"	iw	"$1"	"\u212a\u0663a"	1,1	-
+both	"(?:(?:b?))"	riwp	"x_y"	"\u088f\" ;"	-	2+0="x_y" 3+0="x_y" 4+0="x_y"
+both	"\\u1ad0+|"	rw	"\\t\\x"	"x\u088f\u00adx\u05d0\u05beb\u0007"	4,4,6,6	6+0="\t\\x"
+both	"-b"	p	"x_y"	"\u05be\n\u00a0x/\""	-	-
+both	"(?:\\w^x)*"	r	""	"\u05ea"	-	0+0="" 1+0=""
+both	"1[^\\s\u05d0]?|\\s?"	r	"$$0\\\\"	"\u0085\u05c1\u017fK\u00df\u1ad0"	-	0+0="$0\\" 1+0="$0\\" 2+0="$0\\" 3+0="$0\\" 4+0="$0\\" 5+0="$0\\" 6+0="$0\\"
+both	"\u05b8s"	-	""	"s/"	-	-
+both	"-(?!(?:\u05d1+?\u05d0)+\\S)(?:\\u088f)"	riw	"$"	"\u05d1"	-	-
+both	"\u05d1??|$\"*?\\B"	r	"$&-"	"\u05be\u0085 \u0663."	-	0+0="-" 1+0="-" 2+0="-" 3+0="-" 4+0="-" 5+0="-"
+both	"^"	riw	"$\\t"	";"	0,0	0+0="$\\t"
+both	"\\s?\\w?"	ri	""	""	-	-
+both	"\\w|\u05d1x'"	ri	"$12X"	"b\u0085\ufffc:',,\n"	2,-1	0+1="$12X"
+both	"(?!(?:-)*\\d{2}(?:_\\u1ad0))(\\W{2}\\w+?[\\w\"]??)[\\W\\w]|[^]??\\w-+?"	r	""	"\u05ea\u2019\u05f3\n\u2019'\ufffca\ud83d\ude00"	2,2,6,-1	5+5=""
+both	"k "	i	""	"a\u212a\u1ad0\""	-	-
+both	"\\b[\\w-]{1,2}|"	rw	"\\L\\LX"	"\u00adK'\u088f\u00ada\ufffc\ua7ce_"	0,0,6,-1,7,7	0+0="X" 1+1="X" 7+0="X" 7+2="X"
+both	"\\b."	ri	"\\u"	"\r\u0085"	-	1+1=""
+both	"(?!\"?[^\\w\\W]\\b)\\w"	r	""	"\u2019b"	-	1+1=""
+both	"[\\w-]'[^\\W\\u1ad0]+?"	ri	""	"Za\u05d1\u05c1"	-	-
+both	"\\w*"	r	"$"	"_\u017f\ud83d\ude00a"	-	0+2="$" 2+0="$" 4+1="$"
+both	"\\b"	rp	"x-y"	"\ud83d\ude00.\u0085\ufffc\ud83d\ude00\u1ad0x"	4,-1,5,5	0+0="x-y" 2+0="x-y" 3+0="x-y" 4+0="x-y" 5+0="x-y" 8+0="x-y" 9+0="x-y"
+both	"\\s?\u05d0"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\u05ea\u0007 ka\u0007"	-	-
+both	"([\\W\\w]k(?: {1,2}\\u088f|\"*?x ))(?:[^\\w](\u05b8\\x41??\\.?|\u05d1ax+))|^"	rwp	"x-y"	"\u05f3\u05c1"	-	0+0="x-y"
+both	"\\x41*?"	rp	"\ua7cf"	"\u00dfKb_s\u05f3"	-	0+0="\ua7cf" 1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf" 4+0="\ua7cf" 5+0="\ua7cf" 6+0="\ua7cf"
+both	"[\\W\\w]$"	ri	"\\\\"	"\u2019\u0663,\u2019b"	0,0	4+1="\\"
+both	"ss"	p	"x_y"	"K\u05ea\u212a \"\u1ad0\n\u0663/"	9,9	-
+both	"\\Bs"	r	"\\\\\\l"	".\u05d1\u0007"	-	-
+both	"[^]\\Sb*"	rp	"x-y"	"\u212a\ud83d\ude00\u05d0-\u00df"	-	0+3="X-Y" 3+2="X-y"
+both	"-+?\u05d1{1,2}(?=x??|-[\\w-])"	rip	"x_y"	"\u00ad\ud83d\ude00\"\u017f;\u05ea"	-	-
+both	"(?:\\u088f?(\u05d1+?)??(?!'\u05d1_?))"	rp	"\ua7cf"	"\u0007 \u05c1\u00df\u1ad0a\u00ad"	-	1+0="\ua7cf" 2+0="\ua7cf" 3+0="\ua7cf" 4+0="\ua7cf" 5+0="\ua7cf" 7+0="\ua7cf"
+both	"1?"	rw	"\\t$0$12"	"\ud83d\ude00._\u05d0\rx"	-	0+0="\t$12" 2+0="\t$12" 3+0="\t$12"
+both	"[\\w\"]{2}|\\w"	r	"aB$$0"	"\u2019a\n.\u05ea\u05f4\u05be\ua7ce\u05c1"	8,8	1+1="aB$0" 4+1="aB$0" 7+1="aB$0" 8+1="aB$0"
+both	"\\u088f?[\\W\\u088f]"	riwp	"x-y"	":\u0085\u1ad0\u05d1k\ua7ceb\u0663"	8,8	0+1="X-Y"
+both	"-"	w	"X"	";-1"	2,2	1+1="X"
+both	"\\b"	r	"\\u"	"\u05c1k\u1ad0;/"	0,0	0+0="" 1+0="" 3+0="" 4+0="" 5+0=""
+both	"(?<=\\u088f-??|[^\\w\\W]\\b)(?:\\u088f*?\\u1ad0)"	riwp	"\u05e9\u05dc\u05d5\u05dd"	""	-	-
+both	"\\b^"	rip	"x-y"	"\u00df\u05f4\u00a0:\ud83d\ude00\u2019\u05d0\u0085"	-	0+0="x-y"
+both	"'*"	r	""	"\ufffc\u2019"	0,-1	0+0="" 1+0="" 2+0=""
+both	"\u05d1+"	rw	"aB"	"\u0085\u00df\u00df\u0085\u05d1"	-	4+1="aB"
+both	" "	i	""	"K\ufffc\ufffc\u0085,k, \ufffc"	0,0,1,-1,2,-1,8,-1	7+1=""
+both	"\u05d0"	iw	""	"\u05d0\u00a0\u05c1\u05b8\ud83d\ude00\u088f\ua7ce-"	8,8	0+1=""
+both	"(\u05d1{1,2}\u05d0a|(b??\\.)*?)"	rip	"x-y"	"\u2019\u00df"	-	0+0="x-y" 1+0="x-y" 2+0="x-y"
+both	"\\u1ad0|"	rw	""	"\ufffcb\""	0,-1	0+0="" 3+0=""
+both	"'{1,2}"	r	""	"\ud83d\ude00\u017f\u2019"	-	-
+both	"s*?[^\\W]|[^\\W](?:b*(a))??"	r	""	"1\u0085\u017f-s,\ua7ce"	0,1,5,5	0+1="" 2+1="" 4+1="" 6+1=""
+both	"\\D"	ri	"$2"	"\u05d1./\u0007ss-."	-	0+1="$2" 1+1="$2" 2+1="$2" 4+1="$2" 5+1="$2" 6+1="$2" 7+1="$2"
+both	"1{2}|"	rw	""	"\u05be;"	-	0+0="" 1+0="" 2+0=""
+both	"\u05d0\u05d0"	i	"$1"	"- \u212a\ufffc:"	0,0,3,-1	-
+both	"^\\S\\b"	riw	"$2$2$1"	"\"_\ud83d\ude00Z"	-	0+1="$2$2$1"
+both	"a1"	i	"X"	"\u00df\u05d1\u00ad\ufffc1\u05d0/"	1,1,3,-1,6,6	-
+both	"\\W??"	r	""	""	0,0	0+0=""
+both	"[\\w\"]"	riwp	"x_y"	"\u05d0\ud83d\ude00"	-	0+1="X_Y"
+both	"(?<=_)[ab]"	r	""	"\n :-\"\u05d0'b"	-	-
+both	"a"	iwp	"\ua7cf"	"\ufffc\ua7cek\nk\u05b8"	0,-1	-
+both	"[^\\W]*"	r	""	"\u0663_"	-	0+2=""
+both	"(\\B[a-k])?[^\\s\u05d0]??[^\\Wa]+?|\\D\\w"	ri	"\\\\$"	"\u05c1bK'\u0007\u00ad\u05d1\u05d1"	-	0+1="\\$" 1+1="\\$" 2+1="\\$" 6+1="\\$" 7+1="\\$"
+both	"\u05b8|$$$"	rw	"\\L"	"\u05d1\u05be\ua7ce\u00ad\u2019"	-	5+0=""
+both	"a"	-	"$1"	"\u05be\u0007a"	-	2+1="$1"
+both	"(?![\\W\\u088f]kK*?|\"*?\\w).[\\w-]*?"	rw	""	"\u017f-K\ufffc\u00ad"	3,-1	-
+both	"\\w{1,2}(K|\\B[^]{1,2}[\u05d0-\u05ea])?\\b"	riw	""	"-\r\ua7ce\r\u05c1\ufffc \u05be\u2019\ufffc"	5,-1,9,-1	2+1="" 4+1=""
+both	"[^]"	ri	"\\l"	"\u05d1\u017f\u0663\rx\ufffc"	5,-1	0+1="" 1+1="" 2+1="" 4+1="" 5+1=""
+both	"1??[^\\s\u05d0]\\S"	riw	"aB\\x"	"\u088f\u05f4 \u00ad\u017f\u05f4\u017f"	6,6	0+2="aB\\x" 4+2="aB\\x" 6+1="aB\\x"
+both	"(?=\\b[^\\s\u05d0])\\w"	ri	"$0aB$12"	"\ud83d\ude00\u2019:;\u05ea\u05f3\u05f3\u05f4"	-	5+1="\u05eaaB$12"
+both	"[\\w\"](\\d(?:\")){2}"	riw	"$$$12"	"\u05b8,b\ud83d\ude00"	-	-
+both	"[^a].?"	rip	"\u00df"	"\ua7ce\u05f3;Z\u1ad0"	5,5	0+2="SS" 2+2="SS" 4+1="SS"
+both	"b\u05b8"	ip	"xyz"	"k\ua7ce\ufffc\u05be_;a"	2,-1	-
+both	"\\b\\.|"	ri	"$2"	"x-\n\u0007,\u05ea\u0007:'"	4,4	0+0="$2" 1+0="$2" 2+0="$2" 3+0="$2" 4+0="$2" 5+0="$2" 6+0="$2" 7+0="$2" 8+0="$2" 9+0="$2"
+both	"$|(s|.)"	r	""	"a\ufffcka\u212aZ"	1,-1,6,6	0+1="" 1+1="" 2+1="" 3+1="" 4+1="" 5+1=""
+both	"sk"	r	"\\U\\U"	"\ufffc\n:\u017f:_"	0,0,0,-1	-
+both	"((?:1k)^)|"	rwp	"x_y"	".\u05d0\u0663\u00ad"	-	0+0="x_y"
+both	"\u05d0"	ip	"\ua7cf"	"aa.b\u00ad\ufffc\u00ad\u00adb/"	4,4,5,-1	-
+both	"k"	i	""	"\u0085\ud83d\ude00\r\u05c1aZk\u05f3"	0,0,9,9	7+1=""
+both	"'\\b"	r	"\\t"	"x\u0663"	1,1,2,2	-
+both	"1"	iw	"X"	" \"sb\r\ua7ce\u088f\u05b8\ud83d\ude00"	0,0,4,4,7,7,10,10	-
+both	"[^\\w]*\\.[^\\w\\W]*|(?<=\\u1ad0)"	r	"$&\\lX"	"\ud83d\ude00\u05c1x\u05c1/\"\u1ad0"	3,3,5,5	8+0="X"
+both	"[ab](?<=\\s\u05d1)|(?!_|[\\w\"]?_)\\x41{2}"	r	"X\\L"	"' \u05d1\u05c1"	-	-
+both	"[\\w-]?"	rip	"x_y"	"\"1\u212a"	-	0+0="x_y" 1+1="X_Y" 2+1="X_Y"
+both	"$\\b|$[a-k]\\D"	ri	"\\U\\U"	"\u017f\u00ada\u0085\ud83d\ude00"	-	6+0=""
+both	"(?<!(?<=1\")|\\u088f)^.{2}"	riwp	"\u05e9\u05dc\u05d5\u05dd"	"\u2019\u1ad0x."	-	-
+both	"^|"	r	""	"\n\u05f4\u2019-\u05f4Z"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0=""
+both	"[^a]*?\\W??(?:(\\x41*as|\\x41{2}xb*)??|\\.)"	r	"\\t"	"\u00ad\u05f4 ZxK \u05ea\u2019"	-	1+0="\t" 2+0="\t" 3+0="\t" 4+0="\t" 5+0="\t" 6+0="\t" 7+0="\t" 8+0="\t" 9+0="\t"
+both	"-"	i	"$1"	"\ufffc\u05c1-xZk"	0,-1,4,4	2+1="$1"
+both	"(?:kk*?^)?|"	rw	"\\U\\t\\l"	"'a\ud83d\ude00b\nbk"	5,5	0+0="\t" 5+0="\t"
+both	"a"	ri	"X\\x"	"\u00adaa\u1ad0\u0085_"	-	1+1="X\\x" 2+1="X\\x"
+both	"1"	-	""	""	-	-
+both	"\\u088f"	rw	"$1\\L"	"\u088f\u05b8_k\ud83d\ude00\u212a\u2019\rb\u05f3"	1,1,7,7	0+1="$1"
+both	"(\\u088f+\\W(\")|\\w\u05d0??)[^\\s\u05d0]\\S*?|"	rp	"\u05e9\u05dc\u05d5\u05dd"	"1\r;x\n"	-	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd"
+both	"k"	-	"$1"	"\r\u05c1-\nb\u0663\ufffc_;\u212a"	0,0,1,1,3,3,6,-1,9,9	-
+both	"\\S\\b"	ri	"\\u"	"1\ua7ce\u05be\u00df"	4,4	1+1="" 2+1="" 3+1=""
+both	".s*"	rip	"\u05e9\u05dc\u05d5\u05dd"	"\u05ea\u05d0\ud83d\ude00"	-	0+1="\u05e9\u05dc\u05d5\u05dd" 1+1="\u05e9\u05dc\u05d5\u05dd" 2+2="\u05e9\u05dc\u05d5\u05dd"
+both	"\u05b8|[^][^]"	rw	""	" \u05be\n\u0085\u05d1\"\r\u2019: "	7,7	0+2="" 3+2="" 7+1="" 8+2=""
+both	"[^\\W]\\Db"	rp	"xyz"	"Z\u05d01"	2,3	-
+both	"[^]+?"	r	""	"\u1ad0\ufffc\u05ea\u05d1\ufffc"	1,-1,4,-1,5,5	0+1="" 1+1="" 2+1="" 3+1="" 4+1=""
+both	"(?<!\"{2}\\d)\\S"	r	"aB"	"\u088fa:b1K\u00ad1\u00a0"	2,2,7,8	0+1="aB" 1+1="aB" 2+1="aB" 3+1="aB" 4+1="aB" 5+1="aB" 7+1="aB"
+both	"_??"	r	"\\UX"	"kK\n\u05be\ud83d\ude00\u00ad\u05b8"	4,4	0+0="X" 1+0="X" 2+0="X" 3+0="X" 4+0="X" 7+0="X" 8+0="X"
+both	"a\\.+?\u05d0|\\b[^a][^\\s\u05d0]?"	rp	"\u05e9\u05dc\u05d5\u05dd"	"bb\u0663Z"	-	0+2="\u05e9\u05dc\u05d5\u05dd"
+both	"aa"	p	"\ua7cf"	"_s\u0663\ufffc\n\n\u05f4"	3,-1,4,4,7,7	-
+both	"[\\W\\w]|(\\b(?:\\x41 a|x?\"?\u05d1)){1,2}\\B$"	riw	""	",b\ud83d\ude00\u05b8\ud83d\ude00K'/"	-	1+1="" 4+1="" 7+1="" 9+1=""
+both	"\\u1ad0*"	r	""	"\u0085\";:\u05be \u212aK"	-	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0=""
+both	"^|'{1,2}"	ri	"\u00df\\x"	"/,-"	-	0+0="\u00df\\x"
+both	"[\\w-]"	ri	"\\\\"	"\r\u05d0"	-	1+1="\\"
+both	"[ab]+"	ri	"$1\u00df"	"\u05f3\r/\u05b8a\n\u05f3\u05ea\u212a"	9,9	4+1="$1\u00df"
+both	"\\b[\\w\"]*|\\u1ad0(?!x|\\b\\b)\u05d0"	r	"\\xaB"	"\r\u05d0\u00ad\u017f_\u0663\u0007\u00ad"	-	1+5="\\xaB"
+both	"\\D{1,2}"	ri	""	",k\u0085b\u212a\ud83d\ude00k"	0,0	0+1="" 1+2="" 3+2="" 5+3=""
+both	"1??\\b|\\s"	ri	"\u00df\\L"	"\u00a0\""	-	0+0="\u00df" 1+0="\u00df" 2+0="\u00df"
+both	"-k"	i	"X"	"\ua7ceb\u00ad\u2019"	-	-
+both	"[^\\Wa]"	ri	"$0"	"K\u0085;\u05f4,b\n.s"	4,4,5,5	0+1="K" 5+1="b" 8+1="s"
+both	"(?<=[^\\W\\u1ad0]\\b)|[^\\w\\W]*"	ri	"\\x$"	":,\u00ad\ud83d\ude00-b"	-	0+0="\\x$" 1+0="\\x$" 3+0="\\x$" 5+0="\\x$" 6+0="\\x$" 7+0="\\x$"
+both	"\\d|"	rp	"\u05e9\u05dc\u05d5\u05dd"	"\ufffc\u1ad0\ufffc\u05d0_\u05ea/"	0,-1,2,-1,7,7	0+0="\u05e9\u05dc\u05d5\u05dd" 1+0="\u05e9\u05dc\u05d5\u05dd" 2+0="\u05e9\u05dc\u05d5\u05dd" 3+0="\u05e9\u05dc\u05d5\u05dd" 4+0="\u05e9\u05dc\u05d5\u05dd" 5+0="\u05e9\u05dc\u05d5\u05dd" 6+0="\u05e9\u05dc\u05d5\u05dd" 7+0="\u05e9\u05dc\u05d5\u05dd"
+both	"$|"	r	"X\\\\$2"	"b\u0085\u05f4\ud83d\ude00\u05c1Z\r x\u00ad"	5,5	0+0="X\\$2" 1+0="X\\$2" 2+0="X\\$2" 3+0="X\\$2" 5+0="X\\$2" 6+0="X\\$2" 7+0="X\\$2" 8+0="X\\$2" 9+0="X\\$2" 11+0="X\\$2"
+both	"\\W^|(.+?)"	r	"\\l"	"\ufffc\u00ads\u05b8x\u2019x\u0085,\u0007"	0,-1,5,5	0+1="" 2+1="" 3+1="" 4+1="" 5+1="" 6+1="" 7+1="" 8+1=""
+both	"\\.*?(?![^\\Wa](?:'?_?\\u1ad0*|\\x411+)a{2})"	r	""	"\u05f4\u05c1"	0,0	0+0="" 1+0="" 2+0=""
+both	"x??"	ri	"\u00df\\L"	"\ua7ce\u088f\"\u1ad0'\u05f3\u00ad-\u05c1"	6,6,9,9	0+0="\u00df" 1+0="\u00df" 2+0="\u00df" 3+0="\u00df" 4+0="\u00df" 5+0="\u00df" 6+0="\u00df" 7+0="\u00df" 8+0="\u00df" 9+0="\u00df"
+both	"(?!(?:\u05d1\\.)\\D).|"	ri	"aB"	"\u0007\u0007\u05f4"	-	2+1="aB"
+both	"\u05b8|[\u05d0-\u05ea]\\S"	r	"$0\\u\\x"	"\ud83d\ude00\u05c1:"	-	-
+both	"b"	i	"X"	"b\ud83d\ude00,;\r\ud83d\ude00\u0085"	4,4	0+1="X"
+both	"-{1,2}s\\.|"	rw	"$&"	"Z\ua7ceb\n:\"\u088f\u017f\ufffc\u05f3"	8,-1	4+0="" 5+0="" 9+0="" 10+0=""
+both	"$"	ri	"$$\\t\\\\"	"\u05be\n\r\u0007s\u017f\ufffc"	6,-1	1+0="$\t\\" 2+0="$\t\\" 3+0="$\t\\" 7+0="$\t\\"
+both	"[\\W\\w]{2}[a-k]|[\\w-]"	rip	"\u00df"	"k\u05d1\n\u0085\u05d0:\ud83d\ude00\ud83d\ude00\u0085\u05d0"	10,10	0+1="\u00df" 1+1="SS" 4+1="SS" 11+1="SS"
+both	"[\\w\"]*\\b[^\\w]"	ri	"$2"	"\u0663\u05be\"\u1ad0\ud83d\ude00\u05ea\ua7ce\u1ad0\u00a01"	0,0,10,11	0+2="$2" 2+4="$2" 6+4="$2"
+both	"(?<!$\\B-)"	rip	""	"a\ufffc'\u05d1\u05d1x\n\u05f4-\n"	1,-1	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0="" 10+0=""
+both	"[^\\W\\u1ad0](?:k(\\x41|K))|$$"	rip	"\ua7cf"	"\u05f3:,\u05d0\u00ad\u088f\u05d1"	2,2	7+0="\ua7cf"
+both	"\u05b8+?\\B|\u05d1\"(?<!\\x41\"*)"	riw	"X$12"	"\u05f3b\u05d0\"\n\u088f"	5,5	-
+both	"\\B|\\x41\u05d0+^"	r	""	"\ufffc\"\u00df;\u00ad\u0663\u1ad0b\u00a0"	0,-1,6,6	6+0=""
+both	"(?:[\\W\\u088f])|\\b"	r	"$$&"	"\ufffc1s"	0,-1,1,2,2,2	0+1="$&" 1+0="$&" 2+0="$&" 3+0="$&"
+both	"[^\\w]\\Bb|$\"[\\W\\w]"	ri	"\\u"	"\u05d1\""	-	-
+both	"."	riwp	""	"\u05c1\u05b8x"	1,1,3,3	0+1=""
+both	"\\b(?:\\b\u05b8|[ab]{1,2}(?:s\u05b8+|))|"	ri	"\\l"	"\u0007b\u05c1\u05be b\n:\u00a0"	2,2,3,3,6,6	1+1="" 2+0="" 3+0="" 4+0="" 5+1="" 6+0="" 7+0="" 8+0="" 9+0=""
+both	"(?!(?:\\u1ad0*\\.-??)K(?<=\u05d1k\u05d1{2}))|[\\W\\u088f]+\\u088f??[^\\w]"	r	""	"Z\u05bex'\u05d0\u00ad\u05d1\u1ad0\u05f3"	2,2,5,5	0+0="" 1+0="" 2+0="" 3+0="" 4+0="" 5+0="" 6+0="" 7+0="" 8+0="" 9+0=""
+both	"k"	r	"\\t"	","	-	-
+both	"(?:1[^]'*?)??(?:\\W|\u05b8\"+?)?"	r	""	"\u017f1\u1ad0"	-	0+0="" 1+0="" 2+0="" 3+0=""
+both	"[\\W\\u088f]?"	r	"\\\\\\L"	"\ud83d\ude00\u017fab\ufffc\u0085\u05d1"	5,-1	0+2="\\" 2+0="\\" 3+0="\\" 4+0="\\" 5+1="\\" 6+1="\\" 7+0="\\" 8+0="\\"
+both	"\\b\\W+?(?:(?<=ss{1,2}|-x-)\u05d1a)"	r	"\\l$12"	""	-	-
+both	"\\W*[^\\s\u05d0]"	rp	"x-y"	"\r\ud83d\ude001'\u05d1Z1"	0,0,7,7	1+3="X-Y" 4+2="X-Y" 6+1="X-Y" 7+1="X-Y"
+both	"[\\w-][^a]\\S"	r	"X\u00df"	". ."	-	-
+both	"(?<!(?:-\\u088fs|\u05b8*?1)$s)|(?:\\W)"	rwp	"\u00df"	"b\u2019\u05f4b"	-	2+0="\u00df"
+both	"[\\W\\u088f]\u05d0(?<=[ab]\\w|_(?:1)_)"	ri	"\u00df$&"	"\u0007-,\"\u017f"	3,3	-
+both	"s"	ri	"$$"	"\u2019s'"	-	1+1="$"
+both	"([^\\W][a-k])\\b"	ri	"\\x"	"\u088f"	-	-
+both	"[^\\w]"	r	"X\u00df-"	";:k1\u017f\u1ad0\u212a'\ud83d\ude00"	3,4	0+1="X\u00df-" 1+1="X\u00df-" 7+1="X\u00df-" 8+2="X\u00df-"
+both	"\\Bs(?<!\u05d0\\u1ad0)|[\\W\\w](?=\\w+?\\b(K{1,2})*)\u05d0?"	rip	"x_y"	"\u05c1\u0663\u00a0\r/a"	0,0,5,5	0+1="X_Y"
+both	"_|k.*[^\\W]"	r	"\\l$1\\l"	"\ufffc\u05c1\u00df\u0663a\u05f4_-"	0,-1,3,3	6+1="$1"
+both	"[\\W\\u088f]K??(?:\"*?)"	r	""	"b\u05f4k"	1,1	1+1=""
+both	" b"	w	"X"	"1\n\"\u00ad"	-	-
+both	"\\.+?\\S"	r	""	"\"\ud83d\ude00\u05f3.:\u00ad"	-	4+2=""
+both	"a"	p	"\u05e9\u05dc\u05d5\u05dd"	"a\u05f31b\u00ad\r'"	2,3	0+1="\u05e9\u05dc\u05d5\u05dd"
+both	"(?![^\\w][^\\w\\W]\\W?)(?:a\\W??)*?"	rw	"$12\\u"	"\r\u00a0\u05ea\ufffcZb\ud83d\ude00b1\u00ad"	3,-1,8,8,9,10	1+0="$12" 8+0="$12"

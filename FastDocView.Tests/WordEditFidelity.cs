@@ -123,7 +123,7 @@ public static class WordEditFidelity
             case "splitCell": document.ApplyParagraphEdit(block, new DocxSplitCell(offset, endOffset, op.GetProperty("rows").GetInt32(), op.GetProperty("columns").GetInt32())); break;
             case "tableEdit": document.ApplyParagraphEdit(block, new DocxTableEdit(offset, endOffset, Enum.Parse<DocxTableCommand>(Text("command")))); break;
             case "replaceAll":
-                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind(Text("find"), true, false), Text("find").Length, Text("text")));
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind(Text("find"), true, false), new DocxReplaceText(Text("text"), false, false)));
                 break;
             case "replaceOne":
                 string found = document.ParagraphText(block);

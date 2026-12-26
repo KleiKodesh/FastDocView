@@ -6,7 +6,7 @@ namespace FastDocView.Docx;
 /// <summary>What no find's match runs across in a paragraph's text (<see cref="DocxParagraphSearch"/>, <see cref="DocxPlainFind"/>).</summary>
 public static class DocxParagraphFind
 {
-    /// <summary>In <see cref="MarkPlaces"/>, the end of a field that is one character of the text: no match takes it (LibreOffice finds nothing across one: findtxt.cxx lcl_CleanStr).</summary>
+    /// <summary>In <see cref="MarkPlaces"/>, the end of a field that is one character of the text: a sign no letter matches (<see cref="DocxTextFind"/>), and nothing the search's words run across.</summary>
     internal const int FieldMark = -1;
 
     /// <summary>
@@ -21,7 +21,13 @@ public static class DocxParagraphFind
     public static int[] MarkPlaces(string paragraphXml)
     {
         if (DocxNoteFields.TakenFrom(ref paragraphXml) is not null && DocxNoteFields.PlacesIn(paragraphXml) is { Count: > 0 } fields)
-            return [.. MarkPlaces(paragraphXml), .. fields.SelectMany(place => new[] { place, FieldMark })];
+        {
+            int[] notes = MarkPlaces(paragraphXml);
+            if (notes.Length == 0) return [.. fields.SelectMany(place => new[] { place, FieldMark })];
+            // in the order of the text; a note stands before the field at its place
+            return [.. Enumerable.Range(0, notes.Length / 2).Select(i => (From: notes[2 * i], To: notes[2 * i + 1])).Concat(fields.Select(place => (From: place, To: FieldMark)))
+                .OrderBy(mark => mark.From).SelectMany(mark => new[] { mark.From, mark.To })];
+        }
         // most paragraphs hold no note: no run parse for them (find goes through the whole document)
         if (paragraphXml.IndexOf("noteReference", StringComparison.Ordinal) < 0) return [];
         List<(int start, int end, int position, int length)> references = DocxNoteEditor.ReferenceRuns(paragraphXml, DocxRunEditor.Runs(paragraphXml));

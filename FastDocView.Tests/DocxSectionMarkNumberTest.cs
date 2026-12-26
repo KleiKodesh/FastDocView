@@ -285,7 +285,7 @@ public static class DocxSectionMarkNumberTest
         for (int i = 0; i < 400; i++) body.Append(i % 10 == 7 ? Mark(Run("<w:t>gone</w:t>")) : Item(i % 50 == 3 ? "gone and more" : $"item {i} {new string('x', 1500)}"));
         (string What, DocxParagraphEdit Edit, int Left)[] edits =
         [
-            ("Replace All", new DocxParagraphReplacePlain(0, 399, int.MaxValue, new DocxPlainFind("gone", true, false), 4, ""), 40),
+            ("Replace All", new DocxParagraphReplacePlain(0, 399, int.MaxValue, new DocxPlainFind("gone", true, false), new DocxReplaceText("", false, false)), 40),
             ("edit at places", new DocxParagraphReplaceEach(397, [new DocxTextChange(7, 0, 7, 4, ""), new DocxTextChange(397, 0, 397, 4, "")]), 2),
             ("replace of a query's matches", new DocxParagraphReplaceFound(399, new DocxParagraphSearch("gone"), ""), 40),
             ("replace at places of a query's matches", new DocxParagraphReplaceSpans(399, [new DocxReplacedPlaces(7, [0, 4]), new DocxReplacedPlaces(397, [0, 4])], ""), 2),
@@ -323,7 +323,7 @@ public static class DocxSectionMarkNumberTest
         document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(0, 0, "o"));
         string before = Labels(document);
         int rescans = DocxWindowedDocument.WholeRescansForTest, headings = document.Headings.Count;
-        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 4, int.MaxValue, new DocxPlainFind("two", true, false), 3, ""));
+        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 4, int.MaxValue, new DocxPlainFind("two", true, false), new DocxReplaceText("", false, false)));
         bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
         string after = Labels(document);
         int count = document.BlockCount;
@@ -463,7 +463,7 @@ public static class DocxSectionMarkNumberTest
             ("last letters deleted", "two", new DocxParagraphReplaceText(0, 3, ""), true, 1),
             ("a letter typed beside a space Word drops", " ", new DocxParagraphReplaceText(1, 0, "a"), true, 1),
             ("a space Word drops deleted", " ", new DocxParagraphReplaceText(0, 1, ""), false, 1),
-            ("Replace All, a space Word drops with text", " ", new DocxParagraphReplacePlain(0, 4, int.MaxValue, new(" ", true, false), 1, "x"), true, 0),
+            ("Replace All, a space Word drops with text", " ", new DocxParagraphReplacePlain(0, 4, int.MaxValue, new DocxPlainFind(" ", true, false), new DocxReplaceText("x", false, false)), true, 0),
             ("a letter typed into a content control", "<w:sdt><w:sdtContent>" + Run("<w:t> </w:t>") + "</w:sdtContent></w:sdt>", new DocxParagraphReplaceText(0, 0, "a"), false, 1),
             ("a note put in", "", new DocxParagraphInsertNote(0, WordDocumentNoteKind.Footnote), true, 1),
             ("a note put in beside text", "two", new DocxParagraphInsertNote(0, WordDocumentNoteKind.Footnote), false, 1),
@@ -477,8 +477,8 @@ public static class DocxSectionMarkNumberTest
             ("changes at places", "two", new DocxParagraphReplaceEach(1, [new DocxTextChange(0, 0, 0, 1, "a"), new DocxTextChange(1, 0, 1, 3, "")]), true, 0),
             ("changes at places, text left", "two", new DocxParagraphReplaceEach(1, [new DocxTextChange(0, 0, 0, 1, "a"), new DocxTextChange(1, 0, 1, 2, "")]), false, 0),
             ("a change put in", "", new DocxParagraphReplaceEach(1, [new DocxTextChange(1, 0, 1, 0, "new")]), true, 1),
-            ("Replace All with nothing", "two", new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, 3, ""), true, 0),
-            ("Replace All with text", "two", new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, 3, "new"), false, 0),
+            ("Replace All with nothing", "two", new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, new DocxReplaceText("", false, false)), true, 0),
+            ("Replace All with text", "two", new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, new DocxReplaceText("new", false, false)), false, 0),
             ("a query's match replaced with nothing", "two", new DocxParagraphReplaceFound(1, new DocxParagraphSearch("two"), ""), true, 1),
             ("a query's match replaced", "two", new DocxParagraphReplaceFound(1, new DocxParagraphSearch("two"), "new"), false, 1),
             // a link left without text goes, its element was something in the paragraph (LookForContent)
@@ -489,7 +489,7 @@ public static class DocxSectionMarkNumberTest
             ("one of two links deleted", Link(Run("<w:t>two</w:t>")) + Link(Run("<w:t>too</w:t>")), new DocxParagraphReplaceText(0, 3, ""), false, 1),
             ("a link's text replaced", Link(Run("<w:t>two</w:t>")), new DocxParagraphReplaceText(0, 3, "a"), false, 1),
             ("a change taking a link's text", Link(Run("<w:t>two</w:t>")), new DocxParagraphReplaceEach(1, [new DocxTextChange(1, 0, 1, 3, "")]), true, 1),
-            ("Replace All with nothing, in a link", Link(Run("<w:t>two</w:t>")), new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, 3, ""), true, 0),
+            ("Replace All with nothing, in a link", Link(Run("<w:t>two</w:t>")), new DocxParagraphReplacePlain(0, 4, int.MaxValue, two, new DocxReplaceText("", false, false)), true, 0),
             ("a query's match in a link replaced with nothing", Link(Run("<w:t>two</w:t>")), new DocxParagraphReplaceFound(1, new DocxParagraphSearch("two"), ""), true, 1),
         ];
         foreach ((string how, string numbering) in new[] { ("numbered itself", Numbering), ("numbered by its style", "<w:pStyle w:val=\"Counted\"/>"), ("no list item", "") })
@@ -587,7 +587,7 @@ public static class DocxSectionMarkNumberTest
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "o"));
         string before = Labels(document);
         int rescans = DocxWindowedDocument.WholeRescansForTest;
-        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("gone", true, false), 4, ""));
+        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("gone", true, false), new DocxReplaceText("", false, false)));
         document.Undo();
         document.Redo();
         int scanned = DocxWindowedDocument.WholeRescansForTest - rescans;

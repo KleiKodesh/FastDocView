@@ -160,7 +160,7 @@ internal static class DocxToldEditTest
         // 3: a drop cap over 4; 7: a deleted mark over 8; 10 and 11: two over 12, 16 and 17 over 18
         string body = P("zero") + P("one") + P("two") + P("D", Frame) + P("rop cap") + P("five") + P("six") + P("cut", Deleted(901)) + P("eight") + P("nine")
                       + P("first cut", Deleted(902)) + P("second", Deleted(903)) + P("twelve") + P("thirteen") + P("fourteen") + P("fifteen") + P("sixteen", Deleted(904)) + P("mark", Deleted(905)) + P("eighteen") + P("nineteen");
-        DocxParagraphEdit Replace(string text, int to) => new DocxParagraphReplacePlain(0, to, int.MaxValue, new DocxPlainFind(text, true, false), text.Length, "E");
+        DocxParagraphEdit Replace(string text, int to) => new DocxParagraphReplacePlain(0, to, int.MaxValue, new DocxPlainFind(text, true, false), new DocxReplaceText("E", false, false));
         foreach ((string what, int block, DocxParagraphEdit edit, int drawnIn, int[]? blocks) in new (string, int, DocxParagraphEdit, int, int[]?)[]
         {
             ("a drop cap's letter replaced", 3, Replace("D", 3), 4, null),
