@@ -89,7 +89,7 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
     /// 8: a field in a paragraph of the body or a cell counts in its text (DocxNoteFields), and is edited.
     /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both. 11: a place inside a character of two units is refused.
-    /// 12: the runs around an edit in the directions of the paragraph's whole text (<see cref="DocxTextDirection"/>).
+    /// 12: text put in stands in runs of its own directions as Word writes them (<see cref="DocxTextDirection"/>).
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
     private const ushort FormatVersion = 12;
@@ -100,6 +100,8 @@ public sealed partial class DocxEditJournal : IDisposable
     private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphBehindNoteMarks = 53, ParagraphRemoveField = 54, ParagraphReplaceRangeOfItems = 70;
     /// <summary>Before the edit's own type: <see cref="DocxParagraphEdit.OfSelection"/>.</summary>
     private const byte ParagraphOfSelection = 55;
+    /// <summary>Before the edit's own type too: <see cref="DocxParagraphEdit.TypedBefore"/>.</summary>
+    private const byte ParagraphTypedOn = 60;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
     private static void WriteRunFormat(BinaryWriter writer, DocxRunFormat format)
     {
@@ -894,6 +896,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     writer.Write(KindParagraph);
                     writer.Write(paragraphBlock);
                     if (paragraphEdit.OfSelection) writer.Write(ParagraphOfSelection);
+                    if (paragraphEdit.TypedBefore > 0) { writer.Write(ParagraphTypedOn); writer.Write(paragraphEdit.TypedBefore); }
                     byte sides = SidesOf(paragraphEdit);
                     if (paragraphEdit.NoteMarksBefore > 0 || sides != 0) { writer.Write(ParagraphBehindNoteMarks); writer.Write(paragraphEdit.NoteMarksBefore); writer.Write(sides); }      // the edit itself follows
                     switch (paragraphEdit)
@@ -1129,6 +1132,8 @@ public sealed partial class DocxEditJournal : IDisposable
                 byte paragraphType = reader.ReadByte();
                 bool isOfSelection = paragraphType == ParagraphOfSelection;
                 if (isOfSelection) paragraphType = reader.ReadByte();
+                int typedBefore = 0;
+                if (paragraphType == ParagraphTypedOn) (typedBefore, paragraphType) = (reader.ReadInt32(), reader.ReadByte());
                 int noteMarksBefore = 0;
                 byte sides = 0;
                 if (paragraphType == ParagraphBehindNoteMarks) (noteMarksBefore, sides, paragraphType) = (reader.ReadInt32(), reader.ReadByte(), reader.ReadByte());
@@ -1176,6 +1181,7 @@ public sealed partial class DocxEditJournal : IDisposable
                 };
                 if (sides != 0 && paragraphEdit is DocxParagraphFormatRange ranged)
                     paragraphEdit = ranged with { StartsPastNested = (sides & 1) == 0 ? null : (sides & 2) != 0, EndsPastNested = (sides & 4) == 0 ? null : (sides & 8) != 0 };
+                if (typedBefore != 0) paragraphEdit = paragraphEdit with { TypedBefore = typedBefore };
                 if (noteMarksBefore != 0) paragraphEdit = paragraphEdit with { NoteMarksBefore = noteMarksBefore };
                 return new DocxEditJournalParagraph(paragraphBlock, isOfSelection ? paragraphEdit with { OfSelection = true } : paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");

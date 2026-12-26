@@ -55,10 +55,10 @@ internal static partial class DocxTableEditor
     /// (Word: deleting a selection of cells empties them), and the new text goes into the first.
     /// <paramref name="runsIn"/> / <paramref name="runsOut"/>: the range comes from a block before the table / goes on after it.
     /// <paramref name="formatNew"/>: the paragraphs the new text went into and the place of it in the first (a rich paste's formatting).
-    /// <paramref name="afterEnd"/>: as there. <paramref name="settle"/>: each cell's paragraphs as they were made, the place and the lines put there (<see cref="DocxTextDirection"/>).
+    /// <paramref name="afterEnd"/>: as there.
     /// </summary>
     public static string ReplaceRange(string tableXml, int offset, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false, bool runsOut = false,
-        Func<string, string>? afterEnd = null, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0, Settle? settle = null)
+        Func<string, string>? afterEnd = null, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
@@ -84,9 +84,7 @@ internal static partial class DocxTableEditor
             string between = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
             List<string> made = DocxParagraphEditor.ReplaceRange(group, ref between, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd,
                 new DocxRangeItems(isFirst ? items.Start : null, isLast ? items.End : null), keepsObjects, isFirst ? noteMarksBefore : 0);
-            bool isEdited = !made.SequenceEqual(group);
             if (takesText) formatNew?.Invoke(made, startOffset);
-            if (isEdited) settle?.Invoke(made, group, startOffset, stopOffset, takesText ? lines : [""]);
             replacements.Add((start.Start, end.End, string.Concat(made) + between));
             from = to + 1;
         }
@@ -240,7 +238,7 @@ internal static partial class DocxTableEditor
 
     /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML and where its first cell's text starts.</summary>
     /// <param name="newTable">The table's XML for the width its cell leaves (twips; 0 when the cell's width is not known) and the paragraph it goes into.</param>
-    public static (string Xml, int CaretOffset) InsertNested(string tableXml, int offset, Func<int, string, int, string> newTable, Settle settle)
+    public static (string Xml, int CaretOffset) InsertNested(string tableXml, int offset, Func<int, string, int, string> newTable)
     {
         DocxTableText table = DocxTableText.Read(tableXml);
         DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(offset)];
@@ -248,7 +246,7 @@ internal static partial class DocxTableEditor
         DocxTableText.Cell cell = paragraph.Cell;
         int width = cell.WidthTwips > 0 ? cell.WidthTwips : cell.Row.Table.Grid.Skip(cell.Column).Take(cell.Span).Sum();
         bool followsTable = table.Tables.Any(t => ReferenceEquals(t.Parent, cell) && t.End <= paragraph.Start && OnlyEmptyMarkup(tableXml.Substring(t.End, paragraph.Start - t.End)));
-        string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(Math.Max(0, width - 2 * CellMarginTwips), held, offset - paragraph.TextStart), followsTable, settle, out int tableAt);
+        string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(Math.Max(0, width - 2 * CellMarginTwips), held, offset - paragraph.TextStart), followsTable, out int tableAt);
         string xml = Splice(tableXml, [(paragraph.Start, paragraph.End, inserted)]);
         int tableStart = paragraph.Start + tableAt;
         DocxTableText edited = DocxTableText.Read(xml);
@@ -256,13 +254,10 @@ internal static partial class DocxTableEditor
         return (xml, edited.Paragraphs[edited.Tables.First(t => t.Start == tableStart).FirstParagraph].TextStart);
     }
 
-    /// <summary>The directions of the runs of the paragraphs an edit made of <paramref name="old"/> (<see cref="DocxTextDirection"/>): the document knows a paragraph's own, its style may give it.</summary>
-    public delegate void Settle(List<string> made, IReadOnlyList<string> old, int offset, int endOffset, IReadOnlyList<string> lines);
-
     /// <summary>The paragraph with a table at <paramref name="offset"/> of its text: before it at its start, else between its two halves.</summary>
     /// <param name="followsTable">A table stands right before the paragraph: an empty paragraph goes between the two.</param>
     /// <param name="tableAt">Where the table starts in the result.</param>
-    public static string AtPlace(string paragraphXml, int offset, string tableXml, bool followsTable, Settle settle, out int tableAt)
+    public static string AtPlace(string paragraphXml, int offset, string tableXml, bool followsTable, out int tableAt)
     {
         if (offset == 0)
         {
@@ -271,10 +266,8 @@ internal static partial class DocxTableEditor
             return between + tableXml + paragraphXml;
         }
         (string first, string second) = DocxParagraphEditor.SplitAt(paragraphXml, offset);
-        List<string> halves = [first, second];
-        settle(halves, [paragraphXml], offset, offset, ["", ""]);
-        tableAt = halves[0].Length;
-        return halves[0] + tableXml + halves[1];
+        tableAt = first.Length;
+        return first + tableXml + second;
     }
 
     public static bool OnlyEmptyMarkup(string xml) => DocxEditXmlTags.Read(xml).All(tag => DocxTableText.IsEmptyMarkup(tag.LocalName));

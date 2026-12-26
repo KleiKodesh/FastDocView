@@ -1,4 +1,4 @@
-# What word-digits-in-hebrew-probe.ps1 and word-real-keys-probe.ps1 share: a file of given runs, the runs of a saved one, and how Word draws it. Dot-sourced, with $folder set and PyMuPDF installed.
+# For word-digits-in-hebrew-probe.ps1: a file of given runs, the runs of a saved one, and how Word draws it. Dot-sourced, with $folder set and PyMuPDF installed.
 $looks = Join-Path $folder 'looks.py'
 @'
 import sys, pymupdf

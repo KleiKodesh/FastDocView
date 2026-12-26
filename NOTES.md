@@ -7217,12 +7217,10 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 
 ## Text of two directions: what an edit costs
 
-The rule and what it writes to: docs/EDIT-FIDELITY.md, "Letters of the other direction". The work is one paragraph's: its text decided before and after the edit, its runs cut in one reading
-(`DocxRunEditor.SplitAtEach`). LibreOffice decides it at every save, for every paragraph (`writerwordglue.cxx GetPseudoCharRuns`).
+The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text put in is looked at (typing: with what was typed on right before it), with the nearest letter on each side; the run it stands in is cut where the direction changes. The paragraph's
+runs are read for it, as the edit itself reads them. Replace All asks first whether the new text is all of its run's direction (`DocxTextDirection.IsOfRun`), and then does nothing more.
 
-- Only where the paragraph has, or gets, letters of the other direction; a replacement that surely keeps the directions is not decided on (`DocxTextDirection.IsKeptBy`).
-- Local times (one machine, before and after the rule; not GitHub's): in one paragraph, 4,000 matches Hebrew to Latin 3 -> 33 ms, 16,000 6 -> 66 ms; 8,000 matches in a paragraph of 16,000 runs 23 -> 177 ms.
-  Hebrew to Hebrew is as before.
-- Replace All of a word by one of the other direction over 50,000 paragraphs: 134 -> 1,190 ms. That is the cutting itself: each match becomes three runs where there was one, so 50,000 paragraphs are read as
-  tags, decided twice and written anew, on all processors. Before, the word was put into the run it stood in, which Word drew wrongly.
-- A paste of 50,000 Hebrew lines, every second one with a number, into a Hebrew paragraph: 120 -> 520 ms, each line's text decided and the numbers cut out.
+Local times against 2ef6e723 (one machine, not GitHub's): a key in a mixed paragraph of 20 / 200 / 2,000 / 8,000 runs 1.4 / 2.4 / 27 / 67 -> 1.6 / 3.1 / 17 / 62 ms, and 2,160 keys
+typed on in one place 1.8 to 2.5 -> 2.0 ms for the last ones (the machine was busy: no difference seen); Replace All over 50,000 paragraphs Hebrew to Hebrew
+178 -> 241, a digit for a word 80 -> 96, Hebrew to Latin 121 -> 996 ms: there each match becomes three runs where one was, so each paragraph is read as tags and written anew (before, the Latin stayed in the Hebrew run).
+Pasted: 50,000 Hebrew lines 110 -> 304 ms, 50,000 Latin lines into Hebrew 1,875 -> 503 ms.

@@ -638,6 +638,7 @@ public sealed partial class DocxWindowedDocument
                 int countBefore = _blocks.BlockCount;
                 long? stepBefore = _live?.NextUndo?.Id;
                 _told = [];
+                edit = TypedOnLocked(blockIndex, edit);
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
                 try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
@@ -645,6 +646,7 @@ public sealed partial class DocxWindowedDocument
                 outcome = outcome with { Told = ToldByEditLocked(outcome, blockIndex, countBefore, stepBefore) };
                 Stage("told");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
+                TypedLocked(outcome.Changed);
                 Stage("journal");
                 LastEditStages = _stages.ToString();
                 return outcome;
@@ -759,7 +761,7 @@ public sealed partial class DocxWindowedDocument
             if (endOffset < TableRowsLocked(live, endBlock).TextTotal - 1)
             {
                 TableRowsRead read = RowsOfRangeLocked(live, endBlock, 0, endOffset, keepsCodes: false)!;
-                endTable = RowsPart(read, DocxTableEditor.ReplaceRange(read.Table.Xml, -read.TextStart, endOffset - read.TextStart, [""], runsIn: true, items: new DocxRangeItems(null, items.End), settle: SettleLines));
+                endTable = RowsPart(read, DocxTableEditor.ReplaceRange(read.Table.Xml, -read.TextStart, endOffset - read.TextStart, [""], runsIn: true, items: new DocxRangeItems(null, items.End)));
                 lastBlock--;
             }
         }
@@ -795,9 +797,8 @@ public sealed partial class DocxWindowedDocument
         try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), ref gapsLeft, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null, items, noteMarksBefore: runsIn ? 0 : noteMarksBefore); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
-        bool isEdited = replacedParagraphs.Count > 1 || !string.Equals(replacedParagraphs[0], paragraphs[0], StringComparison.Ordinal);
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
-        if (isEdited) SettleLines(replacedParagraphs, paragraphs, offset, endOffset, lines);      // (after a pasted style: it may turn the paragraph)
+        DirectLinesLocked(replacedParagraphs, offset, lines);      // (after a pasted style: it may turn the paragraph)
         var parts = new List<ReplacedPart>(replacedParagraphs.Count + 3);
         if (startTable is { } atStart) parts.Add(atStart);       // one block, as a paragraph is
         foreach (string paragraph in replacedParagraphs) parts.Add(new ReplacedPart(paragraph, true));
@@ -1149,12 +1150,7 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphEnter enter: return EnterLocked(live, blockIndex, enter);
             case DocxParagraphSplit split:
-                string unsplit = CurrentBlockXmlLocked(blockIndex);
-                (string first, string second) = DocxParagraphEditor.Split(unsplit, split.RunIndex, split.Offset);
-                int cut = DocxParagraphEditor.Text(first).Length;
-                List<string> halves = [first, second];
-                SettleLines(halves, [unsplit], cut, cut, ["", ""]);
-                (first, second) = (halves[0], halves[1]);
+                (string first, string second) = DocxParagraphEditor.Split(CurrentBlockXmlLocked(blockIndex), split.RunIndex, split.Offset);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, first + (DocxParagraphEditor.HoldsNothing(second) ? WithNextStyleLocked(second) : second));
                 // unspnd.cxx SwUndoSplitNode::UndoImpl: where the paragraphs meet; RedoImpl: the new paragraph's start
                 return new DocxEditOutcome(true) { Carets = new(new(blockIndex, DocxParagraphEditor.Text(first, keepsCodes: true).Length), new(blockIndex + 1, 0)) };
@@ -1171,10 +1167,7 @@ public sealed partial class DocxWindowedDocument
                 }
                 ThrowUnlessParagraph(next);
                 string before = CurrentBlockXmlLocked(blockIndex);
-                string after = CurrentBlockXmlLocked(next);
-                List<string> joint = [DocxParagraphEditor.Join(before, after)];
-                SettleLines(joint, [before, after], DocxParagraphEditor.Text(before).Length, 0, [""]);
-                string joined = joint[0];
+                string joined = DocxParagraphEditor.Join(before, CurrentBlockXmlLocked(next));
                 long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
                 string gap = live.ReadString(gapStart, gapEnd - gapStart);
                 SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
@@ -1823,7 +1816,7 @@ public sealed partial class DocxWindowedDocument
         string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
         var changes = new (int, int, string)[startsAndLengths.Length / 2];
         for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
-        made = SettledParts([made], xml, changes)[0];
+        made = DirectedLocked(made, xml, changes);
         if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
         return made;
     }
@@ -3325,6 +3318,7 @@ public sealed partial class DocxWindowedDocument
 
     private int? UndoLocked()
     {
+        _typedOn = null;      // (a redo of the typing brings its step back)
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.NextUndoBlock, _edits.Undo);
         if (UndoOrRedoInTableLocked(live, live.NextUndo, undo: true, live.Undo, out int? inTable)) return inTable;

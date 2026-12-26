@@ -1,6 +1,6 @@
-# Does Word draw words of the other direction cut into runs (what FastDocView's typing wrote from 7d62f8de until DocxTextDirection.Settled, when a word was sent at a time)
+# Does Word draw words of the other direction cut into runs (what FastDocView's typing wrote from 7d62f8de until DocxTextDirection.Directed, when a word was sent at a time)
 # otherwise than in one run? Yes: run 51984210485.
-# Each pair is two .docx files that differ in their runs only: "whole" is what is written now, "cut" what was. R: a run with w:rtl, L: one without.
+# Each pair is two .docx files that differ in their runs only: "whole" and "cut". What is written now, and what Word itself writes: docs/EDIT-FIDELITY.md, "Letters of the other direction". R: a run with w:rtl, L: one without.
 #   The smallest pair is latin-in-hebrew:  whole  R:"גופן " L:"abc def"        cut  R:"גופן " L:"abc" R:" " L:"def"
 # Printed for each file: "drawn", the words from left to right as they stand on the paper, read from the PDF Word makes of it (pdf-words-left-to-right.py): this decides, and a pair is judged by it.
 # Beside it "carets", the same by where Word puts the caret before each letter (Information(5), points from the page's left edge). It gives some letters places off the text (531.8 in run
@@ -93,16 +93,16 @@ Pair 'three-words' $true @('R:גופן ', 'L:abc def ghi', 'R: שלום') @('R:�
 Pair 'digits-after' $true @('R:גופן ', 'L:part 12') @('R:גופן ', 'L:part', 'R: 12')
 Pair 'stop-between' $true @('R:גופן ', 'L:abc, def') @('R:גופן ', 'L:abc', 'R:, ', 'L:def')
 Pair 'hebrew-in-latin' $false @('L:one ', 'R:שלום לכל', 'L: two') @('L:one ', 'R:שלום', 'L: ', 'R:לכל', 'L: two')
-# digits after Hebrew in a right-to-left paragraph: "cut" is LibreOffice's (GetPseudoCharRuns gives them a run of the left-to-right) and what is written now, "whole" what was: drawn the same
+# digits after Hebrew in a right-to-left paragraph: "whole" is Word's and what is written now, "cut" LibreOffice's (GetPseudoCharRuns gives them a run of the left-to-right): drawn the same
 Pair 'digits-in-hebrew' $true @('R:של 12 ועוד') @('R:של ', 'L:12', 'R: ועוד')
 Pair 'digits-in-hebrew-two' $true @('R:של 12-34, 5% ועוד') @('R:של ', 'L:12-34', 'R:, ', 'L:5%', 'R: ועוד')
-# a number after Hebrew in a left-to-right paragraph: "whole" is what is written now, "cut" LibreOffice's, by the level's parity alone
+# a number after Hebrew in a left-to-right paragraph: "whole" is Word's and what is written now, "cut" LibreOffice's, by the level's parity alone
 Pair 'number-after-hebrew-in-latin' $false @('L:one ', 'R:של 12', 'L: two') @('L:one ', 'R:של ', 'L:12 two')
-# the space and the stop between Latin and the Hebrew after it: "whole" is LibreOffice's rule and what is written now, "cut" what typing key by key wrote
+# the space and the stop between Latin and the Hebrew after it: "whole" is LibreOffice's rule, Word's for a paste, and what is written now; "cut" Word's for Selection.TypeText key by key
 Pair 'space-before-hebrew' $true @('L:abc def', 'R: ועוד') @('L:abc def ', 'R:ועוד')
 Pair 'stop-before-hebrew' $true @('L:abc def', 'R:. ועוד') @('L:abc def. ', 'R:ועוד')
 Pair 'space-at-the-end' $true @('R:גופן ', 'L:abc def', 'R:. ') @('R:גופן ', 'L:abc def. ')
-# digits before a Latin letter, brackets and an accent: "whole" as ICU's ubidi_setPara decides (LibreOffice's GetPseudoCharRuns), "cut" as FastDocView wrote at e1926e65
+# digits before a Latin letter, brackets and an accent: "whole" as ICU's ubidi_setPara decides (LibreOffice's GetPseudoCharRuns), "cut" as FastDocView wrote at e1926e65. Written now: the digits as "cut" (Word writes them so itself), the brackets and the accent as "whole"
 Pair 'digit-before-latin' $true @('R:סרט ', 'L:3D', 'R: ועוד') @('R:סרט 3', 'L:D', 'R: ועוד')
 Pair 'digit-before-latin-letters' $true @('R:סרט ', 'L:2nd', 'R: ועוד') @('R:סרט 2', 'L:nd', 'R: ועוד')
 Pair 'brackets-in-hebrew' $true @('R:של ', 'L:abc (def)', 'R: ועוד') @('R:של ', 'L:abc (def', 'R:) ועוד')
