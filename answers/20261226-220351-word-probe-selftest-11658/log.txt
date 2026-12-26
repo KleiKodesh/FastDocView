@@ -1,0 +1,16 @@
+================ CASE plain
+Word 16.0 build 16.0.17932, process 7908
+text plain
+CASE plain made
+================ CASE second
+CASE second try 1 FAILED: on purpose, try 1 line 20
+Word 16.0 build 16.0.17932, process 10120
+CASE second try 2 FAILED: on purpose, try 2 line 20
+Word 16.0 build 16.0.17932, process 3596
+CASE second try 3 FAILED: on purpose, try 3 line 20
+CASES made 1 of 2
+Exception: D:\a\_temp\word-open\work\20261226-220351-word-probe-selftest-11658\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (second)
