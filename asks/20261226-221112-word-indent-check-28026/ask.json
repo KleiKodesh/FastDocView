@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-indent-check.ps1",
+ "args": [],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": "--paragraph-format"
+}
