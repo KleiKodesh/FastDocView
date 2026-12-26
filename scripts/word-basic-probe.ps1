@@ -1,4 +1,4 @@
-# Does Word work by COM on this machine (word-automation-probe.yml without an input script): a new document and an existing one, saved and exported.
+# Does Word work by COM on this machine (scripts/ask-word.sh scripts/word-basic-probe.ps1): a new document and an existing one, saved and exported.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null

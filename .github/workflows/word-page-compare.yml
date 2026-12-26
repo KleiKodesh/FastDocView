@@ -1,5 +1,5 @@
 # Word vs the paged view on one document, on a Windows runner with the Hebrew fonts:
-# - Word (Office Deployment Tool, not activated; word-automation-probe.yml showed COM works so) opens the file read-only and
+# - Word (Office Deployment Tool, not activated; COM works so: NOTES.md, "Word in GitHub Actions") opens the file read-only and
 #   prints its page count and every page's first words, and exports a PDF (artifact)
 # - the paged view (DevServer + demo in Chromium) prints its page count and every page's first words
 # The two lists show the first page where the layouts part.
@@ -35,26 +35,7 @@ jobs:
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force odt | Out-Null
-          Invoke-WebRequest https://officecdn.microsoft.com/pr/wsus/setup.exe -OutFile odt\setup.exe
-          @'
-          <Configuration>
-            <Add OfficeClientEdition="64" Channel="PerpetualVL2024">
-              <Product ID="ProPlus2024Volume">
-                <Language ID="en-us" />
-                <ExcludeApp ID="Access" /><ExcludeApp ID="Excel" /><ExcludeApp ID="Lync" />
-                <ExcludeApp ID="OneDrive" /><ExcludeApp ID="OneNote" /><ExcludeApp ID="Outlook" />
-                <ExcludeApp ID="PowerPoint" /><ExcludeApp ID="Publisher" />
-              </Product>
-            </Add>
-            <Display Level="None" AcceptEULA="TRUE" />
-            <Property Name="AUTOACTIVATE" Value="0" />
-            <Updates Enabled="FALSE" />
-          </Configuration>
-          '@ | Set-Content odt\config.xml
-          $p = Start-Process odt\setup.exe -ArgumentList '/configure', 'odt\config.xml' -Wait -PassThru
-          "ODT exit code: $($p.ExitCode)"
+        run: ./scripts/install-word.ps1
 
       - name: Word - page count and every page's first words
         shell: pwsh
