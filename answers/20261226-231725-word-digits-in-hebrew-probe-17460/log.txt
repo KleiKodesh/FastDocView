@@ -1,0 +1,35 @@
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+keyboards: en-US he
+================ CASE ask-defaults-latin-typed
+Word 16.0 build 16.0.17932, process 7812
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-defaults-latin-typed made
+  before: D:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [ועוד]  
+================ CASE ask-defaults-latin-pasted
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-defaults-latin-pasted made
+  before: D:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [ועוד]  
+================ CASE ask-defaults-hebrew-pasted
+  right to left, text [שלום של ועוד]
+  drawn, left to right: [דועולשםולש] Arial-BoldMT 20
+CASE ask-defaults-hebrew-pasted made
+  before: D:שלום ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: ltr [של ]  
+  saved, run: ltr [ועוד]  
+CASES made 3 of 3

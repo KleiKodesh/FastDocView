@@ -1,0 +1,28 @@
+{
+  "id": "20261226-231725-word-digits-in-hebrew-probe-17460",
+  "script": "scripts/word-digits-in-hebrew-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 8.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52021835065",
+  "at": "2026-12-26T23:17:34Z",
+  "args": [
+    "-Only",
+    "^ask-defaults"
+  ],
+  "commit": "70c5c5c82764a19c74410ad487baa49eea16fde9",
+  "scriptSeconds": 7.2,
+  "files": [
+    "probe-out/looks.py",
+    "probe-out/ask-defaults-hebrew-pasted-before.docx",
+    "probe-out/ask-defaults-latin-pasted-before.docx",
+    "probe-out/ask-defaults-latin-typed-before.docx",
+    "probe-out/ask-defaults-hebrew-pasted.docx",
+    "probe-out/ask-defaults-latin-typed.docx",
+    "probe-out/ask-defaults-latin-pasted.docx",
+    "probe-out/ask-defaults-hebrew-pasted.pdf",
+    "probe-out/ask-defaults-latin-pasted.pdf",
+    "probe-out/ask-defaults-latin-typed.pdf"
+  ],
+  "leftOut": []
+}
