@@ -93,9 +93,11 @@ Pair 'three-words' $true @('R:גופן ', 'L:abc def ghi', 'R: שלום') @('R:�
 Pair 'digits-after' $true @('R:גופן ', 'L:part 12') @('R:גופן ', 'L:part', 'R: 12')
 Pair 'stop-between' $true @('R:גופן ', 'L:abc, def') @('R:גופן ', 'L:abc', 'R:, ', 'L:def')
 Pair 'hebrew-in-latin' $false @('L:one ', 'R:שלום לכל', 'L: two') @('L:one ', 'R:שלום', 'L: ', 'R:לכל', 'L: two')
-# digits after Hebrew: "whole" is what FastDocView writes, "cut" what LibreOffice does (GetPseudoCharRuns gives them a run of the left-to-right)
+# digits after Hebrew in a right-to-left paragraph: "cut" is LibreOffice's (GetPseudoCharRuns gives them a run of the left-to-right) and what is written now, "whole" what was: drawn the same
 Pair 'digits-in-hebrew' $true @('R:של 12 ועוד') @('R:של ', 'L:12', 'R: ועוד')
 Pair 'digits-in-hebrew-two' $true @('R:של 12-34, 5% ועוד') @('R:של ', 'L:12-34', 'R:, ', 'L:5%', 'R: ועוד')
+# a number after Hebrew in a left-to-right paragraph: "whole" is what is written now, "cut" LibreOffice's, by the level's parity alone
+Pair 'number-after-hebrew-in-latin' $false @('L:one ', 'R:של 12', 'L: two') @('L:one ', 'R:של ', 'L:12 two')
 # the space and the stop between Latin and the Hebrew after it: "whole" is LibreOffice's rule and what is written now, "cut" what typing key by key wrote
 Pair 'space-before-hebrew' $true @('L:abc def', 'R: ועוד') @('L:abc def ', 'R:ועוד')
 Pair 'stop-before-hebrew' $true @('L:abc def', 'R:. ועוד') @('L:abc def. ', 'R:ועוד')

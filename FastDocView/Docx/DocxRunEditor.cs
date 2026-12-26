@@ -178,6 +178,35 @@ public static class DocxRunEditor
         return (both.Substring(0, firstEnd), both.Substring(firstEnd));
     }
 
+    /// <summary>One run's XML split at each of <paramref name="places"/> of its text (ascending): a run of one text in one reading, another halved each time, so many places do not each read all of it.</summary>
+    internal static List<string> SplitAtEach(string run, IReadOnlyList<int> places)
+    {
+        var made = new List<string>(places.Count + 1);
+        if (places.Count == 0) { made.Add(run); return made; }
+        List<Segment> segments = Segments(run, out _, out _);
+        if (segments.Count == 1 && segments[0] is { Kind: SegmentKind.Text } only)
+        {
+            for (int i = 0, from = 0; i <= places.Count; i++)
+            {
+                int to = i < places.Count ? places[i] : only.Text.Length;
+                ThrowIfInsidePair(only.Text, to);
+                made.Add(ReplaceText(run, only, only.Text.Substring(from, to - from)));
+                from = to;
+            }
+            return made;
+        }
+        void Part(string xml, int from, int first, int last)
+        {
+            if (first == last) { made.Add(xml); return; }
+            int middle = (first + last) / 2;
+            (string left, string right) = SplitRun(xml, places[middle] - from);
+            Part(left, from, first, middle);
+            Part(right, places[middle], middle + 1, last);
+        }
+        Part(run, 0, 0, places.Count);
+        return made;
+    }
+
     /// <summary>
     /// One run's XML with its text replaced by <paramref name="text"/> of the same length (a change of case): each text element
     /// whose characters differ is written anew, tabs, breaks and everything else kept.

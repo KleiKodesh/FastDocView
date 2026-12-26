@@ -139,6 +139,8 @@ internal static class DocxParagraphText
         made.Clear();
         if (!xml.StartsWith("<w:p"u8)) return false;
         int copied = 0, next = 0;      // bytes copied, the next change
+        int directionOf = 0, lookedTo = 0;      // the pieces whose run's direction was looked for, and the bytes up to the last
+        bool? isRightToLeft = null;
         int textLength = pieces.Count == 0 ? 0 : pieces[pieces.Count - 1].CharStart + pieces[pieces.Count - 1].CharCount;
         for (int k = 0; k < pieces.Count && next < changes.Length; k++)      // the pieces after the last change stay as they are
         {
@@ -158,14 +160,16 @@ internal static class DocxParagraphText
             bool isTouched = false;
             if (changes[next].Offset >= end) continue;
             // a run whose directions the new text may change is cut by the full editor (DocxTextDirection)
-            if (RunDirection(xml.Slice(0, piece.TagStart)) is not { } isRightToLeft) return false;
+            for (; directionOf <= k; directionOf++)      // looked for from the piece before on: with no run between, the two are of one
+                if (pieces[directionOf].TagStart is >= 0 and var tag) { isRightToLeft = RunDirection(xml.Slice(lookedTo, tag - lookedTo), isRightToLeft); lookedTo = tag; }
+            if (isRightToLeft is not { } isOfRightToLeft) return false;
             while (next < changes.Length)
             {
                 DocxTextChange change = changes[next];
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (!DocxTextDirection.IsKeptBy(chars.AsSpan(0, textLength), change.Offset, change.EndOffset, change.Text, isRightToLeft)) return false;
+                if (!DocxTextDirection.IsKeptBy(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, isOfRightToLeft)) return false;
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
                 if (to > raw.Length) return false;      // bytes that are no UTF-8 (read as U+FFFD): the characters do not tell the places
@@ -196,11 +200,11 @@ internal static class DocxParagraphText
         return true;
     }
 
-    /// <summary>Whether the run whose text element comes after <paramref name="before"/> is right-to-left; null: left to the full reader.</summary>
-    private static bool? RunDirection(ReadOnlySpan<byte> before)
+    /// <summary>Whether the run whose text element comes after <paramref name="before"/> is right-to-left (no run begins there: <paramref name="last"/>); null: left to the full reader.</summary>
+    private static bool? RunDirection(ReadOnlySpan<byte> before, bool? last)
     {
         int run = Math.Max(before.LastIndexOf("<w:r>"u8), before.LastIndexOf("<w:r "u8));
-        if (run < 0) return null;
+        if (run < 0) return last;
         ReadOnlySpan<byte> look = before.Slice(run);
         int flag = look.IndexOf("<w:rtl"u8);
         return flag < 0 ? false : look.Slice(flag).StartsWith("<w:rtl/>"u8) ? true : null;

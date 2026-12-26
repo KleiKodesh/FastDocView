@@ -89,9 +89,10 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
     /// 8: a field in a paragraph of the body or a cell counts in its text (DocxNoteFields), and is edited.
     /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both. 11: a place inside a character of two units is refused.
+    /// 12: the runs around an edit in the directions of the paragraph's whole text (<see cref="DocxTextDirection"/>).
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 11;
+    private const ushort FormatVersion = 12;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
