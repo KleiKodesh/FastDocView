@@ -176,6 +176,8 @@ public sealed partial class DocxWindowedDocument
                                        DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null)
     {
         readTicks = 0;
+        // (until the document is searched over joined paragraphs too: the next step of this branch)
+        if (find is DocxExpressionFind { Reach: not null }) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
         var places = new List<int>();
         List<int>? lengths = null;
         List<string>? texts = null;

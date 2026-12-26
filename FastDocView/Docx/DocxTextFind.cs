@@ -7,9 +7,8 @@ namespace FastDocView.Docx;
 /// <summary>What the notebook's find looks for, matched line by line in a block's text: a plain text (<see cref="DocxPlainFind"/>) or an expression (<see cref="DocxExpressionFind"/>).</summary>
 public abstract class DocxTextFind
 {
-    private const char SoftHyphen = '\u00AD';
     /// <summary>A numbered note's mark, or a field that is one character, in the searched text: no character a document can hold.</summary>
-    private protected const char Mark = '\u0001';
+    internal const char Mark = '\u0001';
 
     /// <summary>The length of every match (but one with soft hyphens in it); -1: each has its own.</summary>
     internal abstract int Length { get; }
@@ -33,52 +32,19 @@ public abstract class DocxTextFind
     /// </remarks>
     internal DocxBlockMatches Matches(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace, CancellationToken stop = default)
     {
-        bool dropsHyphens = !NamesSoftHyphen && text.IndexOf(SoftHyphen) >= 0;
-        int numbered = 0, fields = 0;
-        for (int i = 0; marks is not null && i + 1 < marks.Length; i += 2)
-            if (marks[i + 1] == DocxParagraphFind.FieldMark) fields++; else if (marks[i] == marks[i + 1]) numbered++;
-        if (!dropsHyphens && numbered == 0 && fields == 0) return MatchesIn(text, marks, from, to, seesLines, replace, stop);
+        if (DocxSearchedText.Of(text, marks, !NamesSoftHyphen) is not { } searched) return MatchesIn(text, marks, from, to, seesLines, replace, stop);
         to = Math.Min(to, text.Length);
         if (from > to) return default;
-        // the searched text, and where each of its characters stands in the block's and ends there
-        var clean = new char[text.Length + numbered];
-        int[] places = new int[clean.Length], ends = new int[clean.Length];
-        int length = 0;
-        for (int i = 0, mark = 0; i <= text.Length; i++)
-        {
-            bool isField = false;
-            for (; marks is not null && mark + 1 < marks.Length && marks[mark] <= i; mark += 2)
-                if (marks[mark + 1] == DocxParagraphFind.FieldMark) isField = true;
-                else if (marks[mark] == marks[mark + 1]) { clean[length] = Mark; places[length] = ends[length] = i; length++; }
-            if (i == text.Length || (dropsHyphens && text[i] == SoftHyphen)) continue;
-            clean[length] = isField ? Mark : text[i];
-            places[length] = i;
-            ends[length++] = i + 1;
-        }
-        // the first of them at or after a place, a mark at the place too or not
-        int FirstAt(int place, bool takesMarks)
-        {
-            int low = 0, high = length;
-            while (low < high)
-            {
-                int middle = (low + high) / 2;
-                if (places[middle] < place || (!takesMarks && places[middle] == place && ends[middle] == place)) low = middle + 1; else high = middle;
-            }
-            return low;
-        }
-        int[]? custom = marks is null || 2 * (numbered + fields) == marks.Length ? null
-            : marks.Where((_, i) => marks[i | 1] > marks[i & ~1]).Select(place => FirstAt(place, takesMarks: false)).ToArray();
-        // from the start of a line the marks there are taken; from inside one, a mark at the place is behind it, as the match that ended there
-        int first = FirstAt(from, takesMarks: from == 0 || text[from - 1] is '\n' or '\r' or '\x07'), last = to == text.Length ? length : FirstAt(to, takesMarks: true);
-        DocxBlockMatches found = MatchesIn(clean.AsSpan(0, length), custom, first, last, seesLines, replace, stop);
+        int first = searched.StartIn(from, isLineStart: from == 0 || text[from - 1] is '\n' or '\r' or '\x07'), last = searched.EndIn(to);
+        DocxBlockMatches found = MatchesIn(searched.Characters, searched.Custom, first, last, seesLines, replace, stop);
         if (found.Count == 0) return default;
         var starts = new List<int>(found.Count);
         var lengths = new List<int>(found.Count);
         List<string>? texts = found.Texts is null ? null : new List<string>(found.Count);
         for (int i = 0; i < found.Count; i++)
         {
-            int matched = found.Lengths?[i] ?? Length, start = found.Starts![i] < length ? places[found.Starts[i]] : text.Length;
-            int end = matched == 0 ? start : ends[found.Starts[i] + matched - 1];
+            int matched = found.Lengths?[i] ?? Length, start = searched.PlaceOf(found.Starts![i]);
+            int end = matched == 0 ? start : searched.EndOf(found.Starts[i] + matched - 1);
             // a mark alone; or the empty match just found, again on the mark's other side
             if (end == start && (matched > 0 || (starts.Count > 0 && starts[starts.Count - 1] == start && lengths[lengths.Count - 1] == 0))) continue;
             starts.Add(start);
@@ -139,11 +105,21 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// <exception cref="DocxEditRefusedException"><see cref="DocxEditRefusal.FindNotRead"/>: the page searches this one itself.</exception>
     public DocxExpressionFind(string source, bool matchCase, bool wholeWord, IReadOnlyDictionary<string, int[]>? properties = null)
     {
-        if (source.Length == 0 || source.IndexOfAny(['\n', '\r', '\x07']) >= 0 || HasLineEnd(source)) throw new DocxEditRefusedException("An expression with a line end is not read here.", DocxEditRefusal.FindNotRead);
+        if (source.Length == 0 || source.IndexOf('\x07') >= 0) throw new DocxEditRefusedException("An expression with a cell's end is not read here.", DocxEditRefusal.FindNotRead);
         try
         {
-            _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false, out _landmark, properties);
-            _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true, out _pairsLandmark, properties);
+            if (HasLineEnd(source))
+            {
+                _expression = DocxScriptExpression.TranslateJoined(source, !matchCase, readsPairs: false, out _landmark, properties, out _);
+                _pairsExpression = DocxScriptExpression.TranslateJoined(source, !matchCase, readsPairs: true, out _pairsLandmark, properties, out DocxScriptExpression.LineReach reach);
+                Reach = reach;
+                _growing = reach.Growing is null ? null : new Regex(reach.Growing, RegexOptions.CultureInvariant);
+            }
+            else
+            {
+                _expression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: false, out _landmark, properties);
+                _pairsExpression = DocxScriptExpression.Translate(source, !matchCase, readsPairs: true, out _pairsLandmark, properties);
+            }
             _free.Add(new Searcher(_expression, _landmark, _longLooks));
             _freeForPairs.Add(new Searcher(_pairsExpression, _pairsLandmark, _longLooks));
         }
@@ -154,6 +130,111 @@ public sealed class DocxExpressionFind : DocxTextFind
     }
 
     internal override int Length => -1;
+
+    /// <summary>It has a line end in it: matched over the paragraphs joined (<see cref="MatchesIn(DocxJoinedText, int, int, bool, DocxReplaceText?, int, CancellationToken, out int)"/>), a match sees this far. Null: line by line.</summary>
+    internal DocxScriptExpression.LineReach? Reach { get; }
+    private readonly Regex? _growing;
+
+    /// <summary>Up to where paragraphs are needed after the one before <paramref name="from"/>, for the matches that begin there or before (exclusive, at most <paramref name="end"/>).</summary>
+    internal int MarginAfter(Func<int, DocxFindBlock> blockAt, int from, int end)
+    {
+        for (int left = Reach!.Value.Ahead + 1; from < end; from++)
+            if (!IsGrown(blockAt(from)) && --left == 0) return from + 1;
+        return end;
+    }
+
+    /// <summary>From where paragraphs are needed before <paramref name="from"/>, at least <paramref name="start"/>.</summary>
+    internal int MarginBefore(Func<int, DocxFindBlock> blockAt, int from, int start)
+    {
+        if (Reach!.Value.Behind == 0) return from;      // the line end before it is known without them
+        for (int left = Reach!.Value.Behind + 1; from > start; from--)
+            if (!IsGrown(blockAt(from - 1)) && --left == 0) return from - 1;
+        return start;
+    }
+
+    private bool IsGrown(DocxFindBlock block)
+    {
+        if (_growing is null) return false;
+        if (string.IsNullOrEmpty(block.Text)) return true;
+        DocxSearchedText? searched = DocxSearchedText.Of(block.Text.AsSpan(), block.Marks, !NamesSoftHyphen);
+        return _growing.IsMatch((searched is null ? block.Text : searched.Characters.ToString()).Replace('\r', '\n').Replace('\x07', '\n'));
+    }
+
+    internal bool DropsHyphens => !NamesSoftHyphen;
+
+    /// <summary>What a search over joined paragraphs goes through: from <paramref name="Offset"/> of <paramref name="Block"/> up to <paramref name="EndOffset"/> of the one before <paramref name="End"/>; what stands outside is not seen.</summary>
+    internal readonly record struct JoinedRange(int Block, int Offset, int End, int EndOffset);
+
+    /// <summary>
+    /// The matches that begin in the paragraphs <paramref name="first"/> to <paramref name="last"/> (exclusive), those of the whole range joined: these alone are joined, with the
+    /// margins a match can see (<see cref="Reach"/>). <paramref name="goesOn"/>: where one that ran on into the paragraphs after them ended; the next ones are searched from there.
+    /// </summary>
+    /// <param name="blockAt">A paragraph of the range, asked for the ones between <see cref="MarginBefore"/> and <see cref="MarginAfter"/>.</param>
+    /// <param name="from">Where a match before them ended, or the search begins; null: at their start.</param>
+    internal List<DocxJoinedMatch> MatchesIn(Func<int, DocxFindBlock> blockAt, JoinedRange range, int first, int last, (int Block, int Offset)? from, DocxReplaceText? replace, int limit, CancellationToken stop,
+                                             out (int Block, int Offset)? goesOn)
+    {
+        goesOn = from;
+        if (from is { } past && past.Block >= last) return [];      // one match went over all of them
+        int before = MarginBefore(blockAt, first, range.Block), after = MarginAfter(blockAt, last, range.End);
+        var blocks = new DocxFindBlock[after - before];
+        for (int i = 0; i < blocks.Length; i++) blocks[i] = blockAt(before + i);
+        var joined = new DocxJoinedText(blocks, before, DropsHyphens, hasBefore: before > range.Block, isEnd: after == range.End,
+                                        before == range.Block ? range.Offset : 0, after == range.End ? range.EndOffset : int.MaxValue);
+        (int Block, int Offset) begin = from ?? (first, first == range.Block ? range.Offset : 0);
+        List<DocxJoinedMatch> found = MatchesIn(joined, joined.IndexOf(begin.Block, begin.Offset), joined.EndOf(last - 1), isGoingOn: from is not null, replace, limit, stop, out int end);
+        goesOn = end >= 0 && joined.PlaceAfter(end) is var place && place.Block >= last ? place : null;
+        return found;
+    }
+
+    /// <summary>
+    /// Searcher.next over joined paragraphs, from <paramref name="at"/> on: the matches that begin at <paramref name="until"/> or before, at most <paramref name="limit"/>.
+    /// <paramref name="end"/>: where the last one ends, one that is passed over too, and the search goes on (-1: none was found).
+    /// </summary>
+    /// <param name="isGoingOn">A match ended at <paramref name="at"/>: when that is the end of all the text, nothing follows, not even an empty one.</param>
+    internal List<DocxJoinedMatch> MatchesIn(DocxJoinedText joined, int at, int until, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, out int end)
+    {
+        var found = new List<DocxJoinedMatch>();
+        end = -1;
+        string text = joined.Text;
+        bool hasPairs = joined.HasPairs;
+        ConcurrentBag<Searcher> free = hasPairs ? _freeForPairs : _free;
+        if (!free.TryTake(out Searcher? searcher)) searcher = hasPairs ? new Searcher(_pairsExpression, _pairsLandmark, _longLooks) : new Searcher(_expression, _landmark, _longLooks);
+        searcher.BeginLine();
+        try
+        {
+            int lastStart = -1, lastLength = 0;
+            bool isOver = isGoingOn && joined.IsEnd && at == text.Length;
+            while (!isOver && at <= until && found.Count < limit)
+            {
+                Match match = searcher.Next(text, at, stop);
+                if (!match.Success || match.Index > until) break;
+                int start = match.Index, length = match.Length;
+                at = start + length;
+                if (length == 0 && hasPairs && start > 0 && start < text.Length && char.IsSurrogatePair(text[start - 1], text[start])) { at = start + 1; continue; }
+                if (start == lastStart && length == lastLength)
+                {
+                    at += start + 1 < text.Length && char.IsSurrogatePair(text[start], text[start + 1]) ? 2 : 1;
+                    continue;
+                }
+                (lastStart, lastLength, end) = (start, length, at);
+                isOver = joined.IsEnd && at == text.Length;
+                if ((_wholeWord && !IsWholeWord(text.AsSpan(), start, at, 0, text.Length)) || joined.RangeOf(start, length) is not { } range) continue;
+                if (range.Block == range.EndBlock && range.Offset == range.EndOffset && found.Count > 0 && found[found.Count - 1] is var before
+                    && (before.Block, before.Offset, before.EndBlock, before.EndOffset) == (range.Block, range.Offset, range.EndBlock, range.EndOffset)) continue;
+                if (replace is { Fixed: null })
+                {
+                    var groups = new string?[match.Groups.Count];
+                    for (int i = 0; i < groups.Length; i++) groups[i] = match.Groups[i].Success ? joined.PartOf(match.Groups[i].Index, match.Groups[i].Length) : null;
+                    range = range with { Text = replace.For(groups) };
+                }
+                found.Add(range);
+            }
+        }
+        finally { searcher.EndLine(); }
+        free.Add(searcher);
+        return found;
+    }
     private protected override bool NamesSoftHyphen { get; }
 
     /// <summary>
@@ -273,6 +354,7 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// <summary>isMultilineRegexSource, but for \W: one that takes a line end only by the way stays inside its line, as \s and [^a] do there.</summary>
     private static bool HasLineEnd(string source)
     {
+        if (source.IndexOf('\n') >= 0) return true;
         for (int i = 0; i + 1 < source.Length; i++)
             if (source[i] == '\\' && source[++i] is 'n' or 'r') return true;
         return false;

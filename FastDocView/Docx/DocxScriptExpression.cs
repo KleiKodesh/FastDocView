@@ -77,22 +77,35 @@ internal sealed class DocxScriptExpression
     private readonly IReadOnlyDictionary<string, int[]>? _properties;
     private readonly Dictionary<string, int> _names = [];
     private readonly HashSet<int> _closedGroups = [];
-    private int _at, _groups, _lookbehinds;
+    /// <summary>Read for the paragraphs joined with line ends (JavaScript's "m"), not for one line.</summary>
+    private readonly bool _joinsLines;
+    /// <summary>The line ends a group may take, for the references to it; the sets repeated without a limit that take one (<see cref="LineReach"/>).</summary>
+    private readonly Dictionary<int, int> _groupLines = [];
+    private readonly List<string> _growing = [];
+    private int _at, _groups, _lookbehinds, _linesBehind;
 
-    private DocxScriptExpression(string source, bool foldsCase, bool readsPairs, IReadOnlyDictionary<string, int[]>? properties) => (_source, _foldsCase, _readsPairs, _properties) = (source, foldsCase, readsPairs, properties);
+    private DocxScriptExpression(string source, bool foldsCase, bool readsPairs, IReadOnlyDictionary<string, int[]>? properties, bool joinsLines) => (_source, _foldsCase, _readsPairs, _properties, _joinsLines) = (source, foldsCase, readsPairs, properties, joinsLines);
 
     /// <param name="readsPairs">For a text that holds surrogate pairs: each is one character, as with JavaScript's "u".</param>
     /// <param name="landmark">What every match holds and where it can begin before that; null: .NET's own look for the first character does as well.</param>
     /// <param name="properties">The characters of each Unicode property in it (<see cref="DocxExpressionFind"/>); one that is not there is not read.</param>
-    public static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark, IReadOnlyDictionary<string, int[]>? properties = null)
+    public static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark, IReadOnlyDictionary<string, int[]>? properties = null) =>
+        Translate(source, foldsCase, readsPairs, out landmark, properties, joinsLines: false, out _);
+
+    /// <summary>The same for the paragraphs joined with line ends, and how far a match may see from the line it begins in.</summary>
+    public static string TranslateJoined(string source, bool foldsCase, bool readsPairs, out Landmark? landmark, IReadOnlyDictionary<string, int[]>? properties, out LineReach reach) =>
+        Translate(source, foldsCase, readsPairs, out landmark, properties, joinsLines: true, out reach);
+
+    private static string Translate(string source, bool foldsCase, bool readsPairs, out Landmark? landmark, IReadOnlyDictionary<string, int[]>? properties, bool joinsLines, out LineReach reach)
     {
-        var expression = new DocxScriptExpression(source, foldsCase, readsPairs, properties);
+        var expression = new DocxScriptExpression(source, foldsCase, readsPairs, properties, joinsLines);
         try
         {
             expression.NameGroups();
             Part made = expression.Alternatives();
             if (expression._at != source.Length) throw Unread("its syntax");
             landmark = LandmarkIn(made.Taken);
+            reach = new LineReach(made.Lines, expression._linesBehind, expression._growing.Count == 0 ? null : $@"\A(?>(?:{string.Join("|", expression._growing.Distinct())})*)\z");
             return made.Text;
         }
         // the page has parsed it (new RegExp) before it asks; what is cut short here is not one we know
@@ -102,7 +115,26 @@ internal sealed class DocxScriptExpression
     private static NotSupportedException Unread(string what) => new($"The expression is not read here: {what}.");
 
     /// <summary>One item or sequence: its text, whether it can match nothing, whether it holds a group, and what it takes of the text, in order (null: nothing).</summary>
-    private readonly record struct Part(string Text, bool CanBeEmpty, bool HasGroup, Side First = Side.Unknown, Side Last = Side.Unknown, char Boundary = '\0', List<Taken>? Taken = null);
+    private readonly record struct Part(string Text, bool CanBeEmpty, bool HasGroup, Side First = Side.Unknown, Side Last = Side.Unknown, char Boundary = '\0', List<Taken>? Taken = null)
+    {
+        /// <summary>The most line ends it takes or looks over; a set that grows (<see cref="LineReach"/>) counts as one.</summary>
+        public int Lines { get; init; }
+        /// <summary>One set of characters, nothing around it, and none of them a letter: repeated without a limit it goes only over paragraphs that are wholly of it.</summary>
+        public bool IsSetWithoutLetters { get; init; }
+    }
+
+    /// <summary>
+    /// How far a match over joined paragraphs sees. From the paragraph it begins in, it comes into at most <paramref name="Ahead"/> others after it, and looks into at most
+    /// <paramref name="Behind"/> before it, not counting those that are wholly of characters it repeats without a limit (<paramref name="Growing"/>, an expression for such a whole paragraph):
+    /// <c>\n+</c> goes on over empty paragraphs, <c>\s*</c> over blank ones, however many. Each line end is taken by an item that takes a counted number of them, or by a repeat of one set;
+    /// what lies between two line ends of the same repeat is wholly of its set, so each repeat brings the match into one other paragraph at most.
+    /// </summary>
+    internal readonly record struct LineReach(int Ahead, int Behind, string? Growing);
+
+    /// <summary>More than this is not counted: the page reads such an expression.</summary>
+    private const int MostLines = 100;
+
+    private static int Counted(long lines) => lines <= MostLines ? (int)lines : throw Unread("a match over very many paragraphs");
 
     /// <summary>A step of what a match takes: exactly one character out of a few (<paramref name="IsFew"/>), or any number, none too, out of a set.</summary>
     private readonly record struct Taken(string Set, bool IsFew);
@@ -166,7 +198,7 @@ internal sealed class DocxScriptExpression
             Part other = Sequence();
             text.Append('|').Append(other.Text);
             List<Taken>? taken = AnyOf([.. made.Taken ?? [], .. other.Taken ?? []]);
-            made = new Part("", made.CanBeEmpty | other.CanBeEmpty, made.HasGroup | other.HasGroup, made.First == other.First ? made.First : Side.Unknown, made.Last == other.Last ? made.Last : Side.Unknown, Taken: taken);
+            made = new Part("", made.CanBeEmpty | other.CanBeEmpty, made.HasGroup | other.HasGroup, made.First == other.First ? made.First : Side.Unknown, made.Last == other.Last ? made.Last : Side.Unknown, Taken: taken) { Lines = Math.Max(made.Lines, other.Lines) };
         }
         return made with { Text = text.ToString() };
     }
@@ -178,16 +210,18 @@ internal sealed class DocxScriptExpression
         var text = new StringBuilder();
         List<Taken>? taken = null;
         bool canBeEmpty = true, hasGroup = false;
+        long lines = 0;
         for (int i = 0; i < items.Count; i++)
         {
             Part item = items[i];
             text.Append(item.Boundary == '\0' ? item.Text : Boundary(item.Boundary == 'b', i > 0 ? items[i - 1].Last : Side.Unknown, i + 1 < items.Count ? items[i + 1].First : Side.Unknown));
             canBeEmpty &= item.CanBeEmpty;
             hasGroup |= item.HasGroup;
+            lines += item.Lines;
             if (item.Taken is not null) (taken ??= []).AddRange(item.Taken);
         }
         // what stands past an assertion at the edge is not known here
-        return new Part(text.ToString(), canBeEmpty, hasGroup, items.Count > 0 ? items[0].First : Side.Unknown, items.Count > 0 ? items[items.Count - 1].Last : Side.Unknown, Taken: taken);
+        return new Part(text.ToString(), canBeEmpty, hasGroup, items.Count > 0 ? items[0].First : Side.Unknown, items.Count > 0 ? items[items.Count - 1].Last : Side.Unknown, Taken: taken) { Lines = Counted(lines) };
     }
 
     private Part Item()
@@ -197,8 +231,8 @@ internal sealed class DocxScriptExpression
         bool isPlainGroup = false;
         switch (c)
         {
-            case '^': _at++; return new Part(@"\A", true, false);
-            case '$': _at++; return new Part(@"\z", true, false);
+            case '^': _at++; return new Part(_joinsLines ? $"(?<![^{LineEnds}])" : @"\A", true, false);
+            case '$': _at++; return new Part(_joinsLines ? $"(?![^{LineEnds}])" : @"\z", true, false);
             case '(':
                 _at++;
                 if (Next == '?')
@@ -221,7 +255,9 @@ internal sealed class DocxScriptExpression
                         Part behind = Closed(open);
                         _lookbehinds--;
                         if (behind.HasGroup) throw Unread("a group in a lookbehind");
-                        return new Part(behind.Text, true, false);
+                        _linesBehind = Math.Max(_linesBehind, behind.Lines);
+                        // a lookahead inside it may see as far the other way
+                        return new Part(behind.Text, true, false) { Lines = behind.Lines };
                     }
                     _at = _source.IndexOf('>', _at) + 1;
                 }
@@ -230,6 +266,7 @@ internal sealed class DocxScriptExpression
                 isPlainGroup = !made.HasGroup;
                 made = made with { HasGroup = true };
                 _closedGroups.Add(group);
+                _groupLines[group] = made.Lines;
                 break;
             case '[': made = Class(); break;
             case '.': _at++; made = Of(new Characters([(10, 10), (13, 13), (0x2028, 0x2029)]) { IsNegated = true }); break;
@@ -256,12 +293,15 @@ internal sealed class DocxScriptExpression
         return Repeated(made, isPlainGroup);
     }
 
+    /// <summary>What ends a line for JavaScript's ^ and $ (ECMA-262 LineTerminator).</summary>
+    private const string LineEnds = @"\n\r\u2028\u2029";
+
     private Part Closed(string open)
     {
         Part inner = Alternatives();
         if (Next != ')') throw Unread("its syntax");
         _at++;
-        return inner with { Text = open + inner.Text + ")" };
+        return inner with { Text = open + inner.Text + ")", IsSetWithoutLetters = false };
     }
 
     private Part Repeated(Part made, bool isPlainGroup)
@@ -287,7 +327,15 @@ internal sealed class DocxScriptExpression
         if (made.CanBeEmpty) throw Unread("a repeated part that can match nothing");
         if (made.HasGroup && ((most > 1 && !isPlainGroup) || most == 0)) throw Unread("a group inside a repeated part");
         if (Next == '?') _at++;
-        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0, Taken = AnyOf(made.Taken) };
+        int lines = made.Lines;
+        if (_joinsLines && lines > 0 && most > 1)
+        {
+            // the one rule for what goes over any number of paragraphs: a single set, and one no paragraph with a letter in it is wholly of. Another could run through the whole document
+            if (made.IsSetWithoutLetters && most > 9) _growing.Add(made.Text);
+            else if (most == long.MaxValue) throw Unread("a repeat without a limit over paragraphs with letters");
+            else lines = Counted(lines * most);
+        }
+        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0, Taken = AnyOf(made.Taken), Lines = lines, IsSetWithoutLetters = false };
         return least == 0 ? made with { First = Side.Unknown, Last = Side.Unknown } : made;
     }
 
@@ -297,7 +345,7 @@ internal sealed class DocxScriptExpression
         if (_lookbehinds > 0) throw Unread("a reference in a lookbehind");
         if (!_closedGroups.Contains(group)) throw Unread("a reference to a group not closed yet");
         if (_foldsCase) throw Unread("a reference with the case aside");
-        return new Part($@"(?({group})\{group}(?:)|)", true, false, Taken: [new(@"[\0-\uFFFF]", false)]);
+        return new Part($@"(?({group})\{group}(?:)|)", true, false, Taken: [new(@"[\0-\uFFFF]", false)]) { Lines = _groupLines[group] };
     }
 
     // ── characters ──
@@ -480,7 +528,10 @@ internal sealed class DocxScriptExpression
             text = "(?:" + text + string.Concat(pairs.SelectMany(PairsOf))
                  + (hasHalves ? @"|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]" : "") + ")";
         bool isFew = !set.IsNegated && !set.HasWord && !set.HasNotWord && !hasPairs && !hasHalves && ranges.Sum(range => range.Last - range.First + 1) <= FewCharacters;
-        return new Part(text, false, false, side, side, Taken: [new(text, isFew)]);
+        // (a line end is in no word)
+        bool Holds(int c, bool isLetter) => (ranges.Exists(range => range.First <= c && c <= range.Last) || (isLetter ? set.HasWord : set.HasNotWord)) != set.IsNegated;
+        bool holdsLetter = Enumerable.Range('A', 26).Concat(Enumerable.Range('a', 26)).Concat(Enumerable.Range('\u05D0', 27)).Any(c => Holds(c, isLetter: true));
+        return new Part(text, false, false, side, side, Taken: [new(text, isFew)]) { Lines = _joinsLines && Holds('\n', isLetter: false) ? 1 : 0, IsSetWithoutLetters = !holdsLetter };
     }
 
     /// <summary>A range beyond the first plane in its two units: the first ones that go with every second one, and the two at the ends, which may not.</summary>

@@ -68,8 +68,10 @@ internal static class DocxExpressionFindTest
         RunCaseFile("find-cases.txt", 1400, 10);
         RunCaseFile("find-property-cases.txt", 850, -1);
 
+        RunJoinedChecks();
+
         static DocxEditRefusal? Refusal(Action work) { try { work(); return null; } catch (DocxEditRefusedException refused) { return refused.Reason; } }
-        TestReport.Check(new[] { @"\p{L}", @"a\nb", "(a*)*", "\u03C3" }.All(source => Refusal(() => new DocxExpressionFind(source, source != "\u03C3", false)) == DocxEditRefusal.FindNotRead), "what is left to the page is told");
+        TestReport.Check(new[] { @"\p{L}", @"(a\n)+", @"a[^b]*\n", "(a*)*", "\u03C3" }.All(source => Refusal(() => new DocxExpressionFind(source, source != "\u03C3", false)) == DocxEditRefusal.FindNotRead), "what is left to the page is told");
 
         string folder = Path.Combine(TestReport.OutputDirectory, "replace-expression");
         Directory.CreateDirectory(folder);
@@ -105,6 +107,81 @@ internal static class DocxExpressionFindTest
             TestReport.Check(Places(find, "one two", [3, 3]) == "0" && Places(find, "two one", [4, 4]) == "4" && Places(find, "onetwo", [3, 3]) == "0" && Places(find, "twoone", [3, 3]) == "3" && Places(find, "onetwo") == "",
                 "a whole word beside a note, before it and after it");
         TestReport.Check(Found("one$", "one", marks: [3, 3]) == "" && Found("one.$", "one", marks: [3, 3]) == "0,3", "$ comes after a note that ends the paragraph, as in LibreOffice");
+    }
+
+    private static string Told(IEnumerable<DocxJoinedMatch> found, DocxReplaceText with) =>
+        string.Join(" ", found.Select(match => $"{match.Block}:{match.Offset}-{match.EndBlock}:{match.EndOffset}={(match.Text ?? with.Fixed)!.Replace("\n", "\\n").Replace("\u2028", "\\l").Replace(' ', '_')}"));
+
+    /// <summary>
+    /// Expressions with a line end in them. find-joined-cases.txt: what the page's engine finds over the paragraphs joined, this one too. And random ones, searched a few paragraphs at a time
+    /// with the margins a match can see (<see cref="DocxScriptExpression.LineReach"/>), against all of the text at once: long runs of empty and blank paragraphs, ends inside and beside them,
+    /// tables, blocks without a text, line breaks inside a paragraph, a part of the document.
+    /// </summary>
+    private static void RunJoinedChecks([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        static string Read(string text) => System.Text.Json.JsonSerializer.Deserialize<string>(text)!;
+        int rows = 0, left = 0;
+        var wrong = new List<string>();
+        var with = new DocxReplaceText("[$&|$1]", true, false);
+        List<DocxJoinedMatch> All(DocxExpressionFind find, DocxFindBlock[] blocks, DocxExpressionFind.JoinedRange range) =>
+            find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, with, int.MaxValue, default, out _);
+        foreach (string row in File.ReadAllLines(Path.Combine(Path.GetDirectoryName(source)!, "find-joined-cases.txt")))
+        {
+            if (row.StartsWith("#", StringComparison.Ordinal)) continue;
+            string[] fields = row.Split('\t');
+            DocxFindBlock[] blocks = System.Text.Json.JsonSerializer.Deserialize<string?[]>(fields[2])!.Select(text => new DocxFindBlock(text, null, text?.IndexOfAny(['\r', '\x07']) >= 0)).ToArray();
+            rows++;
+            DocxExpressionFind find;
+            try { find = new DocxExpressionFind(Read(fields[0]), !fields[1].Contains('i'), fields[1].Contains('w')); }
+            catch (DocxEditRefusedException) { left++; continue; }
+            string got = Told(All(find, blocks, new(0, 0, blocks.Length, int.MaxValue)), with);
+            if (got != fields[3]) wrong.Add($"{row} | {got}");
+        }
+        TestReport.Check(rows > 1500 && left < rows / 2 && wrong.Count == 0, $"over joined paragraphs, the page's engine and this one: {rows} cases, {left} left to the page, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(4))}");
+
+        var random = new Random(20261227);
+        string[] items = [@"\n", @"\n", @"\n+", @"\n*", @"\s*", @"\s+", @"\W+", @"\n{2}", @"\s{1,3}", @"[\n ]+", @"[^\w]*", "a", "b", ".", ".*", @"\w+", "^", "$", @"\b", "[^a]", "(a)?", "(b|\\n)", "-", @"(?<=\n)", @"(?<=\n\s*)", @"(?<!a\n)", @"(?=\n+a)", @"(?!\s*b)", @"(?:a|\s+)", @"[^\S]", " "];
+        string Text() => random.Next(10) switch
+        {
+            < 4 => "", 4 => new string(' ', random.Next(1, 3)), 5 => "-", 6 => "a\nb", _ => string.Concat(Enumerable.Range(0, 1 + random.Next(4)).Select(_ => "aab -"[random.Next(5)])),
+        };
+        int made = 0, crossing = 0, matches = 0, longRuns = 0, longest = 0;
+        string first = "";
+        while (made < 6000)
+        {
+            string expression = string.Concat(Enumerable.Range(0, 1 + random.Next(4)).Select(_ => items[random.Next(items.Length)]));
+            DocxExpressionFind find;
+            try { find = new DocxExpressionFind(expression, true, random.Next(6) == 0); } catch (DocxEditRefusedException) { continue; }
+            if (find.Reach is null) continue;
+            made++;
+            var list = new List<DocxFindBlock>();
+            while (list.Count < 12)
+            {
+                if (random.Next(12) == 0) { list.Add(new(random.Next(2) == 0 ? null : "a\u0007b", null, true)); continue; }
+                bool isRun = random.Next(8) == 0;
+                string run = random.Next(3) == 0 ? " " : "", text = Text();
+                for (int i = isRun ? random.Next(2, 60) : 1; i > 0; i--) list.Add(new(isRun ? run : text, null, false));
+                if (isRun) longRuns++;
+            }
+            DocxFindBlock[] blocks = [.. list];
+            int start = random.Next(4) == 0 ? random.Next(3) : 0, end = random.Next(4) == 0 ? blocks.Length - random.Next(3) : blocks.Length;
+            var range = new DocxExpressionFind.JoinedRange(start, start == 0 ? 0 : random.Next(Math.Max(1, blocks[start].Text?.Length ?? 0)), end, end == blocks.Length ? int.MaxValue : random.Next(3));
+            string expected = Told(All(find, blocks, range), with);
+            var stepped = new List<DocxJoinedMatch>();
+            (int, int)? from = null;
+            for (int at = start; at < end;)
+            {
+                int size = Math.Min(end - at, 1 + random.Next(4)), low = at, high = at;
+                stepped.AddRange(find.MatchesIn(i => { low = Math.Min(low, i); high = Math.Max(high, i); return blocks[i]; }, range, at, at + size, from, with, int.MaxValue, default, out from));
+                longest = Math.Max(longest, high - low);
+                at += size;
+            }
+            string got = Told(stepped, with);
+            matches += stepped.Count;
+            crossing += stepped.Count(match => match.EndBlock > match.Block);
+            if (got != expected && first.Length == 0) first = $"/{expression}/ on {string.Join("|", blocks.Select(block => block.Text?.Replace("\n", "\\n") ?? "null"))} {range}: {got} for {expected}";
+        }
+        TestReport.Check(first.Length == 0 && crossing > 5000 && longRuns > 1000, $"a few paragraphs at a time as all at once: {made} expressions, {matches} matches, {crossing} over a paragraph's end, {longRuns} long runs, {first}");
     }
 
     /// <summary>The cases of find-cases.txt: what the page's engine finds and makes, this one too; what is the page's is refused here, before any text is read.</summary>
