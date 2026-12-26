@@ -1,5 +1,5 @@
 # Word's own Layout commands, through its object model (not the ribbon's buttons themselves), and text raised by a paragraph's style.
-# Run: scripts/ask-word.sh scripts/word-layout-probe.ps1 --file test-data/page-setup/orient-disagrees-v1.docx --file test-data/raised-styles/raised-styles-v1.docx
+# Run: scripts/ask-word.sh scripts/word-layout-probe.ps1 --file test-data/page-setup/orient-disagrees-v1.docx
 #   columns: a section with a line between its columns, then TextColumns.SetCount: is the line kept, and what w:cols is written.
 #   orient : sections whose w:orient disagrees with the paper's sides: what Word reads, and the w:pgSz it writes after nothing, a margin, a paper size, a turn.
 #   raised : the height of the lines and the place of each paragraph where a style raises the text (superscript, subscript, w:position).
@@ -7,7 +7,6 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
 $disagrees = (Resolve-Path "$PSScriptRoot/../test-data/page-setup/orient-disagrees-v1.docx").Path
-$raised = (Resolve-Path "$PSScriptRoot/../test-data/raised-styles/raised-styles-v1.docx").Path
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 # the elements of that name in the saved file's document.xml, in order
@@ -65,15 +64,30 @@ Orient 'paper A4' { param($s) $s.PaperSize = 7 }
 Orient 'turned to landscape' { param($s) $s.Orientation = 1 }
 Orient 'turned to portrait' { param($s) $s.Orientation = 0 }
 
-Invoke-WordCase 'raised: lines by their place on the page' {
-  $document = $script:word.Documents.Open($raised, $false, $false)
-  $document.Repaginate()
+Invoke-WordCase 'raised: lines by their place on the page' { param($doc)
+  $words = (0..39 | ForEach-Object { "word$_" }) -join ' '
+  # name, what the style does to the font, line spacing rule (0 single, 4 exact) and points
+  $looks = @(@('Ordinary', { }, 0, 0), @('Super', { param($f) $f.Superscript = -1 }, 0, 0), @('Sub', { param($f) $f.Subscript = -1 }, 0, 0), @('Up6', { param($f) $f.Position = 6 }, 0, 0),
+    @('Down3', { param($f) $f.Position = -3 }, 0, 0), @('SuperExact', { param($f) $f.Superscript = -1 }, 4, 12), @('Up6Exact', { param($f) $f.Position = 6 }, 4, 12), @('Down3Exact', { param($f) $f.Position = -3 }, 4, 12))
+  $doc.Content.Text = (($looks | ForEach-Object { "$($_[0]) $words" }) -join "`r") + "`rSuper $words"
   $n = 0
-  foreach ($paragraph in $document.Paragraphs) {
-    $n++; $range = $paragraph.Range; $tops = @(); $last = $null
-    foreach ($w in $range.Words) { $top = $w.Information(6); if ($top -ne $last) { $tops += $top; $last = $top } }      # wdVerticalPositionRelativeToPage
-    "  $n [$($range.Text.Substring(0, [Math]::Min(12, $range.Text.Length)).Trim())] style $($paragraph.Style.NameLocal) size $($range.Font.Size) position $($range.Font.Position) super $($range.Font.Superscript) sub $($range.Font.Subscript) tops $($tops -join ' ')"
+  foreach ($look in $looks) {
+    $n++; $style = $doc.Styles.Add("Probe$($look[0])", 1); $style.Font.Name = 'Times New Roman'; $style.Font.Size = 12
+    $style.ParagraphFormat.SpaceAfter = 0; $style.ParagraphFormat.SpaceBefore = 0; $style.ParagraphFormat.LineSpacingRule = $look[2]
+    if ($look[3]) { $style.ParagraphFormat.LineSpacing = $look[3] }
+    & $look[1] $style.Font
+    $doc.Paragraphs.Item($n).Range.Style = $style
   }
-  $document.ExportAsFixedFormat((Join-Path $out 'raised-styles.pdf'), 17)
+  # one word of the raised style in another face and on the baseline
+  $doc.Paragraphs.Item($n + 1).Range.Style = $doc.Styles.Item('ProbeSuper'); $first = $doc.Paragraphs.Item($n + 1).Range.Words.Item(1); $first.Font.Superscript = 0; $first.Font.Name = 'Arial'
+  $doc.Repaginate()
+  $n = 0
+  foreach ($paragraph in $doc.Paragraphs) {
+    $n++; $range = $paragraph.Range; $tops = @(); $last = $null
+    foreach ($one in $range.Words) { $top = $one.Information(6); if ($top -ne $last) { $tops += $top; $last = $top } }      # wdVerticalPositionRelativeToPage
+    "  $n $($paragraph.Style.NameLocal): size $($range.Font.Size) position $($range.Font.Position) super $($range.Font.Superscript) sub $($range.Font.Subscript) tops $($tops -join ' ')"
+  }
+  Saved $doc 'raised' 'pgSz'
+  $doc.ExportAsFixedFormat((Join-Path $out 'raised.pdf'), 17)
 }
 Complete-WordCases
