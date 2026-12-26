@@ -4651,7 +4651,7 @@ Product rule: show what Word PRINTS. Word's print / PDF export computes some unl
   result "OLD" + letter; save-field-stale-result.ps1: hidden Word 16, Word's .doc of each saved first, PDFs with Options.
   UpdateFieldsAtPrint off - Word's default - and on (*.print-update.pdf); the option is restored after the run).
   Ran once on the dev PC's hidden Word (2026-11-30); from now on Word runs only in GitHub Actions: rerun it there
-  (base: .github/workflows/word-automation-probe.yml), never locally.
+  (scripts/ask-word.sh), never locally.
 - Option off (what the reader follows), same in .rtf, .docx and both .doc: printed computed - REF (plain, \* MERGEFORMAT,
   missing bookmark = "reference source not found"), PAGEREF, NOTEREF, STYLEREF, SEQ (and \c), DATE, TIME, PRINTDATE (the print
   time, to the minute: Word records the print first), SAVEDATE, IF, NUMPAGES / SECTION, AUTONUM / LISTNUM. A locked REF keeps
@@ -4783,13 +4783,16 @@ host asks (the app's details dialog), from the small property part only; first p
 ## Word in GitHub Actions, unactivated (2026-11-29)
 
 Word automation runs on a GitHub Windows runner with Office installed by the Office Deployment Tool and
-never activated. Probe: `.github/workflows/word-automation-probe.yml` (run 46310183700). OSPP showed
+never activated (first probe: run 46310183700). OSPP showed
 "No installed product keys detected", and every COM step passed: Word.Application start (1.9 s), Documents.Add,
 SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, SaveAs2 PDF and .doc, Close, Quit
 (each 0.1-0.8 s). The install (ProPlus2024Volume, Word only, PerpetualVL2024 channel) took 94 s.
 
-- Use it only for LONG Word runs (many fixtures, Word PDFs for comparisons); the install alone costs ~1.5 min.
-  Short Word probes stay on the local hidden Word.
+- A question to Word: `scripts/ask-word.sh <script.ps1> [-Name value ...] [--file f ...]`. A run that stays open (`word-open.yml`, `scripts/word-open.ps1`)
+  takes it over the branch `wip/word-queue` and answers with log, exit code and small files: the script's own time and some seconds, where a run of its own
+  installed Word each time (111-127 s of 174-247 s). No run open: the script says so and how to start one (about 3 min); it closes after 40 min without an ask.
+- Asks run one after the other, each in a clean work folder with Word as installed, up to 5 minutes (`--limit`). `--at <branch>` for the files of a pushed
+  branch, `--harness '<mode>'` for the files a harness mode writes. Asks and answers are public. Files over 2 MB (8 MB together) are named, not sent.
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
@@ -7463,10 +7466,22 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 
 ## Text of two directions: what an edit costs
 
-The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text put in is looked at (typing: with what was typed on right before it), with the nearest letter on each side; the run it stands in is cut where the direction changes. The paragraph's
-runs are read for it, as the edit itself reads them. Replace All asks first whether the new text is all of its run's direction (`DocxTextDirection.IsOfRun`), and then does nothing more.
+The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text put in is looked at (typing: with what was typed on right before it), with the nearest letter on each side; the run it stands in is cut where the direction changes.
 
-Local times against 2ef6e723 (one machine, not GitHub's): a key in a mixed paragraph of 20 / 200 / 2,000 / 8,000 runs 1.4 / 2.4 / 27 / 67 -> 1.6 / 3.1 / 17 / 62 ms, and 2,160 keys
-typed on in one place 1.8 to 2.5 -> 2.0 ms for the last ones (the machine was busy: no difference seen); Replace All over 50,000 paragraphs Hebrew to Hebrew
-178 -> 241, a digit for a word 80 -> 96, Hebrew to Latin 121 -> 996 ms: there each match becomes three runs where one was, so each paragraph is read as tags and written anew (before, the Latin stayed in the Hebrew run).
-Pasted: 50,000 Hebrew lines 110 -> 304 ms, 50,000 Latin lines into Hebrew 1,875 -> 503 ms.
+| | Replace All | where directions are worked out | saving |
+|---|---|---|---|
+| Monaco | text only (`findModel.ts` _largeReplaceAll, `pieceTreeTextBuffer.ts` keeps one flag, _mightContainRTL) | per line drawn (`viewLineRenderer.ts` transformAndRemoveOverflowing), the browser the rest | text only |
+| LibreOffice | text, attributes moved (`findtxt.cxx` SwFindParaText::DoFind, `DocumentContentOperationsManager.cxx` ReplaceRangeImpl, `ndtxt.cxx` SwTextNode::ReplaceText) | where a paragraph is laid out (`porlay.cxx` SwScriptInfo::InitScriptInfo) | `writerwordglue.cxx` GetPseudoCharRuns for every paragraph, every time |
+| ours | the paragraph's bytes, the runs cut in the same pass by the worker that finds the match (`DocxParagraphText.TryReplaceEach`, `DocxDirectionCutter`) | there | copies the bytes |
+
+- Why not left for later, as those two do: our text is the file's own bytes, which a save copies and every reader (drawing, an edit, a copy, a find) reads; and only the edit knows which text is new, so what stood there is never cut again
+  (LibreOffice cuts the whole paragraph anew). Left for later, each would need the places of the new text, kept across saves, undo and the journal, and the save would do the work. The journal has the edit's places as before:
+  a replay cuts the same bytes, an undo puts the old ones back.
+- A run's bytes before its text, and those turned, are worked out once for each look and written again round each part; a paragraph's direction once for the same w:pPr one after another; the styles' directions before the workers start.
+  Left to the full editor (`DocxTextDirection.Directed`), with the same result byte for byte (`--find-replace`): a run of more than one text.
+- Pasted lines: by the shape of their paragraph in the same way (`DocxDirectionCutter.CutLine`).
+
+Local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
+was: 2ef6e723 takes 67 for the same replacement where the file has the three runs already, and saves that file in 107 ms (one run: 66), ours in 108. LibreOffice 24.2 on the same file: 815 to 954 ms for the Replace All, 9.1 s and with the Latin
+10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
+1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.

@@ -1,6 +1,5 @@
 # The Open XML SDK's validator (Word's own schemas, element order and types) on .docx files we wrote: any error in a file fails.
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/openxml-validate.ps1 -Pattern <files>, input harness = the
-# mode that writes them.
+# Run: scripts/ask-word.sh scripts/openxml-validate.ps1 -Pattern <files> --at <branch> --harness '<the mode that writes them>'.
 param([string]$Pattern = 'indent-*.docx', [string]$Folder = 'TestOutput/package-save', [string]$Version = '3.3.0')
 $ErrorActionPreference = 'Stop'
 $packages = Join-Path ([IO.Path]::GetTempPath()) "openxml-sdk-$Version"

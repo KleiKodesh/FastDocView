@@ -8,6 +8,10 @@
 #   pasted           plain text from the clipboard (wdPasteText)
 # Second part, "into-...": Word opens a file with the runs named, types at a place in them (typed, typed-hebrew, keys-switching) and saves it: "-Only ^into-".
 # Third part, "edit-...": the same after another edit, or beside the edge of a run: "-Only ^(start|edit)-".
+# Fourth part, "ask-...": questions left open by the first three, with two more ways of typing, for what a changed keyboard may do (Selection.RtlRun and LtrRun, the direction of what is typed next):
+#   runs-with-letter  a letter at a time, the direction set before the first letter of the other one
+#   runs-before-sign  the same, set already before the digits, stops, spaces and brackets that stand before that letter: a writer who changes the keyboard after the last letter
+# "-Only ^ask-".
 # Printed for each: the runs Word saves (text, w:rtl, the fonts, w:cs, w:lang), what COM says of each letter's look, and "drawn": the font and size of each letter in Word's PDF. The Latin look is
 # Courier New 10, the Hebrew one Arial 20 bold, so the PDF tells which a digit has. Nothing is asserted.
 # TypeText is not a key press: Word may take a keyboard from COM otherwise than from Windows; what it says is on is printed.
@@ -50,6 +54,15 @@ function Put([string]$way, [string]$text) {      # at the start of the empty doc
       }
       "  keyboards: $($told -join ', ')"
     }
+    { $_ -in 'runs-with-letter', 'runs-before-sign' } {
+      $on = ''
+      for ($i = 0; $i -lt $text.Length; $i++) {
+        $of = if ($way -eq 'runs-before-sign') { $text.Substring($i) -replace '^[^\u05D0-\u05EAa-zA-Z]+', '' } else { [string]$text[$i] }
+        $wanted = if ($of -match '^[\u05D0-\u05EA]') { 'Rtl' } elseif ($of -match '^[a-zA-Z]') { 'Ltr' } else { $on }
+        if ($wanted -and $wanted -ne $on) { if ($wanted -eq 'Rtl') { $selection.RtlRun() } else { $selection.LtrRun() }; $on = $wanted }
+        $selection.TypeText([string]$text[$i])
+      }
+    }
     'inserted'     { $script:word.ActiveDocument.Range(0, 0).InsertAfter($text) }
     'pasted'       { Set-Clipboard -Value $text; $selection.PasteSpecial($false, $false, 0, $false, 2) }
     default        { throw "No way named $way" }
@@ -86,8 +99,15 @@ $texts = @(
   @('start-percent-ltr', $false, 'one של 5% two'),
   @('start-range-ltr', $false, 'one של 12-34, 5 two')
 )
+# the open questions: stops between the two directions in a left-to-right paragraph, and all the signs with the direction set by Selection.RtlRun / LtrRun
+$ask = @(
+  @('ask-stop-ltr', $false, 'one של. two', @('typed', 'pasted', 'runs-with-letter', 'runs-before-sign')),
+  @('ask-stops-ltr', $false, 'one של, לכל: two', @('typed', 'pasted', 'runs-with-letter', 'runs-before-sign'))
+) + @($texts | Where-Object { $_[0] -in 'number', 'digit-before-latin', 'digits-after-latin', 'brackets-after-latin', 'latin-in-brackets', 'stops-after-latin', 'start-pair-of-both', 'start-percent-ltr' } |
+  ForEach-Object { , @("ask-$($_[0])", $_[1], $_[2], @('runs-with-letter', 'runs-before-sign')) })
+$texts = @($texts | ForEach-Object { , @($_[0], $_[1], $_[2], @('typed', 'typed-hebrew', 'keys-hebrew', 'keys-switching', 'inserted', 'pasted')) }) + $ask
 foreach ($entry in $texts) {
-  foreach ($way in 'typed', 'typed-hebrew', 'keys-hebrew', 'keys-switching', 'inserted', 'pasted') {
+  foreach ($way in $entry[3]) {
     $name = "$($entry[0])-$way"
     if ($Only -and $name -notmatch $Only) { continue }
     $script:way = $way; $script:isRightToLeft = $entry[1]; $script:text = $entry[2]
@@ -149,6 +169,16 @@ $files += @(
   @('edit-replace-all-digit', $true, $mixed, 0, '5', 'replace', 'abc', @('replaced')),
   @('edit-replace-all-words', $true, @('R:של בב ועוד'), 0, 'abc, def.', 'replace', 'בב', @('replaced')),
   @('edit-replace-all-number', $true, @('R:של 125 ועוד'), 0, '9', 'replace', '2', @('replaced'))
+)
+# a bracket that closes one the file has, in either run; a number put in right before one, after Latin; a space and a Hebrew letter after Hebrew without w:rtl, put in whole
+$files += @(
+  @('ask-close-latin', $true, @('R:של ', 'L:abc (def'), 11, ')', '', 0, @('typed', 'pasted', 'runs-with-letter')),
+  @('ask-close-latin-then-hebrew', $true, @('R:של ', 'L:abc (def'), 11, ') ועוד', '', 0, @('typed', 'pasted', 'runs-before-sign')),
+  @('ask-close-hebrew', $true, @('R:של (', 'L:abc'), 7, ')', '', 0, @('typed', 'pasted')),
+  @('ask-close-hebrew-then-hebrew', $true, @('R:של (', 'L:abc'), 7, ') ועוד', '', 0, @('typed', 'pasted', 'runs-before-sign')),
+  @('ask-number-before-number', $true, @('R:של 12 ועוד'), 3, 'pq 5', '', 0, @('typed', 'pasted')),
+  @('ask-digit-before-latin-number', $true, @('R:של ', 'L:12', 'R: ועוד'), 3, '5', '', 0, @('typed', 'pasted')),
+  @('ask-after-unflagged', $true, @('L:שלום ועוד'), 9, ' עוד', '', 0, @('pasted'))
 )
 foreach ($entry in $files) {
   foreach ($way in $entry[7]) {

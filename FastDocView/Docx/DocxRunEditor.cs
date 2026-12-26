@@ -178,6 +178,9 @@ public static class DocxRunEditor
         return (both.Substring(0, firstEnd), both.Substring(firstEnd));
     }
 
+    /// <summary>Whether the run holds one text and nothing beside it but its properties.</summary>
+    internal static bool IsOneText(string run) => Segments(run, out _, out _) is { Count: 1 } segments && segments[0].Kind == SegmentKind.Text;
+
     /// <summary>One run's XML split at each of <paramref name="places"/> of its text (ascending): a run of one text in one reading, another halved each time, so many places do not each read all of it.</summary>
     internal static List<string> SplitAtEach(string run, IReadOnlyList<int> places)
     {

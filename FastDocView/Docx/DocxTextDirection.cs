@@ -28,11 +28,50 @@ internal static class DocxTextDirection
         if (DocxNoteFields.TakenFrom(ref stands) is { } fields) return fields.Edited(paragraphXml, stands, xml => Directed(xml, places, isParagraphRightToLeft, isWhole, typedBefore));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         string text = string.Concat(runs.Select(run => run.text));
-        // the direction of the run a character stands in: many places ask, each run is read once
         var ends = new int[runs.Count];
         for (int i = 0, end = 0; i < ends.Length; i++) ends[i] = end += runs[i].text.Length;
-        var known = new bool?[runs.Count];
-        bool SideOf(int run) => known[run] ??= IsRightToLeft(paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start));
+        string Run(int run) => paragraphXml.Substring(runs[run].start, runs[run].end - runs[run].start);
+        StringBuilder? made = null;
+        int copied = 0;
+        EachCut(text.AsMemory(), ends, places, isParagraphRightToLeft, isWhole, typedBefore, run => IsRightToLeft(Run(run)), (run, isRightToLeft, cuts, isFirstOther) =>
+        {
+            List<string> kept = DocxRunEditor.SplitAtEach(Run(run), cuts), turned = DocxRunEditor.SplitAtEach(Turned(Run(run), !isRightToLeft), cuts);
+            (made ??= new StringBuilder(paragraphXml.Length + 64)).Append(paragraphXml, copied, runs[run].start - copied);
+            for (int i = 0; i < kept.Count; i++) made.Append(isFirstOther ^ (i & 1) != 0 ? turned[i] : kept[i]);
+            copied = runs[run].end;
+        });
+        return made is null ? paragraphXml : made.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+    }
+
+    /// <summary><see cref="Directed"/> for paragraph <paramref name="old"/> after replacements (places before them, ascending): only those that may need a run of their own are looked at.</summary>
+    public static string Replaced(string made, string old, IReadOnlyList<(int From, int To, string Text)> changes, Func<string, bool> isParagraphRightToLeft)
+    {
+        string stands = old;
+        DocxNoteFields.TakenFrom(ref stands);
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(stands);
+        string text = string.Concat(runs.Select(run => run.text));
+        var places = new List<(int From, int Length)>();
+        int run = 0, runStart = 0, moved = 0, directionOf = -1;
+        bool isRightToLeft = false;
+        foreach ((int from, int to, string with) in changes)
+        {
+            while (run < runs.Count - 1 && from >= runStart + runs[run].text.Length) runStart += runs[run++].text.Length;
+            if (runs.Count > 0 && directionOf != run) (directionOf, isRightToLeft) = (run, IsRightToLeft(stands.Substring(runs[run].start, runs[run].end - runs[run].start)));
+            if (with.Length > 0 && (runs.Count == 0 || from == to || !IsOfRun(text.AsSpan(), runStart, runStart + runs[run].text.Length, from, to, with, isRightToLeft))) places.Add((from + moved, with.Length));
+            moved += with.Length - (to - from);
+        }
+        return places.Count == 0 ? made : Directed(made, places, isParagraphRightToLeft(old), isWhole: true);
+    }
+
+    /// <summary>A run to cut at <paramref name="cuts"/> of its text (none: all of it turns): every second part turns, the first one when <paramref name="isFirstOther"/>.</summary>
+    public delegate void RunCut(int run, bool isRightToLeft, List<int> cuts, bool isFirstOther);
+
+    /// <summary>The runs new text is to be cut in, in order, for whoever holds them (<see cref="Directed"/>: as XML; <see cref="DocxDirectionCutter"/>: as bytes). <paramref name="ends"/>: where each run's text ends.</summary>
+    public static void EachCut(ReadOnlyMemory<char> text, int[] ends, IReadOnlyList<(int From, int Length)> places, bool isParagraphRightToLeft, bool isWhole, int typedBefore, Func<int, bool> isRunRightToLeft, RunCut cut)
+    {
+        // the direction of the run a character stands in: many places ask, each run is read once
+        var known = new bool?[ends.Length];
+        bool SideOf(int run) => known[run] ??= isRunRightToLeft(run);
         bool RunSide(int place)
         {
             int run = Array.BinarySearch(ends, place + 1);
@@ -40,64 +79,60 @@ internal static class DocxTextDirection
             while (run > 0 && ends[run - 1] > place) run--;      // (runs of no text end where the one before does)
             return SideOf(run);
         }
-        StringBuilder? made = null;
-        int copied = 0, runStart = 0, next = 0;
+        int next = 0;
         bool[]? sides = null;      // of the place that goes on into this run (a formatted paste's is in several)
-        foreach ((int start, int end, string held) in runs)
+        for (int run = 0, runStart = 0; run < ends.Length; runStart = ends[run++])
         {
-            int runEnd = runStart + held.Length;
+            int runEnd = ends[run];
             while (next < places.Count && places[next].From + places[next].Length <= runStart) (next, sides) = (next + 1, null);
             if (next == places.Count) break;
-            if (held.Length > 0 && places[next].From < runEnd)
+            if (runEnd == runStart || places[next].From >= runEnd) continue;
+            ReadOnlySpan<char> characters = text.Span;
+            bool isRightToLeft = SideOf(run), isFirstOther = false, wasOther = false;
+            var cuts = new List<int>();
+            void At(int place, bool isOther)
             {
-                string run = paragraphXml.Substring(start, end - start);
-                bool isRightToLeft = IsRightToLeft(run), isFirstOther = false, wasOther = false;
-                var cuts = new List<int>();
-                void At(int place, bool isOther)
-                {
-                    if (place > 0 && isOther != wasOther) cuts.Add(place);
-                    if (place == 0) isFirstOther = isOther;
-                    wasOther = isOther;
-                }
-                int at = 0;
-                for (; next < places.Count && places[next].From < runEnd; (next, sides) = (next + 1, null))
-                {
-                    (int from, int length) = places[next];
-                    // text alone in its paragraph begins as the paragraph does, not as the emptied run it is in
-                    sides ??= Sides(text, from, Math.Min(length, text.Length - from), length >= text.Length ? isParagraphRightToLeft : isRightToLeft, isParagraphRightToLeft, isWhole, typedBefore, RunSide);
-                    // digits put in right before a number go in its run: LibreOffice writes one after Hebrew in a run of its own
-                    if (from + length == runEnd && runEnd < text.Length && IsDigit(text[runEnd]) && IsDigit(text[runEnd - 1]))
-                    {
-                        bool side = RunSide(runEnd);
-                        for (int i = sides.Length - 1; i >= 0 && IsDigit(text[from + i]); i--) sides[i] = side;
-                    }
-                    if (from - runStart > at) At(at, false);
-                    for (at = Math.Max(0, from - runStart); at < held.Length && runStart + at < from + sides.Length; at++) At(at, sides[runStart + at - from] != isRightToLeft);
-                    if (from + length > runEnd) break;
-                }
-                if (at < held.Length) At(at, false);
-                if (cuts.Count > 0 || isFirstOther)
-                {
-                    List<string> kept = DocxRunEditor.SplitAtEach(run, cuts), turned = DocxRunEditor.SplitAtEach(Turned(run, !isRightToLeft), cuts);
-                    (made ??= new StringBuilder(paragraphXml.Length + 64)).Append(paragraphXml, copied, start - copied);
-                    for (int i = 0; i < kept.Count; i++) made.Append(isFirstOther ^ (i & 1) != 0 ? turned[i] : kept[i]);
-                    copied = end;
-                }
+                if (place > 0 && isOther != wasOther) cuts.Add(place);
+                if (place == 0) isFirstOther = isOther;
+                wasOther = isOther;
             }
-            runStart = runEnd;
+            int at = 0, held = runEnd - runStart;
+            for (; next < places.Count && places[next].From < runEnd; (next, sides) = (next + 1, null))
+            {
+                (int from, int length) = places[next];
+                // text alone in its paragraph begins as the paragraph does, not as the emptied run it is in
+                sides ??= Sides(characters, from, Math.Min(length, characters.Length - from), length >= characters.Length ? isParagraphRightToLeft : isRightToLeft, isParagraphRightToLeft, isWhole, typedBefore, RunSide);
+                if (from - runStart > at) At(at, false);
+                for (at = Math.Max(0, from - runStart); at < held && runStart + at < from + sides.Length; at++) At(at, sides[runStart + at - from] != isRightToLeft);
+                if (from + length > runEnd) break;
+            }
+            if (at < held) At(at, false);
+            if (cuts.Count > 0 || isFirstOther) cut(run, isRightToLeft, cuts, isFirstOther);
         }
-        return made is null ? paragraphXml : made.Append(paragraphXml, copied, paragraphXml.Length - copied).ToString();
+    }
+
+    /// <summary>The directions of a line that is all its paragraph's text, put in whole into one run; null: all of it the run's.</summary>
+    public static bool[]? SidesOfLine(string line, bool isRunRightToLeft, bool isParagraphRightToLeft)
+    {
+        if (isRunRightToLeft == isParagraphRightToLeft)
+        {
+            bool hasOther = false;
+            foreach (char c in line) if (LetterOf(c) == !isRunRightToLeft) { hasOther = true; break; }
+            if (!hasOther) return null;
+        }
+        bool[] sides = Sides(line.AsSpan(), 0, line.Length, isParagraphRightToLeft, isParagraphRightToLeft, isWhole: true, typedBefore: 0, _ => isRunRightToLeft);
+        return Array.IndexOf(sides, !isRunRightToLeft) < 0 ? null : sides;
     }
 
     /// <summary>
     /// The direction (true: right to left) of each character put in at <paramref name="from"/> of the paragraph's text. THE ONE PLACE FOR WHAT IS NO LETTER.
     /// Typed text is cut as Word cuts the same text put in whole, though Word's TypeText leaves each sign in the run at the caret and then draws "(abc)" in Hebrew with its last bracket on the wrong side.
-    /// Only what follows the last letter or bracket waits in the run at the caret, and in a left-to-right paragraph what was not measured (a stop between the two directions) stays there.
-    /// Whole: a digit goes with the letter before it in the new text; brackets round a letter of the paragraph's direction with the
+    /// Only what follows the last letter or bracket waits in the run at the caret.
+    /// Whole: a digit goes with the letter before it, right before a number of the other direction too (Word cuts the number so); brackets round a letter of the paragraph's direction with the
     /// paragraph, round others only with them when the letter before the brackets is of their direction too; a space or a stop between two of one direction with them, between two directions with the paragraph
     /// (UAX #9 N0-N2, but for the digits), the runs of what stands beside the place taken in. An accent goes with its letter. What stands before the first letter is the run's.
     /// </summary>
-    private static bool[] Sides(string text, int from, int length, bool isRunRightToLeft, bool isParagraphRightToLeft, bool isWhole, int typedBefore, Func<int, bool> runSide)
+    private static bool[] Sides(ReadOnlySpan<char> text, int from, int length, bool isRunRightToLeft, bool isParagraphRightToLeft, bool isWhole, int typedBefore, Func<int, bool> runSide)
     {
         var sides = new bool[length];
         var isDecided = new bool[length];
@@ -110,6 +145,8 @@ internal static class DocxTextDirection
             sides[i] = last;
             isDecided[i] = letter is not null || IsDigit(c) || i > 0 && (isDecided[i - 1] && IsMark(c) || c == '%' && IsDigit(text[from + i - 1])) || c is '\t' or '\n' or DocxNoteFields.FieldCharacter;
         }
+        // a bracket that closes one typed before the caret was put here, or the file's, goes to that one's run
+        if (!isWhole) CloseEarlier(text, from, length, sides, isDecided, runSide);
         isWhole |= hasLeft && hasRight;
         // the letter or digit beside the place, by the run it stands in
         int before = from - 1, after = from + length;
@@ -117,7 +154,7 @@ internal static class DocxTextDirection
         while (after < text.Length && text[after] != '\n' && LetterOf(text[after]) is null && !IsDigit(text[after])) after++;
         bool left = before >= 0 && text[before] != '\n' ? runSide(before) : isParagraphRightToLeft;
         bool right = after < text.Length && text[after] != '\n' ? runSide(after) : isParagraphRightToLeft;
-        foreach ((int open, int close) in Brackets(text, from, length))
+        if (text.Slice(from, length).IndexOfAny('(', '[', '{') >= 0) foreach ((int open, int close) in Brackets(text, from, length))
         {
             bool hasParagraphs = false, hasOther = false;
             for (int i = open + 1; i < close; i++) if (isDecided[i]) { if (sides[i] == isParagraphRightToLeft) hasParagraphs = true; else hasOther = true; }
@@ -132,15 +169,36 @@ internal static class DocxTextDirection
             if (isDecided[i]) { side = sides[i++] ? 1 : 0; continue; }
             int end = i;
             while (end < length && !isDecided[end]) end++;
-            bool isAtCaret = !isWhole && (end == length || !isParagraphRightToLeft && sides[end] != (side == 1) && !IsSpace(text, from + i, from + end));
+            bool isAtCaret = !isWhole && end == length;
             bool next = end < length ? sides[end] : right, made = isAtCaret ? (i > 0 ? sides[i - 1] : sides[i]) : next == (side == 1) ? next : isParagraphRightToLeft;
             for (; i < end; i++) sides[i] = made;
         }
         return sides;
     }
 
+    /// <summary>Each bracket in the new text that closes one standing before it in the paragraph takes that one's direction.</summary>
+    private static void CloseEarlier(ReadOnlySpan<char> text, int from, int length, bool[] sides, bool[] isDecided, Func<int, bool> runSide)
+    {
+        var open = new int[Opening.Length];      // opened in the new text and not closed yet, of each kind
+        int before = from - 1;
+        for (int i = 0; i < length; i++)
+        {
+            if (Opening.IndexOf(text[from + i]) is >= 0 and var opened) { open[opened]++; continue; }
+            if (Closing.IndexOf(text[from + i]) is not (>= 0 and var kind)) continue;
+            if (open[kind] > 0) { open[kind]--; continue; }
+            for (int depth = 0; before >= 0 && text[before] != '\n'; before--)
+            {
+                if (text[before] == Closing[kind]) depth++;
+                else if (text[before] == Opening[kind] && depth-- == 0) break;
+            }
+            if (before < 0 || text[before] == '\n') return;
+            sides[i] = runSide(before--);
+            isDecided[i] = true;
+        }
+    }
+
     /// <summary>The pairs of brackets in the new text, by their opening ones.</summary>
-    private static List<(int Open, int Close)> Brackets(string text, int from, int length)
+    private static List<(int Open, int Close)> Brackets(ReadOnlySpan<char> text, int from, int length)
     {
         var pairs = new List<(int Open, int Close)>();
         var open = new List<int>();
@@ -148,7 +206,8 @@ internal static class DocxTextDirection
         {
             if (Opening.IndexOf(text[from + i]) >= 0) { open.Add(i); continue; }
             if (Closing.IndexOf(text[from + i]) is not (>= 0 and var kind)) continue;
-            int at = open.FindLastIndex(place => text[from + place] == Opening[kind]);
+            int at = open.Count - 1;
+            while (at >= 0 && text[from + open[at]] != Opening[kind]) at--;
             if (at < 0) continue;
             pairs.Add((open[at], i));
             open.RemoveRange(at, open.Count - at);
@@ -160,11 +219,6 @@ internal static class DocxTextDirection
 
     /// <summary>A letter's direction (true: right to left; a symbol font's codes are no letters); null: no letter.</summary>
     private static bool? LetterOf(char c) => WordTextScript.IsComplexScript(c) ? true : WordTextScript.IsStrongLeftToRight(c) && c is (< '\uE000' or > '\uF8FF') ? false : null;
-    private static bool IsSpace(string text, int from, int to)
-    {
-        for (; from < to; from++) if (text[from] != ' ') return false;
-        return true;
-    }
 
     /// <summary>Whether typing <paramref name="text"/> may turn what was typed right before it: it has a letter or a bracket that closes.</summary>
     public static bool MayTurn(string text)
@@ -223,7 +277,7 @@ internal static class DocxTextDirection
     }
 
     /// <summary>The run with its w:rtl put in or taken out.</summary>
-    private static string Turned(string run, bool isRightToLeft)
+    internal static string Turned(string run, bool isRightToLeft)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
         if (Direct(run, tags) is { } direct)

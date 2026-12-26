@@ -26,6 +26,7 @@ public static class DocxTextDirectionTest
         InNote(folder);
         Beside(folder);
         Random(folder);
+        Lines();
         LongParagraph(folder);
     }
 
@@ -258,6 +259,11 @@ public static class DocxTextDirectionTest
         Is(false, "L:one ", 4, "שָׁלוֹם ", "L:one |R:שָׁלוֹם ");
         Is(true, "R:של ", 3, "\U0001F600 a\U0001D400b", "R:של \U0001F600 |L:a\U0001D400b");
         Is(true, "R:של |L:abc|R: ועוד", 6, "ב", "R:של |L:abc|R:ב ועוד");
+        // a stop between the two directions, in a left-to-right paragraph
+        Is(false, "", 0, "one של. two", "L:one |R:של|L:. two");
+        Is(false, "", 0, "one של, לכל: two", "L:one |R:של, לכל|L:: two");
+        // a digit goes with the letter before it, in a number too; right before one of the other direction Word cuts the number (ask-number-before-number)
+        Is(true, "R:של 12 ועוד", 3, "pq 5", "R:של |L:pq 5|R:12 ועוד");
         // a number is in one run
         Is(true, "R:של 12", 5, "3", "R:של 123");
         Is(true, "R:של 12 ועוד", 4, "9", "R:של 192 ועוד");
@@ -308,9 +314,41 @@ public static class DocxTextDirectionTest
         using (DocxWindowedDocument document = Open(folder, P(true, "R:של (", "L:abc")))
         {
             Keys(document, 7, ") ");
-            Is(document, "R:של (|L:abc) ", "a bracket that closes one of the file waits at the caret");
-            Keys(document, 9, "ו");
-            Is(document, "R:של (|L:abc|R:) ו", "and goes over as a stop does");
+            Is(document, "R:של (|L:abc|R:) ", "a bracket that closes one of the file goes to that one's run");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:abc (def")))
+        {
+            Keys(document, 11, ") ועוד");
+            Is(document, "R:של |L:abc (def)|R: ועוד", "the same after a Latin one");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של (א) [", "L:abc (d) e")))
+        {
+            Keys(document, 17, "]) ו");
+            Is(document, "R:של (א) [|L:abc (d) e|R:]) ו", "past pairs that are closed; one that closes nothing is a stop");
+        }
+        // the notebook saves by itself while its user types, and goes on in the copy opened on the saved file: its body in memory, and too big for that
+        foreach (bool isBig in new[] { false, true })
+            foreach ((string first, string then, string expected) in new[] { ("abc. ", "ועוד", "R:של |L:abc|R:. ועוד"), ("abc (def", ") ועוד", "R:של |L:abc (def)|R: ועוד") })
+            {
+                var policy = new WordIndexPolicy { ForcedMode = isBig ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+                string file = Path.Combine(folder, "direction.docx"), held = Path.Combine(folder, "direction-saved");
+                if (Directory.Exists(held)) Directory.Delete(held, recursive: true);
+                using (Open(folder, source)) { }
+                DocxEditHistory? history;
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(file, policy))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    document.AttachJournal(held);
+                    Keys(document, 3, first);
+                    document.SaveEdits();
+                    history = document.TakeEditHistory();
+                }
+                using DocxWindowedDocument saved = DocxWindowedDocument.Open(file, policy);
+                saved.AdoptEditHistory(history!);
+                saved.ScanAhead(int.MaxValue);
+                saved.AttachJournal(held);
+                Keys(saved, 3 + first.Length, then);
+                Is(saved, expected, $"typed on across a save ({(isBig ? "a big document" : "a small one")})");
         }
         using (DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:abc. ")))
         {
@@ -320,7 +358,7 @@ public static class DocxTextDirectionTest
         using (DocxWindowedDocument document = Open(folder, P(false, "L:one ")))
         {
             Keys(document, 4, "של. two");
-            Is(document, "L:one |R:של. |L:two", "a stop before Latin in a left-to-right paragraph, not measured: it stays");
+            Is(document, "L:one |R:של|L:. two", "a stop before Latin in a left-to-right paragraph goes with the paragraph");
         }
         string cell = $"<w:tbl><w:tr><w:tc>{source}</w:tc><w:tc>{P(true, "R:ב")}</w:tc></w:tr></w:tbl><w:p/>";
         using (DocxWindowedDocument document = Open(folder, cell))
@@ -362,6 +400,7 @@ public static class DocxTextDirectionTest
         }
         After("lines pasted", P(true, "R:שלום ", "R:לכל"), "R:שלום |L:one two|R:. /L:three four/R:חמש, |L:six|R:!/L:end|R: לכל", new DocxParagraphReplaceRange(5, 0, 5, ["one two. ", "three four", "חמש, six!", "end "]));
         After("lines pasted in a Latin run of a right-to-left paragraph", P(true, "L:abc"), "L:abcx/L:one|R:. /L:ab/R:של, /L:y", new DocxParagraphReplaceRange(3, 0, 3, ["x", "one. ", "ab", "של, ", "y"]));
+        After("lines pasted before a number, the last ending in one", P(true, "R:12"), "R:ש|/L:pq 5|R:12".Replace("|/", "/"), new DocxParagraphReplaceRange(0, 0, 0, ["ש", "pq 5"]));
         After("lines pasted in a run of the paragraph's direction", P(true, "R:של"), "R:שלא/R:ב. /L:one|R: /R:ג, /R:ד", new DocxParagraphReplaceRange(2, 0, 2, ["א", "ב. ", "one ", "ג, ", "ד"]));
         string cell = P(true, "R:של 12 ועוד"), table = $"<w:tbl><w:tr><w:tc>{cell}</w:tc><w:tc>{P(true, "L:x", "R: ב ", "L:y")}</w:tc></w:tr></w:tbl><w:p/>";
         After("in a number in a cell", table, "R:של 192 ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(4, 0, "9"));
@@ -437,7 +476,7 @@ public static class DocxTextDirectionTest
                     }
         // LibreOffice's own file: digits after Hebrew in a left-to-right run stay in it, and so does what is put into the number
         foreach ((int at, int count, string text, string expected) in new[]
-            { (4, 0, "5", "R:של |L:152|R: ועוד"), (3, 0, "5", "R:של |L:512|R: ועוד"), (5, 0, "5", "R:של |L:125|R: ועוד"), (5, 0, ",5", "R:של |L:12,5|R: ועוד"), (3, 1, "", "R:של |L:2|R: ועוד"),
+            { (4, 0, "5", "R:של |L:152|R: ועוד"), (3, 0, "5", "R:של 5|L:12|R: ועוד"), (5, 0, "5", "R:של |L:125|R: ועוד"), (5, 0, ",5", "R:של |L:12,5|R: ועוד"), (3, 1, "", "R:של |L:2|R: ועוד"),
               (1, 0, "ב", "R:שבל |L:12|R: ועוד"), (6, 0, "ב", "R:של |L:12|R: בועוד"), (3, 2, "7", "R:של |L:7|R: ועוד") })
         {
             using DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:12", "R: ועוד"));
@@ -450,6 +489,29 @@ public static class DocxTextDirectionTest
         string look = Typed(P(true, "R:שלום"), "x");
         TestReport.Check(Regex.IsMatch(look, $"<w:r>{Regex.Escape(Latin)}<w:t[^>]*>x</w:t></w:r>") && look.Contains(Hebrew), "the rest of the look stays, in its order: " + look);
         Is(Runs(Typed(P(true, "L:abc") .Replace("</w:p>", "<w:r><w:tab/></w:r></w:p>"), "ש")), "L:abc|L:\t|R:ש", "a tab stays in its run");
+    }
+
+    /// <summary>A pasted line cut by its paragraph's shape is what the paragraph read into its runs gives.</summary>
+    private static void Lines()
+    {
+        const string Letters = "abcאבג   .,12%()[]-&<\t";
+        var random = new Random(52002323);
+        int cut = 0, left = 0;
+        string? wrong = null;
+        foreach (bool isRightToLeft in new[] { true, false })
+        {
+            var cutter = new DocxDirectionCutter(_ => isRightToLeft);
+            for (int i = 0; i < 2000 && wrong is null; i++)
+            {
+                string line = string.Concat(Enumerable.Range(0, random.Next(1, 14)).Select(_ => Letters[random.Next(Letters.Length)]));
+                string paragraph = DocxParagraphEditor.ReplaceEach(P(isRightToLeft, [random.Next(2) == 0 ? "L:q" : "R:ש", .. random.Next(9) == 0 ? new[] { "R:" } : []]), [(0, 1, line)]);
+                string whole = DocxTextDirection.Directed(paragraph, [(0, line.Length)], isRightToLeft, isWhole: true);
+                if (cutter.CutLine(paragraph, line) is not { } made) { left++; continue; }
+                if (made != paragraph) cut++;
+                if (made != whole) wrong = $"\"{line}\": {made}, not {whole}";
+            }
+        }
+        TestReport.Check(wrong is null && cut > 1000 && left < 2000, $"pasted lines cut by their shape: {cut} cut, {left} left (a tab) {wrong}");
     }
 
     /// <summary>Random typing, deletes and pastes: each letter that stood there keeps its direction, and each new one stands in a run of its own.</summary>

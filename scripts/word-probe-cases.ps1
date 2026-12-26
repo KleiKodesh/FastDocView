@@ -1,4 +1,4 @@
-# Word for a probe's cases (word-automation-probe.yml), dot-sourced by the probe: . "$PSScriptRoot/word-probe-cases.ps1"
+# Word for a probe's cases (scripts/ask-word.sh), dot-sourced by the probe: . "$PSScriptRoot/word-probe-cases.ps1"
 # Word stays hidden: shown, this unactivated Word turns down every call some seconds after its start, and does so until it is closed; a new
 # one that is shown does it again (runs 51420725298, 51422756027, 51422849320, 51444285892, 51445732967; not seen in a run of a hidden one).
 #   Invoke-WordCase 'name' { param($doc) ... }          a new document handed to the block; its output is printed. A failed case is made again, up to

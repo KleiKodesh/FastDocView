@@ -3490,6 +3490,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
+            if (history is not null) history.TypedOn = _typedOn;
             history?.Live?.ForgetTaken();       // (its start of the body still knows this copy's index: that would hold them)
             return history;
         }
@@ -3518,6 +3519,7 @@ public sealed partial class DocxWindowedDocument
                 // (also when this copy was opened before the file was written over: its body is the old one)
                 bool isOlder = _index is { } opened && (opened.SourceFileLength, opened.SourceLastWriteTicksUtc) != history.SavedStamp;
                 if (isOlder || CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                _typedOn = history.TypedOn;
                 try { _carried = history.CarriedSteps(); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { throw new DocxEditRefusedException("The undo history's old text could not be written out: " + e.Message); }      // the disk is full
@@ -3525,6 +3527,7 @@ public sealed partial class DocxWindowedDocument
             }
             if (!body.AsSpan().SequenceEqual(held.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
             _openedIndex = _index;
+            _typedOn = history.TypedOn;
             _live = held;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
@@ -3883,6 +3886,8 @@ public sealed class DocxEditHistory : IDisposable
 
     internal DocxLiveBody? Live { get; }
     internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
+    /// <summary>Where the user was typing at the save.</summary>
+    internal DocxWindowedDocument.TypedOn? TypedOn { get; set; }
 
     /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body is written out as a big one's is).</summary>
     internal DocxCarriedHistory CarriedSteps()
