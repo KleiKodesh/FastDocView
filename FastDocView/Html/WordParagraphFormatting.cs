@@ -89,31 +89,37 @@ public sealed class WordParagraphFormatting
     public double AutoLineMultiple => LineSpacingTwipsOrAuto <= 0 ? 1 : LineSpacingTwipsOrAuto / 240.0;
 
     /// <summary>
+    /// A paragraph all raised or lowered is written in the smaller size (CSS "smaller": a sixth less), its line as high as the whole size's:
+    /// LibreOffice swfont.cxx SwSubFont::CalcEscHeight, at least m_nOrgHeight.
+    /// </summary>
+    private double WholeSizeScale => RunFormatting.IsSuperscript || RunFormatting.IsSubscript ? 1.2 : 1;
+
+    /// <summary>
     /// An auto-spaced paragraph's open tag's line-height (written with <see cref="SingleLineHeightEm"/> at <paramref name="tagStart"/>)
     /// set to the multiple times <paramref name="singleLineEm"/> (<see cref="WordParagraphLineBoxes"/> chooses it). Unitless, so a
     /// run without a line-height of its own gets that many times its own size.
     /// </summary>
     public void SetAutoLineHeight(StringBuilder html, int tagStart, double singleLineEm)
     {
-        if (Math.Abs(singleLineEm - SingleLineHeightEm) < 0.0005) return;
+        if (Math.Abs(singleLineEm - SingleLineHeightEm) < 0.0005 && (LineSpacingTwipsOrAuto > 0 || WholeSizeScale == 1)) return;
         int tagLength = html.ToString(tagStart, Math.Min(html.Length - tagStart, 4096)).IndexOf('>');
         if (tagLength < 0) return;
         if (LineSpacingTwipsOrAuto <= 0)
         {
             // no line spacing given anywhere: Word's single line (w:spacing line 240 auto); the stylesheet's 1.15 em otherwise
             string tag = html.ToString(tagStart, tagLength);
-            string single = "line-height:" + singleLineEm.ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
+            string single = "line-height:" + (singleLineEm * WholeSizeScale).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
             int style = tag.IndexOf("style=\"", StringComparison.Ordinal);
             if (style >= 0) html.Insert(tagStart + style + 7, single);
             else html.Insert(tagStart + tagLength, " style=\"" + single + "\"");
             return;
         }
         if (!IsLineSpacingAuto) return;
-        string written = "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
+        string written = "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm * WholeSizeScale).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
         int at = html.ToString(tagStart, tagLength).IndexOf(written, StringComparison.Ordinal);
         if (at < 0) return;
         html.Remove(tagStart + at, written.Length)
-            .Insert(tagStart + at, "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * singleLineEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";");
+            .Insert(tagStart + at, "line-height:" + (LineSpacingTwipsOrAuto / 240.0 * singleLineEm * WholeSizeScale).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture) + ";");
     }
     /// <summary>Word 6/95 .doc only: sprmPNLvlAnm (1-9 outline, 10 numbering, 11 bullets, 12 pause; 0 none) and the sprmPAnld ANLD bytes - see DocBinaryWord6Numbering.</summary>
     public int Word6NumberingLevel;
@@ -251,10 +257,10 @@ public sealed class WordParagraphFormatting
         }
         if (LineSpacingTwipsOrAuto > 0)
         {
-            if (IsLineSpacingAuto) css.Append("line-height:").Append((LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture)).Append(';');
+            if (IsLineSpacingAuto) css.Append("line-height:").Append((LineSpacingTwipsOrAuto / 240.0 * SingleLineHeightEm * WholeSizeScale).ToString(LineHeightEmFormat, CultureInfo.InvariantCulture)).Append(';');
             else if (IsLineSpacingExact) css.Append("line-height:").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt;");
             // at least: the single line height unless the stated minimum is larger
-            else css.Append("line-height:max(").Append(SingleLineHeightEm.ToString("0.##", CultureInfo.InvariantCulture)).Append("em,").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt);");
+            else css.Append("line-height:max(").Append((SingleLineHeightEm * WholeSizeScale).ToString("0.##", CultureInfo.InvariantCulture)).Append("em,").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt);");
         }
         if (IsHyphenated) css.Append("hyphens:auto;");
         css.Append(RunFormatting.ToCss(null, WordDecorationOutput.None));   // lines go on the runs: a child cannot remove a parent's line

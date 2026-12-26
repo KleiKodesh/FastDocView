@@ -115,6 +115,9 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* a drawing or text box in a line of its own goes to the next page whole while it fits there, as a picture does: Chromium 143 on cut it, and what stood below the cut
+   was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit) */
+.paged-block :is(.word-shape, .text-box) { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */

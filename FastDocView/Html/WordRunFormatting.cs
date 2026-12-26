@@ -258,8 +258,10 @@ public sealed class WordRunFormatting
         else if (emphasis.Length == 0 && baseline is not null && baseline.EmphasisCss().Length > 0) css.Append("text-emphasis:none;");
         // line-height 0: a raised or lowered run does not make its line taller - Word's PDF of hon-yosef.doc keeps its 14.7 pt
         // pitch on lines with superscript note references, where the run's own line box, moved up, made ours 0.7-1.5 pt taller
-        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;font-size:smaller;line-height:0;");
-        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;font-size:smaller;line-height:0;");
+        // (not on the block itself, a paragraph all raised by its style: all its lines stood on one another. LibreOffice swfont.cxx SwSubFont::CalcEscHeight: its lines have their height)
+        string noLine = baseline is null ? "" : "line-height:0;";
+        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;font-size:smaller;").Append(noLine);
+        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;font-size:smaller;").Append(noLine);
         else if (baseline is not null && (baseline.IsSuperscript || baseline.IsSubscript) && !IsSuperscript && !IsSubscript) css.Append("vertical-align:baseline;");
         if (IsHidden) css.Append("display:none;");
         bool isFontVariantReset = IsSmallCaps && (baseline is null || !baseline.IsSmallCaps);

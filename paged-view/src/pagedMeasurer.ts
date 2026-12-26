@@ -244,7 +244,7 @@ export class PagedMeasurer {
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
-        if (c === 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
+        if (c === 0 && start.y0 > 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
         list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
         footnotes.set(page, list)
       })
@@ -389,7 +389,7 @@ export class PagedMeasurer {
     let rowTop = rect.top, rowBottom = rect.bottom
     for (const parentRect of element.parentElement ? this.rectsOf(element.parentElement) : [])
       if (parentRect.bottom >= rect.bottom - 1 && parentRect.top <= rect.bottom && parentRect.left <= rect.right && parentRect.right >= rect.left) { rowTop = Math.min(rowTop, parentRect.top); rowBottom = Math.max(rowBottom, parentRect.bottom) }
-    const middle = (rowTop + rowBottom) / 2
+    const middle = this.besideReference(block, element, rowTop, rowBottom) ?? (rowTop + rowBottom) / 2
     // the block's fragment in the reference's column: a character outside it is in the next column
     const fragment = [...this.rectsOf(block)].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
     const document = element.ownerDocument
@@ -410,6 +410,30 @@ export class PagedMeasurer {
       }
     }
     return this.fragmentBottom(block, rect)
+  }
+
+  /**
+   * The middle of the character standing beside a reference on its line: the one before it (a mark holds to its word), at the
+   * paragraph's start the one after it. Undefined when that one is not beside it. A raised run's own box stands so high that the
+   * line's other text began below its middle and was taken for the next line: the reference then ended at its own line's top, on
+   * a page's first line above the page, and its note was on no page (hon-yosef.doc page 71).
+   */
+  private besideReference(block: HTMLElement, element: HTMLElement, rowTop: number, rowBottom: number): number | undefined {
+    const document = element.ownerDocument
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const middleOf = (node: Node, at: number) => {
+      range.setStart(node, at); range.setEnd(node, at + 1)
+      const r = this.rectOf(range)
+      return r.height > 0 && r.top < rowBottom - 1 && r.bottom > rowTop + 1 ? (r.top + r.bottom) / 2 : undefined
+    }
+    walker.currentNode = element
+    let node = walker.previousNode()
+    while (node && !node.textContent) node = walker.previousNode()
+    if (node) return middleOf(node, node.textContent!.length - 1)
+    walker.currentNode = element
+    do node = walker.nextNode(); while (node && (!node.textContent || element.contains(node)))
+    return node ? middleOf(node, 0) : undefined
   }
 
   /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */

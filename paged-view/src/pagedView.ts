@@ -1808,7 +1808,9 @@ export class PagedView {
     // with its other header (its blocks stand where they still fit: pagesDrawnAgain)
     const section = this.layout.sections[this.entrySection(entry)]
     const side = section?.hasMirrorMargins || section?.hasEvenAndOddHeaders ? `:${this.strip.numberAt(entry) % 2}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
+    // a page that ends between two blocks is drawn up to there (pageContent drawnEnd), and again when it ends elsewhere
+    const next = pageIndex + 1 < pages.length ? pages.startAt(pageIndex + 1) : this.strip.run(entry)?.next
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${next?.offset === 0 ? `:to${next.block}` : ''}`
   }
 
   /**
@@ -2043,7 +2045,7 @@ export class PagedView {
   private buildPage(entry: number, isWanted: () => boolean, onFailed: () => void, isThumbnail: boolean,
                     place?: (element: HTMLElement) => void, again?: HTMLElement): HTMLElement & { filled?: Promise<void> } {
     // what the page needs later (it fills when its blocks arrive, after the strip may have been rebuilt): read now
-    const { run, pageIndex, page, next, first, end, from, noteBlocks, isHere } = this.pageContent(entry)
+    const { run, pageIndex, page, next, first, end, drawnEnd, from, noteBlocks, isHere } = this.pageContent(entry)
     const sectionIndex = this.entrySection(entry), number = this.strip.numberAt(entry), isExact = this.strip.isExact(entry)
     const geometry = this.sideGeometry(page.geometry, sectionIndex, number)
     const section = this.layout.sections[sectionIndex]!
@@ -2067,7 +2069,7 @@ export class PagedView {
       if (!isWanted()) return
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
-      for (let i = first; i < end; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
+      for (let i = first, last = drawnEnd(); i < last; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
       const before = this.drawnPages.get(element), stood = new Set(before?.blocks)
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
@@ -2132,10 +2134,15 @@ export class PagedView {
     // this page, pagedLayout.continuousSectionAfterNotes): drawn up to that block, with nothing of the section after it
     const endsAtContinuousSection = next !== null && next.offset === 0 && this.layout.sections.some(section => section.firstBlockIndex === next.block && section.start === 'Continuous')
     const end = endsAtContinuousSection ? next!.block : Math.min(count, Math.max(lastNeeded, first + 1) + 2)
+    // a page that ends between two blocks is drawn without the next page's: headings that keep with a text two blocks further, which is not here, stayed on this page too
+    // (parentinvguid.doc; LibreOffice paints the frames its layout put on the page, paintfrm.cxx SwLayoutFrame::PaintSwFrame). Not known before the blocks are here: one of a paragraph
+    // of inline blocks runs on, and columns take their height from what follows.
+    const drawnEnd = () => next !== null && next.offset === 0 && next.block > first && this.layout.sections[sectionIndexAt(this.layout.sections, next.block - 1)]!.columnCount <= 1
+      && !/^\s*<[^>]*\bdata-paged-inline\b/.test(this.cache.peek(next.block)?.html ?? '') ? next.block : end
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
     const isHere = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
-    return { run, pageIndex, page, next, first, end, from, noteBlocks, isHere }
+    return { run, pageIndex, page, next, first, end, drawnEnd, from, noteBlocks, isHere }
   }
 
   // ── thumbnails: the pages drawn small, for a host's page list ──────────────────────────────────────────────

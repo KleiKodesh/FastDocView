@@ -44,15 +44,17 @@ if (checkLettersFile) for (const line of fs.readFileSync(checkLettersFile, 'utf8
   const [file, lost, twice] = line.split('\t')
   if (file) knownLetters.set(file, { lost: Number(lost), twice: Number(twice) })
 }
-/** The letters of the pages drawn now: per page its key, those seen in its body and those it holds outside of it. */
-const drawnLetters = () => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
+/** The letters of the pages drawn now: per page its key, those seen in its body and those it holds outside of it. `repeating`: the pages (block:offset) that begin inside a table under
+ *  its header rows again: rows of the block itself, there on every such page. */
+const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
   const paper = page.getBoundingClientRect(), bodyElement = page.querySelector('.paged-page-body'), body = bodyElement.getBoundingClientRect()
-  const seen = [], outside = [], range = document.createRange()
+  const seen = [], outside = [], range = document.createRange(), headed = repeating.includes(`${page.dataset.block}:${page.dataset.offset}`) ? page.dataset.block : null
   for (const block of bodyElement.querySelectorAll('.paged-block')) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     let at = 0
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.parentElement.closest('style, script, .paged-repeated-header, .paged-mark-line')) continue
+      if (block.dataset.block === headed && node.parentElement.closest('tr[data-header-row]')) { at += node.data.length; continue }
       for (let i = 0; i < node.data.length; i++) {
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
@@ -74,7 +76,7 @@ const foot = block => {
   return { room: box.bottom - Math.max(...bottoms), line: first?.classList.contains('paged-empty-line') ? first.getBoundingClientRect().height : null }
 }
 async function letters(page, starts, i) {
-  const pagesOf = new Map(), all = new Set()
+  const pagesOf = new Map(), all = new Set(), repeating = starts.filter(start => start.repeatsHeader).map(start => `${start.block}:${start.offset}`)
   let before = null                                                 // the page before's room
   const last = Math.min(starts.length, LETTER_PAGES)
   for (let number = 1; number <= last; number++) {
@@ -90,7 +92,7 @@ async function letters(page, starts, i) {
     const at = await page.evaluate(foot, starts[number - 1].block)
     if (at?.line != null && before != null) console.log(`FOOT ${i} page=${number - 1} room=${before.room.toFixed(2)} next=${starts[number - 1].block} line=${at.line.toFixed(2)}`)
     before = at
-    for (const [key, seen, outside] of await page.evaluate(drawnLetters)) {
+    for (const [key, seen, outside] of await page.evaluate(drawnLetters, repeating)) {
       for (const letter of seen) { if (!pagesOf.has(letter)) pagesOf.set(letter, new Set()); pagesOf.get(letter).add(key) }
       for (const letter of outside) all.add(letter)
     }
