@@ -79,7 +79,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
+                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 if (_journal is not null) return DocxEditJournalState.Empty;
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, _originalOf?.Path ?? FilePath, index.SourceFileLength, _originalOf?.LastWriteTicksUtc ?? index.SourceLastWriteTicksUtc);
                 _journal = journal;
@@ -909,7 +909,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     private DocxLiveBody LiveForEditLocked() => LiveLocked() ?? throw new DocxEditRefusedException(_builder is not null ? "The document is still being indexed."
-        : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).");
+        : "This document's body cannot be edited by paragraphs (it is not a .docx body read through an index).", _builder is not null ? DocxEditRefusal.Indexing : DocxEditRefusal.Other);
 
     /// <summary>
     /// The rich paste's formatting over the paragraphs <see cref="DocxParagraphEditor.ReplaceRange"/> made: paragraph i holds pasted
@@ -1066,7 +1066,7 @@ public sealed partial class DocxWindowedDocument
     private void ThrowIfJournalWaiting()
     {
         if (_journal?.State == DocxEditJournalState.ChangedOutside)
-            throw new DocxEditRefusedException("Unsaved edits of another version of this document are waiting: recover or discard them first.");
+            throw new DocxEditRefusedException("Unsaved edits of another version of this document are waiting: recover or discard them first.", DocxEditRefusal.WaitingEdits);
         LetGoOfLostJournalLocked();
     }
 
@@ -1085,7 +1085,7 @@ public sealed partial class DocxWindowedDocument
 
     private void ThrowUnlessParagraph(int blockIndex)
     {
-        if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+        if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         if (blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.Paragraph)
             throw new DocxEditRefusedException($"Block {blockIndex} is not a paragraph of this document: only paragraphs are edited.");
     }
@@ -1134,7 +1134,7 @@ public sealed partial class DocxWindowedDocument
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
         else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
         {
-            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         }
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
@@ -1383,7 +1383,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 int[] sectionEnds = _index.SectionLastBlocks;
                 WordDocumentNoteNumberRule rule = WordDocumentNoteNumberRule.Default(kind);
                 if (sectionEnds.Length == 0) return new DocxNoteProperties(DocxSetNoteProperties.DefaultPosition(kind), rule.Format, rule.Start, rule.Restart);
@@ -1412,7 +1412,7 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+            if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
             return NoteReferenceLocked(blockIndex, ordinal).NoteId;
         }
     }
@@ -1436,7 +1436,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 return NoteLinesLocked(NoteReferenceLocked(blockIndex, ordinal));
             }
             finally { _releasableFile?.Release(); }
@@ -2130,7 +2130,7 @@ public sealed partial class DocxWindowedDocument
         // The opened body's block starts, chunked, from its index; the open's pass's own array goes.
         DocxChunkedBlockStarts? openedStarts = opened.BlockStarts;
         if (opened.ScannedBlockStartOffsets is not null) opened.DropScannedBlockStartOffsets();
-        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray(), openedStarts);
+        return new(body, new DocxCompactBlockTable(opened, new MemoryStream(body, writable: false), _parts.CreateListLabeller), inserted => (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.", DocxEditRefusal.Inconsistent)).BlockStartOffsets.Select(offset => (int)offset).ToArray(), openedStarts);
     }
 
     /// <summary>The live body of a small document, made at its first edit; null in sidecar mode.</summary>
@@ -2147,7 +2147,7 @@ public sealed partial class DocxWindowedDocument
         else if (_live is null && _builder is null && _index is { } index && _blockReader.Package is not null)
         {
             if (index.DocumentEntry.UncompressedSize > DocxLiveBody.MaxBodyLength)
-                throw new DocxEditRefusedException("A body over 2 GiB is not edited by paragraphs.");
+                throw new DocxEditRefusedException("A body over 2 GiB is not edited by paragraphs.", DocxEditRefusal.TooBig);
             // a file replaced since it was opened is not read by this one's checkpoints (they fit no other): with nothing unsaved it is opened again, as at any read
             if (IsFileChangedFrom(index)) throw _edits.HasEdits ? RefusedAsChangedOutside() : new WordDocumentSourceChangedException(FilePath);
             // a big document (sidecar mode): the edited body reads the file's body through a view of its own, the records'
@@ -2324,7 +2324,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditRefusedException RefusedAsChangedOutside() => new(
         "This big document's file changed outside while it was edited: its unedited text is read from the file, so it is not edited, read or saved over any more. "
         + "The edits are kept in the edit journal" + (_journal is { } journal ? " (" + journal.JournalPath + ")" : "")
-        + "; their text can be saved to a new file.", DocxEditRefusal.ChangedOutside);
+        + "; their text can be saved to a new file.", DocxEditRefusal.ChangedOutside) { KeptAt = _journal?.JournalPath };
 
     /// <summary>
     /// With nothing unsaved, a file another program changed since it was opened is <see cref="WordDocumentSourceChangedException"/>: the host opens it
@@ -2402,7 +2402,7 @@ public sealed partial class DocxWindowedDocument
     private Stream? _livePackage;
 
     private int[] BlockStartsOfInserted(byte[] inserted) =>
-        (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.")).BlockStartOffsets.Select(offset => (int)offset).ToArray();
+        (ScanBlocksAlone(inserted, 0, inserted.LongLength) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.", DocxEditRefusal.Inconsistent)).BlockStartOffsets.Select(offset => (int)offset).ToArray();
 
     /// <summary>
     /// A text edit of one block of the live body (typing): when only its run texts changed - every tag but runs, run
@@ -2465,7 +2465,7 @@ public sealed partial class DocxWindowedDocument
         {
             // the block's record replaced in the tree (O(log n)); the index's lists are made from the tree at their next ask
             DocxBodyBlockScanner alone = ScanBlocksAlone(newBytes, start, start + newBytes.LongLength)
-                                         ?? throw new DocxEditRefusedException("The edited block could not be read.");
+                                         ?? throw new DocxEditRefusedException("The edited block could not be read.", DocxEditRefusal.Inconsistent);
             DocxRandomAccessIndex shifted = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
                                                         null, null, null, old.FootnotesPart, old.EndnotesPart).WithRecords(records);
             // its text length is what the scan alone counted, as for blocks put in: the table reads a span up to where the records say it ends,
@@ -2641,9 +2641,9 @@ public sealed partial class DocxWindowedDocument
                 catch (Exception again) when (again is not OutOfMemoryException) { }   // the file is gone or changed: the host reopens it (every read refuses meanwhile)
             }
             finally { live.RestoreClearedRedo(); }
-            throw reason == DocxEditRefusal.Other
-                ? new DocxEditRefusedException("The edit's new blocks were not where they were expected: it is not made.")
-                : new DocxEditRefusedException("The edit's new blocks were not where they were expected, and the file changed outside: it is not made.", reason);
+            throw reason != DocxEditRefusal.ChangedOutside
+                ? new DocxEditRefusedException("The edit's new blocks were not where they were expected: it is not made.", DocxEditRefusal.Inconsistent)
+                : new DocxEditRefusedException("The edit's new blocks were not where they were expected, and the file changed outside: it is not made.", reason) { KeptAt = _journal?.JournalPath };
         }
         if (changedBlocks is not null && live.CanUndo) live.MarkLastChangedBlocks(changedBlocks);
         TellAfterLocked(live, telling, changedBlocks);
@@ -2818,9 +2818,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxPieceRun RunOfPartsLocked(DocxLiveBody live, DocxPieceRunBuilder builder)
     {
-        DocxBodyBlockScanner scanner = ScanRunAlone(builder.Unfinished(), 0) ?? throw new DocxEditRefusedException("The change's blocks could not be read.");
+        DocxBodyBlockScanner scanner = ScanRunAlone(builder.Unfinished(), 0) ?? throw new DocxEditRefusedException("The change's blocks could not be read.", DocxEditRefusal.Inconsistent);
         IReadOnlyList<long> starts = scanner.BlockStartOffsets;
-        if (builder.Length > 0 && (starts.Count == 0 || starts[0] != 0)) throw new DocxEditRefusedException("The change does not start at a block: it is not made.");
+        if (builder.Length > 0 && (starts.Count == 0 || starts[0] != 0)) throw new DocxEditRefusedException("The change does not start at a block: it is not made.", DocxEditRefusal.Inconsistent);
         builder.SetBlocks(starts);
         live.ThrowIfTooLong(live.Length + builder.Length);
         return builder.Finish();
@@ -3060,7 +3060,7 @@ public sealed partial class DocxWindowedDocument
     private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, DocxPieceRun inserted, bool oldListItems, string? openFields,
                                       CarriedSection[]? oldSections, bool undone = false)
     {
-        DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.");
+        DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.", DocxEditRefusal.Inconsistent);
         if (ReachesOtherBlocks(scanner)) return null;
         CarriedSection[] old = oldSections ?? [];
         if (SectionPropertiesOf(inserted) is not { } newSectPr || newSectPr.Count != old.Length || scanner.SectionLastBlocks.Count != old.Length) return null;
@@ -3321,7 +3321,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edited body made for the waiting history; refused (never a silent nothing) while the file is still being indexed.</summary>
     private void CarriedBodyLocked()
     {
-        if (LiveLocked() is null) throw new DocxEditRefusedException("The document is still being indexed.");
+        if (LiveLocked() is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         ThrowIfBigBodyChangedOutside();     // no steps over a file replaced since it was opened
     }
 
@@ -3562,7 +3562,7 @@ public sealed partial class DocxWindowedDocument
             _checkedDelete = null;
             try
             {
-                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
+                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 // before any look at the file: a save cut short may have left it missing
                 if (DocxPackageSave.PutBackUnfinished(Path.GetFullPath(FilePath), index.SourceFileLength, index.SourceLastWriteTicksUtc)) _cutShortVersion = _newVersion;
                 if (!IsZipPackage(FilePath)) throw new DocxEditRefusedException("Only .docx packages are saved.");
@@ -3669,7 +3669,7 @@ public sealed partial class DocxWindowedDocument
             bool plainTextWritten = false;
             try
             {
-                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.");
+                DocxRandomAccessIndex index = _index ?? throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 if (!File.Exists(FilePath))
                 {
                     // deleted or renamed outside: the held body is all there is - its text goes to the copy
