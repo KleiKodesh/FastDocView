@@ -269,7 +269,7 @@ internal static class DocxFieldTypingTest
         Row("a style made of its look", $"ab{Object}cd|{Object}next", new DocxParagraphCreateStyle(0, "Mine", 2, 3), "<w:pStyle ");
         Row("centred", $"ab{Object}cd|{Object}next", new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, 2, 1), "<w:jc ");
         Row("sorted (the shown number counts: 7next before ab7cd)", $"{Object}next|ab{Object}cd", new DocxParagraphSort(1));
-        Row("a replace beside it", $"ab{Object}X|{Object}next", new DocxParagraphReplacePlain(0, 1, 5, new DocxPlainFind("cd", false, false), 2, "X"));
+        Row("a replace beside it", $"ab{Object}X|{Object}next", new DocxParagraphReplacePlain(0, 1, 5, new DocxPlainFind("cd", false, false), new DocxReplaceText("X", false, false)));
         Row("replaces beside both", $"aX{Object}cd|{Object}Yext", new DocxParagraphReplaceEach(1, [new DocxTextChange(0, 1, 0, 2, "X"), new DocxTextChange(1, 1, 1, 2, "Y")]));
         foreach (DocxTableCommand command in new[] { DocxTableCommand.InsertRowsBelow, DocxTableCommand.InsertColumnsAfter, DocxTableCommand.MergeCells })
             Row($"{command} in cells", null, new DocxTableEdit(2, 6, command), null, cells);

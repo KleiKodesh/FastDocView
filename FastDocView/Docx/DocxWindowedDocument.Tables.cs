@@ -18,7 +18,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
-        edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceEach or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
+        edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
             or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxParagraphRemoveField;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
@@ -26,14 +26,16 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
-    /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's (<see cref="DocxTableText"/>).</summary>
+    /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's or a content control's (<see cref="DocxTableText"/>).</summary>
     private static string TextOfBlock(string xml, bool keepsCodes = false) =>
-        IsTableXml(xml) ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
+        IsTableXml(xml) || IsXmlOf(xml, "<w:sdt") ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
 
-    private static bool IsTableXml(string xml)
+    private static bool IsTableXml(string xml) => IsXmlOf(xml, "<w:tbl");
+
+    private static bool IsXmlOf(string xml, string open)
     {
         int at = xml.IndexOf('<');
-        return at >= 0 && string.CompareOrdinal(xml, at, "<w:tbl", 0, 6) == 0 && at + 6 < xml.Length && xml[at + 6] is '>' or '/' or ' ' or '\t' or '\r' or '\n';
+        return at >= 0 && string.CompareOrdinal(xml, at, open, 0, 6) == 0 && at + 6 < xml.Length && xml[at + 6] is '>' or '/' or ' ' or '\t' or '\r' or '\n';
     }
 
     /// <summary>The lines a range takes from a table: its covered paragraphs one by one, as the page's copy has them.</summary>

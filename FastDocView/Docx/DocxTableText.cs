@@ -10,7 +10,9 @@ namespace FastDocView.Docx;
 /// place in a table is an offset into that text, so typing, selections, formatting and undo name places as in a paragraph.
 /// The paragraphs are the ones the renderer draws (DocxBlockHtmlRenderer.RenderTable / RenderBlocks: w:tbl / w:tr / w:tc and the
 /// w:p, nested w:tbl and w:sdt content of a cell; no deleted rows or cells, no cells merged into the one above). Read by tags
-/// with a stack of its own (tables nest without bound). Positions are in the block's XML, whose bytes outside an edit stay.
+/// with a stack of its own (tables nest without bound). A block-level content control (<c>w:sdt</c>) is read the same way: its paragraphs as
+/// those of one cell, its tables' cells after them.
+/// Positions are in the block's XML, whose bytes outside an edit stay.
 /// </summary>
 internal sealed class DocxTableText
 {
@@ -60,6 +62,8 @@ internal sealed class DocxTableText
         public readonly Cell Cell = cell;
         public readonly int Start = start, End = end;
         public readonly bool IsJoinedToPrevious = isJoinedToPrevious;
+        /// <summary>In a content control whose text a replace leaves as it is (<see cref="KeepsItsText"/>).</summary>
+        public bool IsLocked;
         public int TextStart, TextLength;
         public int TextEnd => TextStart + TextLength;
         public string Text = "";
@@ -120,6 +124,8 @@ internal sealed class DocxTableText
         public Cell? Cell;
         /// <summary>For a frame holding blocks: the last drawn paragraph, when only markup without content followed it.</summary>
         public bool PreviousIsParagraph, HasContent;
+        /// <summary>In, or itself, a content control that <see cref="KeepsItsText"/>.</summary>
+        public bool IsLocked;
     }
 
     /// <summary>Markup that draws nothing and may stand between two paragraphs (bookmarks, comment ranges, proofing marks, permissions, move ranges).</summary>
@@ -129,16 +135,37 @@ internal sealed class DocxTableText
             or "customXmlDelRangeStart" or "customXmlDelRangeEnd" or "customXmlMoveFromRangeStart" or "customXmlMoveFromRangeEnd"
             or "customXmlMoveToRangeStart" or "customXmlMoveToRangeEnd";
 
-    /// <summary>The table block read. <see cref="DocxEditRefusedException"/>: not a w:tbl, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
+    /// <summary>
+    /// A content control (its <c>w:sdtPr</c>, <paramref name="open"/>) whose text is not the user's to change in the document: its content locked
+    /// (ECMA-376 Part 1 17.5.2.23 w:lock, 17.18.50 contentLocked / sdtContentLocked), its text taken from a custom XML part, which Word reads
+    /// again when it opens the file (17.5.2.6 w:dataBinding), a prompt and no text yet (17.5.2.39 w:showingPlcHdr), or picked, not typed (a list, a check box).
+    /// </summary>
+    private static bool KeepsItsText(string xml, List<DocxEditXmlTag> tags, int open)
+    {
+        if (tags[open].Kind == DocxEditXmlTagKind.Empty) return false;
+        for (int i = open + 1, close = DocxEditXmlTags.CloseOf(tags, open); i < close; i++)
+        {
+            DocxEditXmlTag tag = tags[i];
+            if (tag.LocalName is "dataBinding" or "dropDownList" or "checkbox") return true;
+            if (tag.LocalName == "lock" && ValueOf(xml, tag, "val") is "contentLocked" or "sdtContentLocked") return true;
+            if (tag.LocalName == "showingPlcHdr" && ValueOf(xml, tag, "val") is not ("0" or "false" or "off")) return true;
+            if (tag.Kind == DocxEditXmlTagKind.Open) i = DocxEditXmlTags.CloseOf(tags, i);
+        }
+        return false;
+    }
+
+    /// <summary>The table block, or block-level content control, read. <see cref="DocxEditRefusedException"/>: another block, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
     public static DocxTableText Read(string xml, bool keepsCodes = false)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
-        if (tags.Count == 0 || tags[0].LocalName != "tbl" || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
+        if (tags.Count == 0 || tags[0].LocalName is not ("tbl" or "sdt") || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
         string prefix = tags[0].Prefix;
         var root = new Table { Start = tags[0].Start };
         var model = new DocxTableText(xml, prefix, root, keepsCodes);
         var stack = new Stack<Frame>();
-        stack.Push(new Frame(Element.Table, tags[0].Name) { Table = root });
+        bool isControl = tags[0].LocalName == "sdt";
+        stack.Push(isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)) } : new Frame(Element.Table, tags[0].Name) { Table = root });
+        if (isControl) root.End = xml.Length;
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }
         for (int i = 1; i < tags.Count && stack.Count > 0; i++)
         {
@@ -204,7 +231,7 @@ internal sealed class DocxTableText
                         if (holder.IsDrawn)
                         {
                             ThrowIfDrawnWithNext(tags, i, close);
-                            model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph));
+                            model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph) { IsLocked = top.IsLocked });
                         }
                         top.PreviousIsParagraph = top.HasContent = true;
                         i = close;
@@ -224,8 +251,10 @@ internal sealed class DocxTableText
                     break;
                 case Element.ContentControl:
                     if (name == "sdtContent") child = new Frame(Element.Blocks, tag.Name) { Cell = top.Cell };
+                    else if (name == "sdtPr") top.IsLocked |= KeepsItsText(xml, tags, i);      // before w:sdtContent (CT_SdtBlock)
                     break;
             }
+            if (child is not null) child.IsLocked = top.IsLocked;
             if (isEmpty) { if (child is not null) Close(model, child, tag); }
             else if (child is not null) stack.Push(child);
             else i = DocxEditXmlTags.CloseOf(tags, i);

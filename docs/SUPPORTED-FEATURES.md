@@ -487,3 +487,13 @@ Text inside links (`w:hyperlink`, HYPERLINK fields) is formatted as any other, w
 `w:hyperlink` and simple HYPERLINK fields it is typed in, split and replaced too (NOTES.md "Text inside links"; harness `--link-edit`).
 A link that holds a field's code (a table of contents' entry) is left whole: copied, and deleted with the text around it; the text beside it is formatted and copied at its place.
 Not yet: big (sidecar) documents; runs inside content controls and tracked insertions. Harness `--editing` (DocxFormatEditTest).
+
+## Find and Replace All (.docx)
+
+| Feature | Where | Source |
+|---|---|---|
+| Plain text, match case, whole word, expressions (groups, `$1`, `\u \l \U \L`), preserve case: one pass, one undo step, journaled | `DocxPlainFind`, `DocxExpressionFind`, `DocxReplaceText` | VS Code textModelSearch.ts, replacePattern.ts |
+| In paragraphs, links' texts, tables and block-level content controls; a locked control's matches are counted and left | `DocxTableText`, `ReplaceInTable` | - |
+| A match over a note's mark or a one-character field: it goes with the match, undo brings it back | `DocxTextFind.Matches` | LibreOffice findtxt.cxx `lcl_CleanStr`, ndtxt.cxx `SwTextNode::ReplaceText` |
+
+Harness `--find-replace`.
