@@ -1,0 +1,8 @@
+{
+ "script": "scripts/hang.ps1",
+ "args": [],
+ "limit": 1.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
