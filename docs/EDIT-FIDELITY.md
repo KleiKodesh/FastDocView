@@ -169,6 +169,7 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - Where ours differs from LibreOffice's cut:
   - digits after Hebrew: LibreOffice gives "12" in "של 12 ועוד" a left-to-right run of its own, ours leaves it in the right-to-left run. Asked of Word: the pairs `digits-in-hebrew` of the probe.
   - letters that were there already keep the run they have, and tabs, line breaks and a symbol font's codes the direction of theirs; LibreOffice writes all of the paragraph anew.
+  - a paragraph turned the other way (`w:bidi` set or taken off, a style with it): LibreOffice cuts it again by its new direction, ours leaves its runs; what is typed there afterwards goes by the new one.
   - beside a tracked change the text of which ours does not read (a run between the two that is not in the paragraph's text) spaces and stops stay as they are; LibreOffice has its text in the paragraph's.
 - A paragraph saved with its words cut: an edit there puts right the space or stop it touches (`abc| |def` typed at that space becomes one run); the others stay cut, and drawn so, until they are edited. No repair is made on open or save.
 
