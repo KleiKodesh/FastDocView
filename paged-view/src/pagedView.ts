@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, PAGED_FLOW_CSS, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -301,7 +301,7 @@ export class PagedView {
     this.root = this.document.createElement('div')
     this.root.className = 'paged-view'
     const style = this.document.createElement('style')
-    style.textContent = source.stylesheet + '\n' + PAGED_FLOW_CSS + VIEW_CSS
+    style.textContent = source.stylesheet + '\n' + pagedFlowCss(this.document) + VIEW_CSS
     this.root.append(style)
     host.appendChild(this.root)
     // the blocks of the pages on screen (and their footnotes) stay while the layout reads on through the document

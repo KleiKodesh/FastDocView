@@ -663,7 +663,7 @@ try {
       const wrong = []
       for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
-        const starts = await settled(doc.view), seen = new Map()
+        const starts = await settled(doc.view), seen = new Map(), cut = []
         for (let row = 0; row < doc.view.rowCount; row++) {
           await doc.viewport.showRow(row, 0); await new Promise(resolve => setTimeout(resolve, 60))
           const body = doc.viewport.rows.get(row)?.querySelector('.paged-page-body'), box = body?.getBoundingClientRect(), range = document.createRange()
@@ -673,12 +673,19 @@ try {
             if (!node.data.endsWith('x') || node.parentElement.closest('.paged-repeated-header')) continue
             range.selectNodeContents(node)
             const at = range.getClientRects()[0]
-            if (at && at.left >= box.left && at.right <= box.right + 1 && at.top + at.height / 2 > box.top && at.top + at.height / 2 < box.bottom) seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+            if (!at || at.left < box.left || at.right > box.right + 1) continue
+            // what is seen of the line: a cut block is laid out whole and clipped behind the header rows repeated above it (.paged-cut-rest)
+            let top = Math.max(at.top, box.top), bottom = Math.min(at.bottom, box.bottom)
+            for (let parent = node.parentElement; parent !== body; parent = parent.parentElement) if (getComputedStyle(parent).overflowY !== 'visible') { const clip = [...parent.getClientRects()].find(piece => at.left >= piece.left - 1 && at.left < piece.right) ?? box; top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom) }
+            if (bottom - top <= 1) continue
+            seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+            if (bottom - top < at.height - 1) cut.push(`${node.data} on ${row + 1}: ${Math.round(bottom - top)} of ${at.height} px`)
           }
         }
         const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)
         // (a cut row is drawn from one place for all its cells: with other line heights a line at the cut can be on both pages or on none)
         if (off.length > 0 && !/other line heights|merged cell|pictures/.test(name)) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        if (cut.length > 0 && !/other line heights|merged cell|pictures/.test(name)) wrong.push(`${name}, ${before} before: ${cut.length} lines cut in two, first ${cut[0]}`)
         const place = start => start.split(':').map(Number)
         if (starts.some((start, i) => i > 0 && (place(start)[0] < place(starts[i - 1])[0] || (place(start)[0] === place(starts[i - 1])[0] && place(start)[1] <= place(starts[i - 1])[1])))) wrong.push(`${name}, ${before} before: the starts are out of order: ${starts}`)
         await doc.edit(0, 0, [{ words: 90 }, doc.blocks[0]])

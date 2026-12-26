@@ -6723,6 +6723,18 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   text under header rows without text has a place's name too: `repeatHeaderRows` finds its row by the text before it. Without that the header rows and all the rows
   above came again, page after page without end (`keptPagesCheck.mjs`, "table page starts"). Still so: all cells of a cut row are drawn from one place, so with other line
   heights a line at the cut can be on both pages or on none.
+- The browser decides it too, not Windows (2026-12-26): Chromium 131, which the runners use (Playwright 1.49.1), breaks no column between two rows of a table, not even at `break-before`,
+  or `break-inside: avoid`, and cuts a row's first line in two there: 11 of 17 px of it stood on the next page, the rest on none. So in Chromium 109, 121, 131 and 137 (run
+  locally from npm's @sparticuz/chromium: nine kinds of row, each 150 times at 75 distances from the page's foot: 50-98 lines cut); none in 143, 147 and 159. The app sets no WebView2 version.
+  LibreOffice does: a row is cut between lines, and where that fails it is moved whole (tabfrm.cxx SwTabFrame::Split, `bSplitRowAllowed`, lcl_InsertNewFollowFlowLine; lcl_RecalcSplitLine returns
+  false: "This will start a new try to split the table, this time we do not try to split the table rows").
+  Now, in such a browser only (`pagedFlow.ts` cutsRowsAnywhere, asked once), every cell has a place to break before its first line (`td::before`): the line goes on whole. Named
+  difference there: the row's empty top, without its bottom border, stays at the page's foot, since nothing makes that browser move a row; in the newer ones the row moves.
+- A cut row that goes on higher or lower in the pass than the page draws it (a row higher than its text whose first line moved on) cuts the table too (`withTableCut`): the page gets a
+  layout of its own, also where the table runs on past it. Else the next page began some px elsewhere after an edit than in a fresh layout (131: seeds 12 and 19 of `keptPagesCheck.mjs`,
+  "random edits", before this change too).
+- "table page starts" counts what is seen of a line: within every parent that clips it, in its own column. By its middle in the page's body a line behind the repeated header rows
+  counted as shown. A line of which a part is cut away fails now as well.
 - Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
   each paragraph, a small page) take 20 and 16 pages here, LibreOffice 24.2 lays out 7 and 7. Before that work 17 and 12, with most of their letters on no page.
 - Checks: `playwright/breakWordsCheck.mjs` (random paragraphs and known cases, both pass sizes, zooms and screen scales) and `breakEndCheck.mjs` (each file's

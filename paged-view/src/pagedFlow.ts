@@ -131,6 +131,35 @@ export const PAGED_FLOW_CSS = `
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
 `
 
+/**
+ * Added to PAGED_FLOW_CSS where the browser cuts a table's rows anywhere (cutsRowsAnywhere): a place in every cell where it may break, before the
+ * first line. The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ */
+const FIRST_LINES_WHOLE_CSS = `
+.paged-block td::before, .paged-block th::before { content: ''; display: block; height: 0; }
+`
+
+let areRowsCutAnywhere: boolean | undefined                  // of the browser: the same in every window
+/**
+ * Whether the browser breaks no column between two rows of a table, `break-before` or not, and cuts a row's first line in two there: one part of its
+ * letters is on the next page, the other on none. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
+ */
+function cutsRowsAnywhere(document: Document): boolean {
+  if (areRowsCutAnywhere !== undefined) return areRowsCutAnywhere
+  const probe = document.createElement('div'), cell = '<td style="padding:0;border:0;font:16px/20px Arial">a</td>'
+  probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:strict;width:100px;height:30px;column-width:100px;column-gap:0;column-fill:auto'
+  probe.innerHTML = `<table style="border-spacing:0;border:0;margin:0"><tr>${cell}</tr><tr>${cell}</tr></table>`
+  document.body.append(probe)
+  const pieces = probe.querySelectorAll('td')[1]!.getClientRects().length
+  probe.remove()
+  // (no piece: the window is not laid out, asked again with the next view)
+  if (pieces > 0) areRowsCutAnywhere = pieces > 1
+  return pieces > 1
+}
+
+/** The CSS of a paged flow in the browser that draws it. */
+export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (cutsRowsAnywhere(document) ? FIRST_LINES_WHOLE_CSS : '')
+
 /** The text width a block inside a section's columns lays out at. */
 export function innerWidth(section: PagedSection, bodyWidth: number, isLastSection: boolean): number {
   const columns = sectionColumns(section, isLastSection)

@@ -527,17 +527,17 @@ export class PagedMeasurer {
     // a table cut by the page before and ending on this page: the page draws the block from y0 on (the part above
     // clipped; its probe laid out whole). Where the flow's piece of it here is not as high as that (Chromium lays a
     // fragmented table out taller, measured 26 px), the blocks after it would not be where the page draws them: the page
-    // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way - a long
-    // table is not laid out again for every page. (Also where the page starts at a cell without text.)
+    // gets a layout of its own (cutsTable, measurePass). A page the table runs on past is filled by it either way, unless the cut row
+    // itself goes on higher or lower in the flow than the page draws it (a row higher than its text, whose line stands on this page
+    // whole): the rows under it, and the page's end, stand elsewhere then. (Also where the page starts at a cell without text.)
     const withTableCut = (start: PageStart): PageStart => {
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
-      let flowed = 0
-      for (const rect of this.rectsOf(block)) {
-        if (rect.height > 0 && this.columnAt(rect, boxLeft, pitch) > column) return start
-        if (inColumn(rect)) flowed += rect.height
-      }
-      const drawn = this.rectOf(this.probed.clone).height - start.y0
-      return Math.abs(flowed - drawn) > 0.5 ? { ...start, cutsTable: true } : start
+      const partHere = (part: Element) => [...this.rectsOf(part)].reduce((sum, rect) => inColumn(rect) ? sum + rect.height : sum, 0)
+      if ([...this.rectsOf(block)].every(rect => rect.height === 0 || this.columnAt(rect, boxLeft, pitch) <= column))
+        return Math.abs(partHere(block) - (this.rectOf(this.probed.clone).height - start.y0)) > 0.5 ? { ...start, cutsTable: true } : start
+      if (!cutRow || partHere(cutRow) >= geometry.bodyHeight) return start
+      const drawnRow = [...this.probed.clone.querySelectorAll('tr')].filter(row => !row.closest('.paged-repeated-header'))[rows.indexOf(cutRow)]
+      return drawnRow && Math.abs(partHere(cutRow) - (this.rectOf(drawnRow).bottom - this.rectOf(this.probed.clone).top - start.y0)) > 0.5 ? { ...start, cutsTable: true } : start
     }
     let best: PageStart | null = null, first = Infinity, isFirstLater = false, isOnPage = false
     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
