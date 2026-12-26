@@ -655,6 +655,7 @@ public sealed class DocxStyleCascade
                 case "vanish": formatting.Toggles.Set(layer, WordToggleProperty.Vanish, IsOn(property.Attribute(W + "val"))); break;
                 case "webHidden": formatting.IsWebHidden = IsOn(property.Attribute(W + "val")); break;
                 case "smallCaps": formatting.Toggles.Set(layer, WordToggleProperty.SmallCaps, IsOn(property.Attribute(W + "val"))); break;
+                case "position" when layer == WordStyleLayer.DocumentDefaults: break;      // Word ignores it there (LibreOffice DomainMapper.cxx LN_EG_RPrBase_position: not under IsDocDefaultsImport)
                 case "position": formatting.PositionHalfPoints = TwipsAttribute(property, "val") ?? formatting.PositionHalfPoints; break;
                 case "outline": formatting.Toggles.Set(layer, WordToggleProperty.Outline, property.Name.Namespace != W || IsOn(property.Attribute(W + "val"))); break;
                 case "shadow" when property.Name.Namespace == W:

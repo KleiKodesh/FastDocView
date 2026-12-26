@@ -250,7 +250,7 @@ public sealed class WordParagraphFormatting
             else css.Append("line-height:max(").Append(SingleLineHeightEm.ToString("0.##", CultureInfo.InvariantCulture)).Append("em,").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt);");
         }
         if (IsHyphenated) css.Append("hyphens:auto;");
-        css.Append(RunFormatting.ToCss(null, WordDecorationOutput.None));   // lines go on the runs: a child cannot remove a parent's line
+        css.Append(RunFormatting.WithoutBaselineShift().ToCss(null, WordDecorationOutput.None));   // lines go on the runs: a child cannot remove a parent's line
         return css.ToString();
     }
 
