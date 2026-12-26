@@ -24,6 +24,9 @@ public static class DocxTextDirectionTest
         InNote(folder);
         Beside(folder);
         Random(folder);
+        AsIcu();
+        LongParagraph(folder);
+        Drawn();
     }
 
     /// <summary>The runs, neighbours of one direction as one: what Word draws.</summary>
@@ -34,9 +37,9 @@ public static class DocxTextDirectionTest
     private static string P(bool isRightToLeft, params string[] runs) => $"<w:p>{(isRightToLeft ? "<w:pPr><w:bidi/></w:pPr>" : "")}{string.Concat(runs.Select(Run))}</w:p>";
     private static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}, not {expected}"));
 
-    private static DocxWindowedDocument Open(string folder, string body)
+    private static DocxWindowedDocument Open(string folder, string body, string name = "direction.docx")
     {
-        string path = Path.Combine(folder, "direction.docx");
+        string path = Path.Combine(folder, name);
         File.Delete(path);
         using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
         {
@@ -60,6 +63,53 @@ public static class DocxTextDirectionTest
         return document;
     }
 
+    /// <summary>
+    /// Files for real Word (scripts/word-text-direction-check.ps1): the cases of word-mixed-direction-probe.ps1, each as the runs Word draws right ("whole") and as this editor makes and
+    /// saves the same text, typed letter by letter, pasted, and put in by Replace All in place of a word of the paragraph's direction. Word must draw the four alike.
+    /// </summary>
+    private static void Drawn()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "text-direction", "drawn");
+        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        Directory.CreateDirectory(folder);
+        (string Name, bool IsRightToLeft, string Replaced, string[] Runs)[] cases =
+        [
+            ("latin-in-hebrew", true, "abc def", ["R:גופן ", "L:abc def"]),
+            ("three-words", true, "abc def ghi", ["R:גופן ", "L:abc def ghi", "R: שלום"]),
+            ("digits-after", true, "part 12", ["R:גופן ", "L:part 12"]),
+            ("stop-between", true, "abc, def", ["R:גופן ", "L:abc, def"]),
+            ("hebrew-in-latin", false, "שלום לכל", ["L:one ", "R:שלום לכל", "L: two"]),
+            ("digits-in-hebrew", true, "12", ["R:של ", "L:12", "R: ועוד"]),
+            ("digits-in-hebrew-two", true, "12-34, 5%", ["R:של ", "L:12-34", "R:, ", "L:5%", "R: ועוד"]),
+            ("number-after-hebrew-in-latin", false, "של 12", ["L:one ", "R:של 12", "L: two"]),
+            ("space-before-hebrew", true, "abc def", ["L:abc def", "R: ועוד"]),
+            ("stop-before-hebrew", true, "abc def", ["L:abc def", "R:. ועוד"]),
+            ("space-at-the-end", true, "abc def", ["R:גופן ", "L:abc def", "R:. "]),
+            ("digit-before-latin", true, "3D", ["R:סרט ", "L:3D", "R: ועוד"]),
+            ("digit-before-latin-letters", true, "2nd", ["R:סרט ", "L:2nd", "R: ועוד"]),
+            ("brackets-in-hebrew", true, "abc (def)", ["R:של ", "L:abc (def)", "R: ועוד"]),
+            ("brackets-in-latin", false, "של (לכל)", ["L:one ", "R:של (לכל)", "L: two"]),
+            ("accent", true, "cafe\u0301", ["L:cafe\u0301", "R: של"]),
+        ];
+        foreach ((string name, bool isRightToLeft, string replaced, string[] runs) in cases)
+        {
+            string text = string.Concat(runs.Select(run => run.Substring(2))), word = isRightToLeft ? "בבב" : "zzz", own = isRightToLeft ? "R:" : "L:";
+            void Made(string how, string before, Action<DocxWindowedDocument> edit)
+            {
+                using DocxWindowedDocument document = Open(folder, before, "source.docx");
+                edit(document);
+                Is(Directions(document.BlockXmlForTest(0)), string.Join("|", runs), $"{name} {how}");
+                if (how != "whole") document.SaveEdits();
+                File.Copy(Path.Combine(folder, "source.docx"), Path.Combine(folder, $"{name}-{how}.docx"));;
+            }
+            Made("whole", P(isRightToLeft, runs), _ => { });
+            Made("typed", P(isRightToLeft), document => { for (int i = 0; i < text.Length; i++) document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(i, 0, text.Substring(i, 1))); });
+            Made("pasted", P(isRightToLeft), document => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, [text])));
+            Made("replaced", P(isRightToLeft, own + text.Replace(replaced, word)), document => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind(word, false, false), word.Length, replaced)));
+        }
+        File.Delete(Path.Combine(folder, "source.docx"));
+    }
+
     private static string TextOf(string xml) => DocxParagraphEditor.Text(xml);
 
     /// <summary>Each text typed at once, a word at a time and key by key after what stands there, in a paragraph of each direction: the same runs.</summary>
@@ -68,7 +118,7 @@ public static class DocxTextDirectionTest
         void Typed(bool isRightToLeft, string before, string text, string expected, string after = "")
         {
             foreach ((string how, string[] parts) in new[] { ("at once", new[] { text }), ("by word", Regex.Matches(text, @"\S*\s?").Cast<Match>().Select(word => word.Value).Where(word => word.Length > 0).ToArray()),
-                                                             ("by key", text.Select(key => key.ToString()).ToArray()) })
+                                                             ("by key", text.EnumerateRunes().Select(key => key.ToString()).ToArray()) })
             {
                 using DocxWindowedDocument document = Open(folder, P(isRightToLeft, before, after));
                 int at = before.Length == 0 ? 0 : before.Length - 2;
@@ -81,13 +131,24 @@ public static class DocxTextDirectionTest
         Typed(true, "R:גופן ", "abc def ועוד", "R:גופן |L:abc def|R: ועוד");
         Typed(true, "R:גופן ", "abc, def (ghi) 12.5% ", "R:גופן |L:abc, def (ghi) 12.5%|R: ");
         Typed(true, "R:גופן ", "abc. ועוד", "R:גופן |L:abc|R:. ועוד");
-        Typed(true, "R:של ", "12 ועוד", "R:של 12 ועוד");        // (LibreOffice: the digits left to right, EDIT-FIDELITY.md)
+        Typed(true, "R:של ", "12 ועוד", "R:של |L:12|R: ועוד");
+        Typed(true, "R:סרט ", "3D ועוד", "R:סרט |L:3D|R: ועוד");
+        Typed(true, "R:סרט ", "2nd ועוד", "R:סרט |L:2nd|R: ועוד");
+        Typed(true, "R:של ", "12-34, 5% ועוד", "R:של |L:12-34|R:, |L:5%|R: ועוד");
+        Typed(true, "R:של ", "abc (def) ועוד", "R:של |L:abc (def)|R: ועוד");
+        Typed(true, "R:של ", "(לכל) abc", "R:של (לכל) |L:abc");
+        Typed(false, "L:one ", "של (לכל) two", "L:one |R:של (לכל)|L: two");
+        Typed(false, "L:one ", "[של two] (לכל)", "L:one [|R:של|L: two] (|R:לכל|L:)");
+        Typed(true, "", "cafe\u0301 של", "L:cafe\u0301|R: של");
+        Typed(false, "", "one שָׁ two", "L:one |R:שָׁ|L: two");
         Typed(true, "R:שלום", " a ב c", "R:שלום |L:a|R: ב |L:c");
         Typed(true, "R:שלום ", "abc def ", "R:שלום |L:abc def|R: לכל", "R:לכל");
         Typed(true, "R:שלום ", "two words 12, ", "R:שלום |L:two words 12|R:, לכל", "R:לכל");
         Typed(false, "L:one ", "שלום לכל two", "L:one |R:שלום לכל|L: two");
         Typed(false, "L:one ", "שלום, ", "L:one |R:שלום|L:, two", "L:two");
         Typed(false, "L:one ", "12 ", "L:one 12 two", "L:two");
+        Typed(false, "", "של 12 two", "R:של 12|L: two");
+        Typed(true, "R:של ", "\U0001F600 a\U0001D400b", "R:של \U0001F600 |L:a\U0001D400b");
         Typed(false, "", "שָׁלוֹם, one", "R:שָׁלוֹם|L:, one");
         Typed(true, "", "one, שלום", "L:one|R:, שלום");
     }
@@ -116,6 +177,12 @@ public static class DocxTextDirectionTest
         string cell = P(true, "L:abc", "R: של ", "L:def"), table = $"<w:tbl><w:tr><w:tc>{cell}</w:tc><w:tc>{P(true, "L:x", "R: ב ", "L:y")}</w:tc></w:tr></w:tbl><w:p/>";
         After("in a cell", table, "L:abc and def|L:x|R: ב |L:y", (0, new DocxParagraphReplaceText(4, 2, "and")));
         After("over two cells", table, "L:abc z|L:y", (0, new DocxParagraphReplaceText(4, 11, "z")));
+        After("the bracket that closes turns the one that opens, far before it", P(false, "R:של (לכל", "L: two"), "R:של|L: (|R:לכל|L: two)", (0, new DocxParagraphReplaceText(11, 0, ")")));
+        After("a letter in brackets turns both", P(false, "R:של (12)", "L: two"), "R:של|L: (|R:12|L:d) two", (0, new DocxParagraphReplaceText(6, 0, "d")));
+        After("a table put in a paragraph", P(true, "L:abc. def"), "L:abc|R:. //L:def", (0, new DocxInsertTable(5, 1, 1)));
+        After("a formatted paste whose style turns the paragraph", P(false, "L:x"), "L:xabc|R:./L:y", (0, new DocxParagraphReplaceRangeFormatted(1, 0, 1, [new DocxPastedParagraph([new DocxPastedRun("abc.", null)], "Rtl"), new DocxPastedParagraph([new DocxPastedRun("y", null)], null)])));
+        After("a replace over runs", P(true, "L:abc", "R: ש ", "L:def"), "L:abx def", (0, new DocxParagraphReplaceEach(0, [new(0, 2, 0, 5, "x")])));
+        After("digits a file has in a Hebrew run stay there", P(true, "R:של 12 ועוד"), "R:שלא 12 ועוד", (0, new DocxParagraphReplaceText(2, 0, "א")));
         // replaced: one, each, all (by the bytes and by the runs)
         string found = P(true, "L:abc", "R: של ", "L:def");
         After("a replace", found, "L:abc and def", (0, new DocxParagraphReplaceEach(0, [new(0, 4, 0, 6, "and")])));
@@ -176,6 +243,27 @@ public static class DocxTextDirectionTest
         TestReport.Check(tracked.Contains("<w:delText>שלום</w:delText></w:r></w:del>" + Run("R: ")), "a space beside a tracked deletion stays as it is: " + tracked);
         string link = Typed($"<w:p><w:pPr><w:bidi/></w:pPr><w:hyperlink w:anchor=\"a\">{Run("L:abc")}</w:hyperlink>{Run("R: ")}</w:p>", "def");
         TestReport.Check(link.Contains($"{Run("L:abc")}</w:hyperlink>") && Directions(link) == "L:abc def", "text after a link stays out of it: " + link);
+        string inserted = Typed($"<w:p><w:pPr><w:bidi/></w:pPr>{Run("L:abc")}<w:ins w:id=\"1\">{Run("R:שלום")}</w:ins>{Run("R: ")}</w:p>", "def");
+        TestReport.Check(inserted.Contains("</w:ins>" + Run("R: ")), "a space after a tracked insertion goes by its letters: " + inserted);
+        string insertedLatin = Typed($"<w:p><w:pPr><w:bidi/></w:pPr>{Run("R:של")}<w:ins w:id=\"1\">{Run("L:xy")}</w:ins>{Run("R: ")}</w:p>", "def");
+        TestReport.Check(insertedLatin.Contains("</w:ins>" + Run("L: def")), "and by Latin ones: " + insertedLatin);
+        // written by Word: Hebrew in runs without w:rtl, a link with a page number; an edit beside it changes nothing of it
+        const string Plain = "<w:t xml:space=\"preserve\">", Page = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGEREF place </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string whole = $"<w:hyperlink w:anchor=\"place\"><w:r>{Plain}כותרת </w:t></w:r>{Page}</w:hyperlink>", flagged = $"<w:hyperlink w:anchor=\"place\">{Run("R:כותרת ")}{Page}</w:hyperlink>";
+        foreach (string held in new[] { whole, flagged })
+            foreach (string properties in new[] { "", "<w:pPr><w:bidi/></w:pPr>" })
+                foreach (string rest in new[] { $"<w:r>{Plain} אחרי הקישור</w:t></w:r>", $"<w:r>{Plain} after it</w:t></w:r>", Run("R: אחרי") })
+                    foreach (string text in new[] { "", "ב", "b", " ", "(" })
+                    {
+                        using DocxWindowedDocument document = Open(folder, $"<w:p>{properties}{held}{rest}</w:p>");
+                        int length = TextOf(document.BlockXmlForTest(0)).Length, from = length - TextOf($"<w:p>{rest}</w:p>").Length;
+                        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(from, length - from, text));
+                        string made = document.BlockXmlForTest(0);
+                        if (!made.Contains(held.Replace("</w:hyperlink>", ""))) TestReport.Check(false, $"\"{text}\" in place of what follows a link (it may join the link's text): what the link holds stays: {made}");
+                    }
+        string unflagged = $"<w:p><w:r>{Plain}שלום, לכל </w:t></w:r></w:p>";
+        Is(Runs(Typed(unflagged, " ")), "L:שלום, לכל  ", "a space typed in a Hebrew run without w:rtl");
+        Is(Runs(Typed(unflagged, "ב")), "L:שלום, לכל |R:ב", "a letter typed there has its own; what Word wrote stays");
         string look = Typed(P(true, "R:שלום"), "x");
         TestReport.Check(Regex.IsMatch(look, $"<w:r>{Regex.Escape(Latin)}<w:t[^>]*>x</w:t></w:r>") && look.Contains(Hebrew), "the rest of the look stays, in its order: " + look);
         Is(Runs(Typed(P(true, "L:abc") .Replace("</w:p>", "<w:r><w:tab/></w:r></w:p>"), "ש")), "L:abc|L:\t|R:ש", "a tab stays in its run");
@@ -184,7 +272,7 @@ public static class DocxTextDirectionTest
     /// <summary>Random typing, deletes, joins and splits: the runs at the end are those of each paragraph's whole text cut once.</summary>
     private static void Random(string folder)
     {
-        const string Letters = "abcאבג   .,12%";
+        const string Letters = "abcאבג   .,12%()[]-$ب\u0301\u05B8";
         var random = new Random(51984210);
         string? wrong = null;
         for (int round = 0; round < 60 && wrong is null; round++)
@@ -209,11 +297,125 @@ public static class DocxTextDirectionTest
                 {
                     string xml = document.BlockXmlForTest(at);
                     if (!xml.StartsWith("<w:p>", StringComparison.Ordinal) || TextOf(xml) is not { Length: > 0 } whole) continue;
-                    string cut = DocxTextDirection.Settled(P(isRightToLeft, "L:" + whole), [(0, whole.Length)], isRightToLeft);
+                    string cut = DocxTextDirection.Settled(P(isRightToLeft, "L:" + whole), [], [], isRightToLeft);
                     if (Directions(xml) != Directions(cut)) wrong = $"round {round}, edit {edit} {made}: {Directions(xml)}, the whole {Directions(cut)}";
                 }
             }
         }
         TestReport.Check(wrong is null, "random edits: the runs are those of the whole text " + wrong);
+    }
+
+    /// <summary>What ICU 74's ubidi_setPara gives (scripts/make-unicode-bidi.py has the library): the text, the direction of the paragraph, each unit's level.</summary>
+    private static readonly (string Text, bool IsRightToLeft, string Levels)[] IcuCases =
+    [
+        ("של abc (def) ועוד", false, "11000000000001111"),
+        ("של abc (def) ועוד", true, "11122222222211111"),
+        ("one של (לכל) two", false, "0000111111110000"),
+        ("one של (לכל) two", true, "2221111111111222"),
+        ("סרט 3D ועוד", false, "11112001111"),
+        ("סרט 3D ועוד", true, "11112211111"),
+        ("סרט 2nd ועוד", false, "111120001111"),
+        ("סרט 2nd ועוד", true, "111122211111"),
+        ("cafe\u0301 של", false, "00000011"),
+        ("cafe\u0301 של", true, "22222111"),
+        ("של 12-34, 5% ועוד", false, "11122222112211111"),
+        ("של 12-34, 5% ועוד", true, "11122222112211111"),
+        ("one של 12 two", false, "0000111220000"),
+        ("one של 12 two", true, "2221111221222"),
+        ("של 1,234.5 ועוד", false, "111222222211111"),
+        ("של 1,234.5 ועוד", true, "111222222211111"),
+        ("$12 של", false, "000011"),
+        ("$12 של", true, "222111"),
+        ("של $12", false, "111222"),
+        ("של $12", true, "111222"),
+        ("a [ב (c) ד] e", false, "0001000001000"),
+        ("a [ב (c) ד] e", true, "2111112111112"),
+        ("ב [a (ג) d] ה", false, "1000001000001"),
+        ("ב [a (ג) d] ה", true, "1112111112111"),
+        ("(ב a) c", false, "0100000"),
+        ("(ב a) c", true, "1112112"),
+        ("א(b", false, "100"),
+        ("א(b", true, "112"),
+        ("\u0628 12, 3", false, "1122112"),
+        ("\u0628 12, 3", true, "1122112"),
+        ("\u0628 1\u0662 a", false, "112200"),
+        ("\u0628 1\u0662 a", true, "112212"),
+        ("one, שלום.  ", false, "000001111000"),
+        ("one, שלום.  ", true, "222111111111"),
+        ("א\tb\nc ד ", false, "10000010"),
+        ("א\tb\nc ד ", true, "11212111"),
+        ("ש\u05B8 a", false, "1100"),
+        ("ש\u05B8 a", true, "1112"),
+        ("a\u2067ב 1\u2069c", false, "0011200"),
+        ("a\u2067ב 1\u2069c", true, "2233422"),
+        ("א \U0001F600 b", false, "100000"),
+        ("א \U0001F600 b", true, "111112"),
+        ("a\u200Fb. ג", false, "010001"),
+        ("a\u200Fb. ג", true, "212111"),
+        ("ב <a> ג", false, "1000001"),
+        ("ב <a> ג", true, "1112111"),
+        ("a-1 ב-1", false, "0000112"),
+        ("a-1 ב-1", true, "2221112"),
+        ("ב +1 a", false, "111200"),
+        ("א \u2329b\u3009 ג", false, "1000001"),
+        ("א \u2329b\u3009 ג", true, "1112111"),
+        ("ב +1 a", true, "111212"),
+    ];
+
+    /// <summary>The levels are ICU's: the cases above, and random texts where the system has ICU (its own library, only here).</summary>
+    private static void AsIcu()
+    {
+        static string LevelsOf(string text, bool isRightToLeft) => string.Concat(Html.UnicodeBidi.Levels(text.AsSpan(), isRightToLeft).Select(level => IcuBidi.Digit(level)));
+        string? wrong = null;
+        foreach ((string text, bool isRightToLeft, string levels) in IcuCases) if (LevelsOf(text, isRightToLeft) is var ours && ours != levels) wrong ??= $"{Named(text)} {isRightToLeft}: {ours}, not {levels}";
+        TestReport.Check(wrong is null, $"{IcuCases.Length} texts have ICU's levels {wrong}");
+        if (IcuBidi.Find() is not { } icu) { Console.WriteLine("   (no ICU on this system: the random texts are not compared with it)"); return; }
+        var random = new Random(20261226);
+        string[] alphabets = ["abאב 1.", "aאب1٢.,%+- ()\u0301\u05B8", "aא1 ([{)]}<>\u3008\u3009"      /* (ICU pairs U+3008 twice when U+232A follows too) */, "aאب1 (\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069)\u0301\t\n", "aא1\u00AD\u200B\u200E\u200F\u061C \t\n$.\u0301"];
+        int compared = 0;
+        for (int i = 0; i < 200_000 && wrong is null; i++, compared++)
+        {
+            string letters = alphabets[i % alphabets.Length], text = string.Concat(Enumerable.Range(0, 1 + random.Next(i % 50 == 0 ? 80 : 14)).Select(_ => random.Next(30) == 0 ? "\U0001E900" : random.Next(30) == 0 ? "\U0001F600" : letters[random.Next(letters.Length)].ToString()));
+            bool isRightToLeft = random.Next(2) == 0;
+            if (LevelsOf(text, isRightToLeft) is var ours && icu.Levels(text, isRightToLeft) is var theirs && Seen(text, ours) != Seen(text, theirs)
+                // (explicit marks round no letters of one of the two directions: ICU does not run the rules)
+                && (!text.Any(c => Html.UnicodeBidi.IsExplicit(Html.UnicodeBidi.ClassOf(c))) || text.Contains('a') && text.Contains('א'))) wrong = $"{Named(text)} {isRightToLeft}: {ours}, ICU {theirs}";
+        }
+        TestReport.Check(wrong is null, $"{compared} random texts have ICU's levels {wrong}");
+    }
+    /// <summary>
+    /// The levels but those of characters that are not seen and decide nothing (UAX #9 X9 takes them out: ICU gives them the level before or after); with explicit marks, or without a right-to-left letter,
+    /// the direction alone (ICU writes level 0 for a text all of one direction, whatever its embeddings and digits). Without an accent on a bracket: N0 gives it the bracket's direction, ICU in some texts another.
+    /// </summary>
+    private static string Seen(string text, string levels)
+    {
+        bool isParityOnly = text.Any(c => Html.UnicodeBidi.IsExplicit(Html.UnicodeBidi.ClassOf(c))) || !Enumerable.Range(0, text.Length).Any(i => Html.UnicodeBidi.ClassAt(text.AsSpan(), i) is Html.UnicodeBidiClass.R or Html.UnicodeBidiClass.AL);
+        bool IsOnBracket(int at)
+        {
+            if (Html.UnicodeBidi.ClassAt(text.AsSpan(), at) != Html.UnicodeBidiClass.NSM) return false;
+            while (at > 0 && Html.UnicodeBidi.ClassAt(text.AsSpan(), at) is Html.UnicodeBidiClass.NSM or Html.UnicodeBidiClass.BN) at--;
+            return Html.UnicodeBidi.IsBracket(text[at]);
+        }
+        return string.Concat(levels.Where((_, i) => !IsOnBracket(i) && !Html.UnicodeBidi.IsTakenOut(Html.UnicodeBidi.ClassAt(text.AsSpan(), i))).Select(level => isParityOnly ? (char)('0' + ((level <= '9' ? level : level - 'A' + 10) & 1)) : level));
+    }
+    private static string Named(string text) => string.Concat(text.Select(c => c is > ' ' and < (char)127 ? c.ToString() : $"<{(int)c:X4}>"));
+
+    /// <summary>The work of a paragraph's edit is its length: many places in one long paragraph are one pass (the time against four times fewer).</summary>
+    private static void LongParagraph(string folder)
+    {
+        double Time(int matches)
+        {
+            double best = double.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                using DocxWindowedDocument document = Open(folder, P(true, "R:" + string.Concat(Enumerable.Repeat("של ועוד ", matches))));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind("של", false, false), 2, "abc"));
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+            }
+            return best;
+        }
+        double few = Time(1000), many = Time(4000);
+        TestReport.Check(many < Math.Max(40, few * 9), $"Hebrew to Latin in one paragraph: 1000 places {few:F0} ms, 4000 {many:F0} ms");
     }
 }

@@ -64,6 +64,7 @@ function Show([string]$name, [bool]$isRightToLeft, [string[]]$runs) {
     $pdf = $script:showPath -replace '\.docx$', '.pdf'
     $opened.ExportAsFixedFormat($pdf, 17)
     $drawn = (python "$PSScriptRoot/pdf-words-left-to-right.py" $pdf) -join ' // '
+    $drawn = "$drawn".Normalize('FormD')      # an accent is a letter of its own in the file
     if ($LASTEXITCODE -or -not $drawn) { throw "the PDF was not read: $drawn" }
     # the PDF's letters are the file's: a letter it names otherwise would be judged for another
     $of = { param($string) (($string -replace '[\s|/]', '').ToCharArray() | Sort-Object { [int]$_ }) -join '' }
@@ -92,11 +93,19 @@ Pair 'three-words' $true @('R:גופן ', 'L:abc def ghi', 'R: שלום') @('R:�
 Pair 'digits-after' $true @('R:גופן ', 'L:part 12') @('R:גופן ', 'L:part', 'R: 12')
 Pair 'stop-between' $true @('R:גופן ', 'L:abc, def') @('R:גופן ', 'L:abc', 'R:, ', 'L:def')
 Pair 'hebrew-in-latin' $false @('L:one ', 'R:שלום לכל', 'L: two') @('L:one ', 'R:שלום', 'L: ', 'R:לכל', 'L: two')
-# digits after Hebrew: "whole" is what FastDocView writes, "cut" what LibreOffice does (GetPseudoCharRuns gives them a run of the left-to-right)
+# digits after Hebrew in a right-to-left paragraph: "cut" is LibreOffice's (GetPseudoCharRuns gives them a run of the left-to-right) and what is written now, "whole" what was: drawn the same
 Pair 'digits-in-hebrew' $true @('R:של 12 ועוד') @('R:של ', 'L:12', 'R: ועוד')
 Pair 'digits-in-hebrew-two' $true @('R:של 12-34, 5% ועוד') @('R:של ', 'L:12-34', 'R:, ', 'L:5%', 'R: ועוד')
+# a number after Hebrew in a left-to-right paragraph: "whole" is what is written now, "cut" LibreOffice's, by the level's parity alone
+Pair 'number-after-hebrew-in-latin' $false @('L:one ', 'R:של 12', 'L: two') @('L:one ', 'R:של ', 'L:12 two')
 # the space and the stop between Latin and the Hebrew after it: "whole" is LibreOffice's rule and what is written now, "cut" what typing key by key wrote
 Pair 'space-before-hebrew' $true @('L:abc def', 'R: ועוד') @('L:abc def ', 'R:ועוד')
 Pair 'stop-before-hebrew' $true @('L:abc def', 'R:. ועוד') @('L:abc def. ', 'R:ועוד')
 Pair 'space-at-the-end' $true @('R:גופן ', 'L:abc def', 'R:. ') @('R:גופן ', 'L:abc def. ')
+# digits before a Latin letter, brackets and an accent: "whole" as ICU's ubidi_setPara decides (LibreOffice's GetPseudoCharRuns), "cut" as FastDocView wrote at e1926e65
+Pair 'digit-before-latin' $true @('R:סרט ', 'L:3D', 'R: ועוד') @('R:סרט 3', 'L:D', 'R: ועוד')
+Pair 'digit-before-latin-letters' $true @('R:סרט ', 'L:2nd', 'R: ועוד') @('R:סרט 2', 'L:nd', 'R: ועוד')
+Pair 'brackets-in-hebrew' $true @('R:של ', 'L:abc (def)', 'R: ועוד') @('R:של ', 'L:abc (def', 'R:) ועוד')
+Pair 'brackets-in-latin' $false @('L:one ', 'R:של (לכל)', 'L: two') @('L:one ', 'R:של (לכל', 'L:) two')
+Pair 'accent' $true @("L:cafe$([char]0x301)", 'R: של') @('L:cafe', "R:$([char]0x301) של")
 Complete-WordCases

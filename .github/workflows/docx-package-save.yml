@@ -59,6 +59,12 @@ on:
       - 'scripts/word-edit-fidelity.ps1'
       - 'test-data/word-edit-fidelity/**'
       - 'scripts/word-indent-check.ps1'
+      - 'FastDocView/Docx/DocxTextDirection.cs'
+      - 'FastDocView/Html/UnicodeBidi*.cs'
+      - 'FastDocView.Tests/DocxTextDirectionTest.cs'
+      - 'scripts/word-text-direction-check.ps1'
+      - 'scripts/word-probe-cases.ps1'
+      - 'scripts/pdf-words-left-to-right.py'
       - '.github/workflows/docx-package-save.yml'
 
 # a newer push of the branch takes the place of the one still running; a run asked for by hand is left alone
@@ -120,6 +126,12 @@ jobs:
         run: |
           dotnet run -c Release --no-build --project FastDocView.Tests -- --field-typing
           if ($LASTEXITCODE -ne 0) { throw "field typing harness failed: $LASTEXITCODE" }
+
+      - name: Harness - paragraph marks and text of two directions
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --paragraph-marks
+          if ($LASTEXITCODE -ne 0) { throw "paragraph marks harness failed: $LASTEXITCODE" }
 
       - name: Harness - editing stress on 50000 paragraphs (times in the log)
         shell: pwsh
@@ -357,6 +369,11 @@ jobs:
       - name: Word gives the indents set over character units (leftChars, hangingChars..., direct and inherited)
         shell: pwsh
         run: ./scripts/word-indent-check.ps1
+
+      - name: Word draws Hebrew and Latin typed, pasted and replaced as it draws the right runs
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/word-text-direction-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
         timeout-minutes: 10

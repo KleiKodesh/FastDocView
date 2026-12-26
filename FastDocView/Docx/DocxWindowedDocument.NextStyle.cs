@@ -42,8 +42,9 @@ public sealed partial class DocxWindowedDocument
             return new DocxEditOutcome(PutRowsLocked(live, blockIndex, read,
                 DocxTableEditor.ReplaceRange(read.Table.Xml, at, at, lines, (made, _) => Look(made, read.Table.Xml), afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore, settle: SettleLines)));
         }
-        List<string> halves = DocxParagraphEditor.ReplaceRange([CurrentBlockXmlLocked(blockIndex)], enter.Offset, enter.Offset, lines, afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore);
-        SettleLines(halves, enter.Offset, lines);
+        string whole = CurrentBlockXmlLocked(blockIndex);
+        List<string> halves = DocxParagraphEditor.ReplaceRange([whole], enter.Offset, enter.Offset, lines, afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore);
+        SettleLines(halves, [whole], enter.Offset, enter.Offset, lines);
         Look(halves, null);
         SpliceBlocksLocked(live, blockIndex, blockIndex, string.Concat(halves));
         return new DocxEditOutcome(true);

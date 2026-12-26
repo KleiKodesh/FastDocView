@@ -7460,3 +7460,15 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
   since stands. VS Code moves the view once, to the line itself, whose place it knows undrawn (viewLines.ts `onRevealRangeRequest`, `_computeScrollTopToRevealRange`). Check: the app's
   e2e-hosted/page-edge/cells-over-pages.mjs ("an undo's ...").
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).
+
+## Text of two directions: what an edit costs
+
+The rule and what it writes to: docs/EDIT-FIDELITY.md, "Letters of the other direction". The work is one paragraph's: its text decided before and after the edit, its runs cut in one reading
+(`DocxRunEditor.SplitAtEach`). LibreOffice decides it at every save, for every paragraph (`writerwordglue.cxx GetPseudoCharRuns`).
+
+- Only where the paragraph has, or gets, letters of the other direction; a replacement that surely keeps the directions is not decided on (`DocxTextDirection.IsKeptBy`).
+- Local times (one machine, before and after the rule; not GitHub's): in one paragraph, 4,000 matches Hebrew to Latin 3 -> 33 ms, 16,000 6 -> 66 ms; 8,000 matches in a paragraph of 16,000 runs 23 -> 177 ms.
+  Hebrew to Hebrew is as before.
+- Replace All of a word by one of the other direction over 50,000 paragraphs: 134 -> 1,190 ms. That is the cutting itself: each match becomes three runs where there was one, so 50,000 paragraphs are read as
+  tags, decided twice and written anew, on all processors. Before, the word was put into the run it stood in, which Word drew wrongly.
+- A paste of 50,000 Hebrew lines, every second one with a number, into a Hebrew paragraph: 120 -> 520 ms, each line's text decided and the numbers cut out.

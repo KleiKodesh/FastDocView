@@ -21,7 +21,7 @@ public static class WordTextScript
         => c is >= '\uE000' and <= '\uF8FF' || (char.IsLetter(c) && !IsComplexScript(c));
 
     /// <summary>European digits (UBA class EN): they join a strong run they follow.</summary>
-    internal static bool IsEuropeanDigit(char c) => c is >= '0' and <= '9' || c is >= '\uFF10' and <= '\uFF19';
+    private static bool IsEuropeanDigit(char c) => c is >= '0' and <= '9' || c is >= '\uFF10' and <= '\uFF19';
 
     /// <summary>
     /// The end of the piece that starts at <paramref name="start"/> and whether it draws in the complex-script set.

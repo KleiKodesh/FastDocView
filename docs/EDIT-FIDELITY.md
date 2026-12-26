@@ -162,16 +162,27 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - Word draws a run by its own `w:rtl`: words of one direction with the space between them in a run of the other change places (run 51984210485, `word-mixed-direction-probe.ps1`:
   `L:abc R:" " L:def` in a right-to-left paragraph is drawn def, abc). So the runs an edit makes have the directions of the paragraph's whole text, however the text came there: by key,
   by word, pasted, put between two others, left together by a delete or a join, or put in by Replace and Replace All (`DocxTextDirection.Settled`).
-- The rule is LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`: ICU's `ubidi_setPara` over the paragraph's whole text, with the paragraph's direction): a space or a stop between two letters of
-  one direction goes with them, between two directions and at the line's ends with the paragraph (its `w:bidi`, else its style's); digits go with the Latin letter before them.
-  LibreOffice cuts all of the paragraph again when it saves; ours, after each edit, the new letters and what stands from the letter before the place to the letter after it: nothing else can have changed.
-- Measured in Word: Hebrew and Latin letters typed (`type-hebrew`, back and forth), the places above. The rest is LibreOffice's rule.
+- The rule is LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`: ICU's `ubidi_setPara` over the paragraph's whole text, with the paragraph's direction, a run's direction the level's parity):
+  the Unicode bidirectional algorithm (UAX #9) in full, brackets, digits, accents and explicit marks included (`Html/UnicodeBidi.cs`; its table is made from ICU 74 by
+  `scripts/make-unicode-bidi.py`). Compared with ICU 74 on 200,000 random texts where the system has it (`--paragraph-marks`). Left out of the comparison: an accent on a bracket, and explicit
+  marks round text of one direction, where ICU does not run the rules; U+3008 beside U+232A, which ICU pairs otherwise.
+- LibreOffice cuts all of the paragraph again when it saves. Ours decides the whole text before the edit and after it, and writes only what the edit may touch (`KeepOthers`): what is new; the
+  spaces, stops, digits and brackets whose direction came out otherwise, wherever in the paragraph (a ")" typed pairs with its "(" far off); and the spaces and stops beside the place. Not written to:
+  letters that stood there; anything in another element than the edit's (a link, a field, a tracked change); and spaces and stops beside letters whose run is not of their own direction
+  (Hebrew in runs without `w:rtl`, which Word reads by its letters). So what Word wrote beside an edit stays.
+- Drawn by Word otherwise when cut (`word-mixed-direction-probe.ps1`, runs 51992223306 and 51993422199): every pair but the digits inside Hebrew of a right-to-left paragraph, which are drawn alike
+  either way. What the editor writes for those cases, typed, pasted and replaced, is held against the right runs in Word by `word-text-direction-check.ps1` (docx-package-save.yml).
+- Digits after Hebrew in a right-to-left paragraph ("12" in "של 12 ועוד") are a left-to-right run of their own, as LibreOffice's. Such a run takes the Latin font, size and bold (`w:ascii`, `w:sz`, `w:b`),
+  not the Hebrew ones (`w:cs`, `w:szCs`, `w:bCs`): where a style gives the two different looks, the number looks as the Latin does.
 - Where ours differs from LibreOffice's cut:
-  - digits after Hebrew: LibreOffice gives "12" in "של 12 ועוד" a left-to-right run of its own, ours leaves it in the right-to-left run. Asked of Word: the pairs `digits-in-hebrew` of the probe.
-  - letters that were there already keep the run they have, and tabs, line breaks and a symbol font's codes the direction of theirs; LibreOffice writes all of the paragraph anew.
+  - a number after Hebrew in a left-to-right paragraph stays in the Hebrew's run: ICU draws it before the Hebrew (level 2 inside 1), and LibreOffice, by parity alone, writes it into the
+    left-to-right run after it. Asked of Word: the pair `number-after-hebrew-in-latin`.
+  - letters that stood there keep the run they have; a tab, a line break and a field's character the direction of theirs.
   - a paragraph turned the other way (`w:bidi` set or taken off, a style with it): LibreOffice cuts it again by its new direction, ours leaves its runs; what is typed there afterwards goes by the new one.
-  - beside a tracked change the text of which ours does not read (a run between the two that is not in the paragraph's text) spaces and stops stay as they are; LibreOffice has its text in the paragraph's.
-- A paragraph saved with its words cut: an edit there puts right the space or stop it touches (`abc| |def` typed at that space becomes one run); the others stay cut, and drawn so, until they are edited. No repair is made on open or save.
+  - `w:rtl` that a run has from its character style is not seen: the run counts as left-to-right.
+- A paragraph saved with its words cut: an edit there puts right the space or stop it touches (`abc| |def` typed at that space becomes one run); the others stay cut, and drawn so, until they are
+  edited. No repair is made on open or save.
+- Cost: the paragraph's length, as the edit's own; a change that surely keeps every direction (a Hebrew word for a Hebrew one) is not decided on (`IsKeptBy`). Times: NOTES.md.
 
 ## Where ours differs, and why
 
