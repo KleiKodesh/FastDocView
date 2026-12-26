@@ -102,13 +102,6 @@ internal static class DocxTextDirection
                 (int from, int length) = places[next];
                 // text alone in its paragraph begins as the paragraph does, not as the emptied run it is in
                 sides ??= Sides(characters, from, Math.Min(length, characters.Length - from), length >= characters.Length ? isParagraphRightToLeft : isRightToLeft, isParagraphRightToLeft, isWhole, typedBefore, RunSide);
-                // digits put in right before a number go in its run: LibreOffice writes one after Hebrew in a run of its own
-                int end = from + length;
-                if (end <= runEnd && end < characters.Length && IsDigit(characters[end]) && IsDigit(characters[end - 1]))
-                {
-                    bool side = RunSide(end);
-                    for (int i = sides.Length - 1; i >= 0 && IsDigit(characters[from + i]); i--) sides[i] = side;
-                }
                 if (from - runStart > at) At(at, false);
                 for (at = Math.Max(0, from - runStart); at < held && runStart + at < from + sides.Length; at++) At(at, sides[runStart + at - from] != isRightToLeft);
                 if (from + length > runEnd) break;
@@ -134,8 +127,8 @@ internal static class DocxTextDirection
     /// <summary>
     /// The direction (true: right to left) of each character put in at <paramref name="from"/> of the paragraph's text. THE ONE PLACE FOR WHAT IS NO LETTER.
     /// Typed text is cut as Word cuts the same text put in whole, though Word's TypeText leaves each sign in the run at the caret and then draws "(abc)" in Hebrew with its last bracket on the wrong side.
-    /// Only what follows the last letter or bracket waits in the run at the caret, and in a left-to-right paragraph what was not measured (a stop between the two directions) stays there.
-    /// Whole: a digit goes with the letter before it in the new text; brackets round a letter of the paragraph's direction with the
+    /// Only what follows the last letter or bracket waits in the run at the caret.
+    /// Whole: a digit goes with the letter before it, right before a number of the other direction too (Word cuts the number so); brackets round a letter of the paragraph's direction with the
     /// paragraph, round others only with them when the letter before the brackets is of their direction too; a space or a stop between two of one direction with them, between two directions with the paragraph
     /// (UAX #9 N0-N2, but for the digits), the runs of what stands beside the place taken in. An accent goes with its letter. What stands before the first letter is the run's.
     /// </summary>
@@ -176,7 +169,7 @@ internal static class DocxTextDirection
             if (isDecided[i]) { side = sides[i++] ? 1 : 0; continue; }
             int end = i;
             while (end < length && !isDecided[end]) end++;
-            bool isAtCaret = !isWhole && (end == length || !isParagraphRightToLeft && sides[end] != (side == 1) && !IsSpace(text, from + i, from + end));
+            bool isAtCaret = !isWhole && end == length;
             bool next = end < length ? sides[end] : right, made = isAtCaret ? (i > 0 ? sides[i - 1] : sides[i]) : next == (side == 1) ? next : isParagraphRightToLeft;
             for (; i < end; i++) sides[i] = made;
         }
@@ -226,11 +219,6 @@ internal static class DocxTextDirection
 
     /// <summary>A letter's direction (true: right to left; a symbol font's codes are no letters); null: no letter.</summary>
     private static bool? LetterOf(char c) => WordTextScript.IsComplexScript(c) ? true : WordTextScript.IsStrongLeftToRight(c) && c is (< '\uE000' or > '\uF8FF') ? false : null;
-    private static bool IsSpace(ReadOnlySpan<char> text, int from, int to)
-    {
-        for (; from < to; from++) if (text[from] != ' ') return false;
-        return true;
-    }
 
     /// <summary>Whether typing <paramref name="text"/> may turn what was typed right before it: it has a letter or a bracket that closes.</summary>
     public static bool MayTurn(string text)
