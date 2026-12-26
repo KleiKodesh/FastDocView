@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
 
-/// <summary>What no find's match runs across in a paragraph's text (<see cref="DocxParagraphSearch"/>, <see cref="DocxPlainFind"/>).</summary>
+/// <summary>A paragraph's note marks and fields as a find sees them: a match of the search's words (<see cref="DocxParagraphSearch"/>) or of a plain text (<see cref="DocxPlainFind"/>) runs across none, an expression's may take a numbered mark or a field whole (<see cref="DocxTextFind"/>).</summary>
 public static class DocxParagraphFind
 {
     /// <summary>In <see cref="MarkPlaces"/>, the end of a field that is one character of the text: a sign no letter matches (<see cref="DocxTextFind"/>), and nothing the search's words run across.</summary>

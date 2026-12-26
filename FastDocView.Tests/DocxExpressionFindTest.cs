@@ -56,7 +56,7 @@ internal static class DocxExpressionFindTest
         // the lines, an empty paragraph, a soft hyphen, a note's mark, a part of a paragraph
         TestReport.Check(Found("^", "a\nb") == "0,0 2,0" && Found("$", "a\u0007b") == "1,0 3,0" && Found(@"\s+", "a \n b") == "1,1 3,1", "line by line");
         TestReport.Check(Found("x*", "") == "" && Found("^$", "") == "0,0" && Found("^", "") == "0,0" && Found("$", "") == "0,0" && Found("^$", "a\u0007\u0007b") == "2,0" && Found("x*", "\u0007") == "", "an empty paragraph: by ^, $ and ^$ only");
-        TestReport.Check(Found("ab", "a\u00ADb ab") == "0,3 4,2" && Found("b", "a\u00ADb") == "2,1" && Found(@"a\xADb", "a\u00ADb ab") == "0,3" && Found(@"\bab\b", "a\u00ADb") == "0,3", "a soft hyphen is passed over unless asked for");
+        TestReport.Check(Found("ab", "a\u00ADb ab") == "0,3 4,2" && Found("b", "a\u00ADb") == "2,1" && Found(@"a\xADb", "a\u00ADb ab") == "0,3" && Found(@"a\u{0AD}b", "a\u00ADb ab") == "0,3" && Found(@"a\u{000ad}b", "a\u00ADb ab") == "0,3" && Found(@"\bab\b", "a\u00ADb") == "0,3", "a soft hyphen is passed over unless asked for");
         DocxBlockMatches soft = new DocxPlainFind("ab", true, true).Matches("ab xab a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null);
         TestReport.Check(soft.Starts!.SequenceEqual([0, 7]) && soft.Lengths!.SequenceEqual([2, 3]) && new DocxPlainFind("\u00AD", true, false).Matches("a\u00ADb".AsSpan(), null, 0, int.MaxValue, false, null).Starts!.SequenceEqual([1]), "by a plain text too");
         TestReport.Check(Found("ab", "abab", marks: [1, 1]) == "2,2" && Found("a.*b", "ab ab", marks: [2, 2]) == "0,5" && Found("a.b", "ab", marks: [1, 1]) == "0,2", "a note's mark is a character: a match runs over it");
@@ -386,6 +386,32 @@ internal static class DocxExpressionFindTest
         TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && document.Undo() is null, "nothing was changed by it");
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
         RunSlowCheck(path);
+        RunFailureCheck(path);
+    }
+
+    /// <summary>
+    /// A Replace All that fails (a new text no document can hold) while another thread is at a match without an end: it fails at once, nothing changed. And a stop at a slow
+    /// place after a longer one is seen at that place's own look, not at the longest look there was; no search left behind is told as an error nobody saw.
+    /// </summary>
+    private static void RunFailureCheck(string path)
+    {
+        int unseen = 0;
+        EventHandler<System.Threading.Tasks.UnobservedTaskExceptionEventArgs> count = (_, told) => { System.Threading.Interlocked.Increment(ref unseen); told.SetObserved(); };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += count;
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 4000).Select(i => $"<w:p><w:r><w:t>{(i == 0 ? "aab & c" : i == 2500 ? new string('a', 60) + "!" : "line")}</w:t></w:r></w:p>".Replace("& ", "&amp; "))));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string failed = "";
+            try { document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 3999, int.MaxValue, new DocxExpressionFind(@"(a+)+\d\1|aab", true, false), new DocxReplaceText("\u0001", false, false))); }
+            catch (Exception exception) { failed = exception.GetType().Name; }
+            TestReport.Check(failed.Length > 0 && watch.ElapsedMilliseconds < 1500 && document.FindTexts(0, 1).Texts[0] == "aab & c" && document.Undo() is null, $"a Replace All that fails beside an endless match: {failed} in {watch.ElapsedMilliseconds} ms, nothing changed");
+        }
+        System.Threading.Thread.Sleep(2500);      // the look of the thread left behind ends
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException -= count;
+        TestReport.Check(unseen == 0, $"{unseen} errors of searches left behind told as seen by nobody");
     }
 
     /// <summary>
@@ -435,7 +461,7 @@ internal static class DocxExpressionFindTest
         {
             watch.Restart();
             new System.Text.RegularExpressions.Regex(@"(a+)+\d\1").IsMatch(new string('a', letters) + "!");
-            if (watch.ElapsedMilliseconds > 1500) break;
+            if (watch.ElapsedMilliseconds > 2500) break;
         }
         long once = watch.ElapsedMilliseconds;
         DocxFindReplaceTest.WritePackage(path, string.Concat(new[] { "xab", $"ab {new string('a', letters)}!ab", "ab" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")));

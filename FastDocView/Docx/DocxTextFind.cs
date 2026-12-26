@@ -150,7 +150,7 @@ public sealed class DocxExpressionFind : DocxTextFind
         catch (Exception exception) when (exception is NotSupportedException or ArgumentException) { throw new DocxEditRefusedException(exception.Message, DocxEditRefusal.FindNotRead); }
         _wholeWord = wholeWord;
         _matchesEmptyParagraph = source is "^" or "$" or "^$" or "$^";
-        NamesSoftHyphen = source.IndexOf('\u00AD') >= 0 || new[] { "\\xAD", "\\u00AD", "\\u{AD}", "\\u{00AD}" }.Any(name => source.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0);
+        NamesSoftHyphen = source.IndexOf('\u00AD') >= 0 || Regex.IsMatch(source, @"\\(xAD|u00AD|u\{0*AD\})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);      // vsCodeFind.ts parseSearch
     }
 
     internal override int Length => -1;
@@ -178,7 +178,8 @@ public sealed class DocxExpressionFind : DocxTextFind
         }
 
         private readonly Looks _first = new(expression, landmark, FirstLook);
-        private Looks? _longer;
+        /// <summary>The first look at a place of a slow line; and the one now, longer when that was not enough at this very place.</summary>
+        private Looks? _second, _longer;
         private bool _isSlow, _wasSlow;
         private long _began;
 
@@ -207,7 +208,7 @@ public sealed class DocxExpressionFind : DocxTextFind
         {
             _isSlow = true;
             _began = System.Diagnostics.Stopwatch.GetTimestamp();
-            _longer ??= new Looks(expression, landmark, FirstLook + FirstLook);
+            _longer = _second ??= new Looks(expression, landmark, FirstLook + FirstLook);
         }
 
         /// <summary>A look's time was up (<see cref="RegexMatchTimeoutException"/>): the next ones take twice as long, unless a stop was asked.</summary>
@@ -228,7 +229,12 @@ public sealed class DocxExpressionFind : DocxTextFind
             while (true)
             {
                 stop.ThrowIfCancellationRequested();
-                try { if ((_isSlow ? NextHere(_longer!, text, ref at) : Next(_first, text, ref at)) is { } match) return match; }
+                try
+                {
+                    Match? match = _isSlow ? NextHere(_longer!, text, ref at) : Next(_first, text, ref at);
+                    if (_isSlow) _longer = _second;      // the next place is looked at anew
+                    if (match is not null) return match;
+                }
                 catch (RegexMatchTimeoutException) { LookLonger(stop); }
             }
         }

@@ -136,9 +136,14 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private static void WaitFor(Task work, CancellationToken stop)
     {
-        Task.WaitAny([work], Timeout.Infinite, stop);
+        try { Task.WaitAny([work], Timeout.Infinite, stop); }
+        catch (OperationCanceledException) { LeaveBehind(work); throw; }
         work.GetAwaiter().GetResult();
     }
+
+    /// <summary>Nobody waits for this work any more: how it ends, by its stop as a rule, is looked at here, so it is not told as an error nobody saw.</summary>
+    private static void LeaveBehind(Task work) =>
+        work.ContinueWith(ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     /// <summary>
     /// A paragraph's new bytes, made while it was searched (<see cref="ReplacePlainLocked"/>): <paramref name="Length"/> bytes from
@@ -252,6 +257,7 @@ public sealed partial class DocxWindowedDocument
             var free = new Stack<ReplaceSlot>(slots);
             for (int k = 0; k < slots; k++) free.Push(new ReplaceSlot());
             var searching = new Queue<ReplaceSlot>(slots);
+            using var workers = CancellationTokenSource.CreateLinkedTokenSource(stop);      // stopped by a failure of the edit too
             void SearchSlot(ReplaceSlot slot)
             {
                 long t = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -264,7 +270,7 @@ public sealed partial class DocxWindowedDocument
                 slot.Found = new DocxBlockMatches[slot.Kinds.Length];
                 slot.Made = new ReplacedBlock?[slot.Kinds.Length];
                 slot.New.Clear();
-                for (int i = 0; i < slot.Kinds.Length; i++) SearchBlock(i, bytes, slot.Blocks!, slot.Kinds, slot.Found, slot.Made, ref slot.Chars, stop, slot);
+                for (int i = 0; i < slot.Kinds.Length; i++) SearchBlock(i, bytes, slot.Blocks!, slot.Kinds, slot.Found, slot.Made, ref slot.Chars, workers.Token, slot);
             }
             void GatherOldest()
             {
@@ -307,13 +313,11 @@ public sealed partial class DocxWindowedDocument
             }
             finally
             {
-                // a read or a replacement that failed: the workers finish before the find's buffers are given back
+                // stopped, or a read or a replacement that failed: the workers left are not waited for, one may be at a match without an end; their buffers stay with them
+                if (searching.Count > 0) workers.Cancel();
                 foreach (ReplaceSlot running in searching)
-                {
-                    if (stop.IsCancellationRequested) continue;      // stopped: not waited for, its buffers stay with it (WaitFor)
-                    try { running.Search!.Wait(); } catch (AggregateException) { }
-                    free.Push(running);
-                }
+                    if (running.Search!.IsCompleted) free.Push(running);
+                    else LeaveBehind(running.Search);
                 foreach (ReplaceSlot slot in free) System.Buffers.ArrayPool<char>.Shared.Return(slot.Chars);
                 inflated?.EndReadAhead();
                 _releasableFile?.EndHold();
@@ -348,7 +352,7 @@ public sealed partial class DocxWindowedDocument
             while (Task.WaitAny([search], LookMilliseconds) < 0)
             {
                 CountSearched();
-                if (matched >= limit || (stop.IsCancellationRequested && IsUp(BatchMilliseconds)) || (IsWaitedFor?.Invoke() == true && IsUp(Math.Max(milliseconds, BatchMilliseconds)))) { left.Cancel(); break; }
+                if (matched >= limit || (stop.IsCancellationRequested && IsUp(BatchMilliseconds)) || (IsWaitedFor?.Invoke() == true && IsUp(Math.Max(milliseconds, BatchMilliseconds)))) { left.Cancel(); LeaveBehind(search); break; }
             }
             if (!left.IsCancellationRequested) search.GetAwaiter().GetResult();
             CountSearched();

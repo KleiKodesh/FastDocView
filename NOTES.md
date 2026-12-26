@@ -7244,10 +7244,12 @@ Who asked does not wait for a look's end: the search runs on other threads, over
 behind ends at the next place of the line; when one place takes for ever, at the end of its look, so it works on for about as long as the match took so far, 2 s at least, and holds its
 batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile. Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
 their first 2 s. Each search has its own: several stopped one after the other can be left behind together.
+A thread left behind holds only what nobody else can get before it ends. A Replace All that fails leaves its threads behind the same way.
 A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds). A find step is ended by its own stop, by enough matches found before the slow one, and,
-its 50 ms over, by another request for the document: it answers with the matches up to the block it was at, and the next step begins there, from the start of that match. So a slow
+its 50 ms over, by another request for the document: it answers with the matches up to the block it was at, and the next step begins at the start of that block. So a slow
 match needs the document to itself for as long as it takes; whoever types or scrolls meanwhile does not wait for it (in VS Code he does).
 A thread that reads paragraphs keeps its characters in a box (`FindPlain`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without the box
+(as in `FindPlain` before this change, for any exception but a refusal after the array grew)
 the array given back was the first one, in the pool already, and two readers got the same: a search found, and could have written, another paragraph's letters (`RunLeftBehindCheck`).
 
 What is searched: paragraphs, tables, block content controls; the text a link shows is text like any other. Not searched, and left where it stands when a
