@@ -1,0 +1,11 @@
+{
+ "script": "scripts/word-probe-selftest.ps1",
+ "args": [
+  "-Mode",
+  "fails"
+ ],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
