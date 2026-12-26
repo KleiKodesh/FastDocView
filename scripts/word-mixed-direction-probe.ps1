@@ -64,6 +64,7 @@ function Show([string]$name, [bool]$isRightToLeft, [string[]]$runs) {
     $pdf = $script:showPath -replace '\.docx$', '.pdf'
     $opened.ExportAsFixedFormat($pdf, 17)
     $drawn = (python "$PSScriptRoot/pdf-words-left-to-right.py" $pdf) -join ' // '
+    $drawn = "$drawn".Normalize('FormD')      # an accent is a letter of its own in the file
     if ($LASTEXITCODE -or -not $drawn) { throw "the PDF was not read: $drawn" }
     # the PDF's letters are the file's: a letter it names otherwise would be judged for another
     $of = { param($string) (($string -replace '[\s|/]', '').ToCharArray() | Sort-Object { [int]$_ }) -join '' }
