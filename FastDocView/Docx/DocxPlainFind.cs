@@ -35,7 +35,7 @@ public sealed class DocxPlainFind : DocxTextFind
     internal override int Length => _query.Length;
     private protected override bool NamesSoftHyphen => _query.IndexOf('\u00AD') >= 0;
 
-    private protected override DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace)
+    private protected override DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace, CancellationToken stop)
     {
         List<int>? starts = StartsIn(text, marks, from, to, seesLines);
         if (starts is null || replace is not { Fixed: null }) return new DocxBlockMatches(starts);

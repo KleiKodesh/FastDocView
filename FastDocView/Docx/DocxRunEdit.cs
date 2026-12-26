@@ -55,8 +55,6 @@ public enum DocxEditRefusal
     TooBig,
     /// <summary>No refusal of the place: what an edit made could not be read back, or its blocks were not where they were expected. A fault of this library; the edit was taken back.</summary>
     Inconsistent,
-    /// <summary>A find or Replace All whose expression takes too long for one match: given up, nothing changed.</summary>
-    FindTooSlow,
     /// <summary>A Replace All the user stopped (<see cref="DocxParagraphReplacePlain.Stop"/>): nothing changed.</summary>
     Stopped,
     /// <summary>An expression .NET cannot be made to read as the page does (<see cref="DocxExpressionFind"/>): the page searches it itself.</summary>

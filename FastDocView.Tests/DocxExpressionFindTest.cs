@@ -325,7 +325,10 @@ internal static class DocxExpressionFindTest
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 9, int.MaxValue, new DocxExpressionFind("ab", true, false), new DocxReplaceText("X", false, false))).Replaced == 10, "the document is edited on after a stop");
     }
 
-    /// <summary>An expression with no end: given up, and nothing is changed, journaled or to undo.</summary>
+    /// <summary>
+    /// An expression with no end: stopped at once inside its one match, in a Replace All with nothing changed, journaled or to undo, in a find with the matches up to it;
+    /// a find step gives way to another request there; and one that is slow but ends is found and replaced, however long a match takes.
+    /// </summary>
     private static void RunEndlessCheck(string path, string journals, Func<Action, DocxEditRefusal?> refusal)
     {
         DocxFindReplaceTest.WritePackage(path, string.Concat(new[] { "aab", new string('a', 60) + "!", "aab" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")));
@@ -336,11 +339,65 @@ internal static class DocxExpressionFindTest
         // a reference keeps .NET from cutting the search short, and a digit (any of many) is no landmark
         var find = new DocxExpressionFind(@"(a+)+\d\1", true, false);
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        DocxEditRefusal? replaced = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("X", true, false))));
-        DocxEditRefusal? found = refusal(() => document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50));
-        TestReport.Check(replaced == DocxEditRefusal.FindTooSlow && found == DocxEditRefusal.FindTooSlow && watch.Elapsed.TotalSeconds < 30, $"an endless expression is given up ({replaced}, {found}, {watch.Elapsed.TotalSeconds:0.0} s)");
+        foreach (int after in new[] { 0, 500, 3000 })      // before it begins, in the first look, and in one of the longer ones
+        {
+            using var stop = new System.Threading.CancellationTokenSource();
+            if (after == 0) stop.Cancel(); else stop.CancelAfter(after);
+            watch.Restart();
+            DocxEditRefusal? replaced = refusal(() => document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("X", true, false)) { Stop = stop.Token }));
+            TestReport.Check(replaced == DocxEditRefusal.Stopped && watch.ElapsedMilliseconds < after + 1000, $"an endless Replace All stopped after {after} ms: {replaced} in {watch.ElapsedMilliseconds} ms");
+        }
+        var either = new DocxExpressionFind(@"(a+)+\d\1|aab", true, false);
+        foreach (bool isWaited in new[] { false, true })
+        {
+            using var stop = new System.Threading.CancellationTokenSource();
+            long waitsFrom = isWaited ? 500 : long.MaxValue;
+            if (!isWaited) stop.CancelAfter(500);
+            watch.Restart();
+            document.IsWaitedFor = () => watch.ElapsedMilliseconds >= waitsFrom;
+            DocxPlainMatches step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: stop.Token);
+            TestReport.Check(step.Places.SequenceEqual([0, 0]) && step.NextBlock == 1 && watch.ElapsedMilliseconds is >= 400 and < 1500,
+                $"an endless find {(isWaited ? "gives way to another request" : "stopped")}: {step.Places.Length / 2} match, on from block {step.NextBlock}, in {watch.ElapsedMilliseconds} ms");
+            DocxPlainMatches again = document.FindPlain(either, 1, 2, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: new System.Threading.CancellationToken(true));
+            TestReport.Check(again.Places.Length == 0 && again.NextBlock == 1, "no further than its first block: asked for again from there");
+            document.IsWaitedFor = null;
+        }
+        watch.Restart();
+        DocxPlainMatches first = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, 1, 50);
+        TestReport.Check(first.Places.SequenceEqual([0, 0]) && first.NextBlock == 1 && watch.ElapsedMilliseconds < 1000, $"as many as asked for stand before an endless match: it is not waited for ({watch.ElapsedMilliseconds} ms)");
+        document.IsWaitedFor = () => true;
+        TestReport.Check(document.FindPlain(new DocxExpressionFind("a+b", true, false), 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50).Places.SequenceEqual([0, 0, 2, 0]), "a step that is not slow finds its batch, whoever waits");
+        document.IsWaitedFor = null;
         TestReport.Check(document.FindTexts(0, 3).Texts[0] == "aab" && document.Undo() is null, "nothing was changed by it");
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
+        RunSlowCheck(path);
+    }
+
+    /// <summary>A match that takes longer than the first look, in a text without and with a replacement made from it: the same result as if it had been quick.</summary>
+    private static void RunSlowCheck(string path)
+    {
+        // each letter more doubles the time: as many as take over the first look (2 s) here
+        int letters = 18;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (; ; letters++)
+        {
+            watch.Restart();
+            new System.Text.RegularExpressions.Regex(@"(a+)+\d\1").IsMatch(new string('a', letters) + "!");
+            if (watch.ElapsedMilliseconds > 1500) break;
+        }
+        long once = watch.ElapsedMilliseconds;
+        DocxFindReplaceTest.WritePackage(path, string.Concat(new[] { "xab", $"ab {new string('a', letters)}!ab", "ab" }.Select(text => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>")));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        document.ScanAhead(int.MaxValue);
+        var find = new DocxExpressionFind(@"(a+)+\d\1|(a)b", true, false);
+        watch.Restart();
+        DocxPlainMatches found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
+        long finding = watch.ElapsedMilliseconds;
+        TestReport.Check(found.Places.SequenceEqual([0, 1, 1, 0, 1, letters + 4, 2, 0]) && found.NextBlock == -1, $"a slow match ends like any other: {found.Places.Length / 2} matches in {finding} ms (tried once {once} ms)");
+        watch.Restart();
+        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("[$2]", true, false)));
+        string?[] texts = document.FindTexts(0, 3).Texts;
+        TestReport.Check(outcome.Replaced == 4 && texts.SequenceEqual(["x[a]", $"[a] {new string('a', letters)}![a]", "[a]"]), $"and is replaced, in {watch.ElapsedMilliseconds} ms");
     }
 
     private static void RunCorpusChecks(string folder)
