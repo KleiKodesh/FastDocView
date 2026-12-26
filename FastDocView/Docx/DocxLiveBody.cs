@@ -174,7 +174,7 @@ internal sealed partial class DocxLiveBody
     /// copy, made at the first ask after a change: only for the readers that do not read through the tree yet.
     /// </summary>
     public byte[] Body => _flattened ??= IsOverFile
-        ? throw new DocxEditRefusedException("A big document's edited body is not held whole: it is read and saved in pieces.")
+        ? throw new DocxEditRefusedException("A big document's edited body is not held whole: it is read and saved in pieces.", DocxEditRefusal.Inconsistent)      // (each reader asks IsOverFile first)
         : _tree.Read(0, _tree.Length);
 
     /// <summary>The tree (tests compare its block metadata with the index).</summary>
