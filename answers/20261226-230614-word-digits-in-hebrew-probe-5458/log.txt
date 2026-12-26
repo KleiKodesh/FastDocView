@@ -1,0 +1,95 @@
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+keyboards: en-US he
+================ CASE ask-style-latin-typed
+Word 16.0 build 16.0.17932, process 6344
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [םולשabcדועו] CourierNewPSMT 10
+CASE ask-style-latin-typed made
+  before: S:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [שלום abc ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [ועוד]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+================ CASE ask-style-latin-pasted
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [םולשabcדועו] CourierNewPSMT 10
+CASE ask-style-latin-pasted made
+  before: S:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [שלום ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [abc ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [ועוד]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+================ CASE ask-style-latin-runs-with-letter
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [םולשabcדועו] CourierNewPSMT 10
+CASE ask-style-latin-runs-with-letter made
+  before: S:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [שלום abc ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [ועוד]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+================ CASE ask-style-hebrew-typed
+  right to left, text [שלום של ועוד]
+  drawn, left to right: [דועו] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [םולש] CourierNewPSMT 10
+CASE ask-style-hebrew-typed made
+  before: S:שלום ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [שלום ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: ltr [של]  <w:rStyle w:val="RtlRun" />
+  saved, run: rtl [ ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [ועוד]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+================ CASE ask-style-hebrew-pasted
+  right to left, text [שלום של ועוד]
+  drawn, left to right: [דועו] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [םולש] CourierNewPSMT 10
+CASE ask-style-hebrew-pasted made
+  before: S:שלום ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [שלום ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: ltr [של ]  <w:rStyle w:val="RtlRun" />
+  saved, run: rtl [ועוד]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+================ CASE ask-paragraph-style-latin-typed
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-paragraph-style-latin-typed made
+  before: P:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [ועוד]  
+================ CASE ask-paragraph-style-latin-pasted
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-paragraph-style-latin-pasted made
+  before: P:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [ועוד]  
+================ CASE ask-paragraph-style-latin-runs-with-letter
+  right to left, text [שלום abc ועוד]
+  drawn, left to right: [דועו] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-paragraph-style-latin-runs-with-letter made
+  before: P:שלום ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc ]  <w:rtl w:val="0" />
+  saved, run: ltr [ועוד]  
+================ CASE ask-paragraph-style-hebrew-typed
+  right to left, text [שלום של ועוד]
+  drawn, left to right: [דועולשםולש] Arial-BoldMT 20
+CASE ask-paragraph-style-hebrew-typed made
+  before: P:שלום ועוד, [של ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום של ]  
+  saved, run: ltr [ועוד]  
+================ CASE ask-paragraph-style-hebrew-pasted
+  right to left, text [שלום של ועוד]
+  drawn, left to right: [דועולשםולש] Arial-BoldMT 20
+CASE ask-paragraph-style-hebrew-pasted made
+  before: P:שלום ועוד, [של ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: ltr [של ]  
+  saved, run: ltr [ועוד]  
+CASES made 10 of 10
