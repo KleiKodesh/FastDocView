@@ -69,10 +69,10 @@ public static class DocxColumnsEditTest
             int steps = document.EditSteps(100).Undo.Length;
             document.ApplyParagraphEdit(0, left);
             TestReport.Check(document.EditSteps(100).Undo.Length == steps, "the same columns again change nothing: no undo step");
-            // One: Word keeps the spacing, drops the line
+            // One: Word keeps the spacing and the line
             document.ApplyParagraphEdit(0, new DocxSetColumns(0, 1, 720, true));
-            TestReport.Check(document.BlockXml(19).Contains("<w:pgNumType w:start=\"3\"/><w:cols w:space=\"720\"/><w:titlePg/>") && document.Sections[0].ColumnCount == 1,
-                             "One: <w:cols w:space=\"720\"/>, one column laid out: " + document.BlockXml(19));
+            TestReport.Check(document.BlockXml(19).Contains("<w:pgNumType w:start=\"3\"/><w:cols w:space=\"720\" w:sep=\"1\"/><w:titlePg/>") && document.Sections[0].ColumnCount == 1 && !document.Sections[0].HasColumnSeparator && document.Columns(0) is { Count: 1, HasSeparator: true },
+                             "One: the line stays in the file, as in Word, and is not laid out: " + document.BlockXml(19));
             document.Undo();
             TestReport.Check(document.LiveIndexMatchesFreshScan(out string problem), "the index after the edits equals a fresh scan: " + problem);
             TestReport.Check(DocxWindowedDocument.WholeRescansForTest == rescans, $"columns edits, undo and redo: no whole rescan ({DocxWindowedDocument.WholeRescansForTest - rescans})");

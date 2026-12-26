@@ -6539,6 +6539,13 @@ hyphenation; page break, blank page, headers and footers on the page (first page
   LibreOffice's PageOrientationControl::ExecuteOrientationChange: the size is swapped, the margins kept and only shrunk (the larger of a
   pair) when they would leave less than MINBODY. Margins shrunk for a lower page stay so when it is turned back, as there: the function reads
   the page's margins as they are now and never looks for older ones; undo brings them back. (SvxPageDescPage, the page dialog: not read.)
+- A section whose w:orient disagrees with its sides (word-layout-probe.ps1 "orient: ...", test-data/page-setup/orient-disagrees-v1.docx; 12240 x 15840 with the flag, and 15840 x 12240 without):
+
+  | Command | LibreOffice | Word (object model) | Ours |
+  |---|---|---|---|
+  | Margins | the flag stays (SvxPageItem is not touched) | w:pgSz stays as in the file | as both |
+  | Size | by the flag (PageSizeControl::ExecuteSizeChange): A4 lying, A4 upright | by the sides, the flag set right: A4 upright, A4 lying | LibreOffice's paper; w:orient agrees with the sides then, as Word writes it |
+  | Orientation | by the sides (PageOrientationControl::ExecuteOrientationChange) | by the flag: nothing when it says so already, else the sides change places | LibreOffice's |
 - The section after the edited one: how it starts follows from the columns and the paper of the one before it (`StartAfter`; dmapper
   PropertyMap.cxx SectionPropertyMap::CloseSectionGroup), so after a turn or other columns `WithBlocksReplaced` asks the rule again for that one
   section, with the kind its own w:sectPr declares. Before 2026-12-24 a continuous section after a turned one stayed continuous until the file was
@@ -6610,6 +6617,8 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 | Place in w:sectPr | StartSection aOrder | after headerReference..pgNumType, before formProt..docGrid (ECMA-376 §17.6.17) | Same; schema check (Open XML SDK) in the harness |
 | Read | SectionColumnHandler: space default 720, equalWidth default false; DomainMapper: even when equalWidth, uneven when w:col given, num 1 = none | `ColumnsOf`: the same rules (and as DocxBodyBlockScanner reads them for the layout) | Same |
 | Presets | viewtab.cxx SID_ATTR_PAGE_COLUMN: 1, 2, 3 even with gutter 0; 4 / 5 two columns, one W/3 wide | One / Two / Three even 720 apart (Word's 0.5 in); Left / Right are not offered, nor widths of their own in the dialog for a section without them, until the Pages view draws columns of different widths (app PageSetupGroup.vue) | Word keeps a 0.5 in space; LO's sidebar none. Word's exact Left / Right widths are not checked (Word's ribbon presets are not reachable by COM) |
+| A preset over a section with a line | viewtab.cxx SID_ATTR_PAGE_COLUMN starts from the page's own SwFormatCol, whose line (m_eAdj) SwFormatCol::Init leaves; one column too | the line stays, with One in the file alone (`w:sep`), and shows again with Two | None. Word the same (word-layout-probe.ps1, "columns: two with a line, one, two": SetCount of the object model, not the ribbon's button) |
+| Two over two uneven columns | the same: even columns | even | Word's SetCount(2) leaves the uneven ones ("columns: two of different widths with a line, then two") |
 | Limits | column.cxx: at most nMaxCols 99 and GetActualSize / (gutter + MINLAY); a column >= MINLAY (23 twips) | 1..45 columns (Word's Columns dialog limit - from memory, not checked), each column >= 23 twips | Word writes no more than its dialog allows |
 | Layout after the change | pagechg.cxx UpdateAttr_ RES_COL -> ChgColumns on that page body only, SetCompletePaint; content saved and restored | the service flags PageSetupChanged; FastDocViewPagedView re-reads the sections and lays out only the section whose key (columnCount, spacing, separator in pageSetupKey) changed - shown pages now, the rest idle | Same scope (that section's pages) |
 | Uneven widths drawn | SwColumnFrame per column with its own width | the Pages view draws CSS multicol: equal columns only (spacing averaged by the scanner) | CSS multicol cannot give columns their own widths; the file keeps the widths exactly (Left / Right look like Two in the view) |

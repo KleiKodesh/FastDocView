@@ -74,8 +74,6 @@ public sealed record DocxSetPageSetup(int Section, int PageWidth, int PageHeight
         if (fitted.Left < 0 || fitted.Right < 0 || fitted.PageWidth - fitted.Left - fitted.Right - WidthGutter < MinBody
             || (OverHeight > Math.Max(Math.Abs(Top), Math.Abs(Bottom))))
             throw new DocxEditRefusedException("The margins leave no room for the text.");
-        if (IsLandscape != PageWidth > PageHeight && PageWidth != PageHeight)
-            throw new DocxEditRefusedException("A landscape page is wider than it is high (Word writes the turned size).");
     }
 }
 
@@ -235,9 +233,9 @@ internal static class DocxSectionEditor
             if (!equal && widths.Count > 1) return new DocxColumns(widths.Count, space, separator, widths.ToArray());
             // one w:col with w:equalWidth off: one column, as LibreOffice reads it (DomainMapper.cxx LN_EG_SectPrContents_cols: not equal
             // and w:col given -> SetColumnCount(size == 1 ? 0 : size), w:num ignored); no w:col at all -> w:num even columns (below)
-            if (!equal && widths.Count == 1) return new DocxColumns(1, space, false, null);
+            if (!equal && widths.Count == 1) return new DocxColumns(1, space, separator, null);
 
-            return new DocxColumns(count, space, count > 1 && separator, null);
+            return new DocxColumns(count, space, separator, null);
         }
         return DocxColumns.Default;
     }
@@ -249,9 +247,10 @@ internal static class DocxSectionEditor
     {
         string close = $"</{p}cols>";
         string End(string start, string children) => children.Length == 0 ? start + otherAttributes + "/>" : start + otherAttributes + ">" + children + close;
-        // one column: Word keeps the spacing (its new document writes <w:cols w:space="720"/>); no separator without a second column
-        if (columns.Count <= 1) return End($"<{p}cols {p}space=\"{Twips(columns.Space)}\"", otherChildren);
         string separator = columns.HasSeparator ? $" {p}sep=\"1\"" : "";
+        // one column: Word keeps the spacing (its new document writes <w:cols w:space="720"/>) and the line, which shows again with a second
+        // column (word-layout-probe.ps1, "columns: two with a line, one, two"; LibreOffice keeps SwFormatCol::m_eAdj the same way)
+        if (columns.Count <= 1) return End($"<{p}cols {p}space=\"{Twips(columns.Space)}\"{separator}", otherChildren);
         if (columns.Widths is null) return End($"<{p}cols {p}num=\"{Twips(columns.Count)}\" {p}space=\"{Twips(columns.Space)}\"{separator}", otherChildren);
         // no w:space on w:cols for columns of their own widths: each w:col carries its own (FormatColumns_Impl writes w:space only when even)
         var xml = new StringBuilder();
@@ -391,9 +390,9 @@ internal static class DocxSectionEditor
             if (tags[child].LocalName == "pgSz")
             {
                 int width = AttributeOf(element, "w") ?? setup.PageWidth, height = AttributeOf(element, "h") ?? setup.PageHeight;
-                // landscape = wider than high: Word lays the page out by w:w / w:h and ignores w:orient for that (ECMA-376 §17.6.13: orient
-                // only says how to feed the paper); a w:orient="landscape" on a taller page reads as portrait, so it stays editable
-                setup = setup with { PageWidth = width, PageHeight = height, IsLandscape = width > height };
+                // the file's own flag, which may disagree with the sides (LibreOffice DomainMapper.cxx LN_CT_PageSz_orient -> PROP_IS_LANDSCAPE): the
+                // page is laid out by w:w / w:h, and other margins leave the flag as it was, in Word too (word-layout-probe.ps1, "orient: left margin")
+                setup = setup with { PageWidth = width, PageHeight = height, IsLandscape = AttributeTextOf(element, "orient") == "landscape" };
             }
             else if (tags[child].LocalName == "pgMar")
                 setup = setup with

@@ -84,7 +84,7 @@ public static class DocxPageSetupEditTest
             foreach (DocxSetPageSetup bad in new[]
                      {
                          letterNarrow with { Section = 2 }, letterNarrow with { PageWidth = 40000 }, letterNarrow with { Left = 6000, Right = 6000, Gutter = 7000 },
-                         letterNarrow with { IsLandscape = true }, letterNarrow with { Left = -1 },
+                         letterNarrow with { Left = -1 },
                      })
             {
                 bool refused = false;
@@ -112,17 +112,17 @@ public static class DocxPageSetupEditTest
             document.ScanAhead(int.MaxValue);
             TestReport.Check(document.Sections.All(s => s.PageWidthTwips == 12240 && s.TopMarginTwips == 720), "reopened: Letter with narrow margins");
         }
-        // QA: w:orient is not what makes a page landscape (Word lays out by w:w / w:h); single-quoted attributes read
+        // w:orient that disagrees with the sides: read as it is, kept by other margins as Word keeps it; single-quoted attributes read
         string oddPath = Path.Combine(folder, "page-setup-orient-v1.docx");
         DocxNoteEditTest.WritePackage(oddPath, "<w:p><w:r><w:t>one</w:t></w:r></w:p>", null, "<w:pgSz w:w='12240' w:h = '15840' w:orient='landscape'/><w:pgMar w:top='1000' w:right='1440' w:bottom='1440' w:left='1440' w:header='720' w:footer='720' w:gutter='0'/>");
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(oddPath, policy))
         {
             document.ScanAhead(int.MaxValue);
             DocxPageSetup odd = document.PageSetup(0);
-            TestReport.Check(odd.PageWidth == 12240 && odd.PageHeight == 15840 && !odd.IsLandscape && odd.Top == 1000,
-                             "w:orient=\"landscape\" on a taller page reads as portrait; single quotes and spaces around '=' read: " + odd);
-            document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 12240, 15840, false, 720, 720, 720, 720, 720, 720, 0));
-            TestReport.Check(document.PageSetup(0).Top == 720, "that section stays editable");
+            TestReport.Check(odd.PageWidth == 12240 && odd.PageHeight == 15840 && odd.IsLandscape && odd.Top == 1000 && document.Sections[0].PageWidthTwips == 12240,
+                             "w:orient=\"landscape\" on a taller page: the flag is read, the sides stay; single quotes and spaces around '=' read: " + odd);
+            document.ApplyParagraphEdit(0, new DocxSetPageSetup(0, 12240, 15840, odd.IsLandscape, 720, 720, 720, 720, 720, 720, 0));
+            TestReport.Check(document.PageSetup(0).Top == 720 && document.BlockXml(document.BlockCount - 1).Contains("w:w=\"12240\" w:h=\"15840\" w:orient=\"landscape\""), "other margins keep the size and the flag: " + document.BlockXml(document.BlockCount - 1));
         }
         // QA: a body without any w:sectPr gets one in the same splice - one undo step, taken back whole
         string barePath = Path.Combine(folder, "page-setup-bare-v1.docx");
