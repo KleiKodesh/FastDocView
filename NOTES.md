@@ -6377,11 +6377,18 @@ apache-poi/parentinvguid.doc lost 42 letters and their footnote. .rtf was right,
 (`WordParagraphLineBoxes`). A raised run had `line-height:0` there too, so a line of raised text alone had no height and was drawn over the one before it (16 pt text raised over three
 lines: 4 and 10.5 pt between them, LibreOffice 18.4). Now a span around the raised text is the run as it would stand unraised: its line, size and face (`RaisedLineCss`), which is what
 LibreOffice gives it: an automatic escapement has the unshrunk font's ascent and height (swfont.cxx `SwSubFont::CalcEscAscent`, `CalcEscHeight`). A paragraph that is all raised goes by its runs as well, not by
-its mark. Between lines, in points (`test-data/raised-styles/raised-runs-v1.docx`, LibreOffice's PDF beside ours): 16 pt 18.4 / 18.4, 12 pt of another face 13.8 / 13.8, all raised 8 pt under a mark of 12 pt 9.2 / 9.2
+its mark. Between lines, in points (`test-data/raised-styles/raised-runs-v2.docx`, LibreOffice's PDF beside ours): 16 pt 18.4 / 18.4, 12 pt of another face 13.8 / 13.8, all raised 8 pt under a mark of 12 pt 9.2 / 9.2
 (13.8 before), 8 pt lines with a raised word 9.2 / 9.2 (10.2 before: the text was raised by a third of the mark's size and pushed the line).
 - Not the paragraph's strut: it is in every line, also those without raised text, and two faces' boxes on one baseline make a line higher than either (`WordParagraphLineBoxes`' summary: Word 14.7 pt, 15.98 with a strut).
   Where every ordinary run has the mark's own size and face the paragraph has its strut and nothing changed (a larger raised run in it still has the strut's line).
 - The span must have the run's size: with the paragraph's size and only the line-height made to match, its box stands otherwise on the baseline and mixed lines grew by 1 to 2 px.
+- A line break, a tab and a symbol in raised text have the run's line as unraised ones do; raised white space alone sets none, but is raised by its own size. In .rtf a line break stood outside every
+  span: in a paragraph without a strut a blank line had no height, raised or not (18.4 pt in LibreOffice for 16 pt; ours now the same in the three formats).
+- The mark line after a break (`pagedFlow.ts markLine`) takes the span around raised text, not the raised span: 36.8 pt for two lines of 16 pt, 21.6 with the raised one.
+- apache-poi/52420.doc block 15, all raised under a smaller mark: 18.4 px, 13.8 pt; LibreOffice's page has 13.8 pt there too (48.3 pt from the line before to the line after: this line, an empty one of 13.8, one of 20.7).
+- Not covered, as before: "at least" line spacing (16 pt raised under a 12 pt mark, at least 10 pt: 15.3 pt, LibreOffice 18.4); a raising paragraph style whose runs are larger than its mark (.docx and .doc 13.8 pt, .rtf and
+  LibreOffice 18.4); emphasis marks over raised text push the line (23.3 pt, LibreOffice 18.4); a footnote whose own mark is typed text in a larger size (.rtf, 3 notes in test-data) has that size's line, where LibreOffice
+  draws the mark in its Footnote Characters style (13.8 pt).
 - Known, as before: raised text is drawn at 1/1.2 of the PARAGRAPH's size, whatever its run's (a 10.5 pt run in a 14 pt heading is raised at 11.7 pt, larger than the text beside it).
   LibreOffice: 58 % of the run's own (`DFLT_ESC_PROP`). The percentage inside the span only keeps the text as large as it was. In a paragraph with a strut, or exact lines, the same.
 

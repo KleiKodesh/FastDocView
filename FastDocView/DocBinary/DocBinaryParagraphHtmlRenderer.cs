@@ -1051,7 +1051,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             int textStart = html.Length;
             WordHtmlText.AppendScaled(html, WordHtmlText.WithWordScriptShaping(shown), formatting.CharacterScalePercent);
             if (isLine) _lineBoxes?.Note(formatting, styleAt, textStart, html.Length, css.Contains("line-height"));
-            else if (!formatting.IsHidden) _lineBoxes?.NoteSpace(styleAt, css.Contains("line-height"));
+            else if (!formatting.IsHidden) _lineBoxes?.NoteSpace(formatting, styleAt, html.Length, css.Contains("line-height"));
             if (css.Length > 0) html.Append("</span>");
             visible.Clear();
             eastAsianSpanEnd = -1;

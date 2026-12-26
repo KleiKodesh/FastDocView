@@ -294,7 +294,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         int textStart = target.Length;
         WordHtmlText.AppendScaled(target, encoded, _runState.CharacterScale);
         if (isLine) lines?.Note(runFormatting, styleAt, textStart, target.Length, hasOwnLineHeight);
-        else lines?.NoteSpace(styleAt, hasOwnLineHeight);
+        else lines?.NoteSpace(runFormatting, styleAt, target.Length, hasOwnLineHeight);
         if (css.Length > 0) target.Append("</span>");
     }
 
@@ -698,6 +698,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
         else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");
         else if (word == RtfWord.Line)
+        {
+            int breakAt = target.Length;
             target.Append((state.Flags & RtfStateFlags.LineBreakClearMask) switch
             {
                 RtfStateFlags.LineBreakClearLeft => "<br style=\"clear:left\">",
@@ -705,6 +707,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 RtfStateFlags.LineBreakClearMask => "<br style=\"clear:both\">",
                 _ => "<br>",
             });
+            if (_listTextTarget is null && RunFormatting(state, isComplex: false) is { IsHidden: false } run) _flow.LineBoxes.NoteBreak(run, breakAt, target.Length);
+        }
         _flow.HasInline = true;
     }
 

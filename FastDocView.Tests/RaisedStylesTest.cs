@@ -60,10 +60,10 @@ public static class RaisedStylesTest
 
         // runs raised by themselves where each run has its own line (no strut): a span as the run would stand unraised gives a line of raised text alone its height, 18.4 / 9.2 /
         // 13.8 pt for 16 / 8 / 12 pt as LibreOffice's PDF of the file, and leaves a line that also holds other text as high as it was
-        foreach (string file in new[] { "raised-runs-v1.docx", "raised-runs-v1.doc", "raised-runs-v1.rtf" })
+        foreach (string file in new[] { "raised-runs-v2.docx", "raised-runs-v2.doc", "raised-runs-v2.rtf" })
         {
             using var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles"));
-            string[] html = set.Use(set.Open(Path.Combine(folder, file), WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 6).Select(block => block.Html).ToArray(); });
+            string[] html = set.Use(set.Open(Path.Combine(folder, file), WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 10).Select(block => block.Html).ToArray(); });
             void Is(int block, bool hasStrut, string content, string what) => TestReport.Check(Regex.Replace(html[block], "^<p [^>]*>|</p>$|(word\\d+ ?)+", "") == content
                 && Regex.Match(html[block], "^<p [^>]*>").Value.Contains("line-height:0;") != hasStrut, $"{file}: {what}: {html[block]}");
             static string Line(string look, string text) => $"<span style=\"line-height:1.1499;{look}\">{text}</span>";
@@ -75,7 +75,14 @@ public static class RaisedStylesTest
             Is(2, false, Line("font-size:8pt;", "Smaller ") + Line("font-size:8pt;", Raised("up", "125%")) + Line("font-size:8pt;", " "), "a smaller run");
             Is(3, false, Line(Sans, "Face ") + Line(Sans, Raised("down ", "smaller", "sub", Sans)) + Line(Sans, " on"), "a run of another face");
             Is(4, false, Line("font-size:8pt;", Raised("All ", "125%")), "all of it raised, another size than the mark's");
-            Is(5, false, Line("font-size:16pt;", "Space") + Raised(" ", "smaller") + Line("font-size:16pt;", "on"), "white space sets no line");
+            Is(5, false, Line("font-size:16pt;", "Space") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:16pt;", "on"), "white space sets no line");
+            // blank lines, 18.4 pt each as in LibreOffice: a line break has its run's line
+            string blank = Regex.Replace(html[6], "<[^b/][^>]*>|</[^>]*>", "");
+            TestReport.Check(blank == "one<br><br>two" && !Regex.IsMatch(Regex.Replace(html[6], "<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?(one|two)?(<br>)*(two)?(</span>)?</span>", ""), "<br>"),
+                             $"{file}: line breaks in raised text have its line: {html[6]}");
+            TestReport.Check(!Regex.IsMatch(Regex.Replace(html[7], "<span style=\"line-height:1.1499;font-size:16pt;\">(<span style=\"vertical-align:super;[^>]*>)?(<br>)+(</span>)?</span>", ""), "<br>"), $"{file}: raised line breaks between other text: {html[7]}");
+            Is(8, false, Line("font-size:8pt;", "Blank ") + $"<span style=\"font-size:8pt;\">{Raised(" ", "125%")}</span>" + Line("font-size:8pt;", ""), "raised white space sets no line, and is raised by its own size");
+            TestReport.Check(Regex.IsMatch(html[9], "<span style=\"line-height:[\\d.]+;font-size:16pt;[^\"]*\"><span style=\"vertical-align:super;font-size:62.5%;line-height:0;"), $"{file}: a raised symbol has its line: {html[9]}");
         }
 
         string copy = Path.Combine(TestReport.OutputDirectory, "raised-styles-typing-v1.docx");

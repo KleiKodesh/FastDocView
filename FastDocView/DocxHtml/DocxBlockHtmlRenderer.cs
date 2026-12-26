@@ -520,15 +520,17 @@ public sealed class DocxBlockHtmlRenderer
         {
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
             else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
-            else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
+            else if (_runLines.Multiple > 0 && SetsLine(run, marksToo: true))
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
         // raised text in a paragraph without a strut: the span around it is its line (a note's mark alone takes the line it stands in)
-        bool hasLineSpan = _runLines.Multiple > 0 && (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && run.Parent?.Name.LocalName != "rt"
-                           && run.Elements(W + "t").Any(t => !string.IsNullOrWhiteSpace(t.Value));
-        if (hasLineSpan)
+        string lineCss = "";
+        if (_runLines.Multiple > 0 && (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && run.Parent?.Name.LocalName != "rt" && css.Contains("line-height"))
+            lineCss = SetsLine(run, marksToo: false) ? WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase)
+                    : run.Elements(W + "t").Any() ? WordParagraphLineBoxes.RaisedSpaceCss(formatting, paragraphBase) : "";
+        if (lineCss.Length > 0)
         {
-            string lineTag = "<span style=\"" + WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase) + "\">";
+            string lineTag = "<span style=\"" + lineCss + "\">";
             html.Append(lineTag);
             _openInline.Add((lineTag, "</span>"));
             css = WordParagraphLineBoxes.RaisedRunCss(css, formatting, paragraphBase);
@@ -542,7 +544,7 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
-        if (hasLineSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
+        if (lineCss.Length > 0) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
     }
 
     private XElement? _justifiedBreak;                      // a justified paragraph's last manual line break (lines before it are stretched)
@@ -825,6 +827,12 @@ public sealed class DocxBlockHtmlRenderer
         if (baseRun.IsSuperscript || baseRun.IsSubscript) return new RunLinePlan(0, 0, spaces);
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
+
+    /// <summary>Whether a run has a line of its own: text, a tab, a break, a symbol, a field's output; white space alone sets none, nor (<paramref name="marksToo"/> false) does a note's mark.</summary>
+    private static bool SetsLine(XElement run, bool marksToo) =>
+        run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")
+                                && (marksToo || e.Name.LocalName is not ("footnoteReference" or "endnoteReference" or "footnoteRef" or "endnoteRef" or "commentReference" or "annotationRef")))
+        || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)));
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above
     /// the line), or the side of an mc:AlternateContent not drawn (<see cref="ChosenAlternative"/>).</summary>
