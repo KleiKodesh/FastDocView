@@ -935,6 +935,7 @@ internal sealed class RtfParser
                 // raised as the heading it notes (LibreOffice rtfdocumentimpl.cxx RTFDocumentImpl::resolveSubstream: a parser of its own, with only the encoding handed on)
                 ushort codePage = state.CodePage;
                 state.ResetParagraph();
+                if (TabStops.Count > 0) { TabStops.Clear(); _tabStopsChanged = true; }      // (back with the group's end)
                 state.ResetCharacter((short)_tables.DefaultFont, codePage);
                 _sink.FootnoteStart();
                 return;

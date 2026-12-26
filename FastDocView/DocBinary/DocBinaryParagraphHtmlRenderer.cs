@@ -1050,7 +1050,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             if (css.Length > 0) { html.Append("<span style=\""); styleAt = html.Length; html.Append(css).Append("\">"); }
             int textStart = html.Length;
             WordHtmlText.AppendScaled(html, WordHtmlText.WithWordScriptShaping(shown), formatting.CharacterScalePercent);
-            if (isLine) _lineBoxes?.Note(formatting, styleAt, textStart, html.Length, css.Contains("line-height"));
+            if (isLine) _lineBoxes?.Note(formatting, styleAt, textStart, html.Length, css.Contains("line-height"), shown);
             else if (!formatting.IsHidden) _lineBoxes?.NoteSpace(formatting, styleAt, html.Length, css.Contains("line-height"));
             if (css.Length > 0) html.Append("</span>");
             visible.Clear();

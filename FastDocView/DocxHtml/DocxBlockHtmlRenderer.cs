@@ -344,6 +344,8 @@ public sealed class DocxBlockHtmlRenderer
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
         RunLinePlan outerRunLines = _runLines;
+        bool outerLineHasText = _lineHasText;
+        _lineHasText = false;
         _runLines = PlanRunLines([.. neighbours.MergedBefore ?? [], paragraph], formatting);
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
@@ -403,6 +405,7 @@ public sealed class DocxBlockHtmlRenderer
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
+        _lineHasText = outerLineHasText;
         html.Append("</").Append(tag).Append('>');
         _previousStyleKey = formatting.StyleKey;
 
@@ -525,8 +528,9 @@ public sealed class DocxBlockHtmlRenderer
         }
         // raised text in a paragraph without a strut: the span around it is its line (a note's mark alone takes the line it stands in)
         string lineCss = "";
+        bool setsRaisedLine = !_isInsideRun && run.Parent?.Name.LocalName != "rt" && SetsRaisedLine(run, formatting.IsHidden);
         if (_runLines.Multiple > 0 && (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && run.Parent?.Name.LocalName != "rt" && css.Contains("line-height"))
-            lineCss = SetsRaisedLine(run) ? WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase)
+            lineCss = setsRaisedLine ? WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase)
                     : run.Elements(W + "t").Any() ? WordParagraphLineBoxes.RaisedSpaceCss(formatting, paragraphBase) : "";
         if (lineCss.Length > 0)
         {
@@ -832,24 +836,27 @@ public sealed class DocxBlockHtmlRenderer
     private static bool SetsLine(XElement run) =>
         run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)));
 
-    /// <summary>
-    /// Whether a raised run has one: what it draws as text does; a note's mark and a field's code take the line they stand in, and so does a line break but
-    /// where it ends a blank line (LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format).
-    /// </summary>
-    private static bool SetsRaisedLine(XElement run)
-    {
-        bool isBlank = run.ElementsBeforeSelf(W + "r").LastOrDefault(before => before.Elements().Any(DrawsInLine)) is not { } last || IsBreak(last.Elements().Last(DrawsInLine));
-        foreach (XElement one in run.Elements().Where(DrawsInLine))
-        {
-            if (!IsBreak(one)) return true;
-            if (isBlank) return true;
-            isBlank = true;
-        }
-        return false;
+    private bool _lineHasText;              // something with a height stands in the line under way
 
-        static bool IsBreak(XElement one) => one.Name.LocalName is "br" or "cr";
-        static bool DrawsInLine(XElement one) => one.Name.LocalName is "br" or "cr" or "tab" or "ptab" or "sym" or "noBreakHyphen" or "drawing" or "pict" or "object" or "ruby" or "AlternateContent"
-                                                 || one.Name.LocalName == "t" && !string.IsNullOrWhiteSpace(one.Value);
+    /// <summary>
+    /// Whether a raised run has a line: what it draws as text does; a note's mark and a field's code take the line they stand in, and so does a line break but where it ends a blank line
+    /// (LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format: the height of the line so far). Asked once for every run, raised or not, in the order they are drawn: it follows
+    /// the line under way. White space, hidden text, a note's mark and what floats give a line no height here.
+    /// </summary>
+    private bool SetsRaisedLine(XElement run, bool isHidden)
+    {
+        if (isHidden) return false;
+        bool sets = false;
+        foreach (XElement one in run.Elements())
+            switch (one.Name.LocalName)
+            {
+                case "br" when (string?)one.Attribute(W + "type") is "page" or "column": _lineHasText = false; break;
+                case "br" or "cr": sets |= !_lineHasText; _lineHasText = false; break;
+                case "t" when string.IsNullOrWhiteSpace(one.Value): break;
+                case "drawing" or "AlternateContent" when one.Descendants().Any(inside => inside.Name.LocalName == "anchor"): break;
+                case "t" or "tab" or "ptab" or "sym" or "noBreakHyphen" or "drawing" or "pict" or "object" or "ruby" or "AlternateContent": sets = _lineHasText = true; break;
+            }
+        return sets;
     }
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above

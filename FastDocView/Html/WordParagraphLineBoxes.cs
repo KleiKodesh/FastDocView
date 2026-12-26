@@ -30,6 +30,7 @@ internal sealed class WordParagraphLineBoxes
     // raised white space (its span), and line breaks that stand outside any span
     private readonly List<(int At, int End, double Points)> _raisedSpaces = new();
     private readonly List<(int At, int End, WordRunFormatting Run)> _breaks = new();
+    private bool _lineHasText;                                      // something noted stands in the line under way (EndsBlankLine)
     private const string SpanOpen = "<span style=\"", SpanClose = "</span>";
     private bool _hasText;                                          // a shown run was noted, also one that adds no line
     private readonly Func<WordRunFormatting>? _markOf;
@@ -51,13 +52,17 @@ internal sealed class WordParagraphLineBoxes
     /// from <paramref name="textStart"/> to <paramref name="textEnd"/> (pass styleAt -1). A run with a line-height of its own
     /// (super / subscript: 0) adds no line itself: in a paragraph without a strut a span around it does (<see cref="RaisedLineCss"/>).
     /// </summary>
-    public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd, bool hasOwnLineHeight)
+    /// <param name="shown">What the run writes, where it may hold line breaks (&lt;br&gt;).</param>
+    public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd, bool hasOwnLineHeight, string? shown = null)
     {
         _trailingSpaceStyles.Clear();
         _hasText = true;
+        int lastBreak = shown?.LastIndexOf(LineBreak, StringComparison.Ordinal) ?? -1;
+        bool takesItsLine = shown == LineBreak && _lineHasText;
+        _lineHasText = lastBreak < 0 || !string.IsNullOrWhiteSpace(shown!.Substring(lastBreak + LineBreak.Length));
         if (hasOwnLineHeight)
         {
-            if (styleAt >= 0) _raised.Add((styleAt - SpanOpen.Length, textEnd + SpanClose.Length, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName), PointsOf(run), run.EffectiveFontName));
+            if (styleAt >= 0 && !takesItsLine) _raised.Add((styleAt - SpanOpen.Length, textEnd + SpanClose.Length, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName), PointsOf(run), run.EffectiveFontName));
             return;
         }
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName);
@@ -94,9 +99,24 @@ internal sealed class WordParagraphLineBoxes
         else { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
     }
 
-    /// <summary>A line break of <paramref name="run"/> written outside any span, from <paramref name="start"/> to <paramref name="end"/>: without a strut a blank line it ends is as high as
-    /// the run's (<see cref="EndsBlankLine"/>).</summary>
-    public void NoteBreak(WordRunFormatting run, int start, int end) => _breaks.Add((start, end, run));
+    /// <summary>
+    /// A line break of <paramref name="run"/> written outside any span, from <paramref name="start"/> to <paramref name="end"/>. It takes the line it stands in and has its run's height only
+    /// where it ends a blank one (LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format: the height of the line so far). White space, hidden text, a note's mark and what floats
+    /// give a line no height here.
+    /// </summary>
+    public void NoteBreak(WordRunFormatting run, int start, int end)
+    {
+        if (!_lineHasText) _breaks.Add((start, end, run));
+        _lineHasText = false;
+    }
+
+    /// <summary>A page or column break: a new line begins.</summary>
+    public void NoteLineStart() => _lineHasText = false;
+
+    /// <summary>A picture or another thing with a height of its own, in the line.</summary>
+    public void NoteObject() => _lineHasText = true;
+
+    private const string LineBreak = "<br>";
 
     /// <summary>Forgets what was noted (a paragraph's runs moved elsewhere, e.g. into a drop-cap span).</summary>
     public void Clear()
@@ -105,6 +125,7 @@ internal sealed class WordParagraphLineBoxes
         _raised.Clear();
         _raisedSpaces.Clear();
         _breaks.Clear();
+        _lineHasText = false;
         _hasText = false;
         _trailingSpaceStyles.Clear();
         _spaceStyles.Clear();
@@ -143,13 +164,7 @@ internal sealed class WordParagraphLineBoxes
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
         bool isRaised = baseRun.IsSuperscript || baseRun.IsSubscript;
         if (_runs.Count == 0 && isRaised && _hasText) return baseFaceEm;         // text raised by the style: the paragraph's own line, not the mark's
-        // a note's mark alone takes the line it stands in, and so does a line break
-        if (_breaks.Count + _raised.Count > 0)
-        {
-            string written = runs.ToString();
-            _breaks.RemoveAll(one => !EndsBlankLine(written, one.At));
-            _raised.RemoveAll(run => OnlyOneBreak.IsMatch(written.Substring(run.At, run.End - run.At)) && !EndsBlankLine(written, run.At));
-        }
+        // (a note's mark alone takes the line it stands in)
         _raised.RemoveAll(run => string.IsNullOrWhiteSpace(NoteMarksAndTags.Replace(runs.ToString(run.At, Math.Min(run.End, runs.Length) - run.At), "")));
         // all of it raised, by the runs themselves: the lines are theirs, not the mark's (LibreOffice swfont.cxx SwSubFont::CalcEscHeight)
         bool isAllRaised = _runs.Count == 0 && _raised.Count > 0;
@@ -211,26 +226,6 @@ internal sealed class WordParagraphLineBoxes
 
     private static readonly System.Text.RegularExpressions.Regex NoteMarksAndTags =
         new("<sup class=\"note-[^>]*>.*?</sup>|<span class=\"note-[^>]*>.*?</span>|<(?!br\\b)[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    /// <summary>A run that writes one line break and nothing else.</summary>
-    private static readonly System.Text.RegularExpressions.Regex OnlyOneBreak = new("^(<(?!br\\b)[^>]*>)*<br[^>]*>(<(?!br\\b)[^>]*>)*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    /// <summary>
-    /// Whether nothing stands in the line that a break at <paramref name="at"/> ends. LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format: a break has the height of the line so
-    /// far, its own font's only where that is none.
-    /// </summary>
-    private static bool EndsBlankLine(string written, int at)
-    {
-        int start = at == 0 ? -1 : written.LastIndexOf("<br", at - 1, StringComparison.Ordinal);
-        for (int i = Math.Max(0, start); i < at; i++)
-        {
-            if (written[i] != '<') { if (!char.IsWhiteSpace(written[i])) return false; continue; }
-            if (string.CompareOrdinal(written, i, "<img", 0, 4) == 0 || string.CompareOrdinal(written, i, "<svg", 0, 4) == 0 || string.CompareOrdinal(written, i, "<math", 0, 5) == 0) return false;
-            i = written.IndexOf('>', i);
-            if (i < 0) return true;
-        }
-        return true;
-    }
 
     private static string LineHeightCss(double em) => "line-height:" + em.ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
 

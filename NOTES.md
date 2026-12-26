@@ -6387,6 +6387,7 @@ its mark. Between lines, in points (`test-data/raised-styles/raised-runs-v2.docx
   Known, older: an unraised break of a larger run beside smaller text makes the line higher in .docx and .doc (8 pt text, 12 pt break: 13.8 pt, LibreOffice 9.2); so do a field's own characters in .docx.
 - Raised white space sets no line, and in a run smaller than the paragraph's text is raised by its own size; larger, by the paragraph's, as before (8 pt text, a raised space of 30 pt: 10.2 pt, LibreOffice 9.2).
 - The mark line after a break (`pagedFlow.ts markLine`) takes the span that is the run's line, not a raised, underlined or scaled piece inside it: 36.8 pt for two lines of 16 pt, 21.6 with the raised one.
+  Known, older: LibreOffice gives that line the paragraph mark's size (32.2 pt with a mark of 12 pt).
 - apache-poi/52420.doc block 15, all raised under a smaller mark: 18.4 px, 13.8 pt; LibreOffice's page has 13.8 pt there too (48.3 pt from the line before to the line after: this line, an empty one of 13.8, one of 20.7).
 - Not covered, as before: "at least" line spacing (16 pt raised under a 12 pt mark, at least 10 pt: 15.3 pt, LibreOffice 18.4); a raising paragraph style whose runs are larger than its mark (.docx and .doc 13.8 pt, .rtf and
   LibreOffice 18.4); emphasis marks over raised text push the line (23.3 pt, 22.0 before, LibreOffice 18.4).
