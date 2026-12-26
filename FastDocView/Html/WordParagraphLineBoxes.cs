@@ -25,6 +25,9 @@ internal sealed class WordParagraphLineBoxes
     private readonly List<int> _spaceStyles = new();                // every white-space span's style content start
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
+    // the spans of raised text, each from its open tag to past its close (written by the caller right after Note)
+    private readonly List<(int At, int End, double FaceEm, double Points, string? Face)> _raised = new();
+    private const string SpanOpen = "<span style=\"", SpanClose = "</span>";
     private bool _hasText;                                          // a shown run was noted, also one that adds no line
     private readonly Func<WordRunFormatting>? _markOf;
 
@@ -43,13 +46,17 @@ internal sealed class WordParagraphLineBoxes
     /// <summary>
     /// A shown run of text: written as a span whose style attribute's content starts at <paramref name="styleAt"/>, or bare text
     /// from <paramref name="textStart"/> to <paramref name="textEnd"/> (pass styleAt -1). A run with a line-height of its own
-    /// (super / subscript: 0) adds no line.
+    /// (super / subscript: 0) adds no line itself: in a paragraph without a strut a span around it does (<see cref="RaisedLineCss"/>).
     /// </summary>
     public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd, bool hasOwnLineHeight)
     {
         _trailingSpaceStyles.Clear();
         _hasText = true;
-        if (hasOwnLineHeight) return;
+        if (hasOwnLineHeight)
+        {
+            if (styleAt >= 0) _raised.Add((styleAt - SpanOpen.Length, textEnd + SpanClose.Length, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName), PointsOf(run), run.EffectiveFontName));
+            return;
+        }
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName);
         _runs.Add(styleAt >= 0 ? (styleAt, -1, faceEm, PointsOf(run), run.EffectiveFontName) : (textStart, textEnd, faceEm, PointsOf(run), run.EffectiveFontName));
     }
@@ -86,6 +93,7 @@ internal sealed class WordParagraphLineBoxes
     public void Clear()
     {
         _runs.Clear();
+        _raised.Clear();
         _hasText = false;
         _trailingSpaceStyles.Clear();
         _spaceStyles.Clear();
@@ -124,7 +132,11 @@ internal sealed class WordParagraphLineBoxes
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
         bool isRaised = baseRun.IsSuperscript || baseRun.IsSubscript;
         if (_runs.Count == 0 && isRaised && _hasText) return baseFaceEm;         // text raised by the style: the paragraph's own line, not the mark's
-        if (_runs.Count == 0)
+        // (a note's mark alone takes the line it stands in)
+        _raised.RemoveAll(run => string.IsNullOrWhiteSpace(NoteMarksAndTags.Replace(runs.ToString(run.At, Math.Min(run.End, runs.Length) - run.At), "")));
+        // all of it raised, by the runs themselves: the lines are theirs, not the mark's (LibreOffice swfont.cxx SwSubFont::CalcEscHeight)
+        bool isAllRaised = _runs.Count == 0 && _raised.Count > 0;
+        if (_runs.Count == 0 && !isAllRaised)
         {
             // an empty paragraph is its mark's line: the mark's face at the mark's size, over the paragraph's size (Word: hon-yosef.doc's
             // empty para 2, a 13 pt David mark in a 13 pt Calibri paragraph, is 14.7 pt high - word-pdf.yml paragraphInfo)
@@ -136,11 +148,12 @@ internal sealed class WordParagraphLineBoxes
         if (formatting.HasAutoLineHeight)
             for (int i = _trailingSpaceStyles.Count - 1; i >= 0; i--) Insert(runs, _trailingSpaceStyles[i], "line-height:0;");
         double basePoints = PointsOf(baseRun) is > 0 and var points ? points : 10;
-        double largestFaceEm = _runs.Max(run => run.FaceEm);
-        bool isUniform = _runs.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
+        var shown = isAllRaised ? _raised : _runs;
+        double largestFaceEm = shown.Max(run => run.FaceEm);
+        bool isUniform = shown.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
                                           && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
         // (raised by its points the text would make an exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
-        if ((!isUniform || baseRun.PositionHalfPoints != 0) && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
+        if ((!isUniform || baseRun.PositionHalfPoints != 0) && !isAllRaised && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
         {
             // the paragraph keeps its exact line (the strut) and every run none, white space too: each line is exactly that high
             var edits = _runs.Select(run => (run.At, run.End)).Concat(_spaceStyles.Select(at => (At: at, End: -1)))
@@ -158,16 +171,69 @@ internal sealed class WordParagraphLineBoxes
         // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
         if (isRaised) return Math.Max(baseFaceEm, largestFaceEm);
         double multiple = formatting.AutoLineMultiple;
-        for (int i = _runs.Count - 1; i >= 0; i--)
+        // (from the end, so that no place before moves; End -3: the span around raised text)
+        var lines = _runs.Select(run => (run.At, run.End, Line: LineHeightCss(multiple * run.FaceEm), After: 0, run.Points))
+                         .Concat(_raised.Select(run => (run.At, End: -3, Line: RaisedLineCss(multiple, run.FaceEm, run.Points, run.Face, baseRun), After: run.End, run.Points))).OrderByDescending(line => line.At);
+        foreach ((int at, int end, string lineHeight, int after, double runPoints) in lines)
         {
-            (int at, int end, double faceEm, _, _) = _runs[i];
-            string lineHeight = "line-height:" + (multiple * faceEm).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
+            if (end == -3)
+            {
+                Insert(runs, after, SpanClose);
+                WithRaisedSize(runs, at, runPoints, basePoints);
+                Insert(runs, at, SpanOpen + lineHeight + "\">");
+                continue;
+            }
             if (end == -2) Insert(runs, at, " style=\"" + lineHeight + "\"");
             else if (end < 0) Insert(runs, at, lineHeight);
             else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + "\">"); }
         }
         return 0;
     }
+
+    private static readonly System.Text.RegularExpressions.Regex NoteMarksAndTags =
+        new("<sup class=\"note-[^>]*>.*?</sup>|<span class=\"note-[^>]*>.*?</span>|<[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static string LineHeightCss(double em) => "line-height:" + em.ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
+
+    /// <summary>
+    /// The style of the span around raised text in a paragraph whose lines are their runs' own (no strut): the text itself has line-height 0, so a line
+    /// of raised text alone had no height and was drawn over the one before it. The span is the run as it would stand unraised, its size and face included,
+    /// so it takes the same line as a run beside it that is not raised, and a mixed line stays as high as it was (LibreOffice sw/source/core/txtnode/swfont.cxx
+    /// SwSubFont::CalcEscAscent and CalcEscHeight: an automatic escapement has the unshrunk font's ascent and descent). The paragraph's strut
+    /// cannot do this: it would be in every line, also those without raised text (the class's summary says what that does to mixed faces).
+    /// </summary>
+    public static string RaisedLineCss(double multiple, double faceEm, double points, string? face, WordRunFormatting paragraphRun)
+    {
+        string css = LineHeightCss(multiple * faceEm);
+        if (HasSizeOfItsOwn(points, PointsOf(paragraphRun))) css += "font-size:" + points.ToString("0.##", CultureInfo.InvariantCulture) + "pt;";
+        return string.Equals(face, paragraphRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase) || face is null ? css : css + "font-family:'" + WordHtmlText.CssFontName(face) + "';";
+    }
+
+    private static bool HasSizeOfItsOwn(double points, double paragraphPoints) => points > 0 && paragraphPoints > 0 && Math.Abs(points - paragraphPoints) >= 0.01;
+
+    private const string Smaller = "font-size:smaller;";
+
+    /// <summary>The raised text's css inside a line span of the run's own size: drawn as large as it is without the span, where "smaller" counts from the paragraph's size.</summary>
+    private static string RaisedSizeCss(double points, double paragraphPoints)
+        => HasSizeOfItsOwn(points, paragraphPoints) ? "font-size:" + (paragraphPoints / points / 1.2 * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%;" : Smaller;
+
+    private void WithRaisedSize(StringBuilder html, int spanAt, double points, double paragraphPoints)
+    {
+        string css = RaisedSizeCss(points, paragraphPoints);
+        if (css == Smaller) return;
+        int at = spanAt + html.ToString(spanAt, Math.Min(html.Length - spanAt, 512)).IndexOf(Smaller, StringComparison.Ordinal);
+        if (at < spanAt) return;
+        html.Remove(at, Smaller.Length).Insert(at, css);
+        _inserted.Add((at, css.Length - Smaller.Length));
+    }
+
+    /// <summary>For a renderer that writes the lines as it goes (.docx): the raised run's own css, as it stands inside that span.</summary>
+    public static string RaisedRunCss(string css, WordRunFormatting run, WordRunFormatting paragraphRun)
+        => css.Replace(Smaller, RaisedSizeCss(PointsOf(run), PointsOf(paragraphRun)));
+
+    /// <summary>For a renderer that writes the lines as it goes (.docx).</summary>
+    public static string RaisedLineCss(double multiple, WordRunFormatting run, WordRunFormatting paragraphRun)
+        => RaisedLineCss(multiple, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName), PointsOf(run), run.EffectiveFontName, paragraphRun);
 
     private void Insert(StringBuilder html, int at, string text)
     {

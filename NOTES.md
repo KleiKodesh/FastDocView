@@ -6373,6 +6373,18 @@ apache-poi/parentinvguid.doc lost 42 letters and their footnote. .rtf was right,
 | `w:position` in w:docDefaults | DomainMapper.cxx `LN_EG_RPrBase_position`: left out, "MS Word seems to ignore this in docDefaults" | left out | None |
 | `w:position` above 0 in a .docx style | the same case of the importer: it gives the position up for an automatic superscript, 58 % of the size ("DON'T FIXME ... tricky"), so its lines stay 13.8 pt apart; below 0 by its points (`processDeferredCharacterProperties`), as a run's and a .doc's | by its points, not shrunk, as a run's own w:position, .rtf and .doc | An approximation of the importer, not a rule of its layout. +6 pt on 12 pt text, from line to line: ours 19.8 pt, for a run too; LibreOffice 20.7 for a run (`CalcEscHeight` takes the 50 % of the font's line, 13.8, not of its size); Word 17.25 for a style (word-layout-probe.ps1, "raised") |
 
+**Runs raised by themselves (2026-12-27; .docx, .doc, .rtf).** Where a paragraph's runs differ in size or face from its mark, each run has its own line and the paragraph no strut
+(`WordParagraphLineBoxes`). A raised run had `line-height:0` there too, so a line of raised text alone had no height and was drawn over the one before it (16 pt text raised over three
+lines: 4 and 10.5 pt between them, LibreOffice 18.4). Now a span around the raised text is the run as it would stand unraised: its line, size and face (`RaisedLineCss`), which is what
+LibreOffice gives it: an automatic escapement has the unshrunk font's ascent and height (swfont.cxx `SwSubFont::CalcEscAscent`, `CalcEscHeight`). A paragraph that is all raised goes by its runs as well, not by
+its mark. Between lines, in points (`test-data/raised-styles/raised-runs-v1.docx`, LibreOffice's PDF beside ours): 16 pt 18.4 / 18.4, 12 pt of another face 13.8 / 13.8, all raised 8 pt under a mark of 12 pt 9.2 / 9.2
+(13.8 before), 8 pt lines with a raised word 9.2 / 9.2 (10.2 before: the text was raised by a third of the mark's size and pushed the line).
+- Not the paragraph's strut: it is in every line, also those without raised text, and two faces' boxes on one baseline make a line higher than either (`WordParagraphLineBoxes`' summary: Word 14.7 pt, 15.98 with a strut).
+  Where every ordinary run has the mark's own size and face the paragraph has its strut and nothing changed (a larger raised run in it still has the strut's line).
+- The span must have the run's size: with the paragraph's size and only the line-height made to match, its box stands otherwise on the baseline and mixed lines grew by 1 to 2 px.
+- Known, as before: raised text is drawn at 1/1.2 of the PARAGRAPH's size, whatever its run's (a 10.5 pt run in a 14 pt heading is raised at 11.7 pt, larger than the text beside it).
+  LibreOffice: 58 % of the run's own (`DFLT_ESC_PROP`). The percentage inside the span only keeps the text as large as it was. In a paragraph with a strut, or exact lines, the same.
+
 Checks: `--raised-styles` (three formats, spans in spans; a letter typed there writes no property). Over the 5,442 files of test-data the HTML of 75,489 blocks and notes: 127 changed, all of paragraphs like these.
 
 ## Text inside links (2026-12-22)

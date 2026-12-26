@@ -58,6 +58,26 @@ public static class RaisedStylesTest
             TestReport.Check(html.EndsWith($"{Super.Replace("\"vertical", "\"text-decoration:underline;vertical")}u</span>{Super}a</span>{Super}b</span><span style=\"font-weight:bold;\">{Super}c</span>d</span></p>"), "text:span in text:span, a line under raised text with it: " + html);
         }
 
+        // runs raised by themselves where each run has its own line (no strut): a span as the run would stand unraised gives a line of raised text alone its height, 18.4 / 9.2 /
+        // 13.8 pt for 16 / 8 / 12 pt as LibreOffice's PDF of the file, and leaves a line that also holds other text as high as it was
+        foreach (string file in new[] { "raised-runs-v1.docx", "raised-runs-v1.doc", "raised-runs-v1.rtf" })
+        {
+            using var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles"));
+            string[] html = set.Use(set.Open(Path.Combine(folder, file), WordIndexMode.InMemory, null, default), document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 6).Select(block => block.Html).ToArray(); });
+            void Is(int block, bool hasStrut, string content, string what) => TestReport.Check(Regex.Replace(html[block], "^<p [^>]*>|</p>$|(word\\d+ ?)+", "") == content
+                && Regex.Match(html[block], "^<p [^>]*>").Value.Contains("line-height:0;") != hasStrut, $"{file}: {what}: {html[block]}");
+            static string Line(string look, string text) => $"<span style=\"line-height:1.1499;{look}\">{text}</span>";
+            static string Raised(string text, string size, string shift = "super", string face = "") => $"<span style=\"vertical-align:{shift};font-size:{size};line-height:0;{face}\">{text}</span>";
+            const string Sans = "font-family:'Liberation Sans';";
+            Is(0, true, "Same " + Raised("", "smaller"), "the paragraph's own size and face: its strut is the line, no span more");
+            // (the text drawn as large as before: "smaller" counted from the paragraph's 12 pt)
+            Is(1, false, Line("font-size:16pt;", "Larger ") + Line("font-size:16pt;", Raised("up ", "62.5%")) + Line("font-size:16pt;", " on"), "a larger run");
+            Is(2, false, Line("font-size:8pt;", "Smaller ") + Line("font-size:8pt;", Raised("up", "125%")) + Line("font-size:8pt;", " "), "a smaller run");
+            Is(3, false, Line(Sans, "Face ") + Line(Sans, Raised("down ", "smaller", "sub", Sans)) + Line(Sans, " on"), "a run of another face");
+            Is(4, false, Line("font-size:8pt;", Raised("All ", "125%")), "all of it raised, another size than the mark's");
+            Is(5, false, Line("font-size:16pt;", "Space") + Raised(" ", "smaller") + Line("font-size:16pt;", "on"), "white space sets no line");
+        }
+
         string copy = Path.Combine(TestReport.OutputDirectory, "raised-styles-typing-v1.docx");
         File.Copy(Path.Combine(folder, "raised-styles-v2.docx"), copy, overwrite: true);
         using DocxWindowedDocument typed = DocxWindowedDocument.Open(copy, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });

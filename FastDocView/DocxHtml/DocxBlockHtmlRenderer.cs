@@ -523,6 +523,16 @@ public sealed class DocxBlockHtmlRenderer
             else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
+        // raised text in a paragraph without a strut: the span around it is its line (a note's mark alone takes the line it stands in)
+        bool hasLineSpan = _runLines.Multiple > 0 && (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && run.Parent?.Name.LocalName != "rt"
+                           && run.Elements(W + "t").Any(t => !string.IsNullOrWhiteSpace(t.Value));
+        if (hasLineSpan)
+        {
+            string lineTag = "<span style=\"" + WordParagraphLineBoxes.RaisedLineCss(_runLines.Multiple, formatting, paragraphBase) + "\">";
+            html.Append(lineTag);
+            _openInline.Add((lineTag, "</span>"));
+            css = WordParagraphLineBoxes.RaisedRunCss(css, formatting, paragraphBase);
+        }
         bool hasSpan = css.Length > 0;
         string openTag = "<span style=\"" + css + "\">";
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
@@ -532,6 +542,7 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
+        if (hasLineSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
     }
 
     private XElement? _justifiedBreak;                      // a justified paragraph's last manual line break (lines before it are stretched)
@@ -786,7 +797,7 @@ public sealed class DocxBlockHtmlRenderer
         WordRunFormatting baseRun = formatting.RunFormatting;
         static double Points(WordRunFormatting run, double fallback) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : fallback;
         double basePoints = Points(baseRun, 10);
-        bool isUniform = true;
+        bool isUniform = true, hasOtherRaised = false;     // hasOtherRaised: raised text of another face or size
         var trailing = new List<XElement>();
         bool hasText = false;
         // the paragraph and those its deleted marks joined to it, as RenderInlineChildren reaches their runs
@@ -798,13 +809,15 @@ public sealed class DocxBlockHtmlRenderer
             if (runFormatting.IsHidden) continue;
             if (string.IsNullOrWhiteSpace(text)) { trailing.Add(run); continue; }
             trailing.Clear();
-            if (runFormatting.IsSuperscript || runFormatting.IsSubscript) continue;
-            hasText = true;
-            isUniform &= Math.Abs(Points(runFormatting, basePoints) - basePoints) < 0.01
+            bool isOwn = Math.Abs(Points(runFormatting, basePoints) - basePoints) < 0.01
                          && string.Equals(runFormatting.EffectiveFontName, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase);
+            if (runFormatting.IsSuperscript || runFormatting.IsSubscript) { hasOtherRaised |= !isOwn; continue; }
+            hasText = true;
+            isUniform &= isOwn;
         }
-        if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
+        // all of it raised, by the runs themselves: the lines are theirs, not the mark's (WordParagraphLineBoxes.ApplyRuns)
+        if (!hasText) return hasOtherRaised && !isExact && !baseRun.IsSuperscript && !baseRun.IsSubscript ? new RunLinePlan(formatting.AutoLineMultiple, 0, spaces) : default;
         // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
         // (and text its style raises by points would make the exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
         if (isExact) return isUniform && baseRun.PositionHalfPoints == 0 ? default : new RunLinePlan(0, 0, null, "line-height:0;");
