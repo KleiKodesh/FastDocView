@@ -1,0 +1,11 @@
+{
+ "script": "scripts/word-digits-in-hebrew-probe.ps1",
+ "args": [
+  "-Only",
+  "^ask-"
+ ],
+ "limit": 8.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
