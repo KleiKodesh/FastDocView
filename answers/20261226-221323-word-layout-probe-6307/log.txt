@@ -1,0 +1,110 @@
+================ CASE columns: two with line -1, then 1
+Word 16.0 build 16.0.17932, process 2740
+  read: count 2 line -1 even -1 spacing 36
+  read: count 1 line -1 even -1 spacing 9999999
+  saved cols 1 <w:cols w:sep="1" w:space="720"/>
+CASE columns: two with line -1, then 1 made
+================ CASE columns: two with line -1, then 2
+  read: count 2 line -1 even -1 spacing 36
+  read: count 2 line -1 even -1 spacing 36
+  saved cols 1 <w:cols w:num="2" w:sep="1" w:space="720"/>
+CASE columns: two with line -1, then 2 made
+================ CASE columns: two with line -1, then 3
+  read: count 2 line -1 even -1 spacing 36
+  read: count 3 line -1 even -1 spacing 36
+  saved cols 1 <w:cols w:num="3" w:sep="1" w:space="720"/>
+CASE columns: two with line -1, then 3 made
+================ CASE columns: two with line 0, then 1
+  read: count 2 line 0 even -1 spacing 36
+  read: count 1 line 0 even -1 spacing 9999999
+  saved cols 1 <w:cols w:space="720"/>
+CASE columns: two with line 0, then 1 made
+================ CASE columns: two with line 0, then 2
+  read: count 2 line 0 even -1 spacing 36
+  read: count 2 line 0 even -1 spacing 36
+  saved cols 1 <w:cols w:num="2" w:space="720"/>
+CASE columns: two with line 0, then 2 made
+================ CASE columns: two with line 0, then 3
+  read: count 2 line 0 even -1 spacing 36
+  read: count 3 line 0 even -1 spacing 36
+  saved cols 1 <w:cols w:num="3" w:space="720"/>
+CASE columns: two with line 0, then 3 made
+================ CASE columns: two of different widths with a line, then two
+  read: count 2 line -1 even 0 spacing 9999999
+  saved cols 1 <w:cols w:num="2" w:sep="1" w:space="720" w:equalWidth="0"><w:col w:w="2000" w:space="720"/><w:col w:w="4320" w:space="720"/></w:cols>
+  read: count 2 line -1 even 0 spacing 9999999
+  saved cols 1 <w:cols w:num="2" w:sep="1" w:space="720" w:equalWidth="0"><w:col w:w="2000" w:space="720"/><w:col w:w="4320" w:space="720"/></w:cols>
+CASE columns: two of different widths with a line, then two made
+================ CASE columns: two with a line, one, two
+  read: count 1 line -1 even -1 spacing 9999999
+  read: count 2 line -1 even -1 spacing 36
+  saved cols 1 <w:cols w:num="2" w:sep="1" w:space="720"/>
+CASE columns: two with a line, one, two made
+================ CASE orient: opened and saved
+  section 1 read: orientation 1 paper 41 612 x 792
+  section 2 read: orientation 0 paper 41 792 x 612
+  section 3 read: orientation 0 paper 2 612 x 792
+  section 1 now: orientation 1 paper 41 612 x 792 margins 72 72 72 72
+  section 2 now: orientation 0 paper 41 792 x 612 margins 72 72 72 72
+  section 3 now: orientation 0 paper 2 612 x 792 margins 72 72 72 72
+  saved pgSz 1 <w:pgSz w:w="12240" w:h="15840" w:orient="landscape"/>
+  saved pgSz 2 <w:pgSz w:w="15840" w:h="12240"/>
+  saved pgSz 3 <w:pgSz w:w="12240" w:h="15840"/>
+CASE orient: opened and saved made
+================ CASE orient: left margin
+  section 1 read: orientation 1 paper 41 612 x 792
+  section 2 read: orientation 0 paper 41 792 x 612
+  section 3 read: orientation 0 paper 2 612 x 792
+  section 1 now: orientation 1 paper 41 612 x 792 margins 72 72 72 36
+  section 2 now: orientation 0 paper 41 792 x 612 margins 72 72 72 36
+  section 3 now: orientation 0 paper 2 612 x 792 margins 72 72 72 36
+  saved pgSz 1 <w:pgSz w:w="12240" w:h="15840" w:orient="landscape"/>
+  saved pgSz 2 <w:pgSz w:w="15840" w:h="12240"/>
+  saved pgSz 3 <w:pgSz w:w="12240" w:h="15840"/>
+CASE orient: left margin made
+================ CASE orient: paper A4
+  section 1 read: orientation 1 paper 41 612 x 792
+  section 2 read: orientation 0 paper 41 792 x 612
+  section 3 read: orientation 0 paper 2 612 x 792
+  section 1 now: orientation 0 paper 7 595.35 x 841.95 margins 72 72 72 72
+  section 2 now: orientation 1 paper 7 841.95 x 595.35 margins 72 72 72 72
+  section 3 now: orientation 0 paper 7 595.35 x 841.95 margins 72 72 72 72
+  saved pgSz 1 <w:pgSz w:w="11907" w:h="16839"/>
+  saved pgSz 2 <w:pgSz w:w="16839" w:h="11907" w:orient="landscape"/>
+  saved pgSz 3 <w:pgSz w:w="11907" w:h="16839"/>
+CASE orient: paper A4 made
+================ CASE orient: turned to landscape
+  section 1 read: orientation 1 paper 41 612 x 792
+  section 2 read: orientation 0 paper 41 792 x 612
+  section 3 read: orientation 0 paper 2 612 x 792
+  section 1 now: orientation 1 paper 41 612 x 792 margins 72 72 72 72
+  section 2 now: orientation 1 paper 41 612 x 792 margins 72 72 72 72
+  section 3 now: orientation 1 paper 2 792 x 612 margins 72 72 72 72
+  saved pgSz 1 <w:pgSz w:w="12240" w:h="15840" w:orient="landscape"/>
+  saved pgSz 2 <w:pgSz w:w="12240" w:h="15840" w:orient="landscape"/>
+  saved pgSz 3 <w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>
+CASE orient: turned to landscape made
+================ CASE orient: turned to portrait
+  section 1 read: orientation 1 paper 41 612 x 792
+  section 2 read: orientation 0 paper 41 792 x 612
+  section 3 read: orientation 0 paper 2 612 x 792
+  section 1 now: orientation 0 paper 41 792 x 612 margins 72 72 72 72
+  section 2 now: orientation 0 paper 41 792 x 612 margins 72 72 72 72
+  section 3 now: orientation 0 paper 2 612 x 792 margins 72 72 72 72
+  saved pgSz 1 <w:pgSz w:w="15840" w:h="12240"/>
+  saved pgSz 2 <w:pgSz w:w="15840" w:h="12240"/>
+  saved pgSz 3 <w:pgSz w:w="12240" w:h="15840"/>
+CASE orient: turned to portrait made
+================ CASE raised: lines by their place on the page
+  1 ProbeOrdinary: size 12 position 0 super 0 sub 0 tops 72 85.5 99.75 113.25
+  2 ProbeSuper: size 12 position 0 super -1 sub 0 tops 127.5 141 155.25
+  3 ProbeSub: size 12 position 0 super 0 sub -1 tops 168.75 182.25 196.5
+  4 ProbeUp6: size 12 position 6 super 0 sub 0 tops 210 227.25 244.5 261.75
+  5 ProbeDown3: size 12 position -3 super 0 sub 0 tops 279 292.5 306.75 320.25
+  6 ProbeSuperExact: size 12 position 0 super -1 sub 0 tops 333.75 345.75 357.75
+  7 ProbeUp6Exact: size 12 position 6 super 0 sub 0 tops 369.75 381.75 393.75 405.75
+  8 ProbeDown3Exact: size 12 position -3 super 0 sub 0 tops 417.75 429.75 441.75 453.75
+  9 ProbeSuper: size 12 position 0 super 9999999 sub 9999999 tops 465.75 479.25 493.5
+  saved pgSz 1 <w:pgSz w:w="12240" w:h="15840"/>
+CASE raised: lines by their place on the page made
+CASES made 14 of 14
