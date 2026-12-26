@@ -428,7 +428,7 @@ Later, each its own step: parts inside a cell; a long merge by rows (§3); `page
 | several changes told as one | random edits undone several at once: the told rows cover every row that differs from a fresh read, and `Equals` tells them apart | .NET tests |
 | headers, cut rows, merges over pages, headers too tall, row that does not fit under them, exact rows taller than a page, "at least" rows cut, 11 header rows, a merge from the header into the body, each failed check of a cut row | the `test-data/paged-tables` fixtures, new ones for those not there | golden and LibreOffice probe workflows |
 | lines, cell spacing, right-to-left tables | pixels of parts against the whole table; which line wins against Word's PDF | page-checks.yml, Word run |
-| column widths | Word (COM) and LibreOffice against ours: autofit, fixed, percent, grid that does not match, nested | word-automation-probe.yml with `scripts/word-table-probe.ps1`, libreoffice-probe.yml |
+| column widths | Word (COM) and LibreOffice against ours: autofit, fixed, percent, grid that does not match, nested | scripts/ask-word.sh with `scripts/word-table-probe.ps1`, libreoffice-probe.yml |
 | caret, selection, copy, find, spelling, Up/Down across parts not mounted | live test scenarios | notebook-live.yml (app) |
 | speed | key to paint in a 20,000-row table beside Monaco with a file of 20,000 lines, same run | GitHub Actions |
 

@@ -1,4 +1,4 @@
-# Proves scripts/word-watch.ps1 on real Word (word-automation-probe.yml): a call that never returns (a dialog in a hidden Word) and a script that stands still are both
+# Proves scripts/word-watch.ps1 on real Word (scripts/ask-word.sh): a call that never returns (a dialog in a hidden Word) and a script that stands still are both
 # stopped, made once more, left out, and the steps after them made. Red by design: "CASES made 3 of 5".
 param([int]$From = -1, [string]$Folder)
 $ErrorActionPreference = 'Stop'

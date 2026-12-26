@@ -1,5 +1,5 @@
 # What the design of tables drawn by rows stands on (docs/paged-view/TABLE-ROWS-DESIGN.md), asked of real Word.
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-table-probe.ps1, input harness = --table-edit (builds the harness this probe runs).
+# Run: scripts/ask-word.sh scripts/word-table-probe.ps1 --limit 30 --at <branch> --harness '--table-edit' (builds the harness this probe runs).
 #   widths: tables Word itself saved (autofit to contents / to window, fixed, percent, a grid that does not match its rows, nested, right-to-left, one another program wrote):
 #           w:tblGrid beside the widths Word gives by COM and those it shows (how far apart two cells' texts start); then a long word typed by us into a cell and saved
 #   bands : a table style with row bands of other sizes; a row put in by us with the rows below left as they were in the file (their w:cnfStyle too), beside the row put in by Word

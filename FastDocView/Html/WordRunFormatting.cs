@@ -241,6 +241,32 @@ public sealed class WordRunFormatting
     public string? EffectiveFontName
         => UsesComplexScriptProperties && !string.IsNullOrEmpty(ComplexScriptFontName) ? ComplexScriptFontName : FontName ?? ComplexScriptFontName;
 
+    /// <summary>Raised or lowered text: superscript, subscript, or a position of its own.</summary>
+    public bool HasBaselineShift => IsSuperscript || IsSubscript || PositionHalfPoints != 0;
+
+    /// <summary>
+    /// The formatting as a paragraph's own element carries it. A block has no baseline to be raised from, and the run's
+    /// line-height 0 on it left its lines no height: all of them were drawn at one place. The paragraph keeps its real size, so
+    /// its lines are as high as unraised ones (LibreOffice sw/source/core/txtnode/swfont.cxx SwSubFont::CalcEscHeight: never
+    /// less than the unshrunk font's height), and its runs are raised (<see cref="ToCssInParagraph"/>).
+    /// </summary>
+    public WordRunFormatting WithoutBaselineShift()
+    {
+        if (!HasBaselineShift) return this;
+        WordRunFormatting plain = Clone();
+        plain.IsSuperscript = plain.IsSubscript = false;
+        plain.PositionHalfPoints = 0;
+        return plain;
+    }
+
+    /// <summary>CSS of a run directly in the paragraph whose own run formatting is <paramref name="paragraphRun"/>: what differs from
+    /// what the paragraph's element carries (<see cref="WithoutBaselineShift"/>).</summary>
+    public string ToCssInParagraph(WordRunFormatting paragraphRun, WordDecorationOutput decorations = WordDecorationOutput.Combined)
+        => ToCss(paragraphRun.WithoutBaselineShift(), decorations);
+
+    /// <summary>What raises or lowers this text, alone; empty for text on the baseline.</summary>
+    public string BaselineShiftCss => HasBaselineShift ? ToCss(WithoutBaselineShift(), WordDecorationOutput.None) : "";
+
     /// <summary>CSS for the whole formatting (used for the block's base font).</summary>
     public string ToCss() => ToCss(null);
 

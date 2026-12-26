@@ -1,6 +1,6 @@
 # What real Word does with paragraph indents, each case in a document of its own (word-home-probe.ps1 has many in one, and Word's
 # Increase Indent may look at the paragraphs around). NOTES "Character-unit indents".
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-indent-probe.ps1.
+# Run: scripts/ask-word.sh scripts/word-indent-probe.ps1.
 #   layers: units and twips from different layers (a table style, w:pPrDefault, a style, a list level, the paragraph), other font sizes
 #   steps : Increase / Decrease Indent, by COM and by the ribbon's own commands, alone, between other paragraphs, with another default tab
 #   lists : a bullet / number put on a paragraph with an indent, by COM and by the ribbon's own commands
