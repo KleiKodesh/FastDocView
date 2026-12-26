@@ -6,6 +6,7 @@
 #   keys-switching   a letter at a time, the Latin keyboard for a Latin letter and the Hebrew one for a Hebrew letter: digits, spaces and stops by the keyboard that is on, as a writer does
 #   inserted         Range.InsertAfter
 #   pasted           plain text from the clipboard (wdPasteText)
+# Second part, "into-...": Word opens a file with the runs named, types at a place in them (typed, typed-hebrew, keys-switching) and saves it: "-Only ^into-".
 # Printed for each: the runs Word saves (text, w:rtl, the fonts, w:cs, w:lang), what COM says of each letter's look, and "drawn": the font and size of each letter in Word's PDF. The Latin look is
 # Courier New 10, the Hebrew one Arial 20 bold, so the PDF tells which a digit has. Nothing is asserted.
 # TypeText is not a key press: Word may take a keyboard from COM otherwise than from Windows; what it says is on is printed.
@@ -56,6 +57,54 @@ function Show-Runs([string]$path) {
     $side = if ($rtl) { 'rtl' } else { 'ltr' }
     "  saved, run: $side [$($run.InnerText)]  $(if ($look) { $look.InnerXml -replace ' xmlns:\w+="[^"]*"', '' })"
   }
+}
+
+# a .docx of one paragraph with these runs (R: with w:rtl, L: without), the two looks as its defaults
+function Write-Docx([string]$path, [bool]$isRightToLeft, [string[]]$runs) {
+  Remove-Item $path -ErrorAction SilentlyContinue
+  $ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  $pkg = 'http://schemas.openxmlformats.org/package/2006'
+  $rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  $type = 'application/vnd.openxmlformats-officedocument.wordprocessingml'
+  $body = -join ($runs | ForEach-Object {
+      $look = if ($_.StartsWith('R:')) { '<w:rPr><w:rtl/></w:rPr>' } else { '' }
+      "<w:r>$look<w:t xml:space=`"preserve`">$($_.Substring(2))</w:t></w:r>"
+    })
+  $direction = if ($isRightToLeft) { '<w:pPr><w:bidi/></w:pPr>' } else { '' }
+  $parts = [ordered]@{
+    '[Content_Types].xml' = "<Types xmlns=`"$pkg/content-types`"><Default Extension=`"rels`" ContentType=`"application/vnd.openxmlformats-package.relationships+xml`"/><Override PartName=`"/word/document.xml`" ContentType=`"$type.document.main+xml`"/><Override PartName=`"/word/settings.xml`" ContentType=`"$type.settings+xml`"/><Override PartName=`"/word/styles.xml`" ContentType=`"$type.styles+xml`"/></Types>"
+    '_rels/.rels' = "<Relationships xmlns=`"$pkg/relationships`"><Relationship Id=`"rId1`" Type=`"$rel/officeDocument`" Target=`"word/document.xml`"/></Relationships>"
+    'word/_rels/document.xml.rels' = "<Relationships xmlns=`"$pkg/relationships`"><Relationship Id=`"rId1`" Type=`"$rel/settings`" Target=`"settings.xml`"/><Relationship Id=`"rId2`" Type=`"$rel/styles`" Target=`"styles.xml`"/></Relationships>"
+    'word/settings.xml' = "<w:settings $ns><w:compat><w:compatSetting w:name=`"compatibilityMode`" w:uri=`"http://schemas.microsoft.com/office/word`" w:val=`"15`"/></w:compat></w:settings>"
+    'word/styles.xml' = "<w:styles $ns><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=`"Courier New`" w:hAnsi=`"Courier New`" w:cs=`"Arial`"/><w:bCs/><w:sz w:val=`"20`"/><w:szCs w:val=`"40`"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type=`"paragraph`" w:default=`"1`" w:styleId=`"Normal`"><w:name w:val=`"Normal`"/></w:style></w:styles>"
+    'word/document.xml' = "<w:document $ns><w:body><w:p>$direction$body</w:p><w:sectPr/></w:body></w:document>"
+  }
+  $zip = [IO.Compression.ZipFile]::Open($path, 'Create')
+  try {
+    foreach ($part in $parts.Keys) {
+      $writer = [IO.StreamWriter]::new($zip.CreateEntry($part).Open(), [Text.UTF8Encoding]::new($false))
+      try { $writer.Write('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + $parts[$part]) } finally { $writer.Dispose() }
+    }
+  } finally { $zip.Dispose() }
+}
+
+function Set-Typing {      # Word's own changes to what is typed are off
+  $o = $script:word.Options; $o.AutoFormatAsYouTypeReplaceQuotes = $false; $o.AutoKeyboardSwitching = $false
+  $c = $script:word.AutoCorrect; $c.CorrectSentenceCaps = $false; $c.CorrectKeyboardSetting = $false; $c.ReplaceText = $false
+}
+
+function Show-Look($doc, [bool]$isRightToLeft, [string]$expected, [string]$pdf) {
+  $held = $doc.Paragraphs.Item(1).Range.Text.TrimEnd("`r")
+  "  $(if ($isRightToLeft) { 'right to left' } else { 'left to right' }), text [$held]$(if ($held -cne $expected) { ' OTHER than the text put in' })"
+  foreach ($at in 0..($held.Length - 1)) {
+    if ($held[$at] -notmatch '[0-9]') { continue }
+    $one = $doc.Range($at, $at + 1); $f = $one.Font
+    "  COM, [$($one.Text)] at $at`: Name $($f.Name), NameBi $($f.NameBi), Size $($f.Size), SizeBi $($f.SizeBi), Bold $($f.Bold), BoldBi $($f.BoldBi), LanguageID $($one.LanguageID)"
+  }
+  $doc.ExportAsFixedFormat($pdf, 17)
+  $drawn = python $looks $pdf
+  if ($LASTEXITCODE -or -not $drawn) { throw "the PDF was not read: $drawn" }
+  "  drawn, left to right: $drawn"
 }
 
 function Put([string]$way, [string]$text) {      # at the start of the empty document in use
@@ -109,8 +158,7 @@ foreach ($entry in $texts) {
     Remove-Item $script:path -ErrorAction SilentlyContinue
     Invoke-WordCase $name -SaveAs $script:path {
       param($doc)
-      $o = $script:word.Options; $o.AutoFormatAsYouTypeReplaceQuotes = $false; $o.AutoKeyboardSwitching = $false
-      $c = $script:word.AutoCorrect; $c.CorrectSentenceCaps = $false; $c.CorrectKeyboardSetting = $false; $c.ReplaceText = $false
+      Set-Typing
       # the look by the style, so what Word puts on a run itself is seen
       $font = $doc.Styles.Item(-1).Font
       $font.Name = 'Courier New'; $font.Size = 10; $font.Bold = 0; $font.NameBi = 'Arial'; $font.SizeBi = 20; $font.BoldBi = 1
@@ -118,19 +166,47 @@ foreach ($entry in $texts) {
       $doc.Range(0, 0).Select()
       Put $script:way $script:text
       if ($script:way -notin 'typed', 'inserted', 'pasted') { $script:word.KeyboardLatin() }
-      $held = $doc.Paragraphs.Item(1).Range.Text.TrimEnd("`r")
-      "  $(if ($script:isRightToLeft) { 'right to left' } else { 'left to right' }), text [$held]$(if ($held -cne $script:text) { ' OTHER than the text put in' })"
-      foreach ($at in 0..($held.Length - 1)) {
-        if ($held[$at] -notmatch '[0-9]') { continue }
-        $one = $doc.Range($at, $at + 1); $f = $one.Font
-        "  COM, [$($one.Text)] at $at`: Name $($f.Name), NameBi $($f.NameBi), Size $($f.Size), SizeBi $($f.SizeBi), Bold $($f.Bold), BoldBi $($f.BoldBi), LanguageID $($one.LanguageID)"
-      }
-      $pdf = $script:path -replace '\.docx$', '.pdf'
-      $doc.ExportAsFixedFormat($pdf, 17)
-      $drawn = python $looks $pdf
-      if ($LASTEXITCODE -or -not $drawn) { throw "the PDF was not read: $drawn" }
-      "  drawn, left to right: $drawn"
+      Show-Look $doc $script:isRightToLeft $script:text ($script:path -replace '\.docx$', '.pdf')
     }
+    if (Test-Path $script:path) { Show-Runs $script:path }
+  }
+}
+
+# typed into a file that has its runs already: the text's runs, the place, what is typed there
+$files = @(
+  @('digit-in-number', $true, @('R:של 12 ועוד'), 4, '9'),
+  @('digit-after-number', $true, @('R:של 12 ועוד'), 5, '3'),
+  @('digit-at-the-end', $true, @('R:של 12'), 5, '3'),
+  @('latin-after-digit', $true, @('R:של 3 ועוד'), 4, 'D'),
+  @('latin-after-latin', $true, @('R:של abc'), 6, ' def'),
+  @('latin-in-latin', $true, @('R:של abc ועוד'), 4, 'x'),
+  @('unflagged-in-word', $true, @('L:שלום ועוד'), 2, 'א'),
+  @('unflagged-after', $true, @('L:שלום ועוד'), 9, ' עוד'),
+  @('digits-after-unflagged-in-latin', $false, @('L:של'), 2, '12')
+)
+foreach ($entry in $files) {
+  foreach ($way in 'typed', 'typed-hebrew', 'keys-switching') {
+    $name = "into-$($entry[0])-$way"
+    if ($Only -and $name -notmatch $Only) { continue }
+    $script:way = $way; $script:isRightToLeft = $entry[1]; $script:at = $entry[3]; $script:typed = $entry[4]
+    $before = -join ($entry[2] | ForEach-Object { $_.Substring(2) })
+    $script:text = $before.Insert($entry[3], $entry[4])
+    $script:source = Join-Path $folder "$name-before.docx"; $script:path = Join-Path $folder "$name.docx"
+    Remove-Item $script:path -ErrorAction SilentlyContinue
+    Write-Docx $script:source $entry[1] $entry[2]
+    Invoke-WordCase $name {
+      param($unused)
+      Set-Typing
+      $opened = $script:word.Documents.Open($script:source, $false, $false, $false)
+      if ($null -eq $opened) { throw 'Word did not open the file' }
+      $opened.Range($script:at, $script:at).Select()
+      Put $script:way $script:typed
+      if ($script:way -ne 'typed') { $script:word.KeyboardLatin() }
+      Show-Look $opened $script:isRightToLeft $script:text ($script:path -replace '\.docx$', '.pdf')
+      $opened.SaveAs2($script:path, 16)
+      $opened.Close(0)
+    }
+    "  before: $($entry[2] -join '|'), [$($entry[4])] typed at $($entry[3])"
     if (Test-Path $script:path) { Show-Runs $script:path }
   }
 }
