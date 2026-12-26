@@ -6453,6 +6453,25 @@ sw/source/core/txtnode/ndtxt.cxx.
   (`DocxEditRefusal.Lists`), never the save.
   Check: `--malformed-xml`.
 
+## A paragraph style that raises or lowers its text (2026-12-27; .docx, .doc, .odt)
+
+Superscript, subscript or a position in a paragraph's style went on the paragraph's own element. A block has no baseline to be raised from, and the raised run's `line-height:0` left
+its lines no height: a paragraph of three lines was 0 px high, its lines drawn over each other, in the flow view and on the pages. At a page's top such a line stood above the text area:
+apache-poi/parentinvguid.doc lost 42 letters and their footnote. .rtf was right, its paragraph element carries no run formatting.
+
+| | LibreOffice (file:function) | Ours | Difference and reason |
+|---|---|---|---|
+| Height of a superscript's line | swfont.cxx `SwSubFont::CalcEscHeight`, `CalcEscAscent`: an automatic escapement has the unshrunk font's; its PDF: 13.8 pt between lines, as unraised text of 12 pt | the element keeps its real size and line (`WordRunFormatting.WithoutBaselineShift`), the runs are raised (`ToCssInParagraph`) | None. Beside runs of another face or size the paragraph keeps its strut (`PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns`): a line of raised runs alone has nothing else to be high by |
+| ... of text raised by points | the same functions: an escapement of its own makes the line higher (a run's w:position, a .doc) | higher by the points | 0.9 pt for +6 pt on 12 pt text, and a .docx style: below |
+| Exact line spacing | itrform2.cxx `SwTextFormatter::CalcRealHeight`, `SvxLineSpaceRule::Fix`: the line's height is set, whatever is raised | the element's exact line, the runs `line-height:0` | None |
+| The list number | txtfld.cxx `SwTextFormatter::NewNumberPortion`: its font is built from the paragraph's, the level's own character format over it (`SetDiffFnt`) | raised too, unless the level sets the baseline (`DocxListLabel.IsOnBaseline`) | None |
+| An empty paragraph | as high as its mark's font | the same | None |
+| A run set back to the baseline | `LN_EG_RPrBase_vertAlign`: escapement 0, size 100 % | no span; its size is the paragraph's (it was the shrunk one). In .odt each piece of text is raised by itself, never the text:span around it (`OpenRaised`) | None |
+| `w:position` in w:docDefaults | DomainMapper.cxx `LN_EG_RPrBase_position`: left out, "MS Word seems to ignore this in docDefaults" | left out | None |
+| `w:position` above 0 in a .docx style | the same case of the importer: it gives the position up for an automatic superscript, 58 % of the size ("DON'T FIXME ... tricky"), so its lines stay 13.8 pt apart; below 0 by its points (`processDeferredCharacterProperties`), as a run's and a .doc's | by its points, not shrunk, as a run's own w:position, .rtf and .doc | An approximation of the importer, not a rule of its layout. +6 pt on 12 pt text, from line to line: ours 19.8 pt, for a run too; LibreOffice 20.7 for a run (`CalcEscHeight` takes the 50 % of the font's line, 13.8, not of its size); Word 17.25 for a style (word-layout-probe.ps1, "raised") |
+
+Checks: `--raised-styles` (three formats, spans in spans; a letter typed there writes no property). Over the 5,442 files of test-data the HTML of 75,489 blocks and notes: 127 changed, all of paragraphs like these.
+
 ## Text inside links (2026-12-22)
 
 A link's text is the paragraph's text: it counts in the edit offsets, takes formatting and is typed in, for `w:hyperlink` and for a

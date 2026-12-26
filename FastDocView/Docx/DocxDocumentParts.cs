@@ -475,6 +475,7 @@ public sealed class DocxDocumentParts
             {
                 ListId = _numbering.AbstractIdOf(numId),
                 CountedLevels = DocxListLabel.CountedLevelsOf(definition?.Text),
+                IsOnBaseline = definition?.RunProperties?.Elements().FirstOrDefault(e => e.Name.LocalName == "vertAlign")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "val")?.Value == "baseline",
             };
         }
     }
