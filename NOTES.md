@@ -5820,7 +5820,10 @@ What the last page of the text, or of a section before a page break, had no room
 (ftnfrm.cxx `SwFrame::GetNextFootnoteLeaf`: `InsertPage`). The same here (pagedLayout `nextAfterNotes`): the section's first page takes them, or a page after the text, whose start is a place past the last block's
 text and height (`PagedMeasurer.startAfter`); as many of those as the notes need. Work: the last block laid out once more, only where notes are left over there. `keptPagesCheck.mjs --only "notes past"`.
 The rest of a note stood pulled up over the separator, with a line the page before had shown drawn through by it: its part keeps its margin inside now (`.paged-note-part`).
-**Open:** a note is cut at the room there is (`footnoteFixpoint`: `shown = room`), not between two lines: the line there is drawn in two halves, on two pages (measured: cut at 97.2 px, lines of 16.9).
+A note is cut after the last whole line that fits (`PagedMeasurer.noteLines`), it was cut at the room there is: a line was drawn in two halves, on two pages (97.2 px, lines of 16.9). LibreOffice: a note's paragraphs
+are text frames like the text's own (widorp.cxx `SwTextFrameBreak::IsInside`); a paragraph's first line does not stand alone before the cut (`WidowsAndOrphans::WidowsAndOrphans`). The room left stands above the separator.
+Only a line higher than the notes area of a page the note goes on to is cut through. And a reference's line whose note finds no room goes on alone, the lines above it stay (txtftn.cxx `SwTextFormatter::NewFootnotePortion`,
+`SetStop`): the whole paragraph went. `keptPagesCheck.mjs --only "notes"`. Difference left: in a paragraph of 6 lines with the mark in the last, LibreOffice 24.2 leaves 5 lines on the page and we leave 4 (widows: 2).
 
 ## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
 

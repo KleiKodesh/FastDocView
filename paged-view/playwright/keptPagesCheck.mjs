@@ -996,6 +996,26 @@ try {
         const missing = doc.blocks.findIndex((block, i) => block.note && seen.get(i) !== 'end')
         return missing < 0 ? null : `note of ${missing}: ${seen.get(missing)}`
       }
+      /** The lines of the notes that a page draws in part. */
+      const halvesOf = async doc => {
+        const halves = new Set(), range = document.createRange(), sheet = document.body.appendChild(document.createElement('div'))
+        let parts = 0
+        for (let k = 1; k <= doc.view.pageInfo().total; k++) {
+          sheet.textContent = ''
+          await doc.view.drawThumbnail(k, sheet, 700)
+          for (const part of sheet.querySelectorAll('.paged-note-part')) {
+            const box = part.getBoundingClientRect(), walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+            parts++
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              range.selectNodeContents(node)
+              for (const line of range.getClientRects()) for (const edge of [box.top, box.bottom]) if (line.top < edge - 1.5 && line.bottom > edge + 1.5) halves.add(`page ${k}: ${(edge - line.top).toFixed(1)} of ${line.height.toFixed(1)}`)
+            }
+          }
+        }
+        sheet.remove()
+        if (parts === 0 && doc.blocks.some(block => block.note >= 90)) return 'no part of a note drawn'
+        return halves.size > 0 ? [...halves].slice(0, 3) : null
+      }
       const two = at => [plainSection, { ...plainSection, firstBlockIndex: at, start: 'NextPage' }]
       for (const [name, blocks, sections, least] of [['the document\'s end', [p(40), p(40), noted(200)], [plainSection], 4], ['two notes at the end', [p(40), noted(60), noted(60)], [plainSection], 3],
         ['the text ends a page', [p(700), noted(90)], [plainSection], 3], ['a table last', [noted(120), { table: 20 }], [plainSection], 3], ['a section after it', [p(40), noted(120), p(30), p(30)], two(2), 3]]) {
@@ -1007,13 +1027,32 @@ try {
           await settled(doc.view)
           await goTo(doc, last)
           if (edit) { await edit(doc); await settled(doc.view) }
-          const pages = doc.view.pageInfo().total, notes = notesOf(doc), other = await compare(doc)
-          if (notes || other || (!edit && pages < least)) wrong.push({ name, what, pages, notes, other })
+          const pages = doc.view.pageInfo().total, notes = notesOf(doc), halves = await halvesOf(doc), other = await compare(doc)
+          if (notes || other || halves || (!edit && pages < least)) wrong.push({ name, what, pages, notes, other, halves })
         }
       }
       return wrong
     })
-    tell('notes past the end of the text: every line of them on a page, after edits too', wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 4) })
+    tell('notes past the end of the text: every line of them on one page, whole, after edits too', wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 4) })
+  }
+  // the line of a note that has no room goes to the next page, and only it: the lines above it stay (LibreOffice txtftn.cxx SwTextFormatter::NewFootnotePortion, SetStop)
+  if (only.test('notes, a line moved on')) {
+    const wrong = await page.evaluate(async () => {
+      const wrong = [], noted = { html: `<p style="margin:0;font:16px/20px Arial">${[1, 2, 3, 4, 5, 6].map(k => `line${k}${k === 4 ? '<sup class="note-reference" data-note-kind="footnote" style="line-height:0">1</sup>' : ''}`).join('<br>')}</p>`, note: 12 }
+      let moved = 0
+      for (let above = 1; above < 60; above++) {
+        const doc = await openText([...Array.from({ length: above }, () => ({ html: '<p style="margin:0;font:16px/20px Arial">word</p>' })), noted, { words: 5 }], [plainSection])
+        await settled(doc.view)
+        const { pages } = doc.view.layout.regions[0].run, room = Math.floor((pages.geometryAt(0).bodyHeight + 0.5) / 20) - above
+        const start = pages.length > 1 ? pages.startAt(1) : null
+        // (its text: 5 letters a line, the mark after the fourth)
+        const lines = start === null || start.block > above ? 6 : start.block < above ? 0 : Math.round((start.offset - (start.offset > 20 ? 1 : 0)) / 5)
+        if (room > 0 && room < 8 && lines < 4) { moved++; if (lines !== (room === 1 ? 0 : Math.min(room, 3))) wrong.push({ above, room, lines }) }
+        doc.dispose()
+      }
+      return moved < 3 ? [{ moved }] : wrong
+    })
+    tell('notes, a line moved on: the lines above it stay', wrong.length === 0 ? null : wrong.slice(0, 5))
   }
   // a face that came since a page was drawn: what its decoration set by the face before (tab stops) is set anew in all of it, with its notes, when an edit draws the page again
   if (only.test('drawn pages, late face')) {

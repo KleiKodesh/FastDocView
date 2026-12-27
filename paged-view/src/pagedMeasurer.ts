@@ -15,6 +15,9 @@ import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, g
 const COLUMN_GAP = 2 * 22 * 96
 
 
+/** A note's lines, as a page may cut it (PagedMeasurer.noteLines). */
+export interface NoteLines { lines: { end: number; isAlone: boolean }[]; leastHeight: number }
+
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
   block: number
@@ -467,11 +470,13 @@ export class PagedMeasurer {
   }
 
   /**
-   * The height from a note's top to the bottom of its `lines`-th line (all of it when it has fewer): the least of a note a page
-   * takes. Word's PDF of test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines
-   * (19 pt) and puts another body line instead; test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
+   * Where a note may be cut: per line its end from the note's top, and whether it would stand alone there (its paragraph's first line, more of it after it, widow control on).
+   * LibreOffice: a note's paragraphs are text frames like the text's own, cut only between lines (widorp.cxx SwTextFrameBreak::IsInside), the orphan rule kept (WidowsAndOrphans::
+   * WidowsAndOrphans; its widow rule is off for the paragraph a note goes on with on the next page). `leastHeight`: the first two lines, the least of a note a page takes. Word's PDF of
+   * test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines (19 pt) and puts another body line instead;
+   * test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
    */
-  noteFirstLinesHeight(html: string, width: number, lines: number): number {
+  noteLines(html: string, width: number): NoteLines {
     this.probed = null
     this.probe.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     this.readZoom(this.probe)
@@ -481,28 +486,34 @@ export class PagedMeasurer {
     note.innerHTML = html
     this.probe.replaceChildren(note)
     this.decorate(note)
-    const top = this.rectOf(note).top
-    let height = this.rectOf(note).height
-    const rows: { top: number; bottom: number }[] = []
+    const { top, height } = this.rectOf(note)
+    const rows: { top: number; bottom: number; paragraph: Element | null }[] = []
+    const add = (rect: DOMRect, element: Element | null) => {
+      if (rect.height === 0) return
+      // one line: the middle of one box is inside the other (a raised note mark, a picture beside its text; lines set tighter than their letters overlap, but not that far)
+      const middle = (rect.top + rect.bottom) / 2
+      const row = rows.find(r => (middle > r.top && middle < r.bottom) || ((r.top + r.bottom) / 2 > rect.top && (r.top + r.bottom) / 2 < rect.bottom))
+      if (!row) rows.push({ top: rect.top, bottom: rect.bottom, paragraph: element?.closest('p, h1, h2, h3, h4, h5, h6') ?? null })
+      else { row.top = Math.min(row.top, rect.top); row.bottom = Math.max(row.bottom, rect.bottom) }
+    }
     const range = this.probe.ownerDocument.createRange()
     const walker = this.probe.ownerDocument.createTreeWalker(note, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       range.selectNodeContents(node)
-      for (const rect of this.rectsOf(range)) {
-        if (rect.height === 0) continue
-        // one row: boxes overlapping by more than 2 px (a superscript note mark rides its line; lines' boxes barely touch)
-        const row = rows.find(r => Math.min(r.bottom, rect.bottom) - Math.max(r.top, rect.top) > 2)
-        if (!row) rows.push({ top: rect.top, bottom: rect.bottom })
-        else { row.top = Math.min(row.top, rect.top); row.bottom = Math.max(row.bottom, rect.bottom) }
-      }
+      for (const rect of this.rectsOf(range)) add(rect, node.parentElement)
     }
+    for (const picture of note.querySelectorAll('img, svg')) add(this.rectOf(picture), picture)
     rows.sort((a, b) => a.top - b.top)
     this.measured[MeasuredKind.Note]! += height
     this.measuredColumns[MeasuredKind.Note]! += height
-    if (rows.length > lines) height = rows[lines - 1]!.bottom - top
+    const lines = rows.map((row, i) => {
+      const next = rows[i + 1]
+      return { end: (next ? Math.min(row.bottom, (row.bottom + next.top) / 2) : row.bottom) - top,
+        isAlone: next !== undefined && row.paragraph !== null && row.paragraph === next.paragraph && rows[i - 1]?.paragraph !== row.paragraph && row.paragraph.closest('[data-widow-control="0"]') === null }
+    })
     this.probe.textContent = ''
-    return height
+    return { lines, leastHeight: lines.length > 2 ? lines[1]!.end : height }
   }
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */
