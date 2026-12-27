@@ -13,7 +13,7 @@ on:
         default: ''
   push:
     branches: [master]
-    paths: ['paged-view/src/**', 'paged-view/playwright/break*Check.mjs', 'paged-view/playwright/pageEdgesCheck.mjs', 'paged-view/playwright/pagedDrawingCheck.mjs', 'paged-view/playwright/hiddenDrawingCheck.mjs', 'test-data/paged-breaks/**', '.github/actions/paged-chromium/**', '.github/workflows/break-words.yml']
+    paths: ['paged-view/src/**', 'paged-view/playwright/break*Check.mjs', 'paged-view/playwright/pageEdgesCheck.mjs', 'paged-view/playwright/notePagesCheck.mjs', 'paged-view/playwright/pagedDrawingCheck.mjs', 'paged-view/playwright/hiddenDrawingCheck.mjs', 'test-data/paged-breaks/**', '.github/actions/paged-chromium/**', '.github/workflows/break-words.yml']
   # by hand for every commit meant to land; each night on master (not on Shabbat)
   schedule:
     - cron: '17 1 * * 0-5'
@@ -51,6 +51,10 @@ jobs:
         if: ${{ !cancelled() && matrix.run.breaks }}
         shell: bash
         run: cd paged-view && node playwright/pageEdgesCheck.mjs
+      - name: Pages with many footnotes - as many as LibreOffice's, every note once
+        if: ${{ !cancelled() && matrix.run.breaks }}
+        shell: bash
+        run: cd paged-view && node playwright/notePagesCheck.mjs
       - name: A page that ends before a picture's line - letters, copy and caret as before
         if: ${{ !cancelled() && matrix.run.breaks }}
         shell: bash

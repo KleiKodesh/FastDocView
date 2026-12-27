@@ -16,15 +16,17 @@ const COLUMN_GAP = 2 * 22 * 96
 
 
 /** A note's lines, as a page may cut it (PagedMeasurer.noteLines). */
-export interface NoteLines { lines: { end: number; isAlone: boolean }[]; leastHeight: number }
+export interface NoteLine { end: number; isAlone: boolean }
 
 /** A footnote reference laid out on a page: its block, which footnote of the block it is, and its line (px below the column top). */
 export interface MeasuredNoteReference {
   block: number
   ordinal: number
   lineTop: number
-  /** The bottom of the reference's line (its run's box). */
+  /** The bottom of the reference's line; in a row that may not be split, the row's. */
   lineBottom: number
+  /** It stays where it is, its notes on this page or not (txtftn.cxx SwTextFormatter::NewFootnotePortion: IsInTab). */
+  isInTable: boolean
 }
 
 export interface MeasuredPass {
@@ -254,12 +256,15 @@ export class PagedMeasurer {
         if (undecidedAt !== undefined && c >= column) return
         const page = startColumns.filter(column => column <= c).length - 1
         const list = footnotes.get(page) ?? []
-        const lineBottom = this.lineBottom(reference, rect) - boxTop
+        // (in a row that may not be split its line ends where the row does: txtftn.cxx lcl_GetFootnoteLower)
+        const row = this.rectOf(reference.closest('tr[data-cant-split]') ?? reference)
+        const line = this.lineBox(reference, rect)
+        const lineBottom = Math.max(line.bottom, columnOf(row) === columnOf(rect) && row.bottom - boxTop <= bodyHeight + 1 ? row.bottom : 0) - boxTop
         // a line above the page's top: the part of a cut block shown on the page before (its notes were placed or carried there)
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
         if (c === 0 && start.y0 > 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: this.lineTop(reference, rect) - boxTop, lineBottom })
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: line.top - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null })
         footnotes.set(page, list)
       })
     }
@@ -381,12 +386,6 @@ export class PagedMeasurer {
     return null
   }
 
-  /** The top of the line holding a reference: its row's top, at most the reference's own (a superscript sits above the line's text). */
-  private lineTop(element: HTMLElement, rect: DOMRect): number {
-    const block = element.closest('p, li, td, th, div') as HTMLElement | null
-    return block ? this.rowOf(block, element, rect).top : rect.top
-  }
-
   /**
    * The row of a reference: the reference, the run holding it (the paragraph itself is no run: its box is all its lines) and the
    * character beside it - the one before it (a mark holds to its word), at the paragraph's start the one after it. `middle`: a
@@ -407,14 +406,14 @@ export class PagedMeasurer {
   }
 
   /**
-   * The bottom of the line box holding an inline element: the next line's text top in its block (a character below the element),
-   * else the bottom of the block's fragment holding it, less its bottom padding and border. A run's own box is shorter than an
-   * exact or multiple line.
+   * The box of the line holding a reference. Its letters stand in its middle, with half of what an exact or multiple line has more than they need on each side: its bottom is halfway between them and the
+   * next line's (a character below the reference in its block), after a paragraph's last line the bottom of the paragraph's fragment there, less its bottom padding and border; its top is as far above.
    */
-  private lineBottom(element: HTMLElement, rect: DOMRect): number {
+  private lineBox(element: HTMLElement, rect: DOMRect): { top: number; bottom: number } {
     const block = element.closest('p, li, td, th, div') as HTMLElement | null
-    if (!block) return rect.bottom
-    const { top: rowTop, middle } = this.rowOf(block, element, rect)
+    if (!block) return rect
+    const { top: rowTop, bottom: rowBottom, middle } = this.rowOf(block, element, rect)
+    const boxTo = (bottom: number) => ({ top: 2 * middle - bottom, bottom })
     // the block's fragment in the reference's column: a character outside it is in the next column
     const fragment = [...this.rectsOf(block)].find(f => f.left <= rect.right && f.right >= rect.left && f.top <= rect.top + 1 && f.bottom >= rect.bottom - 1)
     const document = element.ownerDocument
@@ -427,14 +426,16 @@ export class PagedMeasurer {
         range.setStart(node, i); range.setEnd(node, i + 1)
         const r = this.rectOf(range)
         if (r.height === 0) continue
-        if (r.top < rowTop - 1 || (fragment && (r.left > fragment.right || r.right < fragment.left))) return this.fragmentBottom(block, rect)
+        if (r.top < rowTop - 1 || (fragment && (r.left > fragment.right || r.right < fragment.left))) {
+          // (it goes on in the next column: its fragment here may reach the column's end, past lines that widow control moved on)
+          const height = parseFloat(getComputedStyle(block).lineHeight)
+          return boxTo(Math.min(this.fragmentBottom(block, rect), Math.max(rowBottom, Number.isFinite(height) ? middle + height / 2 : 0)))
+        }
         if (r.top <= middle) continue                                   // the reference's own row
-        // the next line's text top: a body ending there holds the reference's line box (its text no taller than its line) and
-        // not the next line's
-        return r.top
+        return boxTo((rowBottom + r.top) / 2)
       }
     }
-    return this.fragmentBottom(block, rect)
+    return boxTo(this.fragmentBottom(block, rect))
   }
 
   /** The box of the character before a reference in its paragraph, or of the one after it when none is before; none over a break, which begins another line. */
@@ -472,11 +473,10 @@ export class PagedMeasurer {
   /**
    * Where a note may be cut: per line its end from the note's top, and whether it would stand alone there (its paragraph's first line, more of it after it, widow control on).
    * LibreOffice: a note's paragraphs are text frames like the text's own, cut only between lines (widorp.cxx SwTextFrameBreak::IsInside), the orphan rule kept (WidowsAndOrphans::
-   * WidowsAndOrphans; its widow rule is off for the paragraph a note goes on with on the next page). `leastHeight`: the first two lines, the least of a note a page takes. Word's PDF of
-   * test-data/paged-real/hon-yosef.doc page 4 leaves note 13 out whole with room for one of its 10 pt lines (19 pt) and puts another body line instead;
-   * test-data/paged-notes/*-v1.docx (one-line note paragraphs) cut a note anywhere.
+   * WidowsAndOrphans; its widow rule is off for the paragraph a note goes on with on the next page). As Word: its PDF of test-data/paged-real/hon-yosef.doc page 4
+   * leaves note 13, a paragraph of two lines, out whole with room for one; test-data/paged-notes/*-v1.docx (paragraphs of one line) cut a note anywhere.
    */
-  noteLines(html: string, width: number): NoteLines {
+  noteLines(html: string, width: number): NoteLine[] {
     this.probed = null
     this.probe.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     this.readZoom(this.probe)
@@ -509,11 +509,13 @@ export class PagedMeasurer {
     this.measuredColumns[MeasuredKind.Note]! += height
     const lines = rows.map((row, i) => {
       const next = rows[i + 1]
-      return { end: (next ? Math.min(row.bottom, (row.bottom + next.top) / 2) : row.bottom) - top,
+      // (the line's box, as in lineBox)
+      const end = next && next.paragraph === row.paragraph ? (row.bottom + next.top) / 2 : row.paragraph ? this.fragmentBottom(row.paragraph as HTMLElement, this.rectOf(row.paragraph)) : row.bottom
+      return { end: end - top,
         isAlone: next !== undefined && row.paragraph !== null && row.paragraph === next.paragraph && rows[i - 1]?.paragraph !== row.paragraph && row.paragraph.closest('[data-widow-control="0"]') === null }
     })
     this.probe.textContent = ''
-    return { lines, leastHeight: lines.length > 2 ? lines[1]!.end : height }
+    return lines
   }
 
   /** The height of a header / footer story laid out at `width`: objects its text runs through take no room (.paged-story). */

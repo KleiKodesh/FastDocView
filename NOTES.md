@@ -5758,7 +5758,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   page 2) though moving the line would have let all notes fit.
 - hon-yosef.doc page 4 (Word's PDF): refs 12 and 13 on one heading line; note 12 whole on page 4, none of note 13 (room for one
   of its 10 pt lines), and one more body line below the reference line.
-- Rule taken from both (inferred, two cases): the last reference line stays when its first note gets a place; its notes fill the
+- (Replaced 2026-12-28 by LibreOffice's rule, "Pages left nearly empty by footnotes"; what these files show is unchanged.) Rule taken from both (inferred, two cases): the last reference line stays when its first note gets a place; its notes fill the
   notes area in order; a note whose first two lines fit is cut (the body ends at the line); one whose first two lines do not is
   moved whole with every note after it, and the body takes the room the placed notes leave. Only a line whose first note gets no
   place moves to the next page (as before). The "two lines" is an assumption matching the paragraph widow rule; one-line-paragraph
@@ -5824,6 +5824,25 @@ A note is cut after the last whole line that fits (`PagedMeasurer.noteLines`), i
 are text frames like the text's own (widorp.cxx `SwTextFrameBreak::IsInside`); a paragraph's first line does not stand alone before the cut (`WidowsAndOrphans::WidowsAndOrphans`). The room left stands above the separator.
 Only a line higher than the notes area of a page the note goes on to is cut through. And a reference's line whose note finds no room goes on alone, the lines above it stay (txtftn.cxx `SwTextFormatter::NewFootnotePortion`,
 `SetStop`): the whole paragraph went. `keptPagesCheck.mjs --only "notes"`. Difference left: in a paragraph of 6 lines with the mark in the last, LibreOffice 24.2 leaves 5 lines on the page and we leave 4 (widows: 2).
+
+## Pages left nearly empty by footnotes (2026-12-28)
+
+A part of samples/dor-hamelaktim-shabbat.docx (paged-notes/many-notes-slice.docx, one embedded font) had 77 pages, Word 61, LibreOffice 60; 13 pages had a body under 300 px. `footnoteFixpoint` looked at the last
+reference of the page only and took off the notes of all it found: 1,019 px, then 137, then 983, a height tried before, and stayed at 137. The same search left 40 px blank over the notes of a page of
+hon-yosef-libreoffice.docx whose last mark's line had gone on. It is gone; the page's end is planned as LibreOffice fills a page, from one layout at the full height (`footnoteFixpoint`: `place`):
+
+| LibreOffice (read whole; txtftn.cxx, ftnfrm.cxx) | Here |
+|---|---|
+| line by line, a note gets the room under its line that the notes before left (`SetFootnoteDeadLine`, `ConnectFootnote`) | the same, down the lines of the first layout |
+| the first note that does not fit is cut between two lines, those after it go on (`GrowFrame`, `RearrangeFootnotes`) | the same (`noteLines`) |
+| a line none of whose note is here stays when a note is on the page and one more line fits (`NewFootnotePortion`: nTmpBot), in a table always, and as the page's first; else it goes on | the same |
+| in a row that may not split, the row's bottom counts (`lcl_GetFootnoteLower`) | the same (`MeasuredNoteReference.lineBottom`) |
+| the bottoms of objects of the paragraphs before count too (`lcl_GetFootnoteLower`) | they do not: difference |
+| each column ends by itself | one height for all of a section's columns: a line beside a column that reaches lower stays, its note goes on |
+
+The line's box is read halfway between its letters and the next line's (`PagedMeasurer.lineBox`), not at the next line's letters: 4 pt too low in exact 20 pt lines. Now 61 pages (62 in Chromium 131), none under 300 px; its
+pages with notes are laid out twice at most (51 layouts, were 185, up to 7 a page). Word's PDFs of paged-notes: the lines of each note on each page are Word's. The seven `lines-*-v1.docx` are LibreOffice's answers
+(make-note-line-fixtures.py). hon-yosef.doc 172 pages without the document's fonts (was 174). `notePagesCheck.mjs`. Not checked: real Word on `lines-3` (a mark's line that stays without its note).
 
 ## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
 
