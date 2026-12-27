@@ -518,6 +518,12 @@ public static class DocxParagraphEditor
         return ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, keepsObjects: keepsObjects, noteMarksBefore: noteMarksBefore);
     }
 
+    /// <summary>A paragraph as <see cref="ReplaceRange(IReadOnlyList{string}, int, int, IReadOnlyList{string}, bool, bool, Func{string, string}?, bool, int)"/> trims it, a find's match, before it is joined: the first one's end, or the last one's start.</summary>
+    internal static string TrimmedForJoin(string paragraphXml, int from, int to, int length, bool isFirst) => ReplaceText(paragraphXml, from, to - from, "", new DocxRangePart(from, to)
+    {
+        IsOpenBefore = !isFirst, IsOpenAfter = isFirst, TakesAnchoredAtStart = from == 0, TakesAnchoredAtEnd = to == length, KeepsObjects = true,
+    }, marks: []);
+
     /// <summary>The same with the markup <paramref name="gaps"/> that lay between the paragraphs: what of it stays.</summary>
     internal static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, ref string gaps, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn, bool runsOut,
         Func<string, string>? afterEnd, DocxRangeItems items = default, bool keepsObjects = false, int noteMarksBefore = 0)
@@ -733,7 +739,7 @@ public static class DocxParagraphEditor
     /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it but something in
     /// <paramref name="lastXml"/>, with the properties of that one but for the page break before, which stays the first's.
     /// </summary>
-    private static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml)
+    internal static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml)
     {
         List<DocxEditXmlTag> firstTags = ParagraphTags(firstXml);
         if (SectionBreakOf(firstXml, firstTags))

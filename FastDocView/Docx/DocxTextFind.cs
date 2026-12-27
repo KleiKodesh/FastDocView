@@ -140,20 +140,59 @@ public sealed class DocxExpressionFind : DocxTextFind
     internal DocxScriptExpression.LineReach? Reach { get; }
     private readonly Regex? _growing;
 
-    /// <summary>Up to where paragraphs are needed after the one before <paramref name="from"/>, for the matches that begin there or before (exclusive, at most <paramref name="end"/>).</summary>
-    internal int MarginAfter(Func<int, DocxFindBlock> blockAt, int from, int end)
+    /// <summary>The runs of paragraphs a set that grows may take whole, as far as they are known: many margins that end behind one run go over it once.</summary>
+    internal sealed class GrownRuns
     {
-        for (int left = Reach!.Value.Ahead + 1; from < end; from++)
-            if (!IsGrown(blockAt(from)) && --left == 0) return from + 1;
+        private readonly List<(int First, int End)> _runs = [];
+
+        /// <summary>The first run that ends after <paramref name="block"/>.</summary>
+        private int IndexAfter(int block)
+        {
+            int low = 0, high = _runs.Count;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (_runs[middle].End <= block) low = middle + 1; else high = middle;
+            }
+            return low;
+        }
+
+        /// <summary>The run that holds a block; (0, 0): none is known to.</summary>
+        public (int First, int End) At(int block) => IndexAfter(block) is var at && at < _runs.Count && _runs[at].First <= block ? _runs[at] : default;
+
+        /// <summary>A block none of the runs holds.</summary>
+        public void Add(int block)
+        {
+            int at = IndexAfter(block);
+            bool goesOn = at > 0 && _runs[at - 1].End == block, leadsOn = at < _runs.Count && _runs[at].First == block + 1;
+            if (goesOn && leadsOn) { _runs[at - 1] = (_runs[at - 1].First, _runs[at].End); _runs.RemoveAt(at); }
+            else if (goesOn) _runs[at - 1] = (_runs[at - 1].First, block + 1);
+            else if (leadsOn) _runs[at] = (block, _runs[at].End);
+            else _runs.Insert(at, (block, block + 1));
+        }
+
+        /// <summary>The runs that end before <paramref name="block"/> are not asked for any more.</summary>
+        public void Forget(int block) => _runs.RemoveRange(0, IndexAfter(block));
+    }
+
+    /// <summary>Up to where paragraphs are needed after the one before <paramref name="from"/>, for the matches that begin there or before (exclusive, at most <paramref name="end"/>).</summary>
+    internal int MarginAfter(Func<int, DocxFindBlock> blockAt, int from, int end, GrownRuns runs)
+    {
+        for (int left = Reach!.Value.Ahead + 1; from < end;)
+            if (runs.At(from).End is var after and > 0) from = Math.Min(after, end);
+            else if (IsGrown(blockAt(from))) runs.Add(from);
+            else { from++; if (--left == 0) return from; }
         return end;
     }
 
     /// <summary>From where paragraphs are needed before <paramref name="from"/>, at least <paramref name="start"/>.</summary>
-    internal int MarginBefore(Func<int, DocxFindBlock> blockAt, int from, int start)
+    internal int MarginBefore(Func<int, DocxFindBlock> blockAt, int from, int start, GrownRuns runs)
     {
         if (Reach!.Value.Behind == 0) return from;      // the line end before it is known without them
-        for (int left = Reach!.Value.Behind + 1; from > start; from--)
-            if (!IsGrown(blockAt(from - 1)) && --left == 0) return from - 1;
+        for (int left = Reach!.Value.Behind + 1; from > start;)
+            if (runs.At(from - 1) is { End: > 0 } run) from = Math.Max(run.First, start);
+            else if (IsGrown(blockAt(from - 1))) runs.Add(from - 1);
+            else { from--; if (--left == 0) return from; }
         return start;
     }
 
@@ -180,11 +219,21 @@ public sealed class DocxExpressionFind : DocxTextFind
     internal List<DocxJoinedMatch> MatchesIn(Func<int, DocxFindBlock> blockAt, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop,
                                              out (int Block, int Offset)? ended)
     {
-        ended = from;
-        if (from is { } past && past.Block >= last) return [];      // one match went over all of them
-        int before = MarginBefore(blockAt, first, range.Block), after = MarginAfter(blockAt, last, range.End);
+        var runs = new GrownRuns();
+        int before = MarginBefore(blockAt, first, range.Block, runs), after = MarginAfter(blockAt, last, range.End, runs);
         var blocks = new DocxFindBlock[after - before];
         for (int i = 0; i < blocks.Length; i++) blocks[i] = blockAt(before + i);
+        return MatchesIn(blocks, before, range, first, last, from, isGoingOn, replace, limit, stop, out ended);
+    }
+
+    /// <inheritdoc cref="MatchesIn(Func{int, DocxFindBlock}, JoinedRange, int, int, ValueTuple{int, int}?, bool, DocxReplaceText?, int, CancellationToken, out ValueTuple{int, int}?)"/>
+    /// <param name="blocks">The paragraphs with their margins, from <paramref name="before"/> on.</param>
+    internal List<DocxJoinedMatch> MatchesIn(DocxFindBlock[] blocks, int before, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop,
+                                             out (int Block, int Offset)? ended)
+    {
+        ended = from;
+        if (from is { } past && past.Block >= last) return [];      // one match went over all of them
+        int after = before + blocks.Length;
         var joined = new DocxJoinedText(blocks, before, DropsHyphens, hasBefore: before > range.Block, isEnd: after == range.End,
                                         before == range.Block ? range.Offset : 0, after == range.End ? range.EndOffset : int.MaxValue);
         (int Block, int Offset) begin = from ?? (first, first == range.Block ? range.Offset : 0);

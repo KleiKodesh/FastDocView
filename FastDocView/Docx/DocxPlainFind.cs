@@ -119,4 +119,6 @@ public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int End
 {
     /// <summary>Asked to stop (another thread's), before the new text takes the old one's place: nothing is changed (<see cref="DocxEditRefusal.Stopped"/>). It has no limit of its own.</summary>
     public System.Threading.CancellationToken Stop { get; init; }
+    /// <summary>Places told moved by the edit (<see cref="DocxEditOutcome.Kept"/>): block and offset for each, as the ends of a selection.</summary>
+    public int[]? Keep { get; init; }
 }

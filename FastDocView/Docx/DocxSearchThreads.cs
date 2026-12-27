@@ -18,6 +18,7 @@ internal sealed class DocxSearchThreads : TaskScheduler
     public static readonly ParallelOptions Loop = new() { TaskScheduler = Shared, MaxDegreeOfParallelism = Environment.ProcessorCount };
 
     public static Task Run(Action work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.DenyChildAttach, Shared);
+    public static Task<T> Run<T>(Func<T> work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.DenyChildAttach, Shared);
 
     /// <summary>
     /// Until it is disposed of, on the same thread: once <paramref name="stop"/> is asked the thread goes on below the normal priority. What nobody waits for any more may work on to
