@@ -450,10 +450,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
             try { html = _renderer.Render(element, label, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart), Beside = beside }); }
             finally { _drawingBlock = -1; }
-            _usedUnknownSection |= _isSectionUnknown && _renderer.UsedSection;
+            _usedUnknownSection |= _isSectionUnknown && (_renderer.UsedSection || WordWholeWords.HasObject(html));       // (its words go by the column's width)
             bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection || awaitsNext)
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(sections ??= Sections, blockIndex), _styles.ResolveParagraphStyle(null).RunFormatting), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection || awaitsNext)
             {
                 ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
                 ListLevels = label?.CountedLevels ?? 0,
@@ -1139,7 +1139,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
                                                          Beside: direction => DocxBlockHtmlRenderer.BlockBeside(blocks, direction < 0 ? groupStart : drawnBlock, direction, null));
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
+                html.Append(WordParagraphFloats.Finish(renderer.Render(block, label, neighbours), width, _styles.ResolveParagraphStyle(null).RunFormatting));
             }
             return (html.ToString(), context?.UsedIncompleteIndex == true);
         }

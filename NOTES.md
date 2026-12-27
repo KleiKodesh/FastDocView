@@ -7756,3 +7756,36 @@ spacing is 0 and 8 points in Word where LibreOffice and we have 5, and a page th
 Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
 the cost beside a control of 10 and of 10,000 paragraphs), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
 it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).
+
+## Words beside an object stay whole (2026-12-28)
+
+The fault: `overflow-wrap: anywhere` cut every word wider than the gap beside an object, though it fitted the line below it.
+
+| a word wider than the gap beside an object | |
+|---|---|
+| Word 16.0.17932 (195 cases, scripts/word-words-beside-objects-probe.ps1, test-data/words-beside-objects/word-answers.txt) | whole, below the object, on both sides |
+| LibreOffice's code | whole: portxt.cxx `SwTextPortion::Format_`, case B2 |
+| LibreOffice 24.2.7 as run | whole below an object at the right; beside one at the left cut in the gap, cause not found |
+| ours | whole, below the object |
+
+`WordWholeWords.Mark` (last step of a block's HTML, all four formats) puts `data-whole-words` on a paragraph whose block holds an object and whose every word surely fits its line; the stylesheet
+gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a block is looked at: every view draws a block as a formatting context of its own (`display: flow-root`: pagedFlow.ts,
+the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text.
+- A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
+- So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
+- No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
+- `data-whole-words="small"`: the words fit 160 pt too. The flow view, whose column narrows with its window, uses only these; the Pages view uses both.
+- Headings never had `anywhere`: they stand whole below an object already, and a word longer than the line runs over, as before.
+- The mark is made at each drawing, so undo, a join or a split never leaves an old one in what the service draws. What the page draws itself until then (a letter typed, a join) keeps the mark it had.
+
+Open differences:
+- A word longer than the whole line beside an object is still cut in the gap. Word starts it below the object, on a full line, and cuts it at that line's end; no CSS value does both.
+- Gaps under 18 pt hold text here and in LibreOffice 24.2.7; Word puts none in a gap of 17 pt or less and does in one of 19.
+- An object in the middle of the line has text on one side only here; in Word on both.
+- In the flow view a word of a "small" paragraph runs over a pane narrower than itself (a pane of 250 px at 400 % zoom, for a word of 66 pt); `anywhere` cut it.
+
+Measured in Chromium 131 and 147, the same lines in both: of 78 cases with an object at a side and words that fit the line, 66 as in Word (44 before); the 12 others are letters in gaps under 18 pt.
+In the test files 382 of 385 paragraphs of text beside an object are marked; the three others hold words of 29, 48 and 223 letters. The mark is one pass over the HTML of a block that holds an object: 100 paragraphs of 2,000 letters, an object
+in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
+Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).

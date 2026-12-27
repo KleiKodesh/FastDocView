@@ -220,8 +220,12 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _tableField = null!;
         RefreshIndex(index);
         _renderer.FieldContext = _fieldContext;
-        Stylesheet = WordDocumentHtmlStylesheet.Build(WordDocumentHtmlStylesheet.WithWordShaping(RtfBlockHtmlRenderer.DocumentRunFormatting(index.Tables)), IsRightToLeft);
+        _documentRun = RtfBlockHtmlRenderer.DocumentRunFormatting(index.Tables);
+        Stylesheet = WordDocumentHtmlStylesheet.Build(WordDocumentHtmlStylesheet.WithWordShaping(_documentRun), IsRightToLeft);
     }
+
+    /// <summary>The look the stylesheet gives text that states none.</summary>
+    private readonly WordRunFormatting _documentRun;
 
     /// <summary>Exact once the block's span has been rescanned (a window near it was read), else its 64-block group's average.</summary>
     public int EstimatedTextLength(int blockIndex)
@@ -680,7 +684,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             // the last row known while the index builds: whether the next row continues its cells (no bottom line there) is noted
             // when that row is indexed, so it is drawn again once the index is complete
             bool isRowAwaitingNext = kind == WordDocumentBlockKind.TableRow && _builder is not null && blockIndex == _index.BlockCount - 1;
-            result.Add(new WordDocumentBlockHtml(blockIndex, kind, isNotesOnly ? html : Html.WordParagraphFloats.Hoist(html), notes, _fieldContext.UsedIncompleteIndex || isRowAwaitingNext));
+            result.Add(new WordDocumentBlockHtml(blockIndex, kind, isNotesOnly ? html : Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes, _fieldContext.UsedIncompleteIndex || isRowAwaitingNext));
         }
         return result;
     }
@@ -752,7 +756,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                 string html;
                 try { html = _storyRenderer.RenderStory(_file, stories, id); }
                 finally { _file.Position = position; }
-                var story = new WordDocumentHeaderFooterHtml(id, Html.WordParagraphFloats.Hoist(html));
+                var story = new WordDocumentHeaderFooterHtml(id, Html.WordParagraphFloats.Finish(html, _storyRenderer.ColumnWidthPt, _documentRun));
                 if (_storyCache.Count >= StoryCacheLimit) _storyCache.Clear();
                 if (_builder is null || id < stories.Count) _storyCache[id] = story;   // the last story of a partial index may still grow
                 return story;

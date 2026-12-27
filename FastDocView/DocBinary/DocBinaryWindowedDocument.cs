@@ -351,8 +351,12 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         // the document default in the set its (mostly right-to-left) text draws in: sprmPFBiDi no longer makes runs complex
         WordRunFormatting defaultRun = _styles.ResolveParagraphStyle(0).RunFormatting;
         if (IsRightToLeft && !defaultRun.IsRightToLeft) { defaultRun = defaultRun.Clone(); defaultRun.IsRightToLeft = true; }
+        _documentRun = defaultRun;
         Stylesheet = WordDocumentHtmlStylesheet.Build(WordDocumentHtmlStylesheet.WithWordShaping(defaultRun), IsRightToLeft);
     }
+
+    /// <summary>The look the stylesheet gives text that states none.</summary>
+    private readonly WordRunFormatting _documentRun;
 
     /// <summary>
     /// Word 6/95: each character run's code page as LibreOffice picks it (ww8par.cxx GetCurrentCharSet for bVer67): the run's
@@ -727,7 +731,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.ColumnLeftPt = layout.ColumnLeftTwips >= 0 ? layout.ColumnLeftTwips / 20.0 : -1;
         _renderer.PageBox = Html.WordPageBox.Of(layout);
         if (context is not null) context.CurrentBlock = layout.FirstBlockIndex;     // fields that look at "the block before" look at the section's start
-        try { return Html.WordParagraphFloats.Hoist(_renderer.RenderStory(start, end)); }
+        try { return Html.WordParagraphFloats.Finish(_renderer.RenderStory(start, end), layout.TextWidthTwips / 20.0, _documentRun); }
         finally
         {
             _renderer.FloatingPictures = bodyDrawings;
@@ -899,7 +903,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             }
             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
             bool isAwaitingNext = _builder is not null && blockIndex == known - 1;
-            result.Add(new WordDocumentBlockHtml(blockIndex, kind, Html.WordParagraphFloats.Hoist(html), notes,
+            result.Add(new WordDocumentBlockHtml(blockIndex, kind, Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes,
                                                  _renderer.FieldContext?.UsedIncompleteIndex == true || isAwaitingNext));
         }
         return result;

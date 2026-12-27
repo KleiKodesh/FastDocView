@@ -20,15 +20,20 @@ public static class WordDocumentHtmlStylesheet
         return copy;
     }
 
+    /// <summary>The text size (points) of a document that states none.</summary>
+    internal const double UnstatedFontSizePt = 11;
+
     public static string Build(WordRunFormatting documentDefaultRun, bool isRightToLeft)
     {
         string font = documentDefaultRun.EffectiveFontName ?? (isRightToLeft ? "David" : "Calibri");
-        double sizePt = documentDefaultRun.EffectiveFontSizeHalfPoints > 0 ? documentDefaultRun.EffectiveFontSizeHalfPoints / 2.0 : 11;
+        double sizePt = documentDefaultRun.EffectiveFontSizeHalfPoints > 0 ? documentDefaultRun.EffectiveFontSizeHalfPoints / 2.0 : UnstatedFontSizePt;
         // Word's shaping (.docx, .doc, RTF): no ligatures, no contextual alternates unless a .docx run sets them (WordRunFormatting.OpenTypeCss)
         string shaping = documentDefaultRun.UsesWordOpenTypeDefaults ? " " + WordRunFormatting.WordComplexScriptLigaturesCss : "";
         return $$"""
             .word-document { font-family: '{{font.Replace("'", "")}}', 'Times New Roman', serif; font-size: {{sizePt.ToString("0.#", CultureInfo.InvariantCulture)}}pt; line-height: 1.15; color: var(--fdv-text, #000);{{shaping}} }
             .word-document p, .word-document .word-paragraph-block { margin: 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; min-height: 1lh; }
+            /* beside an object a word is not cut to fit the gap: it goes below, whole (WordWholeWords) */
+            .word-document [data-whole-words="small"], .paged-block [data-whole-words], .paged-story [data-whole-words] { overflow-wrap: normal; }
             .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { margin: 0; font-size: inherit; font-weight: inherit; white-space: pre-wrap; }
             .word-document table { border-collapse: collapse; margin: 0; }
             .word-document td { border: 1px solid var(--fdv-table-border, #999); padding: 1pt 4pt; vertical-align: top; }

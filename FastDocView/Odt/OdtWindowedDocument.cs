@@ -705,7 +705,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
                                                                                        _blocks.NoteReferencesInBlocks(blockIndex, blockIndex));
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), WordWholeWords.Mark(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _styles.DefaultParagraph.Formatting.RunFormatting), notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
         }
         return result;
     }
@@ -1173,7 +1173,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             renderer.ResetProvisional();
             (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty);
-            html.Append(blockHtml);
+            html.Append(WordWholeWords.Mark(blockHtml, renderer.ColumnWidthPt, _styles.DefaultParagraph.Formatting.RunFormatting));
         }
         return html.ToString();
     }

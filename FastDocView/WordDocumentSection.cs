@@ -262,6 +262,14 @@ public static class WordDocumentPageSetup
     /// <summary>The text width (points) of the section holding block <paramref name="blockIndex"/>.</summary>
     public static double TextWidthPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => SectionAt(sections, blockIndex).TextWidthTwips / 20.0;
 
+    /// <summary>The width (points) of one text column of the section, all columns equally wide, as the Pages view lays them out (pagedGeometry.ts sectionColumns).</summary>
+    public static double OneColumnWidthPoints(WordDocumentSection section)
+        => section.ColumnCount <= 1 ? section.TextWidthTwips / 20.0
+           : (section.TextWidthTwips - (section.ColumnCount - 1) * (section.ColumnSpacingTwips >= 0 ? section.ColumnSpacingTwips : 720)) / 20.0 / section.ColumnCount;
+
+    /// <summary>The width (points) of the text column block <paramref name="blockIndex"/> stands in.</summary>
+    public static double OneColumnWidthPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => OneColumnWidthPoints(SectionAt(sections, blockIndex));
+
     /// <summary>Where the text column of block <paramref name="blockIndex"/>'s section starts from the page's left edge (points); -1 = not known.</summary>
     public static double ColumnLeftPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
         => SectionAt(sections, blockIndex).ColumnLeftTwips is >= 0 and var left ? left / 20.0 : -1;

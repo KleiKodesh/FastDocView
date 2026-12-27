@@ -321,6 +321,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | Floating pictures: square, tight, top-and-bottom wrap, offsets | yes | yes | yes | yes | n.a. | n.a. |
 | Contour wrap from the wrap polygon | yes | yes | yes | yes | n.a. | n.a. |
 | Two-sided wrap (floats flush to its nearer edge; contour as shape-outside) | yes (18) | yes (18) | yes (18) | yes (18) | n.a. | n.a. |
+| A word wider than the gap beside an object goes below it, whole (one longer than the line, and in a table cell: cut in the gap) | yes | yes | yes | yes | n.a. | n.a. |
 | Vertical offset from the anchor's paragraph or line, alignment to the anchor's line (top / centre / bottom) | yes (18a) | yes (18a) | yes (18a) | no | n.a. | n.a. |
 | Cropping, negative crop (padding) included (19) | yes | yes | yes | yes | n.a. | n.a. |
 | Picture effects: grey, black and white, brightness / contrast (washout) (19a, 19d) | yes | yes (19d) | yes (19d) | n.a. | n.a. | yes (19b) |
