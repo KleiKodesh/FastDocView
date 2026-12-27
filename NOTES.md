@@ -7272,7 +7272,8 @@ A find is asked for in steps, and a step never waits for a match: it ends when e
 document (looked at every 20 ms). It answers with the matches up to the block it was at. The search it leaves goes on by itself (`HeldFind`), and the next step takes it up where it stands. So
 whoever types or scrolls meanwhile waits for neither step nor match (in VS Code he waits for the match), and the match is found however often the document is asked for something else, also when
 two windows look for something slow at once: each has a search of its own (`finder`). It is stopped when its finder asks for something else or from elsewhere, or the text is another one, which is seen at
-the next step, and 5 s after the last one (the find bar closed). Up to there it holds its batch, as above.
+the next step, when the document is closed, and 5 s after the last step (the find bar closed). Up to there it holds its batch, as above.
+Searches have threads of their own (`DocxSearchThreads`): on the pool, 8 slow paragraphs at once on 4 processors kept everything else there waiting for up to a second.
 A thread that reads paragraphs keeps its characters in a box (`FindPlain`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without the box
 (as in `FindPlain` before this change, for any exception but a refusal after the array grew)
 the array given back was the first one, in the pool already, and two readers got the same: a search found, and could have written, another paragraph's letters (`RunLeftBehindCheck`).

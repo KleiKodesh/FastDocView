@@ -361,6 +361,7 @@ internal static class DocxExpressionFindTest
             document.IsWaitedFor = () => isWaited;
             watch.Restart();
             DocxPlainMatches step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
+            while (step.NextBlock == 0 && watch.ElapsedMilliseconds < 1000) step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
             TestReport.Check(step.Places.SequenceEqual([0, 0]) && step.NextBlock == 1 && watch.ElapsedMilliseconds < 1000,
                 $"an endless find's step ends{(isWaited ? " for another request" : "")}: {step.Places.Length / 2} match, on from block {step.NextBlock}, in {watch.ElapsedMilliseconds} ms");
             DocxPlainMatches again = document.FindPlain(either, 1, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
@@ -385,6 +386,43 @@ internal static class DocxExpressionFindTest
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
         RunSlowCheck(path);
         RunFailureCheck(path);
+        RunManySlowCheck(path);
+    }
+
+    /// <summary>
+    /// More paragraphs without an end than processors, a find and a Replace All at them: the pool's threads stay free for all else, and the document closed, or changed by
+    /// another program, is not held by the search that goes on.
+    /// </summary>
+    private static void RunManySlowCheck(string path)
+    {
+        int count = 4 * Environment.ProcessorCount;
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, count).Select(_ => $"<w:p><w:r><w:t>{new string('a', 60)}!</w:t></w:r></w:p>")));
+        var find = new DocxExpressionFind(@"(a+)+\d\1", true, false);
+        long longest = 0, steps = 0;
+        void PoolAnswers(System.Diagnostics.Stopwatch until, int milliseconds)
+        {
+            while (until.ElapsedMilliseconds < milliseconds)
+            {
+                var asked = System.Diagnostics.Stopwatch.StartNew();
+                System.Threading.Tasks.Task.Run(() => { }).Wait();
+                longest = Math.Max(longest, asked.ElapsedMilliseconds);
+                System.Threading.Thread.Sleep(5);
+            }
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache") }))
+        {
+            document.ScanAhead(int.MaxValue);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var finding = new System.Threading.Thread(() => { for (; watch.ElapsedMilliseconds < 3000; steps++) document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50); });
+            finding.Start();
+            PoolAnswers(watch, 3000);
+            finding.Join();
+            TestReport.Check(longest < 300 && steps > 10, $"{count} paragraphs without an end searched at once: other work of the pool waits {longest} ms at most, {steps} steps");
+            File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1));
+            string changed = "not seen";
+            try { document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50); } catch (WordDocumentSourceChangedException) { changed = "seen"; }
+            TestReport.Check(changed == "seen", $"the file changed by another program while a search goes on: {changed} at the next step");
+        }
     }
 
     /// <summary>
@@ -501,6 +539,7 @@ internal static class DocxExpressionFindTest
 
         // the text changed while the search went on: what is found is the new text's
         DocxPlainMatches held = document.FindPlain(Find(""), 0, 0, int.MaxValue, int.MaxValue, 100, 50);
+        for (watch.Restart(); held.NextBlock == 0 && watch.ElapsedMilliseconds < 1000;) held = document.FindPlain(Find(""), 0, 0, int.MaxValue, int.MaxValue, 100, 50);
         document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("a", true, false), new DocxReplaceText("b", false, false)));
         DocxPlainMatches after = document.FindPlain(Find(""), 1, 0, int.MaxValue, int.MaxValue, 100, 50);
         document.Undo();
