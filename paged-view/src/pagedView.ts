@@ -2205,6 +2205,8 @@ export class PagedView {
    * Draws page `page` (1-based) into `container`, `width` CSS px wide: the page's own drawing, scaled by a transform (nothing
    * is laid out again). Resolves true once its text is in; false when the page is not laid out yet. The container is
    * emptied first. The page's text comes from the bounded block cache (a window is fetched where missing).
+   * A container that is not shown (a print's pages, display:none until the print) has no layout, and a page is finished by reading where things stand (floating objects, columns, objects
+   * placed on the page, vertical alignment): it is drawn beside the measurer, where every page was laid out, and goes into the container when its text is in.
    */
   async drawThumbnail(page: number, container: HTMLElement, width: number): Promise<boolean> {
     const entry = this.pageEntry(page)
@@ -2218,14 +2220,21 @@ export class PagedView {
     Object.assign(frame.style, { position: 'relative', width: `${width}px`, height: `${geometry.pageHeight * scale}px`, overflow: 'hidden' })
     // in the container before the page is built: a page whose blocks are cached fills at once and asks whether it is wanted
     container.replaceChildren(frame)
+    const stage = frame.getClientRects().length === 0 ? this.document.createElement('div') : null
+    if (stage) {
+      Object.assign(stage.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'layout style' })
+      stage.dir = frame.dir
+      this.root.append(stage)
+    }
     const place = (element: HTMLElement) => {
       Object.assign(element.style, { left: '0', top: '0', transform: `scale(${scale})`, transformOrigin: '0 0', boxShadow: 'none', pointerEvents: 'none' })
-      frame.appendChild(element)
+      ;(stage ?? frame).appendChild(element)
     }
     let element: HTMLElement & { filled?: Promise<void> }
     if (isBlank) { element = this.mountBlank(entry); place(element) }
     else element = this.buildPage(entry, () => !this.isDisposed && frame.isConnected, () => {}, true, place)
     try { await element.filled } catch { return false }                             // logged where it failed
+    finally { if (stage) { frame.appendChild(element); stage.remove() } }
     return !element.classList.contains('paged-page-loading')
   }
 

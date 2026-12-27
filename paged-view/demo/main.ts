@@ -50,6 +50,7 @@ setInterval(() => {
 ;(window as unknown as { __pagedViewTest: unknown }).__pagedViewTest = {
   open,
   state: () => view?.state(),
+  view: () => view,
   jumpToBlock: (block: number) => view?.jumpToBlock(block),
   setZoom: (zoom: number) => view?.setZoom(zoom),
   setArrangement: (scrollMode: PagedScrollMode, spread: PagedSpreadMode) => view?.setArrangement(scrollMode, spread),
