@@ -7960,6 +7960,8 @@ run 51555239243, while the next shape, a third of it, had the fast one). A bookm
 - The page drawn up to its end (`endPageAt`) and the line that goes on (`breakLine`) work on one page: the block with that line is the last one drawn, and is not kept for the next drawing.
 - What stands for a moved line (`.paged-line-moves`) is no part of a block's own content: left out where a page's start is looked for in a clone (`twinOf`, the leaves).
 - `breakWordsCheck.mjs --floats`: 23 of 96 documents from seed 101 have words on no page or on two (current Chromium), the same 23 on afab9fc3 alone: open, not from the merge.
+- A run of pages kept after an edit goes on at `next`; the notes that go on there are renumbered with it (`planBlocksChanged` moved). They were not: after an Enter above, the run went on
+  with the note of the block before, and a page was lost (`rowsAfterEditCheck.mjs` seed 28, about 5 of 150 rounds in the current Chromium; 0 of 300 after).
 
 ## The notes an undo past a save brings back, after a crash (2026-12-24)
 

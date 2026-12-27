@@ -514,6 +514,8 @@ export class PagedLayout {
       this.version++
       const delta = newLast - oldLast
       const move = (block: number) => block > oldLast ? block + delta : block
+      // where a kept run goes on, and the notes that go on there, by the new numbering. (One of the edited blocks' own notes goes on over every page up to there: pagesAfter kept none)
+      const moved = (next: PageStart): PageStart => ({ ...next, block: move(next.block), ...(next.carry ? { carry: next.carry.map(note => ({ ...note, block: move(note.block) })) } : {}) })
       const endOf = (next: PageStart) => next.block + (next.offset > 0 ? 1 : 0)
       // the cut found again on the regions as they are now (the view measures nothing else meanwhile: the same one)
       const cut = this.editRestart(first, oldLast)
@@ -530,14 +532,14 @@ export class PagedLayout {
           run.next = cut.start
           cutIndex = regions.length
           regions.push(region)
-          if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: oldNext && { ...oldNext, block: move(oldNext.block) } } })
+          if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: oldNext && moved(oldNext) } })
           continue
         }
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
         // its pages after the edited blocks stay, renumbered; the run before it goes on over the others
         const after = run.pages.pagesAfter(first, oldLast, delta)
-        if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
+        if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && moved(run.next) } })
       }
       this.regions = regions
       this.seenCount = -1
