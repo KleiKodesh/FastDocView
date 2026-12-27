@@ -7,7 +7,7 @@ import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { breakLine, fitFloats, hasFloatDrawing, holdsFloats, type LineBreak } from './pagedFloats'
+import { fitPage, hasFloatDrawing, holdsFloats, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -2106,8 +2106,7 @@ export class PagedView {
         for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
       }
       endPagesInColumns(body)
-      const cut = page.endsAtNext && next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"]`) : null
-      if (cut) cut.classList.add('paged-ends-inside')
+      const cut = page.endsAtNext && next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
       this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset })
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
@@ -2152,8 +2151,7 @@ export class PagedView {
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
-    if (end) breakLine(body, end, height, columns)
-    fitFloats(body, height, columns)
+    fitPage(body, height, columns, end)
   }
 
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */

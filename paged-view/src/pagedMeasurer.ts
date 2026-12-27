@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { breakLine, fitFloats, FLOATS, hasFloatDrawing, removeFloatDrawing } from './pagedFloats'
+import { fitFloats, FLOATS, hasFloatDrawing, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
@@ -195,7 +195,6 @@ export class PagedMeasurer {
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom }
     const cut = fitFloats(box, bodyHeight, columns)
-    if (cut?.line) breakLine(box, cut.line, bodyHeight, columns)
 
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
@@ -276,7 +275,7 @@ export class PagedMeasurer {
     let lastColumnUsed = isComplete ? bodyHeight : 0
     if (!isComplete) for (const block of flow) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
-    const floatCut = cut && cut.column < column && startColumns.includes(cut.column) ? startColumns.indexOf(cut.column) : undefined
+    const floatCut = cut !== null && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     const pass: MeasuredPass = { starts, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass

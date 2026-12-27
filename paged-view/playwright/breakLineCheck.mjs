@@ -1,4 +1,4 @@
-// A page that ends before a floating object's line (pagedFloats.ts breakLine): the line goes to the next page and nothing else changes. For every line of paragraphs in Hebrew (pointed too),
+// A page that ends before a floating object's line (pagedFloats.ts breakLine, in columns moveOn): the line goes to the next page and nothing else changes. For every line of paragraphs in Hebrew (pointed too),
 // joined letters, two directions and Latin, justified or not, at several widths: every letter before it stands where it stood, the line begins the next column at its own place, the text
 // selected over the break has no line end more, the caret goes the same way, and removePageDrawing takes it off again.
 //   node playwright/breakLineCheck.mjs        PAGED_VIEW_BROWSER: another browser's path
@@ -21,16 +21,21 @@ const TEXTS = {
   'one long word': ['ltr', 'abcdefghijklmnopqrstuvwxyz'.repeat(12)],
 }
 const check = async ([flowUrl, floatsUrl, texts]) => {
-  const { PAGED_FLOW_CSS, removePageDrawing } = await import(flowUrl), { breakLine } = await import(floatsUrl)
+  const { PAGED_FLOW_CSS, removePageDrawing } = await import(flowUrl), { fitPage } = await import(floatsUrl)
   const style = document.createElement('style')
   style.textContent = PAGED_FLOW_CSS
   document.head.append(style)
   const faults = [], pitch = 2000, height = 600
   let lines = 0
-  for (const [name, [dir, html]] of Object.entries(texts)) for (const align of ['justify', 'start']) for (let width = 180; width < 420; width += 37) {
+  for (const count of [1, 2]) for (const [name, [dir, html]] of Object.entries(texts)) for (const align of ['justify', 'start']) for (let width = 180; width < 420; width += 37) {
     const box = document.createElement('div')
-    box.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;column-width:${width}px;column-gap:${pitch - width}px;column-fill:auto;font:17px serif;orphans:1;widows:1`
-    const make = () => { box.innerHTML = `<div class="paged-block"><p dir="${dir}" style="margin:0;text-indent:20px;text-align:${align};overflow-wrap:anywhere">${html}</p></div>`; return box.firstElementChild }
+    const page = count * width + (count - 1) * 30
+    box.style.cssText = `position:absolute;left:0;top:0;width:${page}px;height:${height}px;column-width:${page}px;column-gap:${pitch - page}px;column-fill:auto;font:17px serif;orphans:1;widows:1`
+    const make = () => {
+      const block = `<div class="paged-block"><p dir="${dir}" style="margin:0;text-indent:20px;text-align:${align};overflow-wrap:anywhere${count > 1 ? ';white-space:pre-wrap' : ''}">${html}</p></div>`       // (as a document's paragraphs have it)
+      box.innerHTML = count === 1 ? block : `<div class="paged-columns paged-columns-unbalanced" dir="${dir}" style="column-count:${count};column-gap:30px">${block}</div>`
+      return box.querySelector('.paged-block')
+    }
     document.body.append(box)
     const letters = block => {
       const found = [], walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -55,9 +60,9 @@ const check = async ([flowUrl, floatsUrl, texts]) => {
     }
     const plain = selected(), route = width === 180 && align === 'start' ? steps(starts.at(-1).offset + 4) : null
     for (const start of starts) {
-      const block = make(), own = block.innerHTML, at = `${name}, ${align}, ${width} px, the line at ${start.offset}`
+      const block = make(), own = block.innerHTML, at = `${name}, ${align}, ${width} px${count > 1 ? ', columns' : ''}, the line at ${start.offset}`
       lines++
-      breakLine(box, { block, offset: start.offset }, height, { of: rect => Math.max(0, Math.floor((rect.left + 500) / pitch)), perPixel: 1 })
+      fitPage(box, height, { of: rect => Math.max(0, Math.floor((rect.left + 500) / pitch)), perPixel: 1 }, { block, offset: start.offset })
       const now = letters(block), startTop = now.find(one => one.offset === start.offset).top
       const moved = now.findIndex((one, i) => one.offset !== whole[i].offset || (whole[i].offset < start.offset
         ? Math.abs(one.left - whole[i].left) > 0.1 || Math.abs(one.top - whole[i].top) > 0.1

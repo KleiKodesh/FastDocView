@@ -243,7 +243,7 @@ try {
   }
   // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
   // (a table, a footnote and a section of two columns on the page: the blocks of the columns are all laid out, their balance is one)
-  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150]]) {
+  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150], ['a picture in two columns', 150]]) {
     const costs = []
     for (const count of [1000, 50000]) costs.push(await page.evaluate(async ([count, kind]) => {
       // (a pass's pages are fitted to the time the last one took: fixed here, the counts are the edit's alone)
@@ -251,8 +251,10 @@ try {
       if (kind === 'a table') blocks[12] = { table: 8 }
       if (kind === 'a page that ends before a picture\'s line') blocks[12] = { html: beforePicture(40) }
       if (kind === 'a footnote') blocks[12] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note: 2 }
+      const inColumns = kind.includes('two columns')
+      if (kind.startsWith('a picture in two')) blocks[14] = { html: beforePicture(160) }
       const columns = { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 12 }
-      const doc = await openText(blocks, kind === 'two columns' ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
+      const doc = await openText(blocks, inColumns ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
       await settled(doc.view)
       await doc.viewport.showRow(0, 0)
       await new Promise(resolve => setTimeout(resolve, 100))

@@ -108,6 +108,12 @@ export const PAGED_FLOW_CSS = `
 .paged-leading-break { display: block; height: 1px; margin-bottom: -1px; font-size: 1px; line-height: 1px; }
 /* before a page break inside a paragraph in columns: a column of the page it passes over (endPagesInColumns) */
 .paged-column-passed { display: block; break-before: column; height: 1px; margin-bottom: -1px; }
+/* before a line of columns that goes to the next one with its floating object, and after a justified line before it (pagedFloats.ts moveOn). Generated boxes: an element of its own box
+   there gave the selected text a line end and the caret a stop. Two: inside a run Chromium 131 breaks only between boxes (as liftBreak has it), and only after one with a height */
+.paged-line-on::before, .paged-line-on::after { content: ''; display: block; }
+.paged-line-on::before { height: 1px; margin-bottom: -1px; }
+.paged-line-on::after { break-before: column; }
+.paged-line-full { display: inline-block; width: 100%; height: 0; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
    (DomainMapper.cxx: deferBreak(PAGE_BREAK) :4340, kept past the paragraph's end :4147-4154, BreakType_PAGE_BEFORE on the next
@@ -663,17 +669,18 @@ export function goOnFrom(block: HTMLElement, offset: number): boolean {
 
 /**
  * The last thing of the page before in a block whose next page begins at `offset`: the last letter with the blanks and points that belong to it (`at`: its end in the text node), or a break
- * after it, or an object whose own text is before the offset. Null: nothing of the block. A line break, a picture and the blanks after either are the new page's.
+ * after it, or an object whose own text is before the offset. Null: nothing of the block. A line break, a picture and the blanks after either are the new page's. A page that begins with
+ * an object's own text begins with every object since that last letter or break: they went there together.
  */
 function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: number } | null {
   const before = textBeforeStart(offset), walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
-  let cut: { node: ChildNode; at: number } | null = null, takesBlanks = false, hasLeaf = false
+  let cut: { node: ChildNode; at: number } | null = null, line: { node: ChildNode; at: number } | null = null, takesBlanks = false, hasLeaf = false      // `line`: without the objects after it
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node instanceof Element) {
       if (node.matches('.paged-break-done')) {
         if (hasLeaf && !isTextOffset(offset)) break                         // (still to come, as markBreaksDone has it)
-        cut = { node, at: 0 }; takesBlanks = false
+        cut = line = { node, at: 0 }; takesBlanks = false
       } else if (node.matches('br, img, svg, canvas, object, table') && !node.closest(OUT_OF_FLOW)) { takesBlanks = false; if (seen >= before) hasLeaf = true }
       continue
     }
@@ -682,14 +689,14 @@ function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: 
     const own = Math.min(data.length, before - seen)                       // of the text before the start
     seen += data.length
     const outside = parent.closest<HTMLElement>(OUT_OF_FLOW)
-    if (outside && block.contains(outside)) { if (own > 0 && SHOWN.test(data.slice(0, own))) cut = { node: outside, at: 0 }; if (own <= 0 && SHOWN.test(data)) break; continue }
+    if (outside && block.contains(outside)) { if (own > 0 && SHOWN.test(data.slice(0, own))) cut = { node: outside, at: 0 }; if (own <= 0 && SHOWN.test(data)) return line; continue }
     let at = Math.max(0, own)
     while (at > 0 && !SHOWN.test(data[at - 1]!)) at--
     if (at > 0) takesBlanks = true
     if (!takesBlanks) { if (own < data.length && SHOWN.test(data.slice(Math.max(0, own)))) break; continue }
     const from = at
     while (at < data.length && TRAILING.test(data[at]!)) at++
-    if (at > 0 && (at > from || from > 0)) cut = { node: text, at }
+    if (at > 0 && (at > from || from > 0)) cut = line = { node: text, at }
     if (at < data.length) { if (own < data.length) break; takesBlanks = false }
   }
   return cut
@@ -828,6 +835,7 @@ function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection:
  * comes to is known only when all before it is laid out, so this runs over the laid out container, a break after the other: one layout for each such break.
  */
 export function endPagesInColumns(container: HTMLElement): void {
+  for (const passed of container.querySelectorAll('.paged-column-passed')) passed.remove()             // (run again after lines before them moved)
   for (const mark of container.querySelectorAll<HTMLElement>('.paged-columns .paged-break-inside:not(.paged-break-done)')) {
     const wrapper = mark.closest<HTMLElement>('.paged-columns')!, count = Number(wrapper.style.columnCount), at = mark.getBoundingClientRect(), middle = (at.left + at.right) / 2
     const page = [...wrapper.getClientRects()].find(rect => middle >= rect.left && middle <= rect.right)

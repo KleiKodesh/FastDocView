@@ -7591,20 +7591,31 @@ object's rest, stand there in our flow. So letters far taller than their exact l
 A floating object that does not fit under its text (paged-view/src/pagedFloats.ts, one rule run over the measured flow and over every drawn page). Chromium puts it on the next page alone and leaves the text beside it,
 which was then drawn on both pages. LibreOffice keeps it on its anchor's page: it lifts it until it ends at the page's foot, never above the page's top (anchoredobjectposition.cxx
 `SwAnchoredObjectPosition::ImplAdjustVertRelPos`), and wraps the lines above around it. Here:
-- nothing shown above the object's line on the page (its paragraph's space before, an empty paragraph): lifted as there. One higher than the page is cut at the page's foot. Chromium 147 also
+- nothing shown above the object's line in its column (its paragraph's space before, an empty paragraph): lifted as there. One higher than the page is cut at the page's foot. Chromium 147 also
   moves an object on that fits, when a large margin above it puts it far below its line (at-char-image-copy.odt): it is placed there by an offset instead, the same room kept free;
 - **named difference:** with lines above it CSS cannot lift it (they would lie under it, not wrap), so the page ends before the object's line and the line goes to the next page with it. That line breaks in the flow itself
   (`breakLine`: at its beginning an element without width or text, too high for the room left, tied to its first letter by a generated word joiner), in the measurer and in the drawn page alike, so a letter cannot be on both pages or on none. The line before it ended there
   already: justified as before, no word cut, no offset moved; the element is taken out of what is copied or stored (`removePageDrawing`);
-- shown on a page before, whole or cut at its foot: nothing of it on the next one (Chromium 131 gave the rest of a high one a page more, with the text again);
+- shown on a page before: nothing of it on the next one. A page that begins inside a paragraph with an object before that place begins the paragraph again there (pagedFlow.ts `goOnFrom`): what the pages
+  before showed is hidden, objects too, with no space above and no first line's indent, and y0 is what the measurer finds in the block begun again (`goOnTop`). Pulled up by y0 alone, the object of the page
+  before hung down into this page and the text went around it. LibreOffice: the rest of a paragraph is a frame of its own, formatted from its offset (frmform.cxx `SwTextFrame::SplitFrame`, `SetOffset_`), without the
+  first line's indent (itrcrsr.cxx `SwTextMargin::CtorInitTextMargin`); an object belongs to the frame that holds its anchor (frmcrsr.cxx `SwTextFrame::GetFrameAtOfst`, anchoredobject.cxx
+  `SwAnchoredObject::FindAnchorCharFrame`), and a line goes around the objects of its own page only (txtfly.cxx `SwTextFly::InitAnchoredObjList`);
 - no width left beside the page's other objects: over the one at its side, as LibreOffice lets objects lie over one another (tocntntanchoredobjectposition.cxx `CalcOverlap`);
 - what is kept with that line goes along by the browser's own keep rules. Once the kept paragraphs begin their page they stay and the line goes alone, as LibreOffice's do from there on (flowfrm.cxx
   `SwFlowFrame::IsKeepFwdMoveAllowed`); its exception for a page-high object that nothing wraps (`IsNextContentFullPage`) is not followed.
-Work: a few rectangles for each floating object of the pages laid out; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell or inside columns.
-**Open (2026-12-27):** among page and column breaks the rule is not whole: `breakWordsCheck.mjs --floats` (in page-checks) finds words on no page or on two. `fitFloats` asks where the text AFTER the object stands; with a
-break between them that is already the next page, so the object seems to stand right. LibreOffice asks for the anchor's own place: an object belongs to the page of its anchor
-(anchoredobject.cxx `SwAnchoredObject::FindAnchorCharFrame`), and a line wraps only around objects of its own page (txtfly.cxx `SwTextFly::InitAnchoredObjList`, the page's `GetSortedObjs`). Not built, not tested.
-Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions: letters, selected text, caret), keptPagesCheck.mjs `--only picture` (edits beside such a break,
+- the object's line (`anchorRect`) is the letter, picture or line end after it; before it where a page or column break or the paragraph's end comes first; the paragraph's own box where it holds objects alone. Not the
+  text after a break, which is already the next page's: the object then seemed to stand right;
+- in columns (`areaOf`, `moveOn`) a place is a page and a column of it, and the line goes to the next column with its object, from the page's last one to the next page. `breakLine`'s mover asks the browser what goes along
+  (a kept heading, a line that would stay alone) and goes again: it would make the line as high as itself, and here the next column is on the same page. In its place stand generated boxes with a forced break. The line before them
+  stays justified by an empty box as wide as the line. An object higher than columns that begin low on the page, but no more than a page, ends the page before its line. How many columns a page break passes over is counted again after every such change (`endPagesInColumns`);
+- **named differences in columns:** LibreOffice's limit is the page or its body, never the column (environmentofanchoredobject.cxx `SwEnvironmentOfAnchoredObject::GetVertEnvironmentLayoutFrame`), so there an object may reach below
+  its section's columns, and the lines above go around it; here the line moves on and leaves the column's foot empty. An object that may not overlap another (`allowOverlap="0"`, `CalcOverlap`) is not moved down for it.
+A page with a note that found no next page among the first blocks is laid out over all blocks of its pass (pagedLayout.ts `measurePass`): headings kept with a paragraph just past them stood at that page's foot, and the layout ended there.
+Work: a few rectangles for each floating object of the pages laid out, and in columns one or two layouts for each line moved on; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell.
+**Open (2026-12-27):** a word wider than the gap beside an object is broken between its letters (`overflow-wrap: anywhere`, WordDocumentHtmlStylesheet.cs), so a page may end inside a word: "W11" on one page, "0" on the next (floats seed 532). LibreOffice
+puts such a word below the object, whole (portxt.cxx `SwTextPortion::Format_`, case B2: `rInf.GetFly()` or a fly portion before it). No CSS value does both that and break a word longer than its line (tried in Chromium 131 and 147: `anywhere` and `break-word` cut in the gap, `normal` runs over).
+Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions, one column and two: letters, selected text, caret), breakWordsCheck.mjs `--floats`, keptPagesCheck.mjs `--only picture` (edits beside such a break,
 up to four objects at a paragraph, objects higher than the page). An Enter above such a page lays out 31-36 blocks, of 1,000 paragraphs and of 50,000.
 Shapes are whole on the next page where Chromium 143 on cut them: tdf135035.odt 2 pages (LibreOffice 2), tdf81345.docx 7 (6 before; LibreOffice 5), tdf133437.rtf 24 (22 before; LibreOffice 3): the last two were and are far from it.
 
