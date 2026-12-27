@@ -28,6 +28,8 @@ export interface MeasuredPass {
   starts: PageStart[]
   /** The block the first page starts at that this flow does not decide (kept boxes too near it): `starts` ends before it. Absent: all decided. */
   undecidedAt?: number
+  /** The first page (in `starts`) that ends higher up, before the lines beside a float that goes to the next one, and where (px below its top): keepFloatsWithText. */
+  floatCut?: { page: number; top: number }
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -190,6 +192,7 @@ export class PagedMeasurer {
     const boxTop = this.rectOf(box).top
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
+    const cut = this.keepFloatsWithText(columnOf)
 
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
@@ -270,10 +273,48 @@ export class PagedMeasurer {
     let lastColumnUsed = isComplete ? bodyHeight : 0
     if (!isComplete) for (const block of flow) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
-    const pass: MeasuredPass = { starts, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
+    const floatCut = cut && cut.column < column && startColumns.includes(cut.column) ? { page: startColumns.indexOf(cut.column), top: cut.top } : undefined
+    const pass: MeasuredPass = { starts, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     return pass
+  }
+
+  /**
+   * A float that does not fit under its text goes to the next column alone in every Chromium, and the text after it stays: that page would begin with the float, and
+   * draw the text a second time. Its paragraph goes with it, and what is kept with that paragraph. LibreOffice keeps the two on one page as well, the other way: it moves
+   * the object up to the page's foot and wraps the lines above around it (anchoredobjectposition.cxx SwAnchoredObjectPosition::ImplAdjustVertRelPos); CSS lifts no float
+   * over lines before it. A paragraph that begins its page or an earlier one is cut at the lines beside the float instead: their column and top, given back.
+   */
+  private keepFloatsWithText(columnOf: (rect: DOMRect) => number): { column: number; top: number } | null {
+    const firstColumn = (element: Element | Range) => { for (const rect of this.rectsOf(element)) if (rect.width > 0 || rect.height > 0) return columnOf(rect); return null }
+    const document = this.box.ownerDocument, range = document.createRange()
+    for (const float of this.box.querySelectorAll<HTMLElement>('.paged-block [style*="float:"]')) {
+      const block = float.closest<HTMLElement>('.paged-block')!
+      if (block.parentElement !== this.box || float.closest('td, th') || float.parentElement!.closest('.text-box, .word-shape')) continue
+      const column = firstColumn(float)
+      if (column === null || column === 0) continue
+      // the text after it in its block, else the block below
+      let after: number | null = null, isInside = false
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      walker.currentNode = float.lastElementChild ?? float
+      for (let node = walker.nextNode() as Text | null; node && after === null; node = walker.nextNode() as Text | null) {
+        if (float.contains(node) || node.data.trim() === '') continue
+        range.selectNodeContents(node)
+        after = firstColumn(range)
+        isInside = after !== null
+      }
+      for (let below = block.nextElementSibling; below && after === null; below = below.nextElementSibling) after = firstColumn(below)
+      if (after === null || after >= column) continue
+      let moved: Element = block
+      while (moved.previousElementSibling?.classList.contains('paged-keep-next')) moved = moved.previousElementSibling
+      const own = firstColumn(moved), before = moved.previousElementSibling && [...this.rectsOf(moved.previousElementSibling)].at(-1)
+      if (own === after && before && columnOf(before) === own) { moved.classList.add('paged-float-moves'); continue }
+      if (!isInside) continue
+      const line = [...this.rectsOf(range)].find(rect => rect.height > 0)!, top = line.top - this.rectOf(this.box).top
+      if (top > 1) return { column: after, top }
+    }
+    return null
   }
 
   /**
@@ -767,7 +808,7 @@ export class PagedMeasurer {
       // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
       const rest = clone.querySelector(':scope > .paged-cut-rest')
       if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
-      clone.classList.remove('paged-new-page', 'paged-break-before')
+      clone.classList.remove('paged-new-page', 'paged-break-before', 'paged-float-moves')
       if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
       this.probe.replaceChildren(clone)
       this.probed = { block, clone }

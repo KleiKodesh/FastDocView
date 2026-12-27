@@ -7567,8 +7567,14 @@ Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 giv
 | The first line of a page, letters taller than its exact line, or a box above it, was cut at the text's top | drawn whole into the margin (24.2, measured) | the same on a page that starts whole (`.paged-page-body-open`) |
 
 Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
-object's rest, stand there in our flow. A floating picture that does not fit moves to the next page alone, in every browser, and the lines after its anchor are drawn on both pages (tdf148897.odt):
-LibreOffice shows the picture on its anchor's page. 
+object's rest, stand there in our flow. So letters far taller than their exact line (forcepoint75-1.rtf 143 letters, forcepoint93-1.rtf 60; LibreOffice's own picture has the same letters over one another) are cut at both edges.
+Named difference from LibreOffice, a floating object that does not fit under its text: Chromium puts it on the next page alone and leaves the text beside it, which was then drawn on both pages. LibreOffice moves the
+object up until it ends at the page's foot and wraps the lines above around it (anchoredobjectposition.cxx `SwAnchoredObjectPosition::ImplAdjustVertRelPos`); CSS lifts no float over the lines before it. As there, the
+object and its text stay on one page, but the next one: its paragraph goes along (with what is kept with it), and a paragraph that began its page or an earlier one is cut at the lines beside the object
+(pagedMeasurer.ts `keepFloatsWithText`); the page before ends higher up. Not covered: a float in a table cell or inside columns. One line beside the object can still be on both pages where the paragraph's lines break
+elsewhere once the object stands lower (at-char-image-copy.odt, 34 letters).
+Shapes are whole on the next page where Chromium 143 on cut them: tdf135035.odt 2 pages (LibreOffice 2), tdf81345.docx 7 (6 before; LibreOffice 5), tdf133437.rtf 24 (22 before; LibreOffice 3): the last two were and are far from it.
+
 Named difference from LibreOffice, a line's end after a hyphen, a maqaf, U+2010 or an en dash between Hebrew letters: Chromium 147 breaks there, 131 and LibreOffice (i18npool line.txt:302-305, LB 21a,
 "Don't break after Hebrew + Hyphen") do not. Real Word breaks there (build 17932, `scripts/word-hyphen-break-probe.ps1`, 34 of 34 cases, both paragraph directions), and ICU does since release-76-1 (line.txt LB 21a: only
 "Hebrew + Hyphen + non-Hebrew" holds together). So nothing is done: a cure would put characters or rules against both. Two stay against Word in every browser: Hebrew + hyphen or maqaf + digits, and Hebrew +

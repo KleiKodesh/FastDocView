@@ -99,7 +99,7 @@ export class PagedPageList {
   blanksBeforeAt(i: number): number { return this.extrasAt(i)?.blanksBefore ?? 0 }
   geometryAt(i: number): PageGeometry { const k = this.locate(i); return this.placed[this.at]!.slice.geometryAt(k) }
   /** The text's height on page i: the page body less its footnotes (CSS px). */
-  /** How far the box of page i's last line reaches below its text height: the line's gap, over the notes' area (PagedLayout.withLastLineGap). */
+  /** How far page i is drawn below its text height: its last line's gap, over the notes' area (PagedLayout.withLastLineGap); less than 0 where it ends before a floating object that does not fit (keepFloatsWithText). */
   lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
   /** The footnotes at page i's foot, in reference order. */
@@ -276,13 +276,13 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number): PageExtras | undefined {
-  if (lastLineGap <= 0 && !start.repeatsHeader && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap === 0 && !start.repeatsHeader && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight
-  if (lastLineGap > 0) extras.lastLineGap = lastLineGap
+  if (lastLineGap !== 0) extras.lastLineGap = lastLineGap
   if (notes.length > 0) extras.notes = notes
   return extras
 }

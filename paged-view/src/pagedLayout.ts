@@ -17,7 +17,7 @@ interface PagedMeasuredPage {
   geometry: PageGeometry
   /** The text's height on this page: the page body less its footnotes (CSS px). */
   bodyHeight: number
-  /** How far its last line's box reaches below that (withLastLineGap). */
+  /** How far it is drawn below that: its last line's gap (withLastLineGap); less than 0 before a floating object that does not fit (floatCut). */
   lastLineGap?: number
   /** The footnotes at the page's foot, in reference order. */
   notes: PagedPageNote[]
@@ -847,9 +847,17 @@ export class PagedLayout {
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
         return { pages: [page.page], next: page.next ?? nextAfterAll, end }
       }
-      if (firstNotePage !== undefined) cut = firstNotePage
+      // a page that ends before the lines beside a float that goes to the next one (PagedMeasurer.keepFloatsWithText): laid out alone at that height, and drawn so
+      const floatCut = pass.floatCut
+      if (floatCut && floatCut.page < cut && (firstNotePage === undefined || floatCut.page < firstNotePage)) {
+        if (floatCut.page === 0) {
+          const short = this.layOut(geometry, start, items, isEnd, floatCut.top, previousHtml, MeasuredKind.Pass)
+          if (short.starts.length > 1) return { pages: [{ start, geometry, bodyHeight: geometry.bodyHeight, lastLineGap: floatCut.top - geometry.bodyHeight, notes: [] }], next: short.starts[1]!, end }
+        } else cut = floatCut.page
+      }
+      if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
-      if (firstNotePage !== undefined && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
+      if (firstNotePage !== undefined && firstNotePage === cut && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
       const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
@@ -1099,7 +1107,13 @@ export class PagedLayout {
       height = target
     }
     let chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number } = cut && (!best || cut.height > best.height) ? cut : best ?? last!
-    chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    const floatTop = chosen.pass.floatCut?.page === 0 ? chosen.pass.floatCut.top : null
+    const short = floatTop === null ? null : this.layOut(geometry, start, items, isEnd, floatTop, blocks.find(block => block.index === start.block - 1)?.html, MeasuredKind.Fixpoint)
+    if (floatTop !== null && short && short.starts.length > 1) {
+      // the page ends before the lines beside a float that goes to the next one (measurePass); its notes stay at its foot
+      const references = short.footnotes.get(0) ?? [], height = Math.max(chosen.height, Math.min(full, full - needOf(references)))
+      chosen = { height, pass: short, references, lastLineGap: floatTop - height }
+    } else chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     // the notes shown here, in order; what does not fit the notes area continues on the next page
     let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
     const notes: PagedPageNote[] = []

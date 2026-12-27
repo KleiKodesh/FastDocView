@@ -88,7 +88,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block hr.section-break { display: none; }
 /* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
 .paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
-.paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
+.paged-block [data-page-break-before], .paged-new-page, .paged-break-before, .paged-float-moves { break-before: column; }
 .paged-block [data-page-break-before]::before { display: none; }
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
