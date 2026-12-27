@@ -1,0 +1,14 @@
+{
+  "id": "20261227-000451-word-hyphen-break-probe-30712",
+  "script": "scripts/word-hyphen-break-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 63.4,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52028811109",
+  "at": "2026-12-27T00:05:23Z",
+  "args": [],
+  "commit": "70c5c5c82764a19c74410ad487baa49eea16fde9",
+  "scriptSeconds": 62.7,
+  "files": [],
+  "leftOut": []
+}
