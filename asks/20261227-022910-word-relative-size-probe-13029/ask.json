@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-relative-size-probe.ps1",
+ "args": [],
+ "limit": 6.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
