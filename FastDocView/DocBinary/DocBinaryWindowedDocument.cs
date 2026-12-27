@@ -889,7 +889,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             {
                 (int start, int end)? dropCap = IsDropCapJoiningNext(blockIndex - 1)
                     ? (_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)) : null;
-                html = _renderer.Render(start, end, PreviousStyleKey(blockIndex), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
+                html = _renderer.Render(start, end, WordDocumentPageSetup.StartsOnSamePage(Sections, blockIndex) ? null : ParagraphAt(blockIndex - 1),
+                                        WordDocumentPageSetup.StartsOnSamePage(Sections, blockIndex + 1) ? null : ParagraphAt(blockIndex + 1), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
             }
             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
@@ -900,12 +901,9 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         return result;
     }
 
-    /// <summary>The style of the paragraph before a block, for contextual spacing (one cached PAPX lookup).</summary>
-    private string? PreviousStyleKey(int blockIndex)
-    {
-        if (blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.Paragraph) return null;
-        return _renderer.ResolveParagraph(_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)).formatting.StyleKey;
-    }
+    /// <summary>Where a paragraph block's text is, null for a table row or none: the paragraph beside one with contextual spacing.</summary>
+    private (int start, int end)? ParagraphAt(int blockIndex)
+        => blockIndex >= 0 && blockIndex < _index.BlockCount && _table.BlockKindOf(blockIndex) == WordDocumentBlockKind.Paragraph ? (_table.BlockStartCp(blockIndex), _table.BlockEndCp(blockIndex)) : null;
 
     /// <summary>
     /// A drop-cap frame paragraph followed by an ordinary paragraph: Word keeps the initial in a paragraph of its own, drawn

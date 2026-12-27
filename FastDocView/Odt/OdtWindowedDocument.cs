@@ -702,7 +702,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             fields.UsedIncompleteIndex = false;
             fields.BeginBlock(blockIndex, element, _blocks.FieldStateOf(blockIndex));
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
-                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
+                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex));
             fields.EndBlock();
             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
         }
@@ -1167,13 +1167,11 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
         renderer.CurrentBlockIndex = -1;
         var html = new System.Text.StringBuilder();
-        string? previousStyle = null;
         foreach (XElement child in story.Elements())
         {
             renderer.ResetProvisional();
-            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty, previousStyle);
+            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty);
             html.Append(blockHtml);
-            previousStyle = OdtBlockHtmlRenderer.StyleKeyOf(child);
         }
         return html.ToString();
     }

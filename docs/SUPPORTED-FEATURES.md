@@ -67,7 +67,8 @@ separate paged view, which is not built yet.
 | Alignment (justified with manual-break rule) | yes | yes | yes | yes | n.a. | yes (2) |
 | Direction (RTL / LTR) | yes | yes | yes | yes | yes | yes |
 | Indents (start, end, first line, hanging) | yes | yes | yes | yes | n.a. | yes (2) |
-| Spacing before / after, contextual spacing | yes | yes | yes | yes | n.a. | yes (2) |
+| Spacing before / after | yes | yes | yes | yes | n.a. | yes (2) |
+| Contextual spacing (no space between paragraphs of one style) | yes | yes | no | no | n.a. | not checked |
 | Line spacing (auto, exact, at least) | yes | yes | yes | yes | n.a. | yes (2) |
 | Paragraph borders | yes | yes | yes (5) | yes | n.a. | yes (2) |
 | Paragraph shading | yes | yes | yes | yes | n.a. | yes (2) |

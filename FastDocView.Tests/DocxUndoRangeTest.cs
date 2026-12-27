@@ -19,6 +19,7 @@ public static class DocxUndoRangeTest
         RunComposed();
         RunRandom(20261223, 500);
         RunRandom(7, 500);
+        RunRandom(20261227, 500, contextual: true);
     }
 
     /// <summary>Known steps: the range is the edit's own, nothing wider.</summary>
@@ -219,9 +220,9 @@ public static class DocxUndoRangeTest
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
     /// blocks outside the told ranges draw as before, moved by what was told.
     /// </summary>
-    private static void RunRandom(int seed, int steps)
+    private static void RunRandom(int seed, int steps, bool contextual = false)
     {
-        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160);
+        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160, contextual);
         string journals = Fresh("undo-range-random-journals");
         var random = new Random(seed);
         bool big = true;
@@ -374,7 +375,8 @@ public static class DocxUndoRangeTest
     }
 
     /// <summary>Paragraphs with lists, footnotes, headings, counted fields, tables and three sections among them, by a pattern of ten.</summary>
-    private static string WriteDocument(string name, int paragraphs)
+    /// <param name="contextual">Many with contextual spacing and unlike spaces, in three styles or none named, with bookmarks and content controls between them.</param>
+    private static string WriteDocument(string name, int paragraphs, bool contextual = false)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);
@@ -395,6 +397,12 @@ public static class DocxUndoRangeTest
         Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:pPr><w:spacing w:before=\"200\" w:after=\"200\"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Listed\"><w:name w:val=\"Listed\"/><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:style></w:styles>");
         Entry("word/numbering.xml", $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
+        static string Contextual(int i)
+        {
+            string Spaced(int at) => $"<w:p><w:pPr>{(at % 4) switch { 0 => "", 1 => "<w:pStyle w:val=\"Normal\"/>", _ => "<w:pStyle w:val=\"ListParagraph\"/>" }}<w:spacing w:before=\"{at % 5 * 40}\" w:after=\"{at % 3 * 100}\"/><w:contextualSpacing/></w:pPr><w:r><w:t>paragraph {at} of the text</w:t></w:r></w:p>";
+            string bookmark = i % 3 == 0 ? $"<w:bookmarkStart w:id=\"{5000 + i}\" w:name=\"b{i}\"/><w:bookmarkEnd w:id=\"{5000 + i}\"/>" : "";
+            return bookmark + (i % 5 == 4 ? $"<w:sdt><w:sdtPr/><w:sdtContent>{Spaced(i)}{bookmark.Replace("50", "60").Replace("\"b", "\"c")}{Spaced(i / 2)}</w:sdtContent></w:sdt>" : Spaced(i / 3));
+        }
         var notes = new System.Text.StringBuilder($"<w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote>");
         const string ofText = "<w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> ADDIN Cited </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>cdef</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
         for (int i = 0, id = 1; i < paragraphs; i++)
@@ -403,6 +411,7 @@ public static class DocxUndoRangeTest
             string section = i == paragraphs / 3 || i == paragraphs * 2 / 3 ? "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>" : "";
             body.Append(section.Length > 0 ? $"<w:p><w:pPr>{section}</w:pPr>{text}</w:p>" : (i % 10) switch
             {
+                < 7 when contextual && i % 7 != 6 => Contextual(i),
                 // drawn by what is beside them: a deleted mark, a drop cap, one border round two, automatic and contextual spacing
                 _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
                 _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",

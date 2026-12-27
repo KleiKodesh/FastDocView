@@ -378,26 +378,35 @@ public sealed class DocBinaryParagraphHtmlRenderer
         return widths;
     }
 
-    /// <param name="previousStyleKey">The style of the paragraph before (contextual spacing).</param>
+    /// <param name="above">The paragraph right above this one, <paramref name="below"/> the one below (contextual spacing); null: none, a table, or a continuous section break between.</param>
     /// <param name="noteLabel">Inside a note body: the label its auto-number mark shows.</param>
     /// <param name="listLabel">The paragraph's list label from the index (counted at index time), shown before the text.</param>
     /// <param name="dropCapParagraph">The drop-cap frame paragraph before this one (Word keeps the initial in a paragraph of its own), drawn at its start.</param>
-    public string Render(int cpStart, int cpEnd, string? previousStyleKey = null, string? noteLabel = null, string? listLabel = null,
+    public string Render(int cpStart, int cpEnd, (int start, int end)? above = null, (int start, int end)? below = null, string? noteLabel = null, string? listLabel = null,
                          (int cpStart, int cpEnd)? dropCapParagraph = null)
     {
         var html = new StringBuilder(512);
         DocBinaryFieldReader? outer = _fields;
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
-        AppendParagraph(html, cpStart, cpEnd, previousStyleKey, noteLabel, listLabel, dropCapParagraph);
+        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, listLabel, dropCapParagraph);
         if (_textBoxDepth == 0) _fields = outer;
         return html.ToString();
     }
 
-    private string? AppendParagraph(StringBuilder html, int cpStart, int cpEnd, string? previousStyleKey, string? noteLabel, string? listLabel = null,
-                                    (int cpStart, int cpEnd)? dropCapParagraph = null)
+    /// <summary>Whether the paragraph beside it is of the same style (LibreOffice flowfrm.cxx <c>lcl_IdenticalStyles</c>).</summary>
+    private bool IsSameStyle(WordParagraphFormatting formatting, (int start, int end)? beside)
+        => beside is { } other && ResolveParagraph(other.start, other.end).formatting.StyleKey == formatting.StyleKey;
+
+    private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, string? listLabel = null,
+                                 (int cpStart, int cpEnd)? dropCapParagraph = null)
     {
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
+        if (formatting.IsContextualSpacing)
+        {
+            formatting.IsSameStyleAbove = IsSameStyle(formatting, above);
+            formatting.IsSameStyleBelow = IsSameStyle(formatting, below);
+        }
         formatting.DefaultTabStopTwips = DefaultTabStopTwips;
         int headingLevel = _styles.HeadingLevelOf(styleIndex);
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";
@@ -420,7 +429,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 mark.IsRightToLeft = true;
                 return mark;
             });
-        WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss(previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : ""),
+        WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : ""),
                                    _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         WordRunFormatting styleBase = _styles.ResolveParagraphStyle(styleIndex).RunFormatting;
@@ -441,7 +450,6 @@ public sealed class DocBinaryParagraphHtmlRenderer
         _lineBoxes = outerLineBoxes;
         html.Append("</").Append(tag).Append('>');
         if (_textBoxDepth > 0) _isParagraphRightToLeft = outerRightToLeft;
-        return formatting.StyleKey;
     }
 
     /// <summary>
@@ -579,7 +587,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         public readonly StringBuilder Cell = new();
         public readonly List<string> Cells = new();
         public readonly List<NestedRow> Rows = new();
-        public string? PreviousStyleKey;
+        public (int start, int end)? Above;                 // the paragraph before in the same cell
     }
 
     private string RenderRowWithFields(int cpStart, int cpEnd, ulong cellsMergedBelow, bool isFirstRow, bool isLastRow)
@@ -616,7 +624,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 table.Rows.Clear();
                 TableDepth holder = depths[level - 2];
                 holder.Cell.Append(nested);
-                holder.PreviousStyleKey = null;
+                holder.Above = null;
             }
         }
         for (int i = 0; i < contentCount; i++)          // the last paragraph is the row-end mark itself
@@ -627,9 +635,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
             FlushDeeperThan(depth);
             TableDepth table = DepthOf(depth);
             if (depth > 1 && info.IsInnerRowEnd) { CloseNestedRow(table, info); continue; }
-            table.PreviousStyleKey = AppendParagraph(table.Cell, start, end, table.PreviousStyleKey, null);
             bool endsCell = depth > 1 ? info.IsInnerCellEnd : mark == CellOrRowMark;
-            if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); table.PreviousStyleKey = null; }
+            (int start, int end)? below = null;
+            if (!endsCell && i + 1 < contentCount && (paragraphs[i + 1].start, paragraphs[i + 1].end) is var next
+                && ReadTableInfo(next.start, next.end) is var nextInfo && (nextInfo.IsInTable || paragraphs[i + 1].mark == CellOrRowMark ? nextInfo.Depth : 1) == depth) below = next;
+            AppendParagraph(table.Cell, start, end, table.Above, below, null);
+            table.Above = (start, end);
+            if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); table.Above = null; }
         }
         FlushDeeperThan(1);
         TableDepth row = depths[0];
@@ -652,7 +664,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         if (table.Cell.Length > 0) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); }
         table.Rows.Add(new NestedRow(info ?? default, new List<string>(table.Cells)));
         table.Cells.Clear();
-        table.PreviousStyleKey = null;
+        table.Above = null;
     }
 
     /// <summary>Cell right edges within Word's tolerance: "corresponding entries in rgdxaCenter ... differ by at most 3" (ww8struc.hxx WW8_TCell, :536).</summary>
@@ -794,13 +806,14 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var html = new StringBuilder(256);
         string text = _pieces.ReadText(textStartCp, textEndCp);
         int paragraphStart = textStartCp;
-        string? previousStyleKey = null;
+        (int start, int end)? above = null;
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] != '\r' && i != text.Length - 1) continue;
-            int end = textStartCp + i + 1;
-            if (end > paragraphStart) previousStyleKey = AppendParagraph(html, paragraphStart, end, previousStyleKey, label);
-            paragraphStart = end;
+            int end = textStartCp + i + 1, next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;
+            (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? textEndCp : textStartCp + next + 1) : null;
+            AppendParagraph(html, paragraphStart, end, above, below, label);
+            (above, paragraphStart) = ((paragraphStart, end), end);
         }
         return html.ToString();
     }
@@ -1215,7 +1228,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     {
         string text = _pieces.ReadText(range.start, range.end);
         int paragraphStart = range.start;
-        string? previousStyleKey = null;
+        (int start, int end)? above = null;
         int? rowStart = null;                     // a table row of the story: its paragraphs up to the row-end mark, drawn as the body draws rows
         for (int i = 0; i < text.Length; i++)
         {
@@ -1227,12 +1240,16 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 if (table.IsInTable)
                 {
                     rowStart ??= paragraphStart;
-                    if (table.IsRowEnd) { html.Append(RenderRow(rowStart.Value, end)); rowStart = null; previousStyleKey = null; }
+                    if (table.IsRowEnd) { html.Append(RenderRow(rowStart.Value, end)); rowStart = null; above = null; }
                 }
                 else
                 {
                     if (rowStart is { } open) { html.Append(RenderRow(open, paragraphStart)); rowStart = null; }
-                    previousStyleKey = AppendParagraph(html, paragraphStart, end, previousStyleKey, null);
+                    int next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;     // a cell's mark in between: a table row's paragraph
+                    (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? range.end : range.start + next + 1) : null;
+                    if (below is { } following && (text.IndexOf(CellOrRowMark, i + 1, following.end - following.start) >= 0 || ReadTableInfo(following.start, following.end).IsInTable)) below = null;
+                    AppendParagraph(html, paragraphStart, end, above, below, null);
+                    above = (paragraphStart, end);
                 }
             }
             paragraphStart = end;

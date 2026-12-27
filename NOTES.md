@@ -6380,13 +6380,10 @@ Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857
 
 | | Word | ours |
 |---|---|---|
-| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: none of the three has a space beside another ("Contextual spacing" at the end) |
 | two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
 | contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
 | a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
-
-Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
-is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
 
 A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
@@ -7357,3 +7354,50 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+
+## Contextual spacing: each paragraph drops its own space (2026-12-27)
+
+The fault: a paragraph took back, with a negative margin, its OWN space after in place of the one that stood above it, and kept the space it should have dropped. Where the two
+differed the paragraphs lay over one another (12 points of 20 at after 4 / after 16) or stood apart, and paragraphs with no named style kept their whole space.
+Now `WordParagraphFormatting.ToCss` leaves out the space before of a paragraph with the setting when the one above is of its style, and its space after when the one below is.
+Nothing is taken back, there are no negative margins.
+
+| | LibreOffice | Ours |
+|---|---|---|
+| this paragraph has the setting, the one above is of its style | its space before counts for nothing: flowfrm.cxx `SwFlowFrame::CalcUpperSpace` (`bHalfContextualSpacing`; both: 0) | `IsSameStyleAbove`: no space before |
+| the one below is of its style | its space after counts for nothing: frmtool.cxx `GetSpacingValuesOfFrame` (`bIdenticalStyles`) | `IsSameStyleBelow`: no space after |
+| the same style | flowfrm.cxx `lcl_IdenticalStyles`: the two paragraphs' styles; none named is the default one | `DocxStyleCascade.StyleKeyOf`, .doc the style's number |
+| what stands between | a table is not a text frame; bookmarks and content controls are no frames | a table ends it; bookmarks passed over, a content control's edge paragraph compared (`DocxBlockNeighbours.Beside`, asked only by a paragraph with the setting) |
+| a continuous section break between | `lcl_IdenticalStyles`: another section, so the spaces stay | `WordDocumentPageSetup.StartsOnSamePage` |
+| a section on a new page | `lcl_PartiallyCollapseUpper`: the space goes "even at a sectionPageBreak" | the same |
+| in one border box | the space is inside the box | the box's padding follows the same rule |
+| a change redraws | wsfrm.cxx `SwContentFrame::UpdateAttr_`: both neighbours | `BesideReach`: the block above and below, past bookmarks; a content control by its edge paragraphs' styles |
+
+The work of an edit: at most the block above and the one below, whatever the document's length.
+
+Measured with test-data/paged-spacing/contextual-spacing-v1.docx and -add-v1.docx (the same with doNotUseHTMLParagraphAutoSpacing, which adds two spaces up; 66 cases each):
+real Word 16.0.17932 (ask 20261227-202815, scripts/word-contextual-spacing-probe.ps1), LibreOffice 24.2.7's PDF, and our Pages view and continuous view in Chromium.
+Space between two paragraphs, points, the first with 10 after (or 18), the second with 14 before:
+
+| | Word | LibreOffice | ours, Pages view |
+|---|---|---|---|
+| both have the setting, all cases in the text and in one cell | 0 | 0 | 0 |
+| the first alone, 10 after / 18 after | 4 / 0 | 14 / 14 | 14 / 14 |
+| the second alone | 10 / 18 | 10 / 18 | 10 / 18 |
+| the first alone, spaces added | 14 / 14 | 14 / 14 | 14 / 14 |
+| the second alone, spaces added | 10 / 18 | 24 / 32 (a FIXME in `CalcUpperSpace`) | 10 / 18, as Word |
+| both, a continuous section break between | 0 | 14 | 14 |
+
+Where Word differs from LibreOffice we follow LibreOffice, but for the FIXME:
+- The first alone, the larger space counting: Word takes the first one's space after off the second's space before all the same, though it does not draw it.
+- A cell's edge (`into`, `across`, `rows`, `outof` cases). Word 2013+ documents: the setting reaches from the text into the first cell and from cell to cell in a row, not from row to
+  row nor out of the table. In an older document's cells (the .doc and .rtf Word saved) it does nothing. LibreOffice 24.2.7: never over a cell's edge. LibreOffice's master: over every one
+  (`CalcUpperSpace`, `CalcAddLowerSpaceAsLastInTableCell`). Ours: not over a cell's edge, as 24.2.7, and in the cells of every document.
+
+Not read: the setting in .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`); their paragraphs keep their spaces.
+
+The Pages view (paged-view/src/pagedFlow.ts) needs no change: what it did for a negative space before (master: a `calc(...)` margin and one at a page's top; `spaceTakenBack` on wip/golden-read)
+finds none any more in these documents. Both versions were measured with the new HTML and give the same places.
+
+Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
+it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).

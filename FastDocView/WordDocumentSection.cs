@@ -252,6 +252,14 @@ public static class WordDocumentPageSetup
     }
 
     /// <summary>The text width (points) of the section holding block <paramref name="blockIndex"/>.</summary>
+    /// <summary>
+    /// Whether a section begins at the block on the page of the one before (a continuous break): contextual spacing does not reach over it. LibreOffice
+    /// flowfrm.cxx <c>lcl_IdenticalStyles</c>: the two paragraphs' section frames differ; a section on a new page is no such frame, and there the space goes
+    /// (<c>lcl_PartiallyCollapseUpper</c>, "even at a sectionPageBreak"). Word reaches over a continuous one too.
+    /// </summary>
+    public static bool StartsOnSamePage(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
+        => blockIndex > 0 && SectionAt(sections, blockIndex) is { Start: WordDocumentSectionStart.Continuous } section && section.FirstBlockIndex == blockIndex;
+
     public static double TextWidthPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => SectionAt(sections, blockIndex).TextWidthTwips / 20.0;
 
     /// <summary>Where the text column of block <paramref name="blockIndex"/>'s section starts from the page's left edge (points); -1 = not known.</summary>

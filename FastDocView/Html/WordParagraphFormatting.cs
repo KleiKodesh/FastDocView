@@ -135,6 +135,8 @@ public sealed class WordParagraphFormatting
     /// </summary>
     public bool AreTabStopsRelativeToIndent;
     public string? StyleKey;                // what "same style" means for contextual spacing
+    /// <summary>Resolved by the renderer, for a paragraph with contextual spacing: the paragraph above / below it is of its style (and of its section).</summary>
+    public bool IsSameStyleAbove, IsSameStyleBelow;
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;
     public string? BorderBetweenCss;        // w:pBdr/w:between: drawn between paragraphs of one border group
@@ -186,12 +188,16 @@ public sealed class WordParagraphFormatting
         return clone;
     }
 
-    /// <param name="previousStyleKey">The style of the paragraph before; with contextual spacing on
-    /// and the same style, the space between the two collapses as Word does.</param>
-    public string ToCss(string? previousStyleKey = null)
+    /// <summary>
+    /// The style. Contextual spacing: a paragraph with the setting has no space of its own on a side where a paragraph of its style stands; what the
+    /// other one has there is that one's to drop, and nothing is taken back. LibreOffice does the same: flowfrm.cxx <c>SwFlowFrame::CalcUpperSpace</c>
+    /// (the setting on this one alone: its space before counts for nothing; on the one before alone: that one's space after), frmtool.cxx
+    /// <c>GetSpacingValuesOfFrame</c>.
+    /// </summary>
+    public string ToCss()
     {
         var css = new StringBuilder();
-        bool isSpacingSuppressed = IsContextualSpacing && StyleKey is not null && StyleKey == previousStyleKey;
+        int spaceBefore = IsContextualSpacing && IsSameStyleAbove ? 0 : SpaceBeforeTwips, spaceAfter = IsContextualSpacing && IsSameStyleBelow ? 0 : SpaceAfterTwips;
         if (Alignment is { } alignment)
             css.Append("text-align:").Append(alignment switch
             {
@@ -205,13 +211,10 @@ public sealed class WordParagraphFormatting
         if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
         if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
         if (FirstLineIndentTwips != 0) css.Append("text-indent:").Append(TwipsToPt(FirstLineIndentTwips)).Append("pt;");
-        // Contextual spacing: the previous same-style paragraph's space-after is cancelled by an
-        // equal negative top margin (sums to zero whether or not the margins collapse).
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.
-        if (isSpacingSuppressed) { if (SpaceAfterTwips != 0) css.Append("margin-top:").Append(IsCapped(SpaceAfterTwips) ? $"calc(-1 * {SpaceCss(SpaceAfterTwips)})" : "-" + SpaceCss(SpaceAfterTwips)).Append(';'); }
-        else if (SpaceBeforeTwips != 0 && (!IsBorderJoinedAbove || IsCapped(SpaceBeforeTwips))) css.Append("margin-top:").Append(SpaceCss(SpaceBeforeTwips)).Append(';');
-        if (SpaceAfterTwips != 0 && (!IsBorderJoinedBelow || IsCapped(SpaceAfterTwips))) css.Append("margin-bottom:").Append(SpaceCss(SpaceAfterTwips)).Append(';');
+        if (spaceBefore != 0 && (!IsBorderJoinedAbove || IsCapped(spaceBefore))) css.Append("margin-top:").Append(SpaceCss(spaceBefore)).Append(';');
+        if (spaceAfter != 0 && (!IsBorderJoinedBelow || IsCapped(spaceAfter))) css.Append("margin-bottom:").Append(SpaceCss(spaceAfter)).Append(';');
         if (ShadingHex is not null) css.Append("background-color:").Append(WordHtmlColor.Css(ShadingHex)).Append(';');
         if (FirstTabStopTwips > 0) css.Append("tab-size:").Append(TwipsToPt(FirstTabStopTwips)).Append("pt;");
         bool hasBorder = false;
@@ -229,8 +232,8 @@ public sealed class WordParagraphFormatting
             // a side without a line has no distance (Word's heading of hon-yosef.doc: a bottom border 4 pt from the text and none
             // above, Paragraph.Borders.DistanceFromTop 0 - its first line starts right after the spacing, word-pdf.yml paragraphInfo)
             static bool Drawn(string? line) => line is not (null or "none");
-            string paddingTop = IsBorderJoinedAbove ? (IsCapped(SpaceBeforeTwips) ? "0pt" : SpaceCss(SpaceBeforeTwips)) : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
-            string paddingBottom = IsBorderJoinedBelow ? (IsCapped(SpaceAfterTwips) ? "0pt" : SpaceCss(SpaceAfterTwips)) : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
+            string paddingTop = IsBorderJoinedAbove ? (IsCapped(spaceBefore) ? "0pt" : SpaceCss(spaceBefore)) : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
+            string paddingBottom = IsBorderJoinedBelow ? (IsCapped(spaceAfter) ? "0pt" : SpaceCss(spaceAfter)) : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
             string paddingLeft = Drawn(BorderLeftCss) ? Space(BorderLeftSpaceTwips, "4pt") : "0pt", paddingRight = Drawn(BorderRightCss) ? Space(BorderRightSpaceTwips, "4pt") : "0pt";
             if (paddingLeft == paddingRight) css.Append("padding:").Append(paddingTop).Append(' ').Append(paddingLeft).Append(' ').Append(paddingBottom).Append(';');
             else css.Append("padding-top:").Append(paddingTop).Append(";padding-bottom:").Append(paddingBottom)
