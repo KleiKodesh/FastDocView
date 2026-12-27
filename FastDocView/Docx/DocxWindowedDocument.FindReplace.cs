@@ -160,6 +160,16 @@ public sealed partial class DocxWindowedDocument
         /// <summary>Not wanted any more: it ends at its look's end (<see cref="WaitFor"/>).</summary>
         public void Stop() { End?.Dispose(); Left.Cancel(); LeaveBehind(Search); }
     }
+    /// <summary>
+    /// One thread at a batch. Its characters are given back as they are then: a paragraph read may have taken a longer array for them, and a search that is stopped ends in an exception;
+    /// the first array, back in the pool already, would go to two readers.
+    /// </summary>
+    private sealed class SearchWorker(CancellationToken left) : IDisposable
+    {
+        public char[] Chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+        private readonly DocxSearchThreads.LowOnceStopped _low = new(left);
+        public void Dispose() { _low.Dispose(); System.Buffers.ArrayPool<char>.Shared.Return(Chars); }
+    }
     private readonly Dictionary<string, HeldFind> _heldFinds = new(StringComparer.Ordinal);
 
     /// <summary>The finder's search that goes on, when it is the one asked for now; another one of its is stopped.</summary>
@@ -195,6 +205,7 @@ public sealed partial class DocxWindowedDocument
             held.Stop();
         }
     }
+    internal int HeldFindsForTest { get { lock (_heldFinds) return _heldFinds.Count; } }
     /// <summary>The document is closed: nobody asks any more.</summary>
     private void EndHeldFinds()
     {
@@ -380,7 +391,7 @@ public sealed partial class DocxWindowedDocument
                     readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
                     if (slot.Count == 0) { free.Push(slot); break; }
                     next += slot.Count;
-                    slot.Search = slot.Length < 0 ? Task.CompletedTask : DocxSearchThreads.Run(() => SearchSlot(slot));
+                    slot.Search = slot.Length < 0 ? Task.CompletedTask : DocxSearchThreads.Run(() => { using var low = new DocxSearchThreads.LowOnceStopped(workers.Token); SearchSlot(slot); });
                     searching.Enqueue(slot);
                 }
                 while (searching.Count > 0) GatherOldest();
@@ -448,16 +459,14 @@ public sealed partial class DocxWindowedDocument
             var begun = new HeldFind(blocks, next + count);
             long began = watch.ElapsedMilliseconds;
             CancellationToken left = begun.Left.Token;
-            begun.Search = DocxSearchThreads.Run(() => Parallel.For(0, kinds.Length, DocxSearchThreads.Loop, () => new System.Runtime.CompilerServices.StrongBox<char[]>(System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, loop, chars) =>
+            begun.Search = DocxSearchThreads.Run(() => Parallel.For(0, kinds.Length, DocxSearchThreads.Loop, () => new SearchWorker(left), (i, loop, worker) =>
             {
                 // a slow expression: the batch ends after a step's time, the blocks before that are searched all the same (Break)
-                if (i > 0 && watch.ElapsedMilliseconds - began >= Math.Max(milliseconds, BatchMilliseconds)) { loop.Break(); return chars; }
-                SearchBlock(i, bytes, blocks, kinds, begun.Found, null, ref chars.Value!, left);
+                if (i > 0 && watch.ElapsedMilliseconds - began >= Math.Max(milliseconds, BatchMilliseconds)) { loop.Break(); return worker; }
+                SearchBlock(i, bytes, blocks, kinds, begun.Found, null, ref worker.Chars, left);
                 Volatile.Write(ref begun.IsSearched[i], true);
-                return chars;
-                // (in a box: a paragraph read may have taken a longer array for this one, and a search that is stopped then ends in an exception. Given back must be the one held:
-                // the first one, back in the pool already, would go to two readers)
-            }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars.Value!)));
+                return worker;
+            }, worker => worker.Dispose()));
             return begun;
         }
     }

@@ -19,6 +19,20 @@ internal sealed class DocxSearchThreads : TaskScheduler
 
     public static Task Run(Action work) => Task.Factory.StartNew(work, CancellationToken.None, TaskCreationOptions.DenyChildAttach, Shared);
 
+    /// <summary>
+    /// Until it is disposed of, on the same thread: once <paramref name="stop"/> is asked the thread goes on below the normal priority. What nobody waits for any more may work on to
+    /// its look's end (<see cref="DocxExpressionFind"/>), and all else the machine does comes first; a search that is waited for has the priority of any other work.
+    /// </summary>
+    public readonly struct LowOnceStopped(CancellationToken stop) : IDisposable
+    {
+        private readonly CancellationTokenRegistration _asked = stop.Register(static thread => ((Thread)thread!).Priority = ThreadPriority.BelowNormal, Thread.CurrentThread);
+        public void Dispose()
+        {
+            _asked.Dispose();      // (a callback under way is over then)
+            Thread.CurrentThread.Priority = ThreadPriority.Normal;
+        }
+    }
+
     protected override void QueueTask(Task task)
     {
         lock (_queue)
@@ -27,7 +41,8 @@ internal sealed class DocxSearchThreads : TaskScheduler
             if (_queue.Count <= _idle) { Monitor.Pulse(_queue); return; }
             _idle++;      // the new one, until it takes a task
         }
-        new Thread(Work) { IsBackground = true, Name = "FastDocView search" }.Start();
+        try { new Thread(Work) { IsBackground = true, Name = "FastDocView search" }.Start(); }
+        catch { lock (_queue) _idle--; throw; }
     }
 
     private void Work()
