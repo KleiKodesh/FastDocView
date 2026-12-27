@@ -154,6 +154,7 @@ public sealed partial class DocxWindowedDocument
             CancellationToken cancel = _workers.Token;
             slot.Search = DocxSearchThreads.Run(() =>
             {
+                using var low = new DocxSearchThreads.LowOnceStopped(cancel);
                 slot.Matches = find.MatchesIn(block => blocks[block - before], range, slot.First, slot.Last, from, isGoingOn, with, limit, cancel, out slot.Ended);
                 if (run is not null) Make(slot, cancel);
             });

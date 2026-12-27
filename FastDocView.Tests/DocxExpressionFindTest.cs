@@ -679,10 +679,35 @@ internal static class DocxExpressionFindTest
             PoolAnswers(watch, 3000);
             finding.Join();
             TestReport.Check(longest < 300 && steps > 10, $"{count} paragraphs without an end searched at once: other work of the pool waits {longest} ms at most, {steps} steps");
+            using (var stop = new System.Threading.CancellationTokenSource(1500))
+            {
+                longest = 0;
+                DocxEditRefusal? refused = null;
+                var replacing = new System.Threading.Thread(() =>
+                {
+                    try { document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, count - 1, int.MaxValue, find, new DocxReplaceText("x", false, false)) { Stop = stop.Token }); }
+                    catch (DocxEditRefusedException exception) { refused = exception.Reason; }
+                });
+                watch.Restart();
+                replacing.Start();
+                PoolAnswers(watch, 1400);
+                replacing.Join();
+                TestReport.Check(longest < 300 && refused == DocxEditRefusal.Stopped && watch.ElapsedMilliseconds < 2500, $"a Replace All at them, stopped after 1500 ms: {refused} after {watch.ElapsedMilliseconds} ms, other work of the pool waits {longest} ms at most");
+            }
+            document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50);
+            TestReport.Check(document.HeldFindsForTest == 1, "a search goes on after its step");
             File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1));
             string changed = "not seen";
             try { document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50); } catch (WordDocumentSourceChangedException) { changed = "seen"; }
             TestReport.Check(changed == "seen", $"the file changed by another program while a search goes on: {changed} at the next step");
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50);
+            int held = document.HeldFindsForTest;
+            document.Dispose();
+            TestReport.Check(held == 1 && document.HeldFindsForTest == 0, "the document closed: its search is stopped with it");
         }
     }
 

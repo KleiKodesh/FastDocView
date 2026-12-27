@@ -287,7 +287,6 @@ public sealed class DocxExpressionFind : DocxTextFind
             _wasSlow = _isSlow && System.Diagnostics.Stopwatch.GetTimestamp() - _began >= FirstLook.TotalSeconds * System.Diagnostics.Stopwatch.Frequency;
             if (!_isSlow) return;
             _isSlow = false;
-            Thread.CurrentThread.Priority = ThreadPriority.Normal;
             longLooks.Release();
         }
 
@@ -295,8 +294,6 @@ public sealed class DocxExpressionFind : DocxTextFind
         private void BeSlow()
         {
             _isSlow = true;
-            // it may go on after its stop, to its look's end: all else the machine does comes first
-            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
             _began = System.Diagnostics.Stopwatch.GetTimestamp();
             _longer = _second ??= new Looks(expression, landmark, FirstLook + FirstLook);
         }
