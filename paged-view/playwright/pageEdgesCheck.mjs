@@ -18,6 +18,7 @@ const FILES = [
   ['libreoffice/sw/qa/extras/ww8export/data/tdf132094_transparentPageImage.doc', 'a floating shape that does not fit, a table after it'],
   ['libreoffice/sw/qa/extras/layout/data/tdf138039.odt', 'a page-high floating picture in an empty paragraph'],
   ['libreoffice/sw/qa/core/data/ooxml/pass/fdo78904_fileHang.docx', 'a row cut by the page under repeated header rows'],
+  ['apache-tika/testWORD_2006ml.doc', 'a cover with floating boxes at its foot, among objects placed on the page'],
   ['apache-poi/parentinvguid.doc', 'headings kept with the next page\'s text'],
   ['paged-real/hon-yosef.doc', 'a raised note mark on a page\'s first line', [545, 600]],
 ]

@@ -51,6 +51,9 @@ export interface MeasuredPass {
 export const MeasuredKind = { Pass: 0, Fixpoint: 1, LastLineGap: 2, SectionCut: 3, SplitProbe: 4, Note: 5, Count: 6 } as const
 export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
 
+/** Text with a letter that shows (a paragraph's zero-width space is its empty line). */
+const SHOWN = /[^\s\p{Cf}]/u
+
 /**
  * A space past Word's limits in a footnote (WordParagraphFormatting.SpaceCss) takes no room, measured and drawn alike: one as high as the
  * page left the note no page it fits on, and its text was not shown at all (space-stories.docx, space-contextual.docx).
@@ -192,7 +195,7 @@ export class PagedMeasurer {
     const boxTop = this.rectOf(box).top
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
-    const cut = this.keepFloatsWithText(columnOf)
+    const cut = this.keepFloatsWithText(columnOf, bodyHeight)
 
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
@@ -286,7 +289,7 @@ export class PagedMeasurer {
    * the object up to the page's foot and wraps the lines above around it (anchoredobjectposition.cxx SwAnchoredObjectPosition::ImplAdjustVertRelPos); CSS lifts no float
    * over lines before it. A paragraph that begins its page or an earlier one is cut at the lines beside the float instead: their column and top, given back.
    */
-  private keepFloatsWithText(columnOf: (rect: DOMRect) => number): { column: number; top: number } | null {
+  private keepFloatsWithText(columnOf: (rect: DOMRect) => number, bodyHeight: number): { column: number; top: number } | null {
     const firstColumn = (element: Element | Range) => { for (const rect of this.rectsOf(element)) if (rect.width > 0 || rect.height > 0) return columnOf(rect); return null }
     const document = this.box.ownerDocument, range = document.createRange()
     for (const float of this.box.querySelectorAll<HTMLElement>('.paged-block [style*="float:"]')) {
@@ -299,7 +302,7 @@ export class PagedMeasurer {
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
       walker.currentNode = float.lastElementChild ?? float
       for (let node = walker.nextNode() as Text | null; node && after === null; node = walker.nextNode() as Text | null) {
-        if (float.contains(node) || node.data.trim() === '') continue
+        if (float.contains(node) || !SHOWN.test(node.data) || node.parentElement!.closest('[style*="--page-top"]')) continue       // (an object placed on the page is out of the flow)
         range.selectNodeContents(node)
         after = firstColumn(range)
         isInside = after !== null
@@ -311,8 +314,20 @@ export class PagedMeasurer {
       const own = firstColumn(moved), before = moved.previousElementSibling && [...this.rectsOf(moved.previousElementSibling)].at(-1)
       if (own === after && before && columnOf(before) === own) { moved.classList.add('paged-float-moves'); continue }
       if (!isInside) continue
-      const line = [...this.rectsOf(range)].find(rect => rect.height > 0)!, top = line.top - this.rectOf(this.box).top
-      if (top > 1) return { column: after, top }
+      const boxTop = this.rectOf(this.box).top, lineOf = () => [...this.rectsOf(range)].find(rect => rect.height > 0 && columnOf(rect) === after && rect.top > boxTop - 1)
+      const line = lineOf()
+      if (!line) continue
+      const top = line.top - boxTop
+      // with no line of the paragraph above it on that page, the page would end up empty
+      let above: DOMRect | undefined
+      const lines = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      for (let node = lines.nextNode() as Text | null; node && !above; node = lines.nextNode() as Text | null) {
+        if (!SHOWN.test(node.data) || node.parentElement!.closest('[style*="float:"], [style*="--page-top"]')) continue
+        range.selectNodeContents(node)
+        above = lineOf()
+      }
+      if (!above || above.top - boxTop > top - 1) continue
+      if (top > 1 && top < bodyHeight) return { column: after, top }                    // (a line below the page's end, of an object that runs over it, ends no page)
     }
     return null
   }
