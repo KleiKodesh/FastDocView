@@ -638,6 +638,7 @@ public sealed partial class DocxWindowedDocument
                 int countBefore = _blocks.BlockCount;
                 long? stepBefore = _live?.NextUndo?.Id;
                 _told = [];
+                edit = TypedOnLocked(blockIndex, edit);
                 // a place past a paragraph: told with its block (a range's paragraphs and ReplaceParagraphsLocked tell their own)
                 try { outcome = ApplyNamedEditLocked(blockIndex, edit); }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(blockIndex + exception.Paragraph); }
@@ -645,6 +646,7 @@ public sealed partial class DocxWindowedDocument
                 outcome = outcome with { Told = ToldByEditLocked(outcome, blockIndex, countBefore, stepBefore) };
                 Stage("told");
                 if (outcome.Changed) JournalOrTakeBack(new DocxEditJournalParagraph(outcome.JournalBlock ?? blockIndex, outcome.JournalAs ?? edit), TakeBackLastLocked);
+                TypedLocked(outcome.Changed);
                 Stage("journal");
                 LastEditStages = _stages.ToString();
                 return outcome;
@@ -750,7 +752,7 @@ public sealed partial class DocxWindowedDocument
         {
             // (its rows from there on alone)
             TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-            startTable = RowsPart(read, ReplacedInTableLocked(read.Table.Xml, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
+            startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
@@ -796,6 +798,7 @@ public sealed partial class DocxWindowedDocument
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
+        DirectLinesLocked(replacedParagraphs, offset, lines);      // (after a pasted style: it may turn the paragraph)
         var parts = new List<ReplacedPart>(replacedParagraphs.Count + 3);
         if (startTable is { } atStart) parts.Add(atStart);       // one block, as a paragraph is
         foreach (string paragraph in replacedParagraphs) parts.Add(new ReplacedPart(paragraph, true));
@@ -1811,6 +1814,9 @@ public sealed partial class DocxWindowedDocument
     private string ReplacePlacesLocked(int block, string xml, int[] startsAndLengths, string replacement, TextOnlyChangesFound texts)
     {
         string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
+        var changes = new (int, int, string)[startsAndLengths.Length / 2];
+        for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
+        made = DocxTextDirection.Replaced(made, xml, changes, ParagraphDirectionLocked);
         if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
         return made;
     }
@@ -3315,6 +3321,7 @@ public sealed partial class DocxWindowedDocument
 
     private int? UndoLocked()
     {
+        _typedOn = null;      // (a redo of the typing brings its step back)
         if (_live is null && !_edits.CanUndo && _carried is { Undo.Length: > 0 }) CarriedBodyLocked();
         if (_live is not { } live) return ToldAlone(_edits.NextUndoBlock, _edits.Undo);
         if (UndoOrRedoInTableLocked(live, live.NextUndo, undo: true, live.Undo, out int? inTable)) return inTable;
@@ -3486,6 +3493,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditHistory? history = _savedHistory;
             _savedHistory = null;
+            if (history is not null) history.TypedOn = _typedOn;
             history?.Live?.ForgetTaken();       // (its start of the body still knows this copy's index: that would hold them)
             return history;
         }
@@ -3514,6 +3522,7 @@ public sealed partial class DocxWindowedDocument
                 // (also when this copy was opened before the file was written over: its body is the old one)
                 bool isOlder = _index is { } opened && (opened.SourceFileLength, opened.SourceLastWriteTicksUtc) != history.SavedStamp;
                 if (isOlder || CurrentStamp() != history.SavedStamp) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
+                _typedOn = history.TypedOn;
                 try { _carried = history.CarriedSteps(); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 { throw new DocxEditRefusedException("The undo history's old text could not be written out: " + e.Message); }      // the disk is full
@@ -3521,6 +3530,7 @@ public sealed partial class DocxWindowedDocument
             }
             if (!body.AsSpan().SequenceEqual(held.Body)) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
             _openedIndex = _index;
+            _typedOn = history.TypedOn;
             _live = held;
             _live.Tree.ChangeLock = _readLock;     // the history moves to this document: its changes are made under this lock now
             _live.StyleSetter = SetCascadeStyle;
@@ -3879,6 +3889,8 @@ public sealed class DocxEditHistory : IDisposable
 
     internal DocxLiveBody? Live { get; }
     internal (long Length, long LastWriteTicksUtc) SavedStamp { get; }
+    /// <summary>Where the user was typing at the save.</summary>
+    internal DocxWindowedDocument.TypedOn? TypedOn { get; set; }
 
     /// <summary>The steps alone (a small document that grew over the limit of the held ones: what they need of its old body is written out as a big one's is).</summary>
     internal DocxCarriedHistory CarriedSteps()

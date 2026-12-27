@@ -7238,6 +7238,38 @@ paragraph's end. Now the step keeps both places (`DocxStepCarets`: `Splice.Caret
 - Cost: one paragraph's text read at an Enter and a join; for a step without a place its block's text, twice, at the undo (in a table: of the rows it changed).
 - Test: `--undo-range`, `RunCarets` (held and over the file; at once, recovered from the journal, after a save).
 
+## Text of two directions: what an edit costs
+
+The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text put in is looked at (typing: with what was typed on right before it), with the nearest letter on each side; the run it stands in is cut where the direction changes.
+
+| | Replace All | where directions are worked out | saving |
+|---|---|---|---|
+| Monaco | text only (`findModel.ts` _largeReplaceAll, `pieceTreeTextBuffer.ts` keeps one flag, _mightContainRTL) | per line drawn (`viewLineRenderer.ts` transformAndRemoveOverflowing), the browser the rest | text only |
+| LibreOffice | text, attributes moved (`findtxt.cxx` SwFindParaText::DoFind, `DocumentContentOperationsManager.cxx` ReplaceRangeImpl, `ndtxt.cxx` SwTextNode::ReplaceText) | where a paragraph is laid out (`porlay.cxx` SwScriptInfo::InitScriptInfo) | `writerwordglue.cxx` GetPseudoCharRuns for every paragraph, every time |
+| ours | the paragraph's bytes, the runs cut in the same pass by the worker that finds the match (`DocxParagraphText.TryReplaceEach`, `DocxDirectionCutter`) | there | copies the bytes |
+
+- Why not left for later, as those two do: our text is the file's own bytes, which a save copies and every reader (drawing, an edit, a copy, a find) reads; and only the edit knows which text is new, so what stood there is never cut again
+  (LibreOffice cuts the whole paragraph anew). Left for later, each would need the places of the new text, kept across saves, undo and the journal, and the save would do the work. The journal has the edit's places as before:
+  a replay cuts the same bytes, an undo puts the old ones back.
+- A run's bytes before its text, and those turned, are worked out once for each look and written again round each part; a paragraph's direction once for the same w:pPr one after another; the styles' directions before the workers start.
+  Left to the full editor (`DocxTextDirection.Directed`), with the same result byte for byte (`--find-replace`): a run of more than one text.
+- Each piece of the text knows its own run (where it starts, its w:rtl) from the reader that goes through the tags (`DocxParagraphText.Reader`): never the nearest `<w:r>` before it, which may be a text box's, nor a w:rtl of its
+  w:rPrChange. The nearest letter on each side is looked for once along the paragraph, whatever the number of places (`DocxTextDirection.Nearest`). So a paragraph costs its bytes: a word in each of 2,000 / 8,000 / 32,000 runs
+  put into Hebrew 4 / 16 / 66 ms (searched backward for each: 132 to 324 at 8,000, 2.2 to 4.9 s at 32,000); " " to "." in 1,000 / 5,000 / 20,000 / 80,000 of them 0.7 / 2 / 6.5 / 25 ms (before: 1.8 s at 20,000, 28 s at 80,000).
+- Brackets in each other: what a pair holds is told by counts made once (`DocxTextDirection.Sides`), so 80,000 round one letter take 19 ms (each pair looked through anew: 745).
+- In a cell the table's style is under the paragraph's (`CellDirections`). Its head is read for it; the rows with their head, and the cell's conditions, only when that style has a w:rtl or w:bidi.
+- What works for one paragraph is used again for the next (`DocxTextDirection.Cutting`, the cutter's lists): made anew for each of 50,000 paragraphs they brought a collection of 23 to 60 ms into every second Replace All.
+- Pasted lines: by the shape of their paragraph in the same way (`DocxDirectionCutter.CutLine`).
+
+With expressions and preserve case each match has its own new text: the same way, `TryReplaceEach` takes them as they are. `--replace-direction-time`, medians of 9 in 3 rounds one after the other, local, 50,000 paragraphs of 80 letters,
+Replace All before the directions (c6621091) / with them: plain Hebrew to Hebrew 52-57 / 55-59 ms, Hebrew to Latin 74-84 / 82-91, Latin to Hebrew 55-61 / 63-70; expression Hebrew to Hebrew 122-155 / 128-143, Hebrew to Latin 67-75 / 82-87,
+Latin and the match 105-120 / 111-115; plain with the case kept, Latin to Hebrew 59-69 / 74-85. What is left over is the runs written: two more a paragraph for Hebrew to Latin.
+
+Earlier, local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
+was: 2ef6e723 takes 67 for the same replacement where the file has the three runs already, and saves that file in 107 ms (one run: 66), ours in 108. LibreOffice 24.2 on the same file: 815 to 954 ms for the Replace All, 9.1 s and with the Latin
+10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
+1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.
+
 ## Find and Replace All with expressions and preserve case (2026-12-26)
 
 One route for plain text and expressions: `DocxTextFind` (`DocxPlainFind`, `DocxExpressionFind`) finds and replaces in the same windowed pass, one
