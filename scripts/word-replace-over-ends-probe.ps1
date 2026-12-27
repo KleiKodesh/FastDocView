@@ -3,6 +3,7 @@
 #   scripts/ask-word.sh scripts/word-replace-over-ends-probe.ps1
 # Each case on a new copy of a document made here. Printed: what Execute answered, the text (\r a paragraph's end, \a a cell's or a row's), whether one undo brings
 # the text back, and for the documents without a table the paragraphs Word saves.
+param([switch]$BodiesOnly)      # without the tables' cases
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 . "$PSScriptRoot/word-probe-paragraphs.ps1"
@@ -107,7 +108,6 @@ function Show-Case([string]$name, [string]$body, $asked, [bool]$isTable) {
       else {
         Remove-Item $saved -ErrorAction SilentlyContinue
         $opened.SaveAs2($saved, 12)
-        foreach ($line in Get-Lines $saved) { "    $line" }
       }
       if ($after -ne $before) {
         $undone = $opened.Undo(1)
@@ -115,10 +115,12 @@ function Show-Case([string]$name, [string]$body, $asked, [bool]$isTable) {
       }
     }
     finally { $opened.Close(0) }
+    # read once Word has let go of it: while the document is open Word holds the file
+    if (-not $isTable) { foreach ($line in Get-Lines $saved) { "    $line" } }
   }
 }
 
-foreach ($kind in $tables.Keys) {
+foreach ($kind in $(if ($BodiesOnly) { @() } else { $tables.Keys })) {
   $body = (P (T 'before')) + $tables[$kind] + (P (T 'after')) + (P (T 'end'))
   foreach ($asked in $(if ($kind -eq 'plain') { $usual + $more } else { $usual })) { Show-Case "$kind table" $body $asked $true }
 }
