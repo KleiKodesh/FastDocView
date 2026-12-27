@@ -10,6 +10,8 @@
 //   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
 //                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
+//   HOLE <i> ...           (--record: a document whose result is no result, and the run fails: an error other than a file the service does not open, a stall, an
+//                          error in the page, or another end than its warmup's; else a hole goes into the golden files unseen)
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
 // it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
@@ -156,7 +158,9 @@ const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
 const lettersOut = lettersFile ? fs.createWriteStream(lettersFile) : null
-let lettersWorse = 0, keptWrong = 0
+let lettersWorse = 0, keptWrong = 0, holes = 0
+/** The service's own answer to a damaged or protected file (Program.cs OpenFailedMessage): that is such a document's result. */
+const isRefused = reason => /open failed: 400 .*FastDocViewOpenFailed:/.test(reason)
 const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
@@ -167,19 +171,21 @@ try {
   const runs = warmup === 'each' ? mine.flatMap(entry => [{ ...entry, isWarmup: true }, entry])
     : [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]
   // a document that did not open in its time at the warmup is not waited for a second time: that is its result
-  const neverOpened = new Set()
+  const neverOpened = new Set(), warmups = new Map()
   for (const { i, file, isWarmup } of runs) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
-    let pageError = false
+    let pageError = false, began = Date.now()
     page.on('pageerror', () => { pageError = true })
+    // a request that got no answer (the page sees only "Failed to fetch"): which one, and the browser's reason
+    page.on('requestfailed', request => request.failure()?.errorText !== 'net::ERR_ABORTED' && console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).pathname} ${request.failure()?.errorText} at ${Date.now() - began} ms`))
     // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing
     if (process.env.PAGED_GOLDEN_CPU_SLOWDOWN) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PAGED_GOLDEN_CPU_SLOWDOWN) })
     let status = 'complete', starts = [], stats = null, reason = ''
     // the golden file has it as never opened, and no page to compare: a shorter time says as much
     const isKnownNotToOpen = golden.get(file)?.status === 'timeout' && !golden.get(file).starts
     const limitSeconds = isKnownNotToOpen ? Math.min(NEVER_OPENS_SECONDS, timeoutSeconds) : timeoutSeconds
-    const began = Date.now()
+    began = Date.now()
     try {
       if (neverOpened.has(i)) throw Object.assign(new Error('open did not return'), { isTimeout: true })
       await page.goto(url)
@@ -237,13 +243,17 @@ try {
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
     if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
     const line = starts.map(formatStart).join(' ')
-    if (isWarmup) { console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
+    if (isWarmup) { warmups.set(i, status); console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++
     totals.y0Checked += stats?.y0Checked ?? 0; totals.y0Different += stats?.y0Different ?? 0
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
     console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : '')
       // the reason in ASCII only (an exception's message can quote a document's text)
       + (reason ? ` reason=${reason.split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160)}` : ''))
+    if (out && (status === 'stalled' || status === 'complete-pageerror' || (status === 'error' && !isRefused(reason)) || (warmups.get(i) ?? status) !== status)) {
+      holes++
+      console.log(`HOLE ${i} status=${status} warmup=${warmups.get(i) ?? '-'} pages=${starts.length}`)
+    }
     if (out) { out.write(`${file}\t${status}\t${line}\n`); console.log(`GOLDEN ${i} ${status} ${line}`) }
     if (checkFile) {
       const want = golden.get(file)
@@ -274,5 +284,6 @@ console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perP
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
   + (checkLettersFile ? ` lettersWorse=${lettersWorse}` : '')
   + (argv.includes('--kept') ? ` keptWrong=${keptWrong}` : '')
+  + (recordFile ? ` holes=${holes}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 || keptWrong > 0 ? 1 : 0)
+process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 || keptWrong > 0 || holes > 0 ? 1 : 0)

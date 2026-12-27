@@ -425,20 +425,24 @@ export class PagedMeasurer {
   /** The box of the character before a reference in its paragraph, or of the one after it when none is before; none over a break, which begins another line. */
   private besideReference(block: HTMLElement, element: HTMLElement): DOMRect | null {
     const document = element.ownerDocument
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
     const range = document.createRange()
     const boxOf = (node: Node, at: number) => { range.setStart(node, at); range.setEnd(node, at + 1); return this.rectOf(range) }
+    // only what lies between the two is walked
+    let breaks = false
+    const isText = (node: Node) => {
+      if (node.nodeType === Node.TEXT_NODE) return (node as Text).data !== '' && !element.contains(node)
+      if ((node as Element).matches(`br, ${BREAKING}`)) breaks = true
+      return false
+    }
     walker.currentNode = element
     let node = walker.previousNode()
-    while (node && !node.textContent) node = walker.previousNode()
-    const isBeside = (node: Node) => ![...block.querySelectorAll(`br, ${BREAKING}`)].some(mark => {
-      const [first, last] = node.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING ? [node, element] : [element, node]
-      return first.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING && last.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_PRECEDING
-    })
-    if (node) return isBeside(node) ? boxOf(node, node.textContent!.length - 1) : null
+    while (node && !isText(node)) node = walker.previousNode()
+    if (node) return breaks ? null : boxOf(node, (node as Text).data.length - 1)
+    breaks = false
     walker.currentNode = element
-    do node = walker.nextNode(); while (node && (!node.textContent || element.contains(node)))
-    return node && isBeside(node) ? boxOf(node, 0) : null
+    do node = walker.nextNode(); while (node && !isText(node))
+    return node && !breaks ? boxOf(node, 0) : null
   }
 
   /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */
