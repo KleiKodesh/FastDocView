@@ -69,6 +69,7 @@ const KNOWN = {
   'a note, a break, a picture': of(['W001', '{note}', '{page}', '{picture}'], ['W002']),
   'a note and breaks without text': of(['{note}', '{page}', '{column}'], ['{page}', '{page}', '{line}'], ['W001']),
   'a note, a line break, a break': of(['W001', '{column}', 'W002', '{note}', '  ', '{line}', '{page}'], ['W003']),
+  'a line break and blanks, a break, a note': of(['W001', '{line}', '  ', '{page}', '{note}'], ['W002']),
   'a note on the page after an empty one': of(['{page}'], ['{page}', '{note}', 'W001'], ['W002']),
   'justified, a line break before the break': of({ items: ['W001'] }, { items: ['{line}', '{page}', 'W002'], jc: 'both' }, ['W003']),
   'justified, a line break after the break': of({ items: ['W001', '{page}', '{line}'], jc: 'both' }, ['W002']),

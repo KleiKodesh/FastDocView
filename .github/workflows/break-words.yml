@@ -64,7 +64,7 @@ jobs:
         run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.run.documents }} --seed ${{ matrix.run.seed }} ${{ matrix.run.options }}
 
   speed:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04      # (Playwright 1.59.1 knows no newer one)
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

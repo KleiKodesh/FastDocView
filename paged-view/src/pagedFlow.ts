@@ -147,7 +147,7 @@ let areRowsCutAnywhere: boolean | undefined                  // of the browser: 
  * Whether the browser breaks no column between two rows of a table, `break-before` or not, and cuts a row's first line in two there: one part of its
  * letters is on the next page, the other on none. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
  */
-function cutsRowsAnywhere(document: Document): boolean {
+export function cutsRowsAnywhere(document: Document): boolean {
   if (areRowsCutAnywhere !== undefined) return areRowsCutAnywhere
   const probe = document.createElement('div'), cell = '<td style="padding:0;border:0;font:16px/20px Arial">a</td>'
   probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:strict;width:100px;height:30px;column-width:100px;column-gap:0;column-fill:auto'

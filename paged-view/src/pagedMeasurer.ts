@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { BREAKING, buildFlow, endPagesInColumns, blockStart, isBreakOnly, innerWidth, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, isBreakOnly, innerWidth, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -227,7 +227,7 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
+      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
     }
     // footnote references, per page of `starts` (by its place in the list: after an empty page it is not its column), with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -386,7 +386,8 @@ export class PagedMeasurer {
     for (const box of run && run !== block ? this.rectsOf(run) : [])
       if (box.bottom >= rect.bottom - 1 && box.top <= rect.bottom && box.left <= rect.right && box.right >= rect.left) { top = Math.min(top, box.top); bottom = Math.max(bottom, box.bottom); break }
     const beside = this.besideReference(block, element)
-    if (!beside || beside.height === 0 || beside.top >= bottom - 1 || beside.bottom <= top + 1) return { top, bottom, middle: (top + bottom) / 2 }
+    const apart = beside ? Math.max(beside.left - rect.right, rect.left - beside.right) : 0                  // (the end of the line before)
+    if (!beside || beside.height === 0 || apart > Math.max(beside.height, rect.height) || beside.top >= bottom - 1 || beside.bottom <= top + 1) return { top, bottom, middle: (top + bottom) / 2 }
     return { top: Math.min(top, beside.top), bottom: Math.max(bottom, beside.bottom), middle: (beside.top + beside.bottom) / 2 }
   }
 
@@ -421,7 +422,7 @@ export class PagedMeasurer {
     return this.fragmentBottom(block, rect)
   }
 
-  /** The box of the character before a reference in its paragraph, or of the one after it when none is before. */
+  /** The box of the character before a reference in its paragraph, or of the one after it when none is before; none over a break, which begins another line. */
   private besideReference(block: HTMLElement, element: HTMLElement): DOMRect | null {
     const document = element.ownerDocument
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -430,10 +431,14 @@ export class PagedMeasurer {
     walker.currentNode = element
     let node = walker.previousNode()
     while (node && !node.textContent) node = walker.previousNode()
-    if (node) return boxOf(node, node.textContent!.length - 1)
+    const isBeside = (node: Node) => ![...block.querySelectorAll(`br, ${BREAKING}`)].some(mark => {
+      const [first, last] = node.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING ? [node, element] : [element, node]
+      return first.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING && last.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_PRECEDING
+    })
+    if (node) return isBeside(node) ? boxOf(node, node.textContent!.length - 1) : null
     walker.currentNode = element
     do node = walker.nextNode(); while (node && (!node.textContent || element.contains(node)))
-    return node ? boxOf(node, 0) : null
+    return node && isBeside(node) ? boxOf(node, 0) : null
   }
 
   /** The bottom of `block`'s fragment (column) holding `rect`, less its bottom padding and border. */
@@ -512,7 +517,7 @@ export class PagedMeasurer {
 
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
   private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
-                     sections: PagedSection[], geometry: PageGeometry, hiddenAbove = 0): PageStart {
+                     sections: PagedSection[], geometry: PageGeometry, bodyHeight: number, hiddenAbove = 0): PageStart {
     const inColumn = (rect: DOMRect | null) => rect !== null && this.columnAt(rect, boxLeft, pitch) >= column
     const texts = textNodes(block)
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
@@ -524,10 +529,20 @@ export class PagedMeasurer {
         const middle = (low + high) >> 1
         const rect = this.characterRect(texts, middle) ?? this.characterRectBefore(texts, middle)
         if (rect === null) { low = middle + 1; continue }
-        if (inColumn(rect)) high = middle; else low = middle + 1
+        if (inColumn(rect) || isCutLine(rect, middle)) high = middle; else low = middle + 1
       }
       return low
     }
+    // A browser that cuts rows anywhere (pagedFlow.ts cutsRowsAnywhere) now and then leaves a line that does not fit at the foot of its cell all the same, its paragraph
+    // in two pieces (Chromium 131: where a row before it was cut within its padding), and moves that line when it draws the page alone: it was on neither page. It begins the
+    // next page, which gets a layout of its own (cutsTable). A line's box, not its letters: those of an exact line may reach over its end
+    const isCutLine = (rect: DOMRect, offset: number) => {
+      if (cutRow === null || !cutsRowsAnywhere(block.ownerDocument) || rect.bottom - boxTop <= bodyHeight + 1 || this.columnAt(rect, boxLeft, pitch) !== column - 1) return false
+      const element = texts.find(run => run.end > offset)?.node.parentElement
+      const lineHeight = element ? Math.min(rect.height, parseFloat(getComputedStyle(element).lineHeight) || Number.POSITIVE_INFINITY) : rect.height
+      return (rect.top + rect.bottom + lineHeight) / 2 - boxTop > bodyHeight + 1
+    }
+    let hasCutLine = false
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     let cutRow: HTMLTableRowElement | null = null
@@ -555,6 +570,7 @@ export class PagedMeasurer {
     // itself goes on higher or lower in the flow than the page draws it (a row higher than its text, whose line stands on this page
     // whole): the rows under it, and the page's end, stand elsewhere then. (Also where the page starts at a cell without text.)
     const withTableCut = (start: PageStart): PageStart => {
+      if (hasCutLine) return { ...start, cutsTable: true }
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
       const partHere = (part: Element) => [...this.rectsOf(part)].reduce((sum, rect) => inColumn(rect) ? sum + rect.height : sum, 0)
       if ([...this.rectsOf(block)].every(rect => rect.height === 0 || this.columnAt(rect, boxLeft, pitch) <= column))
@@ -581,7 +597,9 @@ export class PagedMeasurer {
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
-      const lineOffset = fragmentRect.top - boxTop                 // the line's place below the column top
+      const isCut = isCutLine(fragmentRect, offset)
+      const lineOffset = isCut ? 0 : fragmentRect.top - boxTop       // the line's place below the column top
+      if (isCut) hasCutLine = true
       // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
       const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
       const known = rowStart === offset ? 0 : rows.length === 0 ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null

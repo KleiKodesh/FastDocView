@@ -6759,6 +6759,9 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
 - A cut row that goes on higher or lower in the pass than the page draws it (a row higher than its text whose first line moved on) cuts the table too (`withTableCut`): the page gets a
   layout of its own, also where the table runs on past it. Else the next page began some px elsewhere after an edit than in a fresh layout (131: seeds 12 and 19 of `keptPagesCheck.mjs`,
   "random edits", before this change too).
+- Such a browser still leaves a line that does not fit at the foot of its cell now and then, its paragraph in two pieces (131: once a row above was cut less than its padding from the
+  page's end; 8 of 6,900 lines, 114 without the place before the first line), and moves it when the page is drawn alone: the line was on neither page (`breakWordsCheck.mjs`, "a table 1,700 px into
+  the left", W150). It begins the next page, which gets a layout of its own (pagedMeasurer.ts `isCutLine`).
 - "table page starts" counts what is seen of a line: within every parent that clips it, in its own column. By its middle in the page's body a line behind the repeated header rows
   counted as shown. A line of which a part is cut away fails now as well.
 - Known, older than the page break work, not fixed: `tdf160049_anchorMargin14.docx` and `15.docx` (pictures anchored in the margin, a page break in the middle of
@@ -7539,9 +7542,14 @@ Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 giv
 | Headings kept with the next page's text were on both pages: the drawn page asked the keep rules again without the chain's end | - (how our page is drawn) | a page ending between two blocks is drawn without the next page's (`drawnEnd`) |
 | A text box cut at a page's foot, its rest on no page (Chromium 143 on) | fly.cxx `SwFlyFrame::IsFlySplitAllowed`: split only when the frame says so (GetFlySplit) | `break-inside: avoid` |
 | A mark in a raised run was raised again and stood over its line; its line's end was then read above the page and its note was on no page, or on the page before its reference (hon-yosef.doc 189, 194, 203) | swfont.cxx `SwSubFont::CalcEscAscent`: raised once, by its run | raised once; the row is the one of the text beside the mark (pagedMeasurer.ts `rowOf`) |
+| The character before a note's mark was taken for its line across a page break or at the end of the line above: the note was on no page (breakWordsCheck.mjs seeds 1038, 2083) | - | a character over a break, or further off than its own height, is on another line (`besideReference`) |
 | References of one paragraph counted as one line where the paragraph itself holds the mark (.odt): a page ended with a reference none of whose note it showed, where the line could go on | - | as above (`lineTop`) |
 | The first line of a page, letters taller than its exact line, or a box above it, was cut at the text's top | drawn whole into the margin (24.2, measured) | the same on a page that starts whole (`.paged-page-body-open`) |
 
 Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
 object's rest, stand there in our flow. A floating picture that does not fit moves to the next page alone, in every browser, and the lines after its anchor are drawn on both pages (tdf148897.odt):
-LibreOffice shows the picture on its anchor's page. Chromium 147 (Unicode 16's LB21a) breaks a line after a hyphen between Hebrew letters; 131 and LibreOffice (its own line.txt, `$HL $CM* ($HY | $BA) $CM* [^$CB]?`) do not.
+LibreOffice shows the picture on its anchor's page. 
+Named difference from LibreOffice, a line's end after a hyphen, a maqaf, U+2010 or an en dash between Hebrew letters: Chromium 147 breaks there, 131 and LibreOffice (i18npool line.txt:302-305, LB 21a,
+"Don't break after Hebrew + Hyphen") do not. Real Word breaks there (build 17932, `scripts/word-hyphen-break-probe.ps1`, 34 of 34 cases, both paragraph directions), and ICU does since release-76-1 (line.txt LB 21a: only
+"Hebrew + Hyphen + non-Hebrew" holds together). So nothing is done: a cure would put characters or rules against both. Two stay against Word in every browser: Hebrew + hyphen or maqaf + digits, and Hebrew +
+maqaf + Latin letters break in Word and not here. A reader whose WebView2 is older has the old line ends, so the page starts of such a document differ by the browser's version (tdf113284.odt, dor-hamelaktim-shabbat.docx); the golden files are Chromium 147's ("The browsers the Pages view is checked in").
