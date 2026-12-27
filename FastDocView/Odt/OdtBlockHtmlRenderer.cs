@@ -47,7 +47,6 @@ public sealed partial class OdtBlockHtmlRenderer
     private string? _listLabel;
     private int _listLevel;
     private string _listLayout = "";   // the label's level geometry (OdtListStyle.Level.Layout)
-    private string? _previousStyleKey;
     private List<OdtNoteReference> _blockNotes = new();
     private int _nextNote;
     private int _noteBodyDepth;
@@ -114,13 +113,12 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <param name="listLevel">List depth (0-based) of a list paragraph, -1 otherwise.</param>
     /// <param name="notes">The note references of this block, in order (from the index).</param>
     public (string html, IReadOnlyList<WordDocumentNoteHtml> notes) Render(XElement block, string? listLabel, int listLevel, string listLayout,
-                                                                          ReadOnlySpan<OdtNoteReference> notes, string? previousStyleKey)
+                                                                          ReadOnlySpan<OdtNoteReference> notes)
     {
         var html = new StringBuilder(1024);
         _listLayout = listLayout;
         _listLabel = listLabel;
         _listLevel = listLevel;
-        _previousStyleKey = previousStyleKey;
         _blockNotes = notes.ToArray().ToList();
         _nextNote = 0;
         _isInsideLink = false;
@@ -175,9 +173,6 @@ public sealed partial class OdtBlockHtmlRenderer
         }
         return true;
     }
-
-    /// <summary>The paragraph style key of a block (for the next block's contextual spacing) — text:style-name.</summary>
-    public static string? StyleKeyOf(XElement block) => (string?)block.Attribute(TextNs + "style-name");
 
     private void RenderBlock(XElement block, StringBuilder html, bool isTopLevel)
     {
@@ -238,7 +233,7 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
-        string css = formatting.ToCss(isTopLevel ? _previousStyleKey : null) + (_textBoxDepth > 0 ? "display:block;" : "");
+        string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
         {
             // list indentation: list-level positions are not read; one step of 0.25in per level plus the label
@@ -1003,12 +998,12 @@ public sealed partial class OdtBlockHtmlRenderer
     private void AppendOwnParagraphs(XElement container, StringBuilder html)
     {
         // _isInsideLink is kept: a box inside a text:a is inside that <a> in the HTML too (no link inside a link)
-        string? savedLabel = _listLabel; int savedLevel = _listLevel; string? savedPrevious = _previousStyleKey; bool savedLink = _isInsideLink;
-        _listLabel = null; _listLevel = -1; _previousStyleKey = null;
+        string? savedLabel = _listLabel; int savedLevel = _listLevel; bool savedLink = _isInsideLink;
+        _listLabel = null; _listLevel = -1;
         _textBoxDepth++;
         foreach (XElement child in container.Elements()) RenderBoxBlock(child, html);
         _textBoxDepth--;
-        _listLabel = savedLabel; _listLevel = savedLevel; _previousStyleKey = savedPrevious; _isInsideLink = savedLink;
+        _listLabel = savedLabel; _listLevel = savedLevel; _isInsideLink = savedLink;
     }
 
     private double Padding(XElement element, string side)
@@ -1069,8 +1064,8 @@ public sealed partial class OdtBlockHtmlRenderer
         if (!RendersNoteBodies) { _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, "")); return; }   // the note's key only
 
         // the body, rendered on its own (draft view: notes pane), never inline
-        string? savedLabel = _listLabel; int savedLevel = _listLevel; string? savedPrevious = _previousStyleKey;
-        _listLabel = null; _listLevel = -1; _previousStyleKey = null;
+        string? savedLabel = _listLabel; int savedLevel = _listLevel;
+        _listLabel = null; _listLevel = -1;
         // the note's own provisional flag (its computed fields over the partial index); the block's is merged back after it
         bool blockUsedIncompleteIndex = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = false;
@@ -1090,7 +1085,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 isFirst = false;
             }
         }
-        _listLabel = savedLabel; _listLevel = savedLevel; _previousStyleKey = savedPrevious;
+        _listLabel = savedLabel; _listLevel = savedLevel;
         bool isProvisional = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = blockUsedIncompleteIndex || isProvisional;
         _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, body.ToString(), isProvisional));

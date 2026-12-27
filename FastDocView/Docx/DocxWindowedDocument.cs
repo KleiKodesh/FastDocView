@@ -410,6 +410,27 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
             return element is not null && element.Name == DocxStyleCascade.W + "p" ? element : null;
         }
+        // While the index is built: the block drawn goes by the one after it, not read yet. It is told provisional, so the host draws it again once the index is complete.
+        bool awaitsNext = false;
+        IReadOnlyList<WordDocumentSection>? sections = null;                                    // (a list made anew by each call while the index is built)
+        // the paragraph drawn above or below that contextual spacing goes by: a bookmark between the two draws nothing, a content control's edge paragraph alone is read
+        XElement? BlockBeside(int blockIndex, int direction)
+        {
+            for (blockIndex += direction; blockIndex >= 0 && blockIndex < _blocks.BlockCount; blockIndex += direction)
+            {
+                int lower = direction < 0 ? blockIndex + 1 : blockIndex;
+                // how a section starts stands at its end
+                _usedUnknownSection |= _builder is { } builder && IsSectionKnown(builder, lower - 1) && !IsSectionKnown(builder, lower);
+                if (WordDocumentPageSetup.StartsOnSamePage(sections ??= Sections, lower)) return null;
+                if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) continue;
+                if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.ContentControl) return _blockReader.ReadEdgeParagraph(blockIndex, ofLast: direction < 0);
+                if (elements.TryGetValue(blockIndex, out XElement? element) || _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return element;
+                foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
+                return element;
+            }
+            awaitsNext |= _builder is not null && direction > 0;
+            return null;
+        }
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
         {
             int groupStart = blockIndex;
@@ -417,20 +438,22 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             XElement[]? mergedBefore = groupStart < blockIndex && element.Name == DocxStyleCascade.W + "p"
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
-            string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
+            int drawnBlock = blockIndex;                                  // the closure's own: the loop's moves on
+            Func<int, XElement?> beside = direction => BlockBeside(direction < 0 ? groupStart : drawnBlock, direction);
             if (_renderer.FieldContext is { } fieldContext) (fieldContext.UsedIncompleteIndex, fieldContext.HasCounted) = (false, false);
             _usedUnknownSection = false;
             _readsOtherBlocks = false;
+            awaitsNext = _builder is not null && blockIndex == _blocks.BlockCount - 1;         // borders joined below, as .doc
             DrawAtBlockLocked(blockIndex);
             string html;
             _drawingBlock = blockIndex;
             DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
-            try { html = _renderer.Render(element, label, previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
+            try { html = _renderer.Render(element, label, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart), Beside = beside }); }
             finally { _drawingBlock = -1; }
-            _usedUnknownSection |= _isSectionUnknown && _renderer.UsedSection;
+            _usedUnknownSection |= _isSectionUnknown && (_renderer.UsedSection || WordWholeWords.HasObject(html));       // (its words go by the column's width)
             bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection)
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(sections ??= Sections, blockIndex), _styles.ResolveParagraphStyle(null).RunFormatting), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection || awaitsNext)
             {
                 ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
                 ListLevels = label?.CountedLevels ?? 0,
@@ -710,7 +733,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return NoteNumbering().Label(reference.Kind, reference.Number, reference.BlockIndex, NotesBefore);
     }
 
-    /// <summary>Set when something was drawn that goes by a section's properties the index has not read yet (a note's label, a drawing's size in percent or side); reset per block.</summary>
+    /// <summary>Set when something was drawn that goes by a section's properties the index has not read yet (a note's label, a drawing's size in percent or side, whether a paragraph stands right below the one before it); reset per block.</summary>
     private bool _usedUnknownSection;
     /// <summary>The section of the block being drawn is one the index has not reached the end of.</summary>
     private bool _isSectionUnknown;
@@ -1098,29 +1121,28 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             XNamespace w = DocxStyleCascade.W;
             XElement? ParagraphAt(int index) => index >= 0 && index < blocks.Length && blocks[index].Name == w + "p" ? blocks[index] : null;
             var html = new System.Text.StringBuilder();
-            string? previousStyleKey = null;
             for (int index = 0; index < blocks.Length; index++)
             {
                 XElement block = blocks[index];
                 DocxListLabel? label = null;
-                string? styleId = null;
                 if (block.Name == w + "p")
                 {
                     XElement? properties = block.Element(w + "pPr");
-                    styleId = (string?)properties?.Element(w + "pStyle")?.Attribute(w + "val");
+                    string? styleId = (string?)properties?.Element(w + "pStyle")?.Attribute(w + "val");
                     XElement? numbering = properties?.Element(w + "numPr");
                     int numId = int.TryParse((string?)numbering?.Element(w + "numId")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : -1;
                     int level = int.TryParse((string?)numbering?.Element(w + "ilvl")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int l) ? l : 0;
                     label = labeller.Resolve(styleId, numId, level);
                 }
-                int groupStart = index;
+                int groupStart = index, drawnBlock = index;
                 while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
-                var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, previousStyleKey, neighbours)));
-                previousStyleKey = styleId ?? "";
+                var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
+                                                         Beside: direction => DocxBlockHtmlRenderer.BlockBeside(blocks, direction < 0 ? groupStart : drawnBlock, direction, null));
+                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
             }
-            return (html.ToString(), context?.UsedIncompleteIndex == true);
+            // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
+            return (WordWholeWords.Mark(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
         }
         finally
         {

@@ -19,3 +19,11 @@ export async function* serviceStream<T = unknown>(op: string, _args: object = {}
 export async function serviceGetUrl(_path: string): Promise<string | null> {
   return null
 }
+
+/** The app's typed service errors, which its modules import by name; nothing here throws one. */
+export class ServiceError extends Error {
+  constructor(message: string, readonly code?: string, readonly data?: Readonly<Record<string, string>>) { super(message) }
+}
+export function typedServiceError(error: unknown): { code: string; data: Readonly<Record<string, string>> } | null {
+  return error instanceof ServiceError && error.code ? { code: error.code, data: error.data ?? {} } : null
+}

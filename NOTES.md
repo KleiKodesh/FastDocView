@@ -6402,13 +6402,10 @@ Contextual spacing, a box and a note (`space-contextual.docx`, Word run 51273857
 
 | | Word | ours |
 |---|---|---|
-| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: the space is taken back as `calc(-1 * min(...))`; between two blocks neither is laid out (`buildFlow`), as the space would end the page before the negative one, on the next, could take it back |
+| three paragraphs of one style, contextual spacing | together, the paragraph after them on a new page | the same: none of the three has a space beside another ("Contextual spacing" at the end) |
 | two bordered paragraphs, the space between them | the second on a new page | the same: past the limits it is a margin, not the box's padding, inside which a browser ends no page |
 | contextual spacing in a cell | the second paragraph on a new page, the third below the paper's edge, not seen | the first two together, the third on the next page |
 | a note with it between its two paragraphs | the paragraph after the reference on a new page | the note whole, the paragraph on the same page |
-
-Not new, seen here: contextual spacing takes back the paragraph's own space after, not the one of the paragraph before it (they are the same unless one
-is set on the paragraph itself), and does nothing between paragraphs without a named style (Word takes them all as Normal).
 
 A saved reading position in an .odt with a title over a table of contents (its title is a block now) opens one block early, once for each title
 before it. Saved page starts are not used across the change (`PAGED_LAYOUT_VERSION` 40), and `IndexFormatVersion()` lets the app put the index's
@@ -7205,7 +7202,7 @@ Differences, by choice:
 - A letter typed after an Enter pushes the 200 ms read on as well: the rest is counted from the last edit or key.
 - What the second half has otherwise than the first is drawn at once, by what the paragraph's HTML says of it (`DocxBlockHtmlRenderer.AfterEnterAttributes`, the app's `splitDrawnParagraph`): the page break before,
   keep with next and keep lines the paragraph says itself stay with the first half (LibreOffice ndtxt.cxx `SwTextNode::MakeNewTextNode`; ours `DocxParagraphEditor.Split`), what its style says does not;
-  contextual spacing takes the space between the two; an empty half has the line of the run it was cut in. The second half was a plain copy before: a new page at every Enter after a direct page break before,
+  contextual spacing takes the space between the two: the first half's after and the second's before (`data-enter-space="none"`); an empty half has the line of the run it was cut in. The second half was a plain copy before: a new page at every Enter after a direct page break before,
   lines of no height in text larger than its paragraph, both until the rest.
 - Where only the file can tell (a box over both halves, automatic spacing, an initial, a break in the paragraph, an empty line after a heading: the style's next one) the Enter is read as soon as it is in the file.
 While an IME composes, the answers wait as they do while the file is behind (app: useFastDocViewPagedEditing `readAtRest`): the word is in the drawing, and its page drawn again would end the composition.
@@ -7744,3 +7741,101 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+
+## Contextual spacing: each paragraph drops its own space (2026-12-27)
+
+The fault: a paragraph took back, with a negative margin, its OWN space after in place of the one that stood above it, and kept the space it should have dropped. Where the two
+differed the paragraphs lay over one another (12 points of 20 at after 4 / after 16) or stood apart, and paragraphs with no named style kept their whole space.
+Now `WordParagraphFormatting.ResolveContextualSpacing` leaves out the space before of a paragraph with the setting when the one above is of its style, and its space after when the
+one below is.
+Nothing is taken back, there are no negative margins.
+
+| | LibreOffice | Ours |
+|---|---|---|
+| this paragraph has the setting, the one above is of its style; the larger of two spaces counts | its space before counts for nothing: flowfrm.cxx `SwFlowFrame::CalcUpperSpace` (`bHalfContextualSpacing`; both: 0) | `DropsSpaceBefore` |
+| the same, two spaces are added up (doNotUseHTMLParagraphAutoSpacing, PARA_SPACE_MAX) | only when the one above has the setting too ("FIXME: apply bHalfContextualSpacing" there) | the same |
+| the one below is of its style | its space after counts for nothing: frmtool.cxx `GetSpacingValuesOfFrame` (`bIdenticalStyles`) | `DropsSpaceAfter` |
+| the same style | flowfrm.cxx `lcl_IdenticalStyles`: the two paragraphs' styles; none named is the default one | `StyleKey`: .docx the style or the default one, .doc its number |
+| what stands between | a table is not a text frame; bookmarks and content controls are no frames | a table ends it; bookmarks passed over, a content control's edge paragraph compared (`DocxBlockNeighbours.Beside`, asked only by a paragraph with the setting) |
+| a continuous section break between | `lcl_IdenticalStyles`: another section, so the spaces stay | `WordDocumentPageSetup.StartsOnSamePage` |
+| a section on a new page | `lcl_PartiallyCollapseUpper`: the space goes "even at a sectionPageBreak" | the same |
+| in one border box | the space is inside the box | the box's padding follows the same rule |
+| a change redraws | wsfrm.cxx `SwContentFrame::UpdateAttr_`: both neighbours | `BesideReach`: the block above and below, past bookmarks; a content control by its edge paragraphs (`EdgeFactsOf`) |
+
+The work of an edit: at most the block above and the one below, whatever the document's length, and of a content control only its edge paragraph's properties, read from that edge
+inwards (`DocxContentControlEdge`). Allocated by drawing the paragraph above a control of 10 / 10,000 paragraphs: 32 / 34 KB (the whole control read: 48 KB / 11.9 MB); typing there 756 / 756 KB.
+The neighbours' styles are compared by name; the paragraph above is resolved only where spaces are added up and the style is the same.
+
+While a first open's index is built, a block that goes by one not read yet (the last known block; a paragraph at a section's end, as how the next section starts stands at that one's end) is
+told provisional (`WordDocumentBlockHtml.IsProvisional`), as .doc does, and drawn again when the index is complete.
+
+Measured with test-data/paged-spacing/contextual-spacing-v1.docx and -add-v1.docx (the same with doNotUseHTMLParagraphAutoSpacing, which adds two spaces up; 66 cases each):
+real Word 16.0.17932 (ask 20261227-202815, scripts/word-contextual-spacing-probe.ps1), LibreOffice 24.2.7's PDF, and our Pages view and continuous view in Chromium.
+Space between two paragraphs, points, the first with 10 after (or 18), the second with 14 before:
+
+| | Word | LibreOffice | ours, Pages view |
+|---|---|---|---|
+| both have the setting, all cases in the text and in one cell | 0 | 0 | 0 |
+| the first alone, 10 after / 18 after | 4 / 0 | 14 / 14 | 14 / 14 |
+| the second alone | 10 / 18 | 10 / 18 | 10 / 18 |
+| the first alone, spaces added | 14 / 14 | 14 / 14 | 14 / 14 |
+| the second alone, spaces added | 10 / 18 | 24 / 32 | 24 / 32 |
+| both, a continuous section break between | 0 | 14 | 14 |
+
+Where Word differs from LibreOffice we follow LibreOffice (layout goes by it):
+- The second alone, spaces added up: Word drops the second one's space before, LibreOffice keeps it (its own FIXME).
+- The first alone, the larger space counting: Word takes the first one's space after off the second's space before all the same, though it does not draw it.
+- A cell's edge (`into`, `across`, `rows`, `outof` cases). Word 2013+ documents: the setting reaches from the text into the first cell and from cell to cell in a row, not from row to
+  row nor out of the table. In an older document's cells (the .doc and .rtf Word saved) it does nothing. LibreOffice 24.2.7: never over a cell's edge. LibreOffice's master: over every one
+  (`CalcUpperSpace`, `CalcAddLowerSpaceAsLastInTableCell`). Ours: not over a cell's edge, as 24.2.7, and in the cells of every document.
+
+Not read: the setting in .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`); their paragraphs keep their spaces.
+
+The Pages view (paged-view/src/pagedFlow.ts) needs no change: what it did for a negative space before (master: a `calc(...)` margin and one at a page's top; `spaceTakenBack` on wip/golden-read)
+finds none any more in these documents. Both versions were measured with the new HTML and give the same places.
+
+Seen beside it, not of this rule: where spaces are added up, two paragraphs in a cell still stand the larger of the two apart (Word and LibreOffice add them there too), automatic
+spacing is 0 and 8 points in Word where LibreOffice and we have 5, and a page that begins without a break keeps its first paragraph's space before in our Pages view (none in Word and LibreOffice).
+
+Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
+the cost beside a control of 10 and of 10,000 paragraphs), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
+it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).
+
+## Words beside an object stay whole (2026-12-28)
+
+The fault: `overflow-wrap: anywhere` cut every word wider than the gap beside an object, though it fitted the line below it.
+
+| a word wider than the gap beside an object | |
+|---|---|
+| Word 16.0.17932 (195 cases, scripts/word-words-beside-objects-probe.ps1, test-data/words-beside-objects/word-answers.txt) | whole, below the object, on both sides |
+| LibreOffice's code | whole: portxt.cxx `SwTextPortion::Format_`, case B2 |
+| LibreOffice 24.2.7 as run | whole below an object at the right; beside one at the left cut in the gap, cause not found |
+| ours | whole, below the object |
+
+`WordWholeWords.Mark` (last step of a block's HTML, all four formats) puts `data-whole-words` on a paragraph whose block holds an object and whose every word surely fits its line; the stylesheet
+gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a block is looked at: every view draws a block as a formatting context of its own (`display: flow-root`: pagedFlow.ts,
+the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text. In a block of several paragraphs (a content control), and in a header or footer,
+which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
+stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
+- A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
+- So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
+- No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
+- `data-whole-words="small"`: the words fit 160 pt too. The flow view, whose column narrows with its window, uses only these; the Pages view uses both. The 160 pt are our own choice, from no
+  source: what a narrower column shows is the last of the open differences.
+- Headings never had `anywhere`: they stand whole below an object already, and a word longer than the line runs over, as before.
+- The mark is made at each drawing, so undo, a join or a split never leaves an old one in what the service draws. What the page draws itself until then (a letter typed, a join) keeps the mark it had.
+
+Open differences:
+- A word longer than the whole line beside an object is still cut in the gap. Word starts it below the object, on a full line, and cuts it at that line's end; no CSS value does both.
+- Gaps under 18 pt hold text here and in LibreOffice 24.2.7; Word puts none in a gap of 17 pt or less and does in one of 19.
+- An object in the middle of the line has text on one side only here; in Word on both.
+- In the flow view a column narrower than 160 pt breaks the words again, as before the rule: a host's part. The app does it with a container query on the text element
+  (FastDocViewBlock.vue; its width is read inside its CSS zoom, so in the document's points); a host without it lets such a word run over its column. LibreOffice was not asked: it has no such view.
+
+Measured in Chromium 131 and 147, the same lines in both: of 78 cases with an object at a side and words that fit the line, 66 as in Word (44 before); the 12 others are letters in gaps under 18 pt.
+In the test files 382 of 385 paragraphs of text beside an object are marked; the three others hold words of 29, 48 and 223 letters. The mark is one pass over the HTML of a block that holds an object: 100 paragraphs of 2,000 letters, an object
+in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
+Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).
+Marked too seldom: of 3,600 random paragraphs beside an object 3,308 had no mark, 2,499 of them rightly (a word wider than the line); of the other 809, 384 had their width taken too large, 275 held
+scaled text, 81 a list label, 69 framed letters. The random words are far longer than real ones: in the test files 3 of 385 had none.

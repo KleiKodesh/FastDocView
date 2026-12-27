@@ -332,7 +332,7 @@ public sealed class DocxStyleCascade
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
-        formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
+        formatting.StyleKey = StyleKeyOf(styleId);
         return formatting;
     }
 
@@ -535,6 +535,9 @@ public sealed class DocxStyleCascade
         _styleChains[styleId] = built;
         return built;
     }
+
+    /// <summary>What <see cref="WordParagraphFormatting.StyleKey"/> is for a paragraph of this style: one that names none has the default style.</summary>
+    public string StyleKeyOf(string? styleId) => styleId ?? _defaultParagraphStyleId ?? "";
 
     /// <summary>Whether the paragraph style or a style it is based on has w:framePr (a drop cap can come from a style).</summary>
     public bool HasDropCapStyle(string? styleId) => ResolveParagraphStyle(styleId).DropCapLines > 0;

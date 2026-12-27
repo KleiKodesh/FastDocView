@@ -55,9 +55,16 @@ public sealed partial class DocxWindowedDocument
     {
         int count = live.Tree.BlockCount;
         Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last);
-        if (reach.Before && first > 0) first--;
-        if (reach.After) last = DrawnToLocked(Math.Min(last + 1, count - 1));
+        if (reach.Before && BesideLocked(first, -1) is >= 0 and var above) first = above;
+        if (reach.After) last = DrawnToLocked(BesideLocked(last, 1) is var below && below < count ? below : last);
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
+    }
+
+    /// <summary>The block drawn above (-1) or below (1) a block: a bookmark or other markup between the two draws nothing. -1 or the block count: none.</summary>
+    private int BesideLocked(int block, int direction)
+    {
+        do block += direction; while (block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Other);
+        return block;
     }
 
     /// <summary>
@@ -404,10 +411,25 @@ public sealed partial class DocxWindowedDocument
     private (string Facts, bool DrawsInNext) FactsOfBlock(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
     {
         long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
-        string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;       // a content control's or table's too: contextual spacing asks it
-        if (scanned.BlockKinds[block] != WordDocumentBlockKind.Paragraph) return ("block:" + style, false);
-        (string facts, bool drawsInNext) = BesideFactsOf(System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start)))), style);
+        WordDocumentBlockKind kind = scanned.BlockKinds[block];
+        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.ContentControl)) return ("block:" + kind, false);
+        if (kind == WordDocumentBlockKind.ContentControl) return ($"block:{EdgeFactsOf(run, start, end, ofLast: false)}/{EdgeFactsOf(run, start, end, ofLast: true)}", false);
+        string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
+        string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
+        (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
         return ("p:" + style + facts, drawsInNext);
+    }
+
+    /// <summary>
+    /// The style of a content control's first or last paragraph and what the paragraph beside it draws by, the contextual spacing setting among it
+    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at that edge has none. The rest of the control is not read.
+    /// </summary>
+    private string EdgeFactsOf(DocxPieceRun run, long start, long end, bool ofLast)
+    {
+        if (DocxContentControlEdge.Read((from, count) => run.Read(start + from, count), end - start, ofLast) is not { } edge) return "none";
+        string paragraph = System.Text.Encoding.UTF8.GetString(edge);
+        string? style = DocxParagraphStyles.StyleIdOf(paragraph);
+        return "p:" + style + BesideFactsOf(paragraph, style).Facts;
     }
 
     /// <summary>
