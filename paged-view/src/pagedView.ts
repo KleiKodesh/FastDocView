@@ -123,6 +123,8 @@ export interface PagedViewOptions {
   onLayoutProgress?: (percent: number | null) => void
   /** Called after a page's text is drawn (the host puts what is not part of the text on it: the current search match). */
   onPageFilled?: (page: HTMLElement) => void
+  /** Called before a page's text is drawn, what it takes the place of still standing: what the reader selected in it is there for the last time. */
+  onBeforePageFilled?: () => void
   /** The format of the view's own page-number marker (formatPageNumber), over the section's; null = the section's. */
   markerNumberFormat?: string | null
   /**
@@ -273,6 +275,7 @@ export class PagedView {
   private resolveReady: () => void = () => {}
   private readonly onLayoutProgress: (percent: number | null) => void
   private readonly onPageFilled: (page: HTMLElement) => void
+  private readonly onBeforePageFilled: () => void
   private fit: PagedFit | null
   private scrollMode: PagedScrollMode
   private spread: PagedSpreadMode
@@ -323,6 +326,7 @@ export class PagedView {
     this.layout.isBackground = () => this.isBackgroundLayout()
     this.onLayoutProgress = options.onLayoutProgress ?? (() => {})
     this.onPageFilled = options.onPageFilled ?? (() => {})
+    this.onBeforePageFilled = options.onBeforePageFilled ?? (() => {})
     this.fit = options.fit ?? null
     this.scrollMode = options.scrollMode ?? 'vertical'
     this.spread = options.spread ?? 'none'
@@ -2082,6 +2086,7 @@ export class PagedView {
     element.dataset.offset = String(page.start.offset)
     const fill = () => {
       if (!isWanted()) return
+      if (!isThumbnail) this.onBeforePageFilled()
       const items = []
       // a thumbnail is drawn once and kept: no search marks (they change with the query)
       for (let i = first, last = drawnEnd(); i < last; i++) items.push({ index: i, html: isThumbnail ? this.cache.peek(i)?.html ?? '' : this.markedHtml(i) })
