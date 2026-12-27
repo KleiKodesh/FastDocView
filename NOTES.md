@@ -7795,3 +7795,30 @@ in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
 Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).
 Marked too seldom: of 3,600 random paragraphs beside an object 3,308 had no mark, 2,499 of them rightly (a word wider than the line); of the other 809, 384 had their width taken too large, 275 held
 scaled text, 81 a list label, 69 framed letters. The random words are far longer than real ones: in the test files 3 of 385 had none.
+
+## Why more pages than Word (2026-12-28, measured; nothing changed)
+
+samples/dor-hamelaktim-shabbat.docx: 4,242 pages in the golden record, 2,973 in the file's app.xml. That number is no measure: Word's own page marks (`w:lastRenderedPageBreak`)
+stop at block 89,026 of 123,007, where Word had laid out when it saved. Real Word 16 lays out the whole document in **4,084 pages** (word-page-starts-probe.ps1), so we have 158 more, 3.9 %.
+Both sides there are Windows runners. Word's has Times New Roman, Arial, Calibri and SimSun of the document's fonts, not David, FrankRuehl, Guttman Rashi and HadasaNewLight; the golden runner
+installs Hebrew fonts, so part of these 158 can be fonts. Everything below has one font on all sides, Liberation Serif embedded in the file (make-page-count-slices.py).
+
+The whole document in one font: Word 4,340, ours 4,515 (+175). What it is made of, each measured by taking the cause away:
+
+| Cause | Pages | How measured | Word / LibreOffice |
+|---|---|---|---|
+| A framed paragraph in the header (`w:framePr`, the page number: 989 of 991 headers, 4,239 of the golden record's 4,242 pages) takes a line of its own; the body starts 13.8 pt lower | 86-87 | the frame taken out of the headers: 4,515 -> 4,429 (4,509 -> 4,422 with tabs) | both put the text beside it: body text begins at 45.75 pt in Word, 46.1 in LibreOffice 24.2.7, 59.4 with us |
+| Word squeezes the spaces of a justified line when one more word fits so | 59 in Word | Word on the document with no paragraph justified: 4,399 against 4,340 | 37 of 115 lines measured were wider than their paragraph, by up to 22.6 % of a space. Only from compatibility mode 15 (a slice of 3,000 paragraphs: 106 pages, 107 in mode 14). LibreOffice master has it: DomainMapper_Impl.cxx sets `JustifyLinesWithShrinking` from mode 15 on ("typesets the same text with less lines and pages"), portxt.cxx `SwTextPortion::Format_` shrinks to 75 % of a space |
+| Pages left nearly empty by footnotes | about 19 | 20 pages with a body under 300 px, in a part of the document with 209 of its 234 notes: 17 more than Word there. Slice 118686:1800: Word 61, LibreOffice 60, ours 77 | see below |
+| Right tabs in columns (the index: name, dots, page number) put the number on a line of its own | 6-7, **only in the demo** | the app's `layoutTabs` given to the demo: 4,515 -> 4,509; slice 60558:1150: 31 -> 27, as Word and LibreOffice | the app lays tabs out, the demo does not, and the golden record is made with the demo: its page starts are not the app's where tabs matter |
+| Left over | about 4 | 4,515 - 4,340 less the above | not looked for |
+
+Not a cause: page size, margins, line height (13.79 pt with us; 13.5 and 14.25 in Word, which rounds what it tells), lines a page once the frame is out.
+
+The footnotes: `footnoteFixpoint` (pagedLayout.ts) lays the page out at the full height, 1,019 px, and takes off the notes of every reference it finds there; many short paragraphs with a note each
+need 882 px of notes, so it tries 137. There one note is left, needing 37, so it tries 983, finds the 882 again, and a height tried before ends the search: the page stays 137 px high (block 1437
+of that slice; pages of 64 to 79 px after it, some without any note). The heights between the two are never tried.
+
+Ways to ask again: `scripts/make-page-count-slices.py <docx> <folder> first:count ...`; `node paged-view/playwright/pageLines.mjs <docx>...` (ours); `scripts/ask-word.sh scripts/word-page-count-probe.ps1
+--file <folder>/slices` (every line, for short documents) and `scripts/word-page-starts-probe.ps1` (page starts, long ones). Not checked: LibreOffice on the whole document (no result after 20 minutes),
+the other documents, the app itself on this one, what each cause makes of the 158 pages with the document's own fonts.
