@@ -1,0 +1,634 @@
+documents: 46
+================ CASE 1 testRTFVarious.rtf
+Word 16.0 build 16.0.17932, process 1272
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 2
+  body Text Box 2: 185.3 x 33.4; percent 40 of 0, 20 of 0; page 1
+CASE 1 testRTFVarious.rtf made
+================ CASE 2 dml-groupshape-relsize.docx
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Group 3: 187.2 x 128.1; percent 40 of 0, 20 of 0; page 1
+  rtf: \shpleft843\shptop283\shpright5663\shpbottom1523   pctHoriz   400    pctVert   200    sizerelh   0    sizerelv   0    fFitShapeToText   0    fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Group 3: 185.1 x 127.3; percent 40 of 0, 20 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Group 3: 241.8 x 155.65; percent 40 of 1, 20 of 1; page 1
+  doc:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Group 3: 185.35 x 127.55; percent 40 of 0, 20 of 0; page 1
+CASE 2 dml-groupshape-relsize.docx made
+================ CASE 3 dml-rectangle-relsize.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 468: 238.1 x 589.35; percent 40 of 1, 70 of 1; page 1
+  body Rectangle 469: 220.25 x 9.35; percent 37 of 1, -999999 of 0; page 1
+  rtf: \shpleft5657\shptop11858\shpright10186\shpbottom12045   fFitShapeToText   0    pctHoriz   370    sizerelv   0  \shpleft0\shptop0\shpright4896\shpbottom11088   fFitShapeToText   0    pctHoriz   400    pctVert   700 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 468: 236.65 x 587.75; percent 40 of 1, 70 of 1; page 1
+  body Rectangle 469: 219.95 x 44.35; percent 37 of 1, -999999 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 468: 236.65 x 587.75; percent 40 of 1, 70 of 1; page 1
+  body Rectangle 469: 219.95 x 44.35; percent 37 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 468: 236.15 x 587.25; percent 40 of 1, 70 of 1; page 1
+  body Rectangle 469: 220.15 x 9.35; percent 37 of 1, -999999 of 0; page 1
+CASE 3 dml-rectangle-relsize.docx made
+================ CASE 4 dml-shape-relsize.docx
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rectangle 1: 187.2 x 128.1; percent 40 of 0, 20 of 0; page 1
+  rtf: \shpleft1543\shptop403\shpright3303\shpbottom1663   fFitShapeToText   0    pctHoriz   400    pctVert   200    sizerelh   0    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rectangle 1: 185.1 x 127.55; percent 40 of 0, 20 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rectangle 1: 241.8 x 155.9; percent 40 of 1, 20 of 1; page 1
+  doc:
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rectangle 1: 185.35 x 127.05; percent 40 of 0, 20 of 0; page 1
+CASE 4 dml-shape-relsize.docx made
+================ CASE 5 fdo78957.docx
+  page 612 x 792, margins left 90 right 108 top 58.5 bottom 72, mirror 0, pages 1
+  header Rectangle 4: 55.1 x 792; percent 9 of 1, 100 of 1; page 1
+  header Rectangle 5: 55.1 x 71.3; percent 9 of 1, 9 of 1; page 1
+  header Rectangle 5: 556.9 x 792; percent 91 of 1, 100 of 1; page 1
+  header TextBox 3: 32.25 x 356.4; percent 5 of 0, 45 of 1; page 1
+  rtf: \shpleft0\shptop0\shpright11138\shpbottom15840   fFitShapeToText   0    pctHoriz   910    pctVert   1000  \shpleft0\shptop0\shpright645\shpbottom7128   fFitShapeToText   0    pctHoriz   50    pctVert   450    sizerelh   0  \shpleft0\shptop0\shpright1102\shpbottom1426   fFitShapeToText   0    pctHoriz   90    pctVert   90  \shpleft0\shptop0\shpright1102\shpbottom15840   fFitShapeToText   0    pctHoriz   90    pctVert   1000 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 90 right 108 top 58.5 bottom 72, mirror 0, pages 1
+  header Rectangle 4: 55.1 x 791.75; percent 9 of 1, 100 of 1; page 1
+  header Rectangle 5: 55.1 x 71.1; percent 9 of 1, 9 of 1; page 1
+  header TextBox 3: 82.25 x 356.3; percent 5 of 0, 45 of 1; page 1
+  header Rectangle 5: 556.9 x 791.75; percent 91 of 1, 100 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 90 right 108 top 58.5 bottom 72, mirror 0, pages 1
+  header Rectangle 4: 55.1 x 791.75; percent 9 of 1, 100 of 1; page 1
+  header Rectangle 5: 55.1 x 71.1; percent 9 of 1, 9 of 1; page 1
+  header TextBox 3: 82.25 x 356.3; percent 5 of 1, 45 of 1; page 1
+  header Rectangle 5: 556.9 x 791.75; percent 91 of 1, 100 of 1; page 1
+  doc:
+  page 612 x 792, margins left 90 right 108 top 58.5 bottom 72, mirror 0, pages 1
+  header Rectangle 4: 55.1 x 792; percent 9 of 1, 100 of 1; page 1
+  header Rectangle 5: 55.1 x 71.3; percent 9 of 1, 9 of 1; page 1
+  header TextBox 3: 32.25 x 356.4; percent 5 of 0, 45 of 1; page 1
+  header Rectangle 5: 556.55 x 792; percent 91 of 1, 100 of 1; page 1
+CASE 5 fdo78957.docx made
+================ CASE 6 pagerelsize.docx
+  page 612 x 792, margins left 354.4 right 70.9 top 70.9 bottom 354.4, mirror 0, pages 1
+  body Text Box 2: 243.6 x 71.7; percent 40 of 1, 20 of 0; page 1
+  body Text Box 2: 72.9 x 156.3; percent 40 of 0, 20 of 1; page 1
+  rtf: \shpleft1150\shptop3653\shpright4889\shpbottom5864   fFitShapeToText   0    pctHoriz   400    pctVert   200    sizerelh   0  \shpleft-762\shptop1221\shpright2977\shpbottom3432   fFitShapeToText   0    pctHoriz   400    pctVert   200    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 354.4 right 70.9 top 70.9 bottom 354.4, mirror 0, pages 1
+  body Text Box 2: 243.25 x 71.9; percent 40 of 1, 20 of 0; page 1
+  body Text Box 2: 73.15 x 156.95; percent 40 of 0, 20 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 354.4 right 70.9 top 70.9 bottom 354.4, mirror 0, pages 1
+  body Text Box 2: 243.25 x 156.95; percent 40 of 1, 20 of 1; page 1
+  body Text Box 2: 243.25 x 156.95; percent 40 of 1, 20 of 1; page 1
+  doc:
+  page 612 x 792, margins left 354.4 right 70.9 top 70.9 bottom 354.4, mirror 0, pages 1
+  body Text Box 2: 243.5 x 71.4; percent 40 of 1, 20 of 0; page 1
+  body Text Box 2: 73.4 x 157.2; percent 40 of 0, 20 of 1; page 1
+CASE 6 pagerelsize.docx made
+================ CASE 7 rel-size-round.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 130: 45.25 x 82.1; percent 7.6 of 1, 9.8 of 1; page 1
+  rtf: \shpleft0\shptop0\shpright936\shpbottom1555   fFitShapeToText   0    pctHoriz   76    pctVert   98 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 130: 45.25 x 82.5; percent 7.6 of 1, 9.8 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 130: 45.25 x 82.5; percent 7.6 of 1, 9.8 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 1
+  body Rectangle 130: 45.25 x 82.25; percent 7.6 of 1, 9.8 of 1; page 1
+CASE 7 rel-size-round.docx made
+================ CASE 8 tdf115719.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 2
+  body 5-Point Star 2: 79.5 x 56.25; percent -999999 of 0, -999999 of 0; page 2
+  body Text Box 2: 258.45 x 344.9; percent -999999 of 0, 20 of 0; page 2
+  body Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0; page 2
+  body Isosceles Triangle 1: 75 x 72; percent -999999 of 0, -999999 of 0; page 2
+  rtf: \shpleft8370\shptop2490\shpright9960\shpbottom3615   fFitShapeToText   0  \shpleft6180\shptop2070\shpright7680\shpbottom3510   fFitShapeToText   0  \shpleft5529\shptop13\shpright10446\shpbottom3585   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0  \shpleft0\shptop0\shpright5170\shpbottom6275   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.5 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+  body Isosceles Triangle 1: 125 x 107; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 129.5 x 91.25; percent -999999 of 1, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.5 x 344.2; percent -999999 of 1, 20 of 1; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 1, 20 of 1; page 1
+  body Isosceles Triangle 1: 125 x 107; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 129.5 x 91.25; percent -999999 of 1, -999999 of 1; page 1
+  doc:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 258.5 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 245.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+  body Isosceles Triangle 1: 75 x 72; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 79.5 x 56.25; percent -999999 of 1, -999999 of 1; page 1
+CASE 8 tdf115719.docx made
+================ CASE 9 tdf115719b.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 2
+  body 5-Point Star 2: 79.5 x 56.25; percent -999999 of 0, -999999 of 0; page 2
+  body Text Box 2: 258.5 x 344.9; percent -999999 of 0, 20 of 0; page 2
+  body Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0; page 2
+  body Isosceles Triangle 1: 75 x 72; percent -999999 of 0, -999999 of 0; page 2
+  rtf: \shpleft8370\shptop2490\shpright9960\shpbottom3615   fFitShapeToText   0  \shpleft6180\shptop2070\shpright7680\shpbottom3510   fFitShapeToText   0  \shpleft5529\shptop13\shpright10446\shpbottom3585   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0  \shpleft0\shptop0\shpright5170\shpbottom6275   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.5 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+  body Isosceles Triangle 1: 125 x 107; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 129.5 x 91.25; percent -999999 of 1, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.5 x 344.2; percent -999999 of 1, 20 of 1; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 1, 20 of 1; page 1
+  body Isosceles Triangle 1: 125 x 107; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 129.5 x 91.25; percent -999999 of 1, -999999 of 1; page 1
+  doc:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 258.5 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 245.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+  body Isosceles Triangle 1: 75 x 72; percent -999999 of 1, -999999 of 1; page 1
+  body 5-Point Star 2: 79.5 x 56.25; percent -999999 of 1, -999999 of 1; page 1
+CASE 9 tdf115719b.docx made
+================ CASE 10 tdf123243.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 2
+  body Text Box 2: 258.75 x 344.9; percent -999999 of 0, 20 of 0; page 2
+  body Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0; page 2
+  rtf: \shpleft5529\shptop13\shpright10446\shpbottom3585   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0  \shpleft0\shptop0\shpright5175\shpbottom6275   fFitShapeToText   1    pctVert   200    sizerelh   0    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.75 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 308.75 x 344.2; percent -999999 of 1, 20 of 1; page 1
+  body Text Box 2: 295.85 x 52.2; percent -999999 of 1, 20 of 1; page 1
+  doc:
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, mirror 0, pages 1
+  body Text Box 2: 258.75 x 344.2; percent -999999 of 0, 20 of 0; page 1
+  body Text Box 2: 245.85 x 52.2; percent -999999 of 0, 20 of 0; page 1
+CASE 10 tdf123243.docx made
+================ CASE 11 tdf123324_testRelativeAnchorHeightFromTopMarginHasHeader.docx
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  header Téglalap 1: 275.2 x 126.2; percent -999999 of 0, 150 of 2; page 1
+  rtf: \shpleft0\shptop0\shpright5505\shpbottom2524   fFitShapeToText   0    pctVert   1500    sizerelh   0    sizerelv   2 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  header Téglalap 1: 325.25 x 126.05; percent -999999 of 0, 150 of 2; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  header Téglalap 1: 325.25 x 1261.3; percent -999999 of 1, 150 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  header Téglalap 1: 275.25 x 126.3; percent -999999 of 0, 150 of 2; page 1
+CASE 11 tdf123324_testRelativeAnchorHeightFromTopMarginHasHeader.docx made
+================ CASE 12 tdf123324_testRelativeAnchorHeightFromTopMarginNoHeader.docx
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  body Téglalap 2: 275.2 x 125.9; percent -999999 of 0, 150 of 2; page 1
+  rtf: \shpleft0\shptop0\shpright5505\shpbottom1995   fFitShapeToText   0    pctVert   1500    sizerelh   0    sizerelv   2 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  body Téglalap 2: 325.25 x 125.85; percent -999999 of 0, 150 of 2; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  body Téglalap 2: 325.25 x 1261.1; percent -999999 of 1, 150 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 85.05 bottom 70.9, mirror 0, pages 1
+  body Téglalap 2: 275.25 x 126.1; percent -999999 of 0, 150 of 2; page 1
+CASE 12 tdf123324_testRelativeAnchorHeightFromTopMarginNoHeader.docx made
+================ CASE 13 tdf123346_ArrowMarker.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Egyenes összekötő nyíllal 1: 154.55 x 12.05; percent -999999 of 0, -999999 of 0; page 1
+  rtf: \shpleft1568\shptop1268\shpright4659\shpbottom1509   fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Egyenes összekötő nyíllal 1: 204.55 x 47.05; percent -999999 of 1, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Egyenes összekötő nyíllal 1: 204.55 x 47.05; percent -999999 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Egyenes összekötő nyíllal 1: 154.55 x 12.05; percent -999999 of 1, -999999 of 1; page 1
+CASE 13 tdf123346_ArrowMarker.docx made
+================ CASE 14 tdf123351_UnderlineGroupSapeText.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 2
+  body Csoportba foglalás 3: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 4: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 7: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 10: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 13: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 16: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 19: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 22: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 25: 327 x 83; percent -999999 of 0, -999999 of 0; page 2
+  rtf: \shpleft8\shptop12713\shpright6548\shpbottom14373   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop10934\shpright6540\shpbottom12594   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop9203\shpright6540\shpbottom10863   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop7454\shpright6540\shpbottom9114   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop5714\shpright6540\shpbottom7374   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop3899\shpright6540\shpbottom5559   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop2160\shpright6540\shpbottom3820   fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop373\shpright6540\shpbottom2033   pctHoriz   0    pctVert   0    sizerelh   0    sizerelv   0    fFitShapeToText   0    fFitShapeToText   0  \shpleft0\shptop0\shpright6540\shpbottom1660   fFitShapeToText   0    fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 2
+  body Csoportba foglalás 3: 377 x 118; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 4: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 7: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 10: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 13: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 16: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 19: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 22: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 25: 377 x 118; percent -999999 of 1, -999999 of 1; page 2
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 2
+  body Csoportba foglalás 3: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 4: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 7: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 10: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 13: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 16: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 19: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 22: 377 x 118; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 25: 377 x 118; percent -999999 of 1, -999999 of 1; page 2
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 2
+  body Csoportba foglalás 3: 327 x 83; percent -999999 of 0, -999999 of 0; page 1
+  body Csoportba foglalás 4: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 7: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 10: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 13: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 16: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 19: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 22: 327 x 83; percent -999999 of 1, -999999 of 1; page 1
+  body Csoportba foglalás 25: 327 x 83; percent -999999 of 1, -999999 of 1; page 2
+CASE 14 tdf123351_UnderlineGroupSapeText.docx made
+================ CASE 15 tdf123355.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 15 tdf123355.docx made
+================ CASE 16 tdf123381.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 16 tdf123381.docx made
+================ CASE 17 tdf123382.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 17 tdf123382.docx made
+================ CASE 18 tdf123386.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 18 tdf123386.docx made
+================ CASE 19 tdf123388.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 19 tdf123388.docx made
+================ CASE 20 tdf123389.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 20 tdf123389.docx made
+================ CASE 21 tdf132976_testRelativeAnchorWidthFromLeftMargin.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Téglalap 1: 54.9 x 162.1; percent 80 of 2, -999999 of 0; page 1
+  rtf: \shpleft0\shptop1361\shpright5355\shpbottom4604   fFitShapeToText   0    pctHoriz   800    sizerelh   2    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Téglalap 1: 54.95 x 197.15; percent 80 of 2, -999999 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Téglalap 1: 474.5 x 197.15; percent 80 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Téglalap 1: 55.2 x 162.15; percent 80 of 2, -999999 of 0; page 1
+CASE 21 tdf132976_testRelativeAnchorWidthFromLeftMargin.docx made
+================ CASE 22 tdf133000_numStyleFormatting.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 22 tdf133000_numStyleFormatting.docx made
+================ CASE 23 tdf133030.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 23 tdf133030.docx made
+================ CASE 24 tdf133035.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Object 2: 76.2 x 49.2; percent -999999 of 1, -999999 of 1; page 1
+  rtf: \shpleft3732\shptop1896\shpright5256\shpbottom2880
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Object 2: 126.2 x 84.2; percent -999999 of 1, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Object 2: 126.2 x 84.2; percent -999999 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Object 2: 76.2 x 49.2; percent -999999 of 1, -999999 of 1; page 1
+CASE 24 tdf133035.docx made
+================ CASE 25 tdf133045_TestShapeAlignmentRelativeFromTopMargin.docx
+  page 595.35 x 841.95, margins left 72 right 72 top 144 bottom 216, mirror 0, pages 1
+  body AutoShape 2: 26.5 x 22.05; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 3: 26.6 x 22.1; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 4: 26.5 x 22.05; percent -999999 of 1, -999999 of 1; page 1
+  rtf: \shpleft860\shptop0\shpright1390\shpbottom441   fFitShapeToText   0  \shpleft1465\shptop0\shpright1998\shpbottom442   fFitShapeToText   0  \shpleft380\shptop0\shpright910\shpbottom441   fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.35 x 841.95, margins left 72 right 72 top 144 bottom 216, mirror 0, pages 1
+  body AutoShape 2: 76.5 x 57.05; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 3: 76.65 x 57.1; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 4: 76.5 x 57.05; percent -999999 of 1, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.35 x 841.95, margins left 72 right 72 top 144 bottom 216, mirror 0, pages 1
+  body AutoShape 2: 76.5 x 57.05; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 3: 76.65 x 57.1; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 4: 76.5 x 57.05; percent -999999 of 1, -999999 of 1; page 1
+  doc:
+  page 595.35 x 841.95, margins left 72 right 72 top 144 bottom 216, mirror 0, pages 1
+  body AutoShape 2: 26.5 x 22.05; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 3: 26.65 x 22.1; percent -999999 of 1, -999999 of 1; page 1
+  body AutoShape 4: 26.5 x 22.05; percent -999999 of 1, -999999 of 1; page 1
+CASE 25 tdf133045_TestShapeAlignmentRelativeFromTopMargin.docx made
+================ CASE 26 tdf133052.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 26 tdf133052.docx made
+================ CASE 27 tdf133070_testRelativeAnchorHeightFromBottomMarginHasFooter.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  header Rechthoek 454: 453.6 x 57.4; percent 100 of 0, 81 of 3; page 1
+  rtf: \shpleft0\shptop15602\shpright9353\shpbottom16768   fFitShapeToText   0    pctHoriz   1000    pctVert   810    sizerelh   0    sizerelv   3 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  header Rechthoek 454: 453.6 x 56.95; percent 100 of 0, 81 of 3; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  header Rechthoek 454: 595.3 x 681.5; percent 100 of 1, 81 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  header Rechthoek 454: 453.25 x 57.2; percent 100 of 0, 81 of 3; page 1
+CASE 27 tdf133070_testRelativeAnchorHeightFromBottomMarginHasFooter.docx made
+================ CASE 28 tdf133070_testRelativeAnchorHeightFromBottomMarginNoFooter.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rechthoek 454: 453.6 x 57.4; percent 100 of 0, 81 of 3; page 1
+  rtf: \shpleft-45\shptop14212\shpright9308\shpbottom15378   fFitShapeToText   0    pctHoriz   1000    pctVert   810    sizerelh   0    sizerelv   3 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rechthoek 454: 453.6 x 56.95; percent 100 of 0, 81 of 3; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rechthoek 454: 595.3 x 681.5; percent 100 of 1, 81 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Rechthoek 454: 453.25 x 57.05; percent 100 of 0, 81 of 3; page 1
+CASE 28 tdf133070_testRelativeAnchorHeightFromBottomMarginNoFooter.docx made
+================ CASE 29 tdf133605_2.docx
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 29 tdf133605_2.docx made
+================ CASE 30 tdf133605.docx
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 595 x 842, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 30 tdf133605.docx made
+================ CASE 31 tdf133643.doc
+  page 595.3 x 841.9, margins left 85.05 right 85.05 top 70.85 bottom 70.85, mirror 0, pages 1
+CASE 31 tdf133643.doc made
+================ CASE 32 tdf133647.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 32 tdf133647.docx made
+================ CASE 33 tdf133670_testRelativeAnchorWidthFromRightMargin.docx
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 70.9 bottom 70.9, mirror 0, pages 1
+  body Téglalap 1: 119.6 x 162.1; percent 170 of 3, -999999 of 0; page 1
+  rtf: \shpleft0\shptop1526\shpright5355\shpbottom4769   fFitShapeToText   0    pctHoriz   1700    sizerelh   3    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 70.9 bottom 70.9, mirror 0, pages 1
+  body Téglalap 1: 118.8 x 197.15; percent 170 of 3, -999999 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 70.9 bottom 70.9, mirror 0, pages 1
+  body Téglalap 1: 1010.25 x 197.15; percent 170 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.9 right 70.9 top 70.9 bottom 70.9, mirror 0, pages 1
+  body Téglalap 1: 119.05 x 162.15; percent 170 of 3, -999999 of 0; page 1
+CASE 33 tdf133670_testRelativeAnchorWidthFromRightMargin.docx made
+================ CASE 34 tdf133861_RelativeAnchorWidthFromInsideOutsideMargin.docx
+  page 595.3 x 841.9, margins left 127.6 right 72 top 72 bottom 72, mirror -1, pages 2
+  body Téglalap 1: 126.2 x 151.7; percent 100 of 5, -999999 of 0; page 2
+  body Téglalap 3: 70.5 x 151.7; percent 100 of 4, -999999 of 0; page 1
+  body Téglalap 2: 70.5 x 151.7; percent 100 of 4, -999999 of 0; page 2
+  body Téglalap 4: 126.2 x 151.7; percent 100 of 5, -999999 of 0; page 1
+  rtf: \shpleft0\shptop987\shpright1420\shpbottom4021   fFitShapeToText   0    pctHoriz   1000    sizerelh   4  \shpleft0\shptop915\shpright2532\shpbottom3949   fFitShapeToText   0    pctHoriz   1000    sizerelh   5  \shpleft0\shptop1010\shpright2532\shpbottom4044   fFitShapeToText   0    pctHoriz   1000    sizerelh   5  \shpleft0\shptop990\shpright1420\shpbottom4024   fFitShapeToText   0    pctHoriz   1000    sizerelh   4 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 127.6 right 72 top 72 bottom 72, mirror -1, pages 2
+  body Téglalap 1: 125.7 x 186.7; percent 100 of 5, -999999 of 1; page 2
+  body Téglalap 3: 70.75 x 186.7; percent 100 of 4, -999999 of 1; page 1
+  body Téglalap 2: 70.75 x 186.7; percent 100 of 4, -999999 of 1; page 2
+  body Téglalap 4: 125.7 x 186.7; percent 100 of 5, -999999 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 127.6 right 72 top 72 bottom 72, mirror -1, pages 2
+  body Téglalap 1: 593.4 x 186.7; percent 100 of 1, -999999 of 1; page 2
+  body Téglalap 3: 594.05 x 186.7; percent 100 of 1, -999999 of 1; page 1
+  body Téglalap 2: 594.05 x 186.7; percent 100 of 1, -999999 of 1; page 2
+  body Téglalap 4: 593.4 x 186.7; percent 100 of 1, -999999 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 127.6 right 72 top 72 bottom 72, mirror -1, pages 2
+  body Téglalap 1: 125.95 x 151.7; percent 100 of 5, -999999 of 1; page 2
+  body Téglalap 3: 70.25 x 151.7; percent 100 of 4, -999999 of 1; page 1
+  body Téglalap 2: 70.25 x 151.7; percent 100 of 4, -999999 of 1; page 2
+  body Téglalap 4: 125.95 x 151.7; percent 100 of 5, -999999 of 1; page 1
+CASE 34 tdf133861_RelativeAnchorWidthFromInsideOutsideMargin.docx made
+================ CASE 35 tdf89165.docx
+  page 595.3 x 841.9, margins left 21.3 right 21.2 top 21.3 bottom 21.3, mirror 0, pages 1
+  header Rectangle 27: 552.8 x 21.85; percent 100 of 0, 2.7 of 1; page 1
+  rtf: \shpleft0\shptop0\shpright9370\shpbottom426   fFitShapeToText   1    pctHoriz   1000    pctVert   27    sizerelh   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 21.3 right 21.2 top 21.3 bottom 21.3, mirror 0, pages 1
+  header Rectangle 27: 552.8 x 19.85; percent 100 of 0, 2.7 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 21.3 right 21.2 top 21.3 bottom 21.3, mirror 0, pages 1
+  header Rectangle 27: 595.3 x 19.85; percent 100 of 1, 2.7 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 21.3 right 21.2 top 21.3 bottom 21.3, mirror 0, pages 1
+  header Rectangle 27: 552.55 x 19.85; percent 100 of 0, 2.7 of 1; page 1
+CASE 35 tdf89165.docx made
+================ CASE 36 groupshape-relsize.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 2
+  body Group 119: 524.85 x 754.75; percent 88.2 of 1, 90.9 of 1; page 1
+  rtf: \shpleft0\shptop0\shpright10792\shpbottom14398   pctHoriz   882    pctVert   909    sizerelh   1    sizerelv   1    fFitShapeToText   0    fFitShapeToText   0    fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 2
+  body Group 119: 525.05 x 764.95; percent 88.2 of 1, 90.9 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 2
+  body Group 119: 525.05 x 764.95; percent 88.2 of 1, 90.9 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, mirror 0, pages 2
+  body Group 119: 525.05 x 765.2; percent 88.2 of 1, 90.9 of 1; page 1
+CASE 36 groupshape-relsize.docx made
+================ CASE 37 tdf115719b.docx
+CASE 37 tdf115719b.docx try 1 FAILED: The file appears to be corrupted. line 11
+Word 16.0 build 16.0.17932, process 4244
+CASE 37 tdf115719b.docx try 2 FAILED: The file appears to be corrupted. line 11
+Word 16.0 build 16.0.17932, process 4956
+CASE 37 tdf115719b.docx try 3 FAILED: The file appears to be corrupted. line 11
+================ CASE 38 tdf120547.docx
+Word 16.0 build 16.0.17932, process 1588
+  page 612 x 792, margins left 28.35 right 28.35 top 42.55 bottom 56.7, mirror 0, pages 1
+  header Group 8: 257.05 x 792; percent 42 of 1, 100 of 1; page 1
+  rtf: \shpleft0\shptop0\shpright5154\shpbottom15840   pctHoriz   420    pctVert   1000    sizerelh   1    sizerelv   1    fFitShapeToText   0    fFitShapeToText   0    fFitShapeToText   0    fFitShapeToText   0    fFitShapeToText   0 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 28.35 right 28.35 top 42.55 bottom 56.7, mirror 0, pages 1
+  header Group 8: 255.75 x 791; percent 42 of 1, 100 of 1; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 28.35 right 28.35 top 42.55 bottom 56.7, mirror 0, pages 1
+  header Group 8: 255.75 x 791; percent 42 of 1, 100 of 1; page 1
+  doc:
+  page 612 x 792, margins left 28.35 right 28.35 top 42.55 bottom 56.7, mirror 0, pages 1
+  header Group 8: 256 x 792; percent 42 of 1, 100 of 1; page 1
+CASE 38 tdf120547.docx made
+================ CASE 39 tdf123386.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 39 tdf123386.docx made
+================ CASE 40 tdf123389.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 40 tdf123389.docx made
+================ CASE 41 tdf124754.docx
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Szövegdoboz 2: 38.7 x 139.1; percent 40 of 0, 20 of 0; page 1
+  rtf: \shpleft0\shptop0\shpright3718\shpbottom2212   fFitShapeToText   1    pctHoriz   400    pctVert   200    sizerelh   0    sizerelv   0 
+  rtf, box 50 x 35 pt larger:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Szövegdoboz 2: 38.75 x 138.65; percent 40 of 0, 20 of 0; page 1
+  rtf, and no sizerelh / sizerelv:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Szövegdoboz 2: 38.75 x 167; percent 40 of 1, 20 of 1; page 1
+  doc:
+  page 595.3 x 841.9, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Szövegdoboz 2: 38.75 x 138.9; percent 40 of 0, 20 of 0; page 1
+CASE 41 tdf124754.docx made
+================ CASE 42 tdf133647_unicode.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 42 tdf133647_unicode.docx made
+================ CASE 43 tdf133647.docx
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf: 
+  rtf, box 50 x 35 pt larger:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  rtf, and no sizerelh / sizerelv:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  doc:
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 43 tdf133647.docx made
+================ CASE 44 relsize.rtf
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, mirror 0, pages 1
+  body Text Box 2: 244.8 x 130.05; percent 40 of 1, 20 of 0; page 1
+CASE 44 relsize.rtf made
+================ CASE 45 tdf123393.rtf
+  page 612 x 792, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+CASE 45 tdf123393.rtf made
+================ CASE 46 tdf101826_xattrTextBoxFill.doc
+  page 595.35 x 419.55, margins left 72 right 72 top 72 bottom 72, mirror 0, pages 1
+  body Text Box 2: 179.1 x 33.4; percent 40 of 0, 20 of 0; page 1
+  body Text Box 2: 178.65 x 33.4; percent 40 of 0, 20 of 0; page 1
+  body Text Box 2: 178.65 x 33.4; percent 40 of 0, 20 of 0; page 1
+  body Text Box 2: 179.1 x 33.4; percent 40 of 0, 20 of 0; page 1
+  body Text Box 2: 178.8 x 90.75; percent 40 of 0, -999999 of 0; page 1
+  body Text Box 2: 242.6 x 38.15; percent -999999 of 0, -999999 of 0; page 1
+CASE 46 tdf101826_xattrTextBoxFill.doc made
+CASES made 45 of 46
+Exception: D:\a\_temp\word-open\work\20261227-022910-word-relative-size-probe-13029\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (37 tdf115719b.docx)
