@@ -12,7 +12,7 @@ import { sameColumns, type TableColumns } from './tableWindow'
  */
 const FORMAT_VERSION = 3   // 3: how far a page's last line reaches below its text height (lastLineGapAt), the columns of a table a page goes on with (PageStart.columns), the row it is cut in (CutCell.isCut). 2: a start where no text begins is a fraction (pagedFlow placeOffset), and the cells of a cut row
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, ENDS_PAGE_BEFORE = 32, BREAKS_ANYWHERE = 64, IS_PLACE = 128, HAS_CELLS = 256, HAS_LAST_LINE_GAP = 512, HAS_COLUMNS = 1024
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, ENDS_PAGE_BEFORE = 32, BREAKS_ANYWHERE = 64, IS_PLACE = 128, HAS_CELLS = 256, HAS_LAST_LINE_GAP = 512, HAS_COLUMNS = 1024, IS_BREAK_TAKEN = 2048
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
@@ -73,7 +73,7 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
 /** The flags a page start itself needs (repeated header, continued notes, empty pages before it, the page before ending at it). */
 function startFlags(start: PageStart): number {
   return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0)
-    | (start.endsPageBefore ? ENDS_PAGE_BEFORE : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.cells?.length ? HAS_CELLS : 0) | (start.columns ? HAS_COLUMNS : 0)
+    | (start.endsPageBefore ? ENDS_PAGE_BEFORE : 0) | (start.breaksAnywhere ? BREAKS_ANYWHERE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.cells?.length ? HAS_CELLS : 0) | (start.columns ? HAS_COLUMNS : 0) | (start.isBreakTaken ? IS_BREAK_TAKEN : 0)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number, previousColumns?: TableColumns): PageStart {
@@ -86,6 +86,7 @@ function readStart(input: Reader, previousBlock: number, flags: number, previous
   }
   if (flags & ENDS_PAGE_BEFORE) start.endsPageBefore = true
   if (flags & BREAKS_ANYWHERE) start.breaksAnywhere = true
+  if (flags & IS_BREAK_TAKEN) start.isBreakTaken = true
   if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
   if (flags & HAS_CELLS) start.cells = Array.from({ length: input.varint() }, () => {
     const named = input.varint(), cut: CutCell = { cell: named >> 1, up: input.pixels() }, held = input.pixels()

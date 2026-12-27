@@ -7,8 +7,8 @@ public sealed partial class DocxWindowedDocument
 {
     /// <summary>What the last undo / redo changed (set under the lock, read by its caller there); null: nothing.</summary>
     private DocxBlocksChange? _undoRedoChange;
-    /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>).</summary>
-    private DocxCaret _undoRedoCaret;
+    /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>); null: where it is (<see cref="DocxUndoneChange.Caret"/>).</summary>
+    private DocxCaret? _undoRedoCaret;
     /// <summary>What it selects again starts here and ends at <see cref="_undoRedoCaret"/>; null: a bare caret.</summary>
     private DocxCaret? _undoRedoSelectedFrom;
 
@@ -235,6 +235,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Where the step just undone or redone leaves the caret, whatever way the index followed: the place it keeps, else <paramref name="endOfChange"/>.</summary>
     private void TellCaretLocked(DocxLiveBody.Splice step, bool undo, Func<DocxCaret> endOfChange)
     {
+        if (step.Step.Kind is DocxEditStepKind.PageSetup or DocxEditStepKind.Columns) { (_undoRedoCaret, _undoRedoSelectedFrom) = (null, null); return; }
         DocxCaret caret = (undo ? step.Carets?.Undone : step.Carets?.Redone) ?? endOfChange();
         // to the text's end (int.MaxValue: a range of whole paragraphs, or on to the document's end): its length now
         _undoRedoCaret = caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLengthLocked(caret.Block) } : caret;

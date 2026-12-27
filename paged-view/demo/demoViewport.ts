@@ -99,15 +99,16 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     },
     scrollAcross(left) { if (!isHorizontal) scrollBox.scrollLeft = left },
     rowsChanged(change) {
+      const at = this.firstVisible(), held = at ? rows[at.row]! : null, sizeBefore = at ? sizes[at.row]! : 0
       for (const { at, removed, added } of change.sizes) sizes = [...sizes.slice(0, at), ...added, ...sizes.slice(at + removed)]
-      const at = this.firstVisible(), held = at ? rows[at.row]! : null
       // the rows after the change keep their elements, and the first row in view its place while it is not one of the replaced, as in
       // the app's scroller (WindowedScroller.vue replaceRows)
       for (const row of rows.splice(change.at, change.removed)) { observer.unobserve(row); near.delete(row); view()?.detachRow(row); row.remove() }
-      const before = rows[change.at] ?? null
-      rows.splice(change.at, 0, ...Array.from({ length: change.inserted }, () => newRow(before)))
+      const next = rows[change.at] ?? null
+      rows.splice(change.at, 0, ...Array.from({ length: change.inserted }, () => newRow(next)))
       sync()
-      if (at && held && rows.includes(held)) void this.showRow(rows.indexOf(held), at.offset)
+      // (sideways the part of a row that is out of view, when the row gets another size: useWindowedScrollerWindow.ts holdAnchor)
+      if (at && held && rows.includes(held)) void this.showRow(rows.indexOf(held), isHorizontal && sizeBefore > 0 ? Math.round(at.offset * sizes[rows.indexOf(held)]! / sizeBefore) : at.offset)
       const pages = view()
       rows.forEach((row, index) => { if (near.has(row)) pages?.attachRow(index, row) })
       attachShown()

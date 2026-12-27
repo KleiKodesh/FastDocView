@@ -6785,7 +6785,7 @@ layact.cxx FormatContent beyond its first 60 lines. Not checked: Word's own marg
 | Orientation | PageOrientationControl::ExecuteOrientationChange: swaps width/height, keeps margins; if body < MINBODY the larger margin of the pair shrinks, one undo context | The same (app PageSetupGroup.vue, DocxSetPageSetup.Fitted, MinBody 57) | None. Real Word turns the margins with the paper (run 49487831388: to landscape T=old L, R=old T, B=old R, L=old B); a command goes by LibreOffice |
 | A selection over several sections | The page style of the page the cursor is on only: SwView::ExecTabWin -> SwFEShell::GetCurPageDesc (fedesc.cxx: GetCurrFrame's page), ChgPageDesc | The section of the selection's first block | The same but for the end asked: LibreOffice takes the cursor's end of the selection. Word's "Selected sections" needs one undo step over several splices (above) |
 | Margin presets | PageMarginUtils.hxx: 720/1080/1136/1440/2880 twips presets, mirrored | Normal/Narrow/Moderate/Wide (Word's names) | No mirrored preset yet |
-| Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc | one DocxLiveBody splice of the w:sectPr block, kind PageSetup | Same: one step. Word applies to "this section"; LO to the page style (all pages using it) |
+| Undo | SwDoc::ChgPageDesc appends one SwUndoPageDesc; its UndoImpl / RedoImpl (SwUndoPageDesc.cxx) set no cursor, and SwEditShell::Undo (edundo.cxx) keeps the one there is | one DocxLiveBody splice of the w:sectPr block, kind PageSetup; no caret told (`DocxUndoneChange.Caret` null: Page Setup and Columns) | Same: one step, the caret and the view stay. Word applies to "this section"; LO to the page style (all pages using it) |
 | Frames told | UpdateAttr_ RES_FRM_SIZE: every page frame of the style takes the new size at once, InvalidatePrt + InvalidateNextPos | sectionsChanged: PagedLayout.repaper gives every page of the section its new paper at once; blocks dirty + `reflowing` | Same. Our page is a page start; its start stays (like a not yet formatted LO frame's content) until laid out |
 | Visible first | InternalAction (not complete): starts at GetFirstVisPage, formats invalid pages, IsShortCut stops below the visible area | layOutInPlace: cleanDirty over the shown pages' blocks now | Same order |
 | Rest | SwLayIdle: SwLayAction with SetIdle (no shortcut, from page 1), interrupted by any input (SetInputType) | idleLayoutStep: after a paper change from block 0 on (else from the shown pages); stops on keydown/pointer/wheel | Same order after a paper change |
@@ -6888,6 +6888,13 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
   when the block is on it. Down, the place is the block's top; sideways its page's leading edge (a page begun before the view: the part of its width that is past).
   A scroll of the reader's always ends it, one in the frame the scroller takes for the rows told to it too: the view is elsewhere than the kept row's place then
   (before, the place was read where they had gone, and the step took them back; VS Code reads its place at the time of the change, in one task).
+  Where they went is the place from then on, read from the old pages right before they are written (`keepWhereReaderWent`; VS Code: ViewportStart.update by the
+  next setViewport): with none, the new pages stood under the scroll as they fell, 14-600 px off. A page in view that holds other text now, the rows as many as
+  before, is one drawn again too (`holdsOtherPages`, by the pages' keys).
+  Another width of paper can fit the window by another zoom: that zoom is made in the same step and the place kept through it, at its px (VS Code:
+  viewModelImpl.ts _onConfigurationChanged, a font's size too, captures and recovers it); made after the step it dropped the place, a page a turn in the app, whose
+  pages fit the window (the demo page's do not: its check was green). Sideways the scroller keeps the part of a row that gets another size
+  (useWindowedScrollerWindow.ts holdAnchor, 16 px to 22), which was taken for a scroll.
   Before all this the scroller had no kept row to hold: an idle step over the 50 pages around the reader left them at its first page (block 5000, run 51113293107).
 - A page holds the next page's first blocks too, cut off past its column or below its body: the reader's block is looked for among what is
   seen of a page only, and a block running on from the page before by the text its page starts with (`placeOnDrawnPage`). Looked for in all
@@ -6895,7 +6902,8 @@ allowed): its notes on §17.6.3 / §17.6.4 are NOT read; Word's behaviour is che
 - A jump to pages the idle steps have not reached lays out the pages in view at once (`layOutLandedOn`); left to the idle steps they kept
   their old ends on the new paper, text drawn twice or cut off at the foot, for 840 frames and more in the check. The frame the jump lands in
   still has the old ends, and so have such pages reached by scrolling. LibreOffice: layact.cxx SwLayAction::InternalAction / IsShortCut formats the visible area
-  first wherever it is.
+  first wherever it is. On the new paper the block jumped to can stand on the page after the one landed on: the view goes on to it, unless the reader
+  scrolled. LibreOffice: crsrsh.cxx SwCursorShell::UpdateCursor formats up to the cursor and brings it into view again until its place stays the same.
 - A step over old pages that ended before pages laid out on the new paper already (those the reader was at) gave the next of them its own
   start and left it its old end: wrong page starts, for good. It goes on until it meets one of their starts, or old paper (`isOldPaper`;
   vitest pagedLayoutEdit "a paper change with the pages the reader is at laid out first").
@@ -7150,6 +7158,11 @@ they differ: those rules were taken from a few Word pages.
 - A break, then a run of blanks alone, ends its paragraph too (`endsWithBreak`).
 - A break, then a line break or blanks and nothing else, is no paragraph of a break alone (`isBreakOnly`): those lines stand on the next page. Taken for one, that page was
   named by the block after it, drawn without them, and its last lines came again on the page after.
+- A page of its own start sees only the block before it, and a block that begins with a break may have had it joined to the one the block before THAT left waiting: it does
+  not end with a break then, though it looks so alone. The page start says it (`PageStart.isBreakTaken`, stored; also on a page that begins later in the block after). Without
+  it the paragraph after got a page of its own once more, and its text stood on no page (`breakWordsCheck.mjs` seed 5034).
+- A page that begins at a paragraph's first letter, but not with the paragraph (a picture or a break before it), has a name of its own (`AT_FIRST_LETTER`, after every place
+  there): the breaks before that letter are done. In a table several pages can begin before the first letter (rows without text), so there it is the place's name as before.
 - How many pages breaks make follows LibreOffice (a Word file is shown by its rules; what is saved follows Word). Its .docx import sets a flag for a break and
   the next text takes it, so ours does the same (`joinWaitingBreaks`; `DocxBlockHtmlRenderer` writes `data-break-waits` on a .docx break): breaks with nothing
   between them are one; a paragraph that begins with a break is moved whole, with nothing more after a paragraph that ended with one or with a page break before of its

@@ -62,6 +62,7 @@ public static class DocxColumnsEditTest
             int end = document.BlockCount - 1;
             TestReport.Check(undone is { Blocks: [{ IsWhole: false, RenumbersFrom: null, ChangedBlocks: [var from, var to] } told] } && (told.First, told.OldLast, told.NewLast, from, to) == (end, end, end, end, end),
                              $"the undo tells the w:sectPr block alone, not the document: {undone?.Blocks[0]}");
+            TestReport.Check(undone.Caret is null && undone.SelectedFrom is null, $"the caret stays where it is: {undone.Caret}");
             TestReport.Check(undoneAt == document.BlockCount - 1 && document.LastUndoRedoKind == DocxEditStepKind.Columns && document.Columns(1).Count == 3,
                              $"undo: three columns again, the w:sectPr block and the Columns step named: {undoneAt} {document.LastUndoRedoKind}");
             document.Redo();

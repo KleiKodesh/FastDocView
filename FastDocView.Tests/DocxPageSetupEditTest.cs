@@ -59,6 +59,9 @@ public static class DocxPageSetupEditTest
             int end = document.BlockCount - 1;
             TestReport.Check(undone is { Blocks: [{ IsWhole: false, RenumbersFrom: null, ChangedBlocks: [var from, var to] } told] } && (told.First, told.OldLast, told.NewLast, from, to) == (end, end, end, end, end),
                              $"the undo tells the w:sectPr block alone, not the document: {undone?.Blocks[0]}");
+            TestReport.Check(undone.Caret is null && undone.SelectedFrom is null, $"the caret stays where it is, not in the w:sectPr block: {undone.Caret}");
+            TestReport.Check(new DocxUndoneChange([], []) { Caret = new(3, 4), SelectedFrom = new(2, 1) }.Then(undone) is { Caret: { Block: 3, Offset: 4 }, SelectedFrom: { Block: 2, Offset: 1 } },
+                             "undone together with the typing after it: the caret where the typing's undo leaves it");
             TestReport.Check(document.Sections.All(s => s.PageWidthTwips == 12240), "undo: portrait again");
             TestReport.Check(undoneAt == document.BlockCount - 1 && document.LastUndoRedoKind == DocxEditStepKind.PageSetup,
                              $"the undo names the w:sectPr block and the Page Setup step (the host lays out only that section): {undoneAt} {document.LastUndoRedoKind}");

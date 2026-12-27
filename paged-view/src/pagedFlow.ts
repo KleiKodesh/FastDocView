@@ -50,6 +50,11 @@ export interface PageStart {
    * a guard of our own: LibreOffice lets such a row be cut off at the page's bottom, tabfrm.cxx SwTabFrame::Split :1278-1350). Stored: the shown page is drawn the same way.
    */
   breaksAnywhere?: boolean
+  /**
+   * The break the block before begins with (.docx) was the one the block before that had left waiting (joinWaitingBreaks): that block does not end with a break, though it holds nothing
+   * else. Only the pass that laid them out knows; stored, for the page is drawn, and laid out again, with no more than the block before.
+   */
+  isBreakTaken?: boolean
 }
 
 /** A cell of a cut row: its number among the block's cells (blockCells), and how far up its content is shown in it (CSS px). */
@@ -83,9 +88,11 @@ const PLACE_STEPS = 2 ** 26
  * page): pagedMeasurer cutRowStart, which counts the text after a picture a cell goes on with too.
  */
 export function placeOffset(textBefore: number, y0: number): number {
-  const place = Math.min(PLACE_STEPS - 1, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2
+  const place = Math.min(PLACE_STEPS - 2, Math.max(1, Math.round(y0))) / PLACE_STEPS / 2
   return textBefore === 0 ? place : textBefore - 0.5 + place
 }
+/** The offset of a page that begins with the block's first letter, but not with the block: a picture, rows or a break before it have no text. After every place there (placeOffset). */
+export const AT_FIRST_LETTER = (PLACE_STEPS - 1) / PLACE_STEPS / 2
 /** Whether a start's offset is a text offset, not a place without text (placeOffset). */
 export const isTextOffset = (offset: number) => Number.isInteger(offset)
 /** The characters of the block before a page start. */
@@ -100,7 +107,7 @@ export const sameCells = (a: readonly CutCell[] = [], b: readonly CutCell[] = []
 /** Whether two starts at the same place go on with the same notes, from the same place in them. */
 export const sameCarry = (a: readonly NoteCarry[] = [], b: readonly NoteCarry[] = []) => a.length === b.length && a.every((one, i) => one.block === b[i]!.block && one.ordinal === b[i]!.ordinal && Math.abs(one.shown - b[i]!.shown) < 0.5)
 /** Pages from the two starts are the same pages: the same place, showing the same of every cell, with the same footnotes going on there from the same line. */
-export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && sameCells(a.cells, b.cells) && sameCarry(a.carry, b.carry)
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && !a.isBreakTaken === !b.isBreakTaken && sameCells(a.cells, b.cells) && sameCarry(a.carry, b.carry)
 /** The cells of a block, those of tables nested in it too, in document order (not the ones of header rows repeated over a cut row). */
 export const blockCells = (block: HTMLElement) => [...block.querySelectorAll<HTMLTableCellElement>('td, th')].filter(cell => !cell.closest('.paged-repeated-header, .paged-rows-outside'))
 /** The number of each cell of a block that may be a slice of its rows (tableWindow.ts sliceOf). */
@@ -445,11 +452,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   /** A break behind the block before (.odt fo:break-after, breaksAround), which this one carries out. */
   let breakDue: string | null = null
   /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
-  const goOnAfter = (index: number, html: string) => {
+  const goOnAfter = (index: number, html: string, isBreakTaken = false) => {
     const template = document.createElement('template'), { html: own, after } = breaksAround(html), section = sections[sectionIndexAt(sections, index)]!
     template.innerHTML = own
     const before = template.content.firstElementChild
-    const waits = before !== null && joinWaitingBreaks(before, false, isFirstOfSection(index)), hasMarkLine = before !== null && hasMarkLineAfterBreak(before, section)
+    const waits = before !== null && joinWaitingBreaks(before, isBreakTaken, isFirstOfSection(index)), hasMarkLine = before !== null && hasMarkLineAfterBreak(before, section)
     previousBreakWaits = waits && !hasMarkLine
     breakDue = dueAfter(after, section)
     previousParagraph = before instanceof HTMLElement && /^(P|H[1-6])$/.test(before.tagName) && !before.hasAttribute('data-paged-inline')
@@ -458,7 +465,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     previousEndsAtBreak = endsWithBreak(before) && !hasMarkLine
     isPageDue = previousEndsAtBreak && section.columnCount > 1 && !before!.hasAttribute('data-paged-inline')
   }
-  if (previousHtml) goOnAfter(items[0]!.index - 1, previousHtml)
+  if (previousHtml) goOnAfter(items[0]!.index - 1, previousHtml, start.isBreakTaken)
   for (const [place, item] of items.entries()) {
     if (item.kept) {
       takeBack(spaceTakenBack(item.kept.firstHtml, pagePoints))
@@ -529,6 +536,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     for (const mark of marks) liftBreak(mark, root)
     const takesWaitingBreak = previousBreakWaits
     const waits = root !== null && joinWaitingBreaks(root, previousBreakWaits, isFirstOfSection(item.index))
+    if (takesWaitingBreak && root?.querySelector('.paged-break-joined')) block.classList.add('paged-break-taken')      // (PageStart.isBreakTaken)
     // (with a line for its mark after the break it is a paragraph like the others that end with one: below. The mark took the break: none waits)
     const hasMarkLine = root !== null && hasMarkLineAfterBreak(root, section)
     previousBreakWaits = waits && !hasMarkLine
@@ -992,7 +1000,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden',
+const PAGE_CLASSES = ['paged-break-taken', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden',
   'paged-row-keep', 'paged-row-whole', 'paged-row-cut', 'paged-row-held', 'paged-cut-cell', 'paged-cell-over', 'paged-own-page', 'paged-stays', 'paged-columns-set']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
@@ -1045,7 +1053,7 @@ function inlineParagraph(parent: HTMLElement, rest: ChildNode | null, open: HTML
  */
 function markBreaksDone(block: HTMLElement, offset: number): void {
   if (!block.querySelector('.page-break, .column-break')) return
-  const isPlace = !isTextOffset(offset), before = textBeforeStart(offset)
+  const isPlace = !isTextOffset(offset) && offset !== AT_FIRST_LETTER, before = textBeforeStart(offset)
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0, hasLeaf = false                                              // a picture or a line break since the last character
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

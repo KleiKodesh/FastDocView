@@ -163,7 +163,8 @@ const drawnPages = () => [...document.querySelectorAll('.paged-page')].sort((a, 
     const body = node.parentElement.closest('.paged-page-body')?.getBoundingClientRect()
     range.setStart(node, match.index); range.setEnd(node, match.index + 4)
     const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-    if (box.width > 0 && x > paper.left && x < paper.right && y > (body ?? paper).top && y < (body ?? paper).bottom) words.push(match[0])
+    // (a row whose first line does not fit is drawn hidden at the page's foot, and shown on the next page: .paged-own-page)
+    if (box.width > 0 && getComputedStyle(node.parentElement).visibility !== 'hidden' && x > paper.left && x < paper.right && y > (body ?? paper).top && y < (body ?? paper).bottom) words.push(match[0])
   }
   return words.join(' ')
 })

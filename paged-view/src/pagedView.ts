@@ -71,6 +71,7 @@ export interface PagedViewport {
    * The rows changed: `change` is the one contiguous run of rows that became others (none: only sizes
    * or drawings changed), and the sizes that changed (`change.sizes`, the only word of them). The host lists the new rows, keeping the others with their elements (only their numbers move), and draws the
    * rows it shows again (attachRow): a row's pages may have changed with its identity kept (a wrapped row gaining a page).
+   * The first row in view keeps its place while it is not one of the others; sideways, where it gets another size, the part of it that is out of view (captureStableView counts on it).
    * Resolves once it has them in place, in the same turn (before a frame is drawn).
    */
   rowsChanged(change: PagedRowsChange): void | Promise<void>
@@ -141,7 +142,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 48   // 48: 47 of the Pages view with 47 of the Layout branch (the Layout branch's pages: a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; its 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word); 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 49   // 49: a page that begins at a paragraph's first letter but not with the paragraph says so (AT_FIRST_LETTER), and one after a block whose page break was taken by the block before it (isBreakTaken); 48: 47 of the Pages view with 47 of the Layout branch (the Layout branch's pages: a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; its 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word); 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1002,6 +1003,9 @@ export class PagedView {
     // meanwhile only record their row (deferRowDrawing). Its flush is a microtask queued by the host's reactive rows.
     const rig = globalThis as { __pagedViewTimings?: boolean; __pagedReadPhases?: number }
     if (rig.__pagedViewTimings) rig.__pagedReadPhases = (rig.__pagedReadPhases ?? 0) + 1
+    // another width of paper fits the window by another zoom: made now, so that the rows are told, and the pages drawn, once, at the zoom they stay at. The place in view is kept
+    // through it, by its px from the view's edge as VS Code keeps it when the font's size changes (viewModelImpl.ts _onConfigurationChanged: _captureStableViewport, recoverViewportStart)
+    if (this.fit && this.fittedStripWidth !== this.strip.width && this.strip.length > 0) this.applyFit()
     this.isReadPhase = true                                        // (the scroller gets the rows there are meanwhile: whenRows)
     const reading = performance.now()
     try { this.tellRowChanges(true); this.releaseReadyWaiters(); await this.stableView?.shown; await this.viewport?.rowsSettled?.() } finally { this.isReadPhase = false }
@@ -1012,6 +1016,7 @@ export class PagedView {
     // on the old pages - in the same task after the writes, its anchor hold laid out the new pages (167 ms update, run
     // 50710714346). Rows it updates meanwhile still only record their row. A hidden window: the next task (afterNextFrame).
     await this.afterNextFrame(true)
+    this.keepWhereReaderWent()
   }
 
   /**
@@ -1442,7 +1447,8 @@ export class PagedView {
       editPasses: this.layout.editPasses,
       /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
       dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
-      hasLayoutWork: !this.isStalled && this.nextTask() !== null,
+      // (a step under way too: its blocks are taken out of `dirty` first)
+      hasLayoutWork: this.cleaning > 0 || (!this.isStalled && this.nextTask() !== null),
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
       lastError: this.lastError ? String(this.lastError) : null,
@@ -1959,7 +1965,9 @@ export class PagedView {
    */
   private publishRows(isNewArrangement: boolean, anchor: ReadingAnchor | null): void {
     const change = this.rowList.publish(this.strip, this.zoom)
-    if (isNewArrangement || this.rowsZoom !== this.zoom) this.stableView = null
+    // (the zoom that a relayout's new paper fits the window by: its redraw keeps the place, tellRowsThenWaitToWrite)
+    if (this.rowsZoom !== this.zoom && this.deferRowDrawing) this.isZoomToTell = true
+    if (isNewArrangement || (this.rowsZoom !== this.zoom && !this.deferRowDrawing)) this.stableView = null
     this.rowsZoom = this.zoom
     if (!this.viewport) return
     if (isNewArrangement) {
@@ -2096,12 +2104,15 @@ export class PagedView {
 
   /** Row changes published while a background relayout defers its drawing: told to the scroller, in order, by its redraw task. */
   private pendingRowChanges: PagedRowsChange[] = []
+  /** Another zoom is among them: every row has another size. */
+  private isZoomToTell = false
 
   /** Tells the scroller of the row changes held back while drawing was deferred (in order, as published). */
   private tellRowChanges(keepsView = false): void {
     const changes = this.pendingRowChanges
     this.pendingRowChanges = []
     const stable = keepsView ? this.captureStableView(changes) : null
+    this.isZoomToTell = false
     for (const change of changes) this.tellRowChange(change)
     if (stable) this.showStableView(stable)
   }
@@ -2139,12 +2150,14 @@ export class PagedView {
     })
     const rows = [...this.attached].filter(([, shown]) => shown >= at.row).sort((a, b) => a[1] - b[1])
     if (rows.length === 0 || rows[0]![1] !== at.row) return null
-    // (a page to be drawn again lost its key: layOutBlocks; on new paper every page is: repaperShown)
-    if (!isReplaced && !this.isRepapering && !rows[0]![0].querySelector('.paged-page:not([data-page-key])')) return null
+    // (a page to be drawn again lost its key: layOutBlocks; or its row holds another page now, as many rows as before; on new paper every page is: repaperShown)
+    if (!isReplaced && !this.isZoomToTell && !this.isRepapering && !this.holdsOtherPages(row, rows[0]![0])) return null
     const known = this.stableView
-    const keptAt = isReplaced ? null : { row, offset: at.offset }
+    // (sideways the scroller keeps the part of the row that is out of view when the row gets another size: useWindowedScrollerWindow.ts holdAnchor)
+    const isSideways = this.isSideways(), sizeBefore = isSideways ? rows[0]![0].offsetWidth : 0, resized = sizeBefore > 0 ? this.rowList.sizeOf(row) / sizeBefore : 1
+    const keptAt = isReplaced || this.isZoomToTell ? null : { row, offset: at.offset * resized }
     if (known && this.isViewAt(known.at)) return { ...known, keptAt }
-    const isSideways = this.isSideways(), size = this.viewport!.size(), viewLength = isSideways ? size.width : size.height
+    const size = this.viewport!.size(), viewLength = isSideways ? size.width : size.height
     const edge = this.viewEdge(rows[0]![0], at.offset)
     let crossing: CapturedView | null = null
     for (const [container] of rows) {
@@ -2166,6 +2179,23 @@ export class PagedView {
       }
     }
     return crossing
+  }
+
+  /**
+   * The reader scrolled between the rows told and the pages written: what they see now stays, read from the pages from before, which are written next. VS Code: a scroll
+   * ends the kept place (viewModelImpl.ts onDidScroll: _viewportStart.invalidate) and the first line shown there is the next one (setViewport: _viewportStart.update).
+   */
+  private keepWhereReaderWent(): void {
+    const at = this.viewport?.firstVisible()
+    if (!at || this.jump || (this.stableView && this.isViewAt(this.stableView.at))) return
+    const found = this.captureStableView([])
+    this.stableView = found && { block: found.block, offset: found.offset, y: found.y, part: found.part, at }
+  }
+
+  /** The pages drawn in `container` are not the ones row `row` holds now. */
+  private holdsOtherPages(row: number, container: HTMLElement): boolean {
+    const keys = new Set(row < this.strip.rowCount ? this.rowEntries(row).filter(entry => !this.strip.isBlank(entry)).map(entry => this.pageKey(entry)) : [])
+    return [...container.querySelectorAll<HTMLElement>('.paged-page')].some(page => !page.dataset.pageKey || (!page.dataset.pageKey.startsWith('blank:') && !keys.has(page.dataset.pageKey)))
   }
 
   /** The view's leading edge on the screen, and the scale the pages are drawn at, by the first row in view and the px into it. */
@@ -2377,7 +2407,7 @@ export class PagedView {
       if ((now.row === row && now.offset === offset) || this.inputs !== inputs) break
     }
     this.jump = null
-    this.layOutLandedOn()
+    this.layOutLandedOn(jump.anchor)
     this.holdShown(jump.anchor)
   }
 
@@ -2511,16 +2541,29 @@ export class PagedView {
     if (this.held === held) this.holdShown(held.anchor)
   }
 
+  /** The newest landing whose pages are laid out (layOutLandedOn). */
+  private landed: object | null = null
+
   /**
    * A jump into pages a paper change has not reached: the pages in view are laid out now, not when the idle steps come to them - until then
    * each holds what the old pages held (text drawn twice, or cut off at its foot). LibreOffice: SwLayAction::InternalAction formats the
    * visible area first wherever it is (layact.cxx, IsShortCut), SwLayIdle the rest. In view only (cleanShown past its first round): laid out
    * with the scroller's overscan pages it walked up the document (shownBlocks).
+   * `anchor`: the place jumped to. On the new paper it can stand on another page than the one landed on: the view goes on to that one, unless the reader scrolled.
+   * LibreOffice: crsrsh.cxx SwCursorShell::UpdateCursor formats up to the cursor and brings it into view again until its place stays the same.
    */
-  private layOutLandedOn(): void {
+  private layOutLandedOn(anchor?: ReadingAnchor): void {
+    this.landed = null
     if (!this.shownRanges(true).some(shown => this.reflowing.some(range => range.last >= shown.from && range.first < shown.end))) return
     this.shownWaits++
-    void this.edits.then(() => this.cleanShown(null, 1)).catch(error => { this.lastError = error; console.error('PagedView: laying out the pages jumped to failed', error) })
+    const landed = this.landed = {}
+    void this.edits.then(() => this.cleanShown(null, 1)).then(async () => {
+      if (!anchor || !this.viewport) return
+      await this.whenRowsTold()
+      if (this.isDisposed || this.landed !== landed || this.jump || !this.stableView || !this.isViewAt(this.stableView.at)) return
+      const { row } = this.rowPositionOf(anchor)
+      if (!this.rowsInView().has(row)) await this.showAnchor(anchor)
+    }).catch(error => { this.lastError = error; console.error('PagedView: laying out the pages jumped to failed', error) })
       .finally(() => { this.shownWaits-- })
   }
   /** How many row changes that moved rows the scroller was told of. */
@@ -2548,7 +2591,7 @@ export class PagedView {
     const isLast = pageIndex + 1 >= pages.length, end = isLast ? this.strip.run(entry)?.next : null
     const cellsKey = (cells: readonly CutCell[] | undefined) => cells ? `(${cells.map(({ cell, up }) => `${cell}-${Math.round(up)}`).join()})` : ''
     const next = !isLast ? `:to${pages.blockAt(pageIndex + 1)}.${pages.offsetAt(pageIndex + 1)}${cellsKey(pages.cellsAt(pageIndex + 1))}` : end ? `:to${end.block}.${end.offset}${cellsKey(end.cells)}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}${cellsKey(pages.cellsAt(pageIndex))}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${next}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}${cellsKey(pages.cellsAt(pageIndex))}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.repeatsHeaderAt(pageIndex) ? ':h' : ''}${pages.breaksAnywhereAt(pageIndex) ? ':any' : ''}${pages.isBreakTakenAt(pageIndex) ? ':taken' : ''}${next}`
   }
 
   /**

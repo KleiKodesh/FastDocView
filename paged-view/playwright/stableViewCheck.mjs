@@ -123,7 +123,9 @@ try {
       const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)))
       await test.jumpToBlock(Math.floor(test.pageStarts().at(-1).block * 0.4))
       for (let i = 0; i < 30; i++) await frame()
-      const tops = () => new Map([...document.querySelectorAll('.paged-page:not(.paged-page-loading)')].flatMap(page => { const body = page.querySelector('.paged-page-body').getBoundingClientRect()
+      // (a block can stand twice for a frame or two: on the page from before, and on a row that came in below it, drawn by the new layout. The one nearest `near` counts)
+      const tops = near => { const found = new Map(); for (const [block, top] of allTops()) if (!found.has(block) || (near?.has(block) && Math.abs(top - near.get(block)) < Math.abs(found.get(block) - near.get(block)))) found.set(block, top); return found }
+      const allTops = () => ([...document.querySelectorAll('.paged-page:not(.paged-page-loading)')].flatMap(page => { const body = page.querySelector('.paged-page-body').getBoundingClientRect()
         return [...page.querySelectorAll('.paged-page-body .paged-block[data-block]')].filter(one => page.dataset.block !== one.dataset.block || !(Number(page.dataset.offset) > 0)).flatMap(one => {
           const rect = [...one.getClientRects()].find(one => one.height > 0 && one.left + one.width / 2 > body.left && one.left + one.width / 2 < body.right && one.top < body.bottom - 1 && one.bottom > body.top)
           return rect ? [[Number(one.dataset.block), Math.round(rect.top)]] : [] }) }))
@@ -133,7 +135,7 @@ try {
         if (waiting || count >= 40) return
         const before = tops()
         host.scrollTop += 300
-        waiting = { before, after: tops() }
+        waiting = { before, after: tops(new Map([...before].map(([block, top]) => [block, top - 300]))) }
         count++
       }
       // (turned until ten scrolls were followed: the code before took back 4 of 11)
@@ -143,10 +145,10 @@ try {
         for (let i = 0; i < 40 || (!test.pageInfo().isExact && i < 4000); i++) {
           await frame()
           if (!waiting) continue
-          for (let k = 0; k < 2; k++) await frame()
+          for (let k = 0; k < 8; k++) await frame()                 // (the redraw of the step it came in is over)
           // a block seen in all three: 300 px up, and there it stays
-          const { before, after } = waiting, now = tops()
-          const one = [...after.keys()].find(block => before.has(block) && now.has(block) && after.get(block) > 0 && after.get(block) < host.clientHeight && Math.abs(before.get(block) - after.get(block) - 300) <= 1)
+          const { before, after } = waiting, now = tops(after)
+          const one = [...after.keys()].find(block => before.has(block) && now.has(block) && after.get(block) >= host.getBoundingClientRect().top && after.get(block) < host.getBoundingClientRect().bottom && Math.abs(before.get(block) - after.get(block) - 300) <= 1)
           if (one !== undefined && now.get(one) - after.get(one) > 100) wrong.push(`block ${one}: ${before.get(one)}, scrolled to ${after.get(one)}, then ${now.get(one)}`)
           if (one !== undefined) seen++
           waiting = null

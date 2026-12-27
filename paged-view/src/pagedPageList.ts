@@ -22,6 +22,7 @@ interface PageExtras {
   repeatsHeader?: true
   endsPageBefore?: true
   breaksAnywhere?: true
+  isBreakTaken?: true
   /** The cells of a cut row (PageStart.cells), and the columns of its table under repeated header rows: one object for the pages of a table. */
   cells?: CutCell[]
   columns?: TableColumns
@@ -104,6 +105,7 @@ export class PagedPageList {
   repeatsHeaderAt(i: number): boolean { return this.extrasAt(i)?.repeatsHeader === true }
   endsPageBeforeAt(i: number): boolean { return this.extrasAt(i)?.endsPageBefore === true }
   breaksAnywhereAt(i: number): boolean { return this.extrasAt(i)?.breaksAnywhere === true }
+  isBreakTakenAt(i: number): boolean { return this.extrasAt(i)?.isBreakTaken === true }
   carryAt(i: number): NoteCarry[] | undefined { return shifted(this.extrasAt(i)?.carry, this.placed[this.at]!.shift) }
   cellsAt(i: number): CutCell[] | undefined { return this.extrasAt(i)?.cells }
   blanksBeforeAt(i: number): number { return this.extrasAt(i)?.blanksBefore ?? 0 }
@@ -123,6 +125,7 @@ export class PagedPageList {
     if (extras.repeatsHeader) start.repeatsHeader = true
     if (extras.endsPageBefore) start.endsPageBefore = true
     if (extras.breaksAnywhere) start.breaksAnywhere = true
+    if (extras.isBreakTaken) start.isBreakTaken = true
     if (extras.carry) start.carry = this.carryAt(i)
     if (extras.cells) start.cells = extras.cells
     if (extras.columns) start.columns = extras.columns
@@ -308,11 +311,12 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number): PageExtras | undefined {
-  if (!start.repeatsHeader && !start.endsPageBefore && !start.breaksAnywhere && !start.cells?.length && !start.columns && lastLineGap <= 0 && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (!start.repeatsHeader && !start.endsPageBefore && !start.breaksAnywhere && !start.isBreakTaken && !start.cells?.length && !start.columns && lastLineGap <= 0 && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.endsPageBefore) extras.endsPageBefore = true
   if (start.breaksAnywhere) extras.breaksAnywhere = true
+  if (start.isBreakTaken) extras.isBreakTaken = true
   if (start.cells?.length) extras.cells = start.cells
   if (start.columns) extras.columns = start.columns
   if (start.carry?.length) extras.carry = start.carry

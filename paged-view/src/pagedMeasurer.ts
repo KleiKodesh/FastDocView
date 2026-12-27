@@ -3,7 +3,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { columnsOf, FOOTNOTE_REFERENCE, NO_COLUMNS, sliceOf, tableSource, textLength, windowOf, type KnownTables, type TableColumns, type TableSource, type TableWindow } from './tableWindow'
-import { BREAKING, endPagesInColumns, blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, cutsRowsAnywhere, blockStart, keepsWithNext, endsWithBreak, markRowKeeps, maySplit, tablesApartFromTitles, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
+import { AT_FIRST_LETTER, BREAKING, endPagesInColumns, blockCells, breaksAround, cellNumbers, rowTextStarts, buildFlow, cutsRowsAnywhere, blockStart, keepsWithNext, endsWithBreak, markRowKeeps, maySplit, tablesApartFromTitles, innerWidth, placeOffset, compareStarts, type CutCell, type FlowItem, type PageStart } from './pagedFlow'
 
 /** Html (characters) from which a table is taken to be longer than the pages of a pass: laid out whole first, then row by row (tableWindow.ts). */
 const LONG_TABLE = 2 ** 16
@@ -402,6 +402,10 @@ export class PagedMeasurer {
     })
     if (learn) this.learnHeights(geometry, sections, start, window !== null, flow, spans, learn)
     let undecidedAt: number | undefined
+    /** The blocks whose block before had its break taken (PageStart.isBreakTaken): said by every page that begins in one, for the mark such a break leaves out is a character of its text. */
+    const afterTaken = new Set(flow.filter(block => block.classList.contains('paged-break-taken')).map(block => Number(block.dataset.block) + 1))
+    if (start.isBreakTaken) afterTaken.add(start.block)
+    const named = (page: PageStart): PageStart => afterTaken.has(page.block) ? { ...page, isBreakTaken: true } : page
     for (const [at, block] of flow.entries()) {
       const { first, last } = spans[at]!
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
@@ -418,9 +422,9 @@ export class PagedMeasurer {
       if (first >= column) {
         const row = first === column && !breaksAnywhere ? this.rowsKeptWith(block, column, columnOf) : null
         const kept = row && this.rowStart(row, row.closest<HTMLElement>('.paged-block')!, Number(row.closest<HTMLElement>('.paged-block')!.dataset.block), sections, geometry)
-        if (kept && compareStarts(kept, starts[starts.length - 1]!) > 0) { starts.push({ ...kept, endsPageBefore: true }); startColumns.push(column++); endsEarly = row; break }
+        if (kept && compareStarts(kept, starts[starts.length - 1]!) > 0) { starts.push(named({ ...kept, endsPageBefore: true })); startColumns.push(column++); endsEarly = row; break }
         // columns left empty (two forced breaks in a row) are empty pages, as Word prints them
-        const start: PageStart = blockStart(index)
+        const start: PageStart = named(blockStart(index))
         const blanks = first > column ? this.blankColumns(box, block, column, first, columnOf) : 0
         if (blanks > 0) start.blanksBefore = blanks
         if (ownPages.has(block)) start.endsPageBefore = true
@@ -435,8 +439,8 @@ export class PagedMeasurer {
         const row = breaksAnywhere ? null : this.rowToMoveWhole(block, column, columnOf, geometry)
         const from = row && this.chainAbove(row, block, column, columnOf, boxTop, geometry)
         const next = from && (from.matches('tr') ? this.rowStart(from as HTMLTableRowElement, block, index, sections, geometry) : blockStart(Number(from.dataset.block)))
-        if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push({ ...next, endsPageBefore: true }); startColumns.push(column++); endsEarly = from; break }
-        starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0))
+        if (next && compareStarts(next, starts[starts.length - 1]!) > 0) { starts.push(named({ ...next, endsPageBefore: true })); startColumns.push(column++); endsEarly = from; break }
+        starts.push(named(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0)))
         startColumns.push(column++)
         if (starts.length > bound || beginsItsPass?.(starts[starts.length - 1]!)) { isOver = true; break }
       }
@@ -967,7 +971,7 @@ export class PagedMeasurer {
     }
     // (text that begins the block's text but not the block: after a picture, or the line of a paragraph mark after its break)
     if (best && keptRun && (cutRow || best.offset === ranges[0]?.[0])) best = { ...best, endsPageBefore: true }
-    if (best) best = { ...best, offset: insideOffset(best.offset, best.y0) }
+    if (best) best = { ...best, offset: insideOffset(best.offset, rows.length > 0 ? best.y0 : null) }
     if (best) return { ...best, ...withCells(cells), ...(isPassOfItsOwn ? { beginsPass: true } : ownPass(best.y0)) }
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-rows-outside, .paged-column-passed, colgroup'))
@@ -982,7 +986,7 @@ export class PagedMeasurer {
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
       // (blanks alone after a break begin the page as text does: a place beside the text before would be one before that break, which then broke the page again)
       const blanks = cutRow ? null : leaves[leaf]!.matches(BREAKING) ? (above < total ? above : null) : textRange(texts, leaves[leaf]!)?.[0] ?? null
-      return { block: index, offset: blanks !== null ? insideOffset(blanks, y0 ?? 0) : placeOffset(above, y0 ?? 0), y0: y0 ?? 0, ...withCells(cellsAt?.(y0 ?? 0) ?? cells), ...ownPass(y0 ?? 0) }
+      return { block: index, offset: blanks !== null ? insideOffset(blanks, rows.length > 0 ? y0 ?? 0 : null) : placeOffset(above, y0 ?? 0), y0: y0 ?? 0, ...withCells(cellsAt?.(y0 ?? 0) ?? cells), ...ownPass(y0 ?? 0) }
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -1605,8 +1609,9 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
 const INLINE_TEXT_TAGS = new Set(['SPAN', 'A', 'B', 'I', 'U', 'S', 'EM', 'STRONG', 'BDI', 'BDO', 'MARK', 'Q', 'CITE', 'DFN', 'ABBR', 'TIME', 'DATA', 'FONT', 'INS', 'DEL', 'SMALL', 'CODE', 'KBD', 'SAMP', 'VAR'])
 
 /** The offset of a page start at the text at `offset`: text that begins the block's text but not the block (after a picture or empty rows, or the
- * line of a paragraph mark after its break) starts at a place, never at the block's start. */
-const insideOffset = (offset: number, y0: number) => offset > 0 ? offset : placeOffset(0, y0)
+ * line of a paragraph mark after its break) starts after those, never at the block's start. `y0`: how far down, in a table: several of its pages can begin with rows without text,
+ * all before its first letter. */
+const insideOffset = (offset: number, y0: number | null) => offset > 0 ? offset : y0 === null ? AT_FIRST_LETTER : placeOffset(0, y0)
 
 /** The text run that holds `offset` (the last one past the end). */
 function runAt(texts: TextRun[], offset: number): TextRun | undefined {
