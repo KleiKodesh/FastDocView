@@ -703,9 +703,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             fields.UsedIncompleteIndex = false;
             fields.BeginBlock(blockIndex, element, _blocks.FieldStateOf(blockIndex));
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
-                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
+                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex));
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), WordWholeWords.Mark(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _styles.DefaultParagraph.Formatting.RunFormatting), notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
         }
         return result;
     }
@@ -1169,15 +1169,14 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.PageBox = Html.WordPageBox.Of(section);
         renderer.CurrentBlockIndex = -1;
         var html = new System.Text.StringBuilder();
-        string? previousStyle = null;
         foreach (XElement child in story.Elements())
         {
             renderer.ResetProvisional();
-            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty, previousStyle);
+            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty);
             html.Append(blockHtml);
-            previousStyle = OdtBlockHtmlRenderer.StyleKeyOf(child);
         }
-        return html.ToString();
+        // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
+        return WordWholeWords.Mark(html.ToString(), renderer.ColumnWidthPt, _styles.DefaultParagraph.Formatting.RunFormatting);
     }
 
     private static bool IsStoryOf(WordDocumentHeaderFooterSet set, int id)

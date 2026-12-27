@@ -31,7 +31,6 @@ public sealed class DocxBlockHtmlRenderer
     private readonly DocxStyleCascade _styles;
     private readonly NoteLabelResolver? _noteLabels;
     private DocxListLabel? _listLabel;    // the index-time label of the block being rendered (its first paragraph)
-    private string? _previousStyleKey;    // the style of the paragraph rendered just before (contextual spacing)
     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
     private WordDocumentNoteKind _currentNoteKind;
     private string? _tableStyleId;        // inside a table: its style, layered under paragraph styles
@@ -82,18 +81,14 @@ public sealed class DocxBlockHtmlRenderer
         => new(FieldContext) { LinkTagOf = HyperlinkFieldTag, Counters = counts ? new Fields.WordFieldSequenceCounters() : null };
 
     /// <param name="listLabel">The label counted at index time ("3.", "ב."), or null when the block is not a list item.</param>
-    /// <param name="previousStyleKey">The paragraph style of the block before (for contextual spacing), from the index.</param>
-    public string Render(XElement block, DocxListLabel? listLabel = null, string? previousStyleKey = null) => Render(block, listLabel, previousStyleKey, default);
-
-    /// <param name="neighbours">The paragraphs around a body block (read with the window): border groups and deleted paragraph marks reach across blocks.</param>
-    public string Render(XElement block, DocxListLabel? listLabel, string? previousStyleKey, DocxBlockNeighbours neighbours)
+    /// <param name="neighbours">The paragraphs around a body block (read with the window): border groups, deleted paragraph marks and contextual spacing reach across blocks.</param>
+    public string Render(XElement block, DocxListLabel? listLabel = null, DocxBlockNeighbours neighbours = default)
     {
         var html = new StringBuilder(1024);
         if (block.Name == W + "p" && neighbours.Next is not null && (HasDeletedParagraphMark(block) || IsDropCapJoiningNext(block, neighbours.Next)))
             return "";                                           // its text is drawn at the start of the next block (MergedBefore / drop cap there)
         _blockNeighbours = neighbours;
         _listLabel = listLabel;
-        _previousStyleKey = previousStyleKey;
         _currentHyperlinkTargets = _hyperlinkTargets;
         _currentPicturePart = null;
         // Fields begun in an earlier block and the field counters there (recorded at index time): a HYPERLINK result that runs
@@ -122,7 +117,6 @@ public sealed class DocxBlockHtmlRenderer
         var html = new StringBuilder(512);
         _currentNoteLabel = label;
         _currentNoteKind = kind;
-        _previousStyleKey = null;
         // a note's r:ids point into its own part's relationships (footnotes.xml.rels / endnotes.xml.rels)
         _currentHyperlinkTargets = kind == WordDocumentNoteKind.Footnote ? _footnoteHyperlinkTargets : _endnoteHyperlinkTargets;
         _currentPicturePart = kind;
@@ -170,12 +164,14 @@ public sealed class DocxBlockHtmlRenderer
     /// paragraph whose mark is deleted joins the paragraph after it.
     /// </summary>
     /// <param name="isAutoSpacingContainer">A table cell or a text box: Word drops the automatic spacing before its first and after its last paragraph.</param>
-    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false)
+    /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
+    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false, Func<int, XElement?>? outside = null)
     {
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
         for (int i = 0; i < siblings.Count; i++)
         {
+            int at = i;
             XElement block = siblings[i];
             XElement? next = i + 1 < siblings.Count && siblings[i + 1].Name == W + "p" ? siblings[i + 1] : null;
             if (block.Name == W + "p" && next is not null && HasDeletedParagraphMark(block)) { merged.Add(block); continue; }
@@ -185,11 +181,44 @@ public sealed class DocxBlockHtmlRenderer
             XElement? before = firstOfGroup > 0 && siblings[firstOfGroup - 1].Name == W + "p" ? siblings[firstOfGroup - 1] : null;
             _blockNeighbours = new DocxBlockNeighbours(before, next, merged.Count > 0 ? merged.ToArray() : null,
                                                        IsFirstInContainer: isAutoSpacingContainer && firstOfGroup == 0,
-                                                       IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1);
+                                                       IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1,
+                                                       Beside: direction => BlockBeside(siblings, direction < 0 ? firstOfGroup : at, direction, outside));
             merged.Clear();
             yield return new(RenderBlock(block, html));
             _blockNeighbours = outer;
         }
+    }
+
+    /// <summary>The block that is drawn next to sibling <paramref name="from"/>, above (-1) or below (1) it: markup without content (a bookmark, a proofing mark) is none.</summary>
+    internal static XElement? BlockBeside(IReadOnlyList<XElement> siblings, int from, int direction, Func<int, XElement?>? outside)
+    {
+        for (int i = from + direction; i >= 0 && i < siblings.Count; i += direction)
+            if (siblings[i].Name == W + "p" || siblings[i].Name == W + "tbl" || siblings[i].Name == W + "sdt") return siblings[i];
+        return outside?.Invoke(direction);
+    }
+
+    /// <summary>
+    /// The paragraph above (-1) or below (1) that contextual spacing goes by, null when none or a table stands there. LibreOffice does: flowfrm.cxx
+    /// <c>lcl_IdenticalStyles</c> compares two text frames; a content control is none there, so the paragraph at its edge is taken.
+    /// </summary>
+    private static XElement? ParagraphBeside(DocxBlockNeighbours neighbours, int direction)
+    {
+        XElement? beside = neighbours.Beside?.Invoke(direction);
+        while (beside is not null && beside.Name == W + "sdt")
+        {
+            List<XElement> inside = beside.Element(W + "sdtContent")?.Elements().ToList() ?? [];
+            beside = BlockBeside(inside, direction < 0 ? inside.Count : -1, direction, null);
+        }
+        return beside?.Name == W + "p" ? beside : null;
+    }
+
+    private void ResolveContextualSpacing(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
+    {
+        XElement? above = ParagraphBeside(neighbours, -1), below = ParagraphBeside(neighbours, 1);
+        static string? StyleIdOf(XElement paragraph) => (string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
+        bool IsSameStyle(XElement? beside) => beside is not null && _styles.StyleKeyOf(StyleIdOf(beside)) == formatting.StyleKey;
+        formatting.ResolveContextualSpacing(IsSameStyle(above), IsSameStyle(below), !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing,
+                                            () => _styles.ResolveParagraph(StyleIdOf(above!), above!.Element(W + "pPr"), _tableStyleId, _tableConditions).IsContextualSpacing);
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
@@ -280,7 +309,7 @@ public sealed class DocxBlockHtmlRenderer
         else if (block.Name == W + "sdt")
         {
             XElement? content = block.Element(W + "sdtContent");
-            if (content is not null) yield return new(RenderBlocks(content.Elements(), html));
+            if (content is not null) yield return new(RenderBlocks(content.Elements(), html, outside: _blockNeighbours.Beside));
         }
         // w:sectPr, bookmarks, proofing marks and other body children render nothing.
     }
@@ -307,13 +336,15 @@ public sealed class DocxBlockHtmlRenderer
             formatting.IsBorderJoinedAbove = BorderGroupKeyOf(neighbours.Previous) == borderGroup;
             formatting.IsBorderJoinedBelow = BorderGroupKeyOf(neighbours.Next) == borderGroup;
         }
+        if (formatting.IsContextualSpacing)
+            ResolveContextualSpacing(formatting, neighbours);
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";
         formatting.RunFormatting.IsParagraphShapedAsComplexScript = formatting.IsRightToLeft;
         formatting.DefaultTabStopTwips = _styles.Compatibility.DefaultTabStopTwips;
-        string css = formatting.ToCss(_previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : "");
+        string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         // The paragraph mark's own run properties (pPr/rPr) format the list label and give an empty paragraph its height.
         // Resolved only when used: for a label, or when the paragraph is empty.
         bool hasLabel = _listLabel is { Text.Length: > 0 };
@@ -404,7 +435,6 @@ public sealed class DocxBlockHtmlRenderer
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
         html.Append("</").Append(tag).Append('>');
-        _previousStyleKey = formatting.StyleKey;
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
@@ -412,7 +442,8 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>
     /// What the second half of the paragraph has otherwise after an Enter (DocxParagraphEditor.Split), for a host that draws the Enter itself before the file has it: data-enter-pagination -
-    /// its pagination attributes without the "data-" (what the paragraph says itself stays with the first half); data-enter-space - its space before (contextual spacing);
+    /// its pagination attributes without the "data-" (what the paragraph says itself stays with the first half); data-enter-space="none" -
+    /// no space between the halves (contextual spacing): the first has no margin-bottom, the second no margin-top, everything else of the two margins stays; not where the empty second half gets another style ("end");
     /// data-enter-read - only the file tells how the halves look: "always" (a box joined over both, automatic spacing, an initial), "end" (an empty second half gets the style's next one).
     /// Null: a copy of the paragraph is right.
     /// </summary>
@@ -426,7 +457,8 @@ public sealed class DocxBlockHtmlRenderer
             DocxParagraphPagination Of(bool isAfterEnter) => _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties, isAfterEnter) & ~DocxParagraphPagination.WidowControlOff;
             if (Of(true) is var after && after != Of(false)) Add("data-enter-pagination=\"" + (DocxStyleCascade.PaginationAttributes(after)?.Replace("data-", "") ?? "") + "\"");
         }
-        if (formatting.SpaceAfterItselfCss(_previousStyleKey) is { } space) Add("data-enter-space=\"" + space + "\"");
+        // both halves have this one's style and setting (WordParagraphFormatting.ResolveContextualSpacing)
+        if (formatting.IsContextualSpacing && (formatting.SpaceBeforeTwips != 0 || formatting.SpaceAfterTwips != 0)) Add("data-enter-space=\"none\"");
         return attributes;
     }
 
@@ -1128,7 +1160,6 @@ public sealed class DocxBlockHtmlRenderer
             else html.Append("<span class=\"unsupported\">[image]</span>");
             yield break;
         }
-        string? previous = _previousStyleKey;
         // A text box inside a link is not part of the link (no <a> inside <a>, no blocks inside <a>); its own fields start fresh.
         string? outerLink = _activeLinkOpenTag;
         Fields.WordFieldStack outerFields = _fields;
@@ -1143,7 +1174,6 @@ public sealed class DocxBlockHtmlRenderer
             // and no content (LibreOffice oox/source/shape/WpsContext.cxx:892-926), so each box renders only the text it holds.
             if (boxLayout is not null) WordPictureHtml.OpenTextBox(html, DrawingLayout(boxLayout), TextBoxStyle(boxLayout));
             else html.Append("<span class=\"text-box\">");
-            _previousStyleKey = null;
             yield return new(RenderBlocks(textBox.Elements(), html, isAutoSpacingContainer: true));
             WordPictureHtml.CloseTextBox(html);
             boxLayout = null;   // a second box in one drawing (a group) has no layout of its own here
@@ -1152,7 +1182,6 @@ public sealed class DocxBlockHtmlRenderer
         _fields = outerFields;
         _textBoxDepth--;
         _isParagraphRightToLeft = outerIsRightToLeft;
-        _previousStyleKey = previous;
     }
 
     /// <summary>
@@ -1248,7 +1277,6 @@ public sealed class DocxBlockHtmlRenderer
         List<WordShape> withText = shapes.Where(s => s.TextIndex >= 0 && s.TextIndex < textBoxes.Count).ToList();
         bool inFlow = shapes.Count == 1 && withText.Count == 1 && withText[0].TextStyle.GrowsWithText && withText[0].RotationDegrees == 0;
 
-        string? previous = _previousStyleKey;
         string? outerLink = _activeLinkOpenTag;
         Fields.WordFieldStack outerFields = _fields;
         _activeLinkOpenTag = null;
@@ -1267,7 +1295,6 @@ public sealed class DocxBlockHtmlRenderer
             }
             if (shape.TextIndex < 0 || shape.TextIndex >= textBoxes.Count) continue;
             WordShapeHtml.OpenShapeText(html, shape, inFlow);
-            _previousStyleKey = null;
             yield return new(RenderBlocks(textBoxes[shape.TextIndex].Elements(), html, isAutoSpacingContainer: true));
             WordShapeHtml.CloseShapeText(html);
         }
@@ -1278,7 +1305,6 @@ public sealed class DocxBlockHtmlRenderer
         {
             if (claimed.Contains(i)) continue;
             html.Append("<span class=\"text-box\">");
-            _previousStyleKey = null;
             yield return new(RenderBlocks(textBoxes[i].Elements(), html, isAutoSpacingContainer: true));
             WordPictureHtml.CloseTextBox(html);
         }
@@ -1286,7 +1312,6 @@ public sealed class DocxBlockHtmlRenderer
         _fields = outerFields;
         _textBoxDepth--;
         _isParagraphRightToLeft = outerIsRightToLeft;
-        _previousStyleKey = previous;
     }
 
     /// <summary>A VML point "x,y" (lengths with units, LibreOffice vmlshape.cxx reads from / to the same way: unverified detail) in points.</summary>
@@ -1774,8 +1799,6 @@ public sealed class DocxBlockHtmlRenderer
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
                 html.Append('>');
-                string? previous = _previousStyleKey;
-                _previousStyleKey = null;
                 // An exact row height clips what does not fit, as Word does. A cell merged down over several
                 // rows is as tall as all of them, so only a single-row cell is clipped to this row's height.
                 bool isClipped = isExactHeight && rowSpan == 1;
@@ -1788,7 +1811,6 @@ public sealed class DocxBlockHtmlRenderer
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
-                _previousStyleKey = previous;
                 html.Append("</td>");
                 column += span;
             }
@@ -1934,5 +1956,6 @@ public sealed class DocxBlockHtmlRenderer
 /// paragraphs before it whose deleted marks join them to it. A body block gets them from the window reader (one adjacent
 /// block each side, plus the chain of joined paragraphs); blocks inside a cell or a text box from their siblings.
 /// </summary>
+/// <param name="Beside">The block drawn above (-1) or below (1), a table or a content control too; asked by a paragraph with contextual spacing alone, and read then.</param>
 public readonly record struct DocxBlockNeighbours(XElement? Previous, XElement? Next, XElement[]? MergedBefore,
-                                                  bool IsFirstInContainer = false, bool IsLastInContainer = false, string? OpenFields = null);
+                                                  bool IsFirstInContainer = false, bool IsLastInContainer = false, string? OpenFields = null, Func<int, XElement?>? Beside = null);

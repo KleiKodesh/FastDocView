@@ -102,6 +102,8 @@ for (int i = 0; i < args.Length; i++)
         case "--replace-each-time": DocxFindReplaceTest.RunReplaceEachTime(args[i + 1], args[i + 2]); i += 2; skipSynthetic = true; break;   // many changes at known places, timed on a big document
         case "--sidecar-edits": DocxSidecarEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int sidecarParagraphs) ? sidecarParagraphs : 90000, i + 2 < args.Length && int.TryParse(args[i + 2], out int sidecarEdits) ? sidecarEdits : 400, i + 3 < args.Length && int.TryParse(args[i + 3], out int sidecarSeed) ? sidecarSeed : 5); skipSynthetic = true; break;   // a body over 8 MB (sidecar): random typing / Enter / join / undo / redo against a model, save, reopen
         case "--told-edits": DocxToldEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int toldItems) ? toldItems : 50000); skipSynthetic = true; break;   // what an edit tells, against a cache that keeps every other block; one Enter in 1,000 and in 50,000 items (args: items)
+        case "--contextual-spacing": ContextualSpacingTest.Run(); ContextualSpacingCostTest.RunEdges(); ContextualSpacingCostTest.RunWhileBuilding(); ContextualSpacingCostTest.RunBesideControl(); ContextualSpacingCostTest.RunWindowTime(); LineSpacingTest.Run(); skipSynthetic = true; break;   // contextual spacing and the space limits (seconds)
+        case "--whole-words": WordWholeWordsTest.Run(); skipSynthetic = true; break;   // words beside an object: the marked paragraphs, edits, cost (seconds)
         case "--undo-range": DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // the blocks an undo / redo tells it changed, against every block drawn before and after (seconds)
         case "--edit-stress": DocxEditStressTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int stressParagraphs) ? stressParagraphs : 50000); skipSynthetic = true; break;   // editing cost on a big held body: typing, Enter, join, undo / redo, paste, select-all bold / delete, save, journal (seconds)
         case "--edit-stress-file": DocxEditStressTest.RunFile(args[++i]); skipSynthetic = true; break;   // a real .docx as the app opens it: typing / undo / Enter / save times
@@ -284,6 +286,8 @@ if (!skipSynthetic)
     DocBinaryListLayoutTest.Run();
     ListLabelFormatsTest.Run();
     LineSpacingTest.Run();
+    ContextualSpacingTest.Run();
+    WordWholeWordsTest.Run();
     MalformedXmlRecoveryTest.Run();
     WordXmlFormatsTest.Run();
     DocumentPropertiesTest.Run([], 0);
