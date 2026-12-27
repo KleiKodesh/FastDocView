@@ -1,0 +1,14 @@
+{
+  "id": "20261227-231030-word-page-count-probe-29450",
+  "script": "scripts/word-page-count-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 12.1,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52182423765",
+  "at": "2026-12-27T23:10:41Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 11.9,
+  "files": [],
+  "leftOut": []
+}
