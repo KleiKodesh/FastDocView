@@ -1,0 +1,19 @@
+{
+  "id": "20261227-202815-word-contextual-spacing-probe-26206",
+  "script": "scripts/word-contextual-spacing-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 22.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52166881033",
+  "at": "2026-12-27T20:39:13Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 22.1,
+  "files": [
+    "probe-out/contextual-spacing-add-v1.doc",
+    "probe-out/contextual-spacing-v1.doc",
+    "probe-out/contextual-spacing-v1.rtf",
+    "probe-out/contextual-spacing-add-v1.rtf"
+  ],
+  "leftOut": []
+}
