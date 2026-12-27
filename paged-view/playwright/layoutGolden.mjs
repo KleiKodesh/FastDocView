@@ -54,6 +54,7 @@ const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].
   for (const block of bodyElement.querySelectorAll('.paged-block')) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     let at = 0
+    const rest = block.querySelector(':scope > .paged-cut-rest'), restTop = rest ? rest.getClientRects()[0].top : -Infinity     // (rows cut under repeated header rows: clipped at its top)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.parentElement.closest('style, script, .paged-repeated-header, .paged-mark-line')) continue
       if (block.dataset.block === headed && node.parentElement.closest('tr[data-header-row]')) { at += node.data.length; continue }
@@ -61,7 +62,7 @@ const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-        if (box.width > 0) (x > paper.left && x < paper.right && y > (bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
+        if (box.width > 0) (x > paper.left && x < paper.right && y > Math.max(restTop, bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
       }
       at += node.data.length
     }
