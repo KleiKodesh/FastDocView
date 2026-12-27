@@ -22,6 +22,10 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
   const paper = page.getBoundingClientRect(), element = page.querySelector('.paged-page-body'), body = element.getBoundingClientRect(), top = element.matches('.paged-page-body-open') ? paper.top : body.top
   const seen = [], outside = [], range = document.createRange()
   let cut = 0
+  const isWhole = Number(page.dataset.offset) === 0             // (a page that starts inside a paragraph cuts a letter taller than its line: NOTES.md)
+  // where the letter itself begins, in a box that is its font's (a raised or accented one has room above it); up to three quarters of a pixel of its soft edge is none
+  const pen = document.createElement('canvas').getContext('2d')
+  const inkTop = (node, i, box) => { const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(node.parentElement); pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`; const size = pen.measureText(node.data[i]); return box.top + size.fontBoundingBoxAscent - size.actualBoundingBoxAscent }
   const isShown = box => { const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2; return x > paper.left && x < paper.right && y > top && y < body.bottom }
   for (const block of element.querySelectorAll('.paged-block')) {
     if (block.dataset.block < from || block.dataset.block > to) continue
@@ -34,7 +38,7 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect()
         if (box.width === 0) continue
-        if (isShown(box)) { seen.push(`${block.dataset.block}:${place + i}`); cut = Math.max(cut, top - box.top - (box.bottom - box.top) / 4) } else outside.push(`${block.dataset.block}:${place + i}`)
+        if (isShown(box)) { seen.push(`${block.dataset.block}:${place + i}`); if (box.top < top && isWhole) cut = Math.max(cut, top - inkTop(node, i, box) - 0.75) } else outside.push(`${block.dataset.block}:${place + i}`)
       }
     }
   }
