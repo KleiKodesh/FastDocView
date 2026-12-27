@@ -1,0 +1,14 @@
+{
+  "id": "20261227-053356-word-replace-paragraph-ends-probe-16275",
+  "script": "scripts/word-replace-paragraph-ends-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 11.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52062991587",
+  "at": "2026-12-27T05:34:01Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 9.7,
+  "files": [],
+  "leftOut": []
+}
