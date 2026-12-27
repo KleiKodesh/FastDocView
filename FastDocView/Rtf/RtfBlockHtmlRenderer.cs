@@ -284,17 +284,20 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             runFormatting.FontSizeHalfPoints = runFormatting.ComplexScriptFontSizeHalfPoints = runFormatting.EastAsianFontSizeHalfPoints = _documentRun.FontSizeHalfPoints;
             runFormatting.PositionHalfPoints = 0;
         }
-        string css = runFormatting.ToCss(_documentRun) + BaselineShiftCss
-                     + WordHtmlText.RunDirectionCss(isRunRightToLeft, _runState.Has(RtfStateFlags.RightToLeftParagraph));
+        // the run's span, and the one in it that raises its text
+        (string css, string raised) = string.IsNullOrWhiteSpace(text) ? runFormatting.SpaceCss(_documentRun) : runFormatting.SpanCss(_documentRun);
+        string placeCss = BaselineShiftCss + WordHtmlText.RunDirectionCss(isRunRightToLeft, _runState.Has(RtfStateFlags.RightToLeftParagraph));
+        if (raised.Length > 0) raised += placeCss; else css += placeCss;
         string encoded = WordHtmlText.WithWordScriptShaping(WordEastAsianText.Encode(text, runFormatting));
         WordParagraphLineBoxes? lines = _listTextTarget is null && !runFormatting.IsHidden ? _flow.LineBoxes : null;
-        bool isLine = !string.IsNullOrWhiteSpace(text), hasOwnLineHeight = css.Contains("line-height");
         int styleAt = -1;
         if (css.Length > 0) { target.Append("<span style=\""); styleAt = target.Length; target.Append(css).Append("\">"); }
         int textStart = target.Length;
+        if (raised.Length > 0) target.Append("<span style=\"").Append(raised).Append("\">");
         WordHtmlText.AppendScaled(target, encoded, _runState.CharacterScale);
-        if (isLine) lines?.Note(runFormatting, styleAt, textStart, target.Length, hasOwnLineHeight);
-        else lines?.NoteSpace(styleAt, hasOwnLineHeight);
+        if (raised.Length > 0) target.Append("</span>");
+        if (!string.IsNullOrWhiteSpace(text)) lines?.Note(runFormatting, styleAt, textStart, target.Length);
+        else lines?.NoteSpace(styleAt);
         if (css.Length > 0) target.Append("</span>");
     }
 
@@ -693,11 +696,14 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         FlushRun();
         StringBuilder target = _listTextTarget ?? _flow.Inline;
+        if (word != RtfWord.Line && _listTextTarget is null) _flow.LineBoxes.NoteLine(hasPicture: false);
         if (word == RtfWord.Page) target.Append("<span class=\"page-break\"></span>");
         // \column: a column break (RTF 1.5 spec "Special Characters"); the paged view breaks the column there, or the page in a section
         // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
         else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");
         else if (word == RtfWord.Line)
+        {
+            int breakAt = target.Length;
             target.Append((state.Flags & RtfStateFlags.LineBreakClearMask) switch
             {
                 RtfStateFlags.LineBreakClearLeft => "<br style=\"clear:left\">",
@@ -705,6 +711,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 RtfStateFlags.LineBreakClearMask => "<br style=\"clear:both\">",
                 _ => "<br>",
             });
+            if (_listTextTarget is null && RunFormatting(state, isComplex: state.Has(RtfStateFlags.RightToLeftParagraph)) is { IsHidden: false } run)
+                _flow.LineBoxes.NoteBreak(run, breakAt, target.Length, run.LineCss(_documentRun));
+        }
         _flow.HasInline = true;
     }
 
@@ -803,6 +812,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             return;
         }
         WordPictureLayout layout = new(picture.WidthTwips / 20.0, picture.HeightTwips / 20.0, WordPictureWrap.Inline, WordPictureSide.Left, 0, 0, 0, 0);
+        if (picture.Placement is null && _listTextTarget is null) _flow.LineBoxes.NoteLine(hasPicture: true);
         if (picture.Placement is { } shape) layout = ShapeLayout(shape, layout.WidthPt, layout.HeightPt);
         WordPictureHtml.Append(_listTextTarget ?? _flow.Inline, layout with { Crop = picture.Crop, Effects = picture.Effects ?? picture.Placement?.PictureEffects }, pictureId);
         _flow.HasInline = true;
@@ -1030,12 +1040,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         }
         else
         {
-            string css = RunFormatting(_parser.Current, IsComplexScript(output.Text!)).ToCss(_documentRun);
+            (string css, string raised) = RunFormatting(_parser.Current, IsComplexScript(output.Text!)).SpanCss(_documentRun);
             string encoded = WordHtmlText.Encode(output.Text!);
+            if (raised.Length > 0) encoded = "<span style=\"" + raised + "\">" + encoded + "</span>";
             if (css.Length == 0) _flow.Inline.Append(encoded); else _flow.Inline.Append("<span style=\"").Append(css).Append("\">").Append(encoded).Append("</span>");
         }
         // the output is a run of the paragraph's lines (WordParagraphLineBoxes): wrapped with its own line when the lines differ
-        if (!outputRun.IsHidden) _flow.LineBoxes.Note(outputRun, -1, outputStart, _flow.Inline.Length, false);
+        if (!outputRun.IsHidden) _flow.LineBoxes.Note(outputRun, -1, outputStart, _flow.Inline.Length);
         if (wrap) _flow.Inline.Append("</a>");
         _flow.HasInline = true;
     }
@@ -1368,6 +1379,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     public override void FootnoteStart()
     {
         FlushRun();
+        _referenceState = _parser.Current;
         _flow = new Flow();
         // the note's own provisional flag: the block's so far is kept aside and merged back at the note's end
         _blockUsedIncompleteIndex = _fieldContext?.UsedIncompleteIndex == true;
@@ -1375,6 +1387,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     }
 
     private bool _blockUsedIncompleteIndex;
+    private RtfGroupState _referenceState;      // the text the open note's mark stands in
 
     public override void FootnoteMark(in RtfGroupState state)
     {
@@ -1405,6 +1418,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         string kindName = kind == WordDocumentNoteKind.Footnote ? "footnote" : "endnote";
         string mark = "<sup class=\"note-reference\" data-note-kind=\"" + kindName + "\" data-note-number=\""
                       + number.ToString(CultureInfo.InvariantCulture) + "\">" + (number > 0 ? WordHtmlText.Encode(label) : "") + "</sup>";
+        // (a digit has no script of its own: LibreOffice takes the Hebrew size in a right-to-left paragraph)
+        // its size is a part of its run's; it sets no line (the other renderers write it in the run's span)
+        if (RunFormatting(_referenceState, isComplex: _referenceState.Has(RtfStateFlags.RightToLeftParagraph)).LineCss(_documentRun) is { Length: > 0 } runCss) mark = "<span style=\"line-height:0;" + runCss + "\">" + mark + "</span>";
         // a note inside a field code: its mark goes where the code's placeholder lands in the field's HTML (AppendFieldOutput)
         if (_parser.IsNoteInFieldInstruction) _instructionNoteMarks.Add(mark);
         else

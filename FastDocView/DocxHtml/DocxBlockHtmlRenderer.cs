@@ -529,22 +529,45 @@ public sealed class DocxBlockHtmlRenderer
         bool leavesRaise = paragraphBase.HasBaselineShift && !_isInsideRun && !_isInDropCap && run.Elements().Any(e => e.Name.LocalName == "ruby")
                            && run.Elements().All(e => e.Name.LocalName is "ruby" or "rPr" or "lastRenderedPageBreak");
         _rubyRaiseOf = leavesRaise ? paragraphBase : null;
-        string css = (leavesRaise ? formatting.WithoutBaselineShift().ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) : _isInDropCap || _isInsideRun ? formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) : formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
-        if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
+        // raised, a note's mark takes the line it stands in, whatever its own font (Word's PDF of hon-yosef.doc keeps its 14.7 pt lines)
+        bool isMark = (formatting.IsSuperscript || formatting.IsSubscript) && !_isInDropCap && !_isInsideRun && IsNoteMarkOnly(run);
+        // the run's span, and the one in it that raises its text
+        (string css, string raised) = leavesRaise ? (formatting.WithoutBaselineShift().ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly), "")
+            : _isInDropCap ? formatting.UnraisedCss(paragraphBase, WordDecorationOutput.StrikeOnly)                  // (an initial fills its frame)
+            : _isInsideRun ? (formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly), "")
+            : isMark ? formatting.UnraisedCss(paragraphBase.WithoutBaselineShift(), WordDecorationOutput.StrikeOnly)
+            : IsSpaceOnly(run) ? formatting.SpaceCss(paragraphBase.WithoutBaselineShift(), WordDecorationOutput.StrikeOnly) : formatting.SpanCss(paragraphBase.WithoutBaselineShift(), WordDecorationOutput.StrikeOnly);
+        string placeCss = WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        if (raised.Length > 0) raised += placeCss; else css += placeCss;
+        if (isMark && css.Length > 0) css = "line-height:0;" + css;
+        if (!_isInDropCap && !css.Contains("line-height") && !isMark && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
-            if (_runLines.ExactLineCss is { } exact) css = exact + css;
+            // (raised text has line-height 0 already: a span for that only where the run has one)
+            if (_runLines.ExactLineCss is { } exact) { if (raised.Length == 0 || css.Length > 0) css = exact + css; }
             else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
             else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
         bool hasSpan = css.Length > 0;
-        string openTag = "<span style=\"" + css + "\">";
+        string openTag = "<span style=\"" + css + "\">", raisedTag = "<span style=\"" + raised + "\">";
+        int start = html.Length;
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
+        if (raised.Length > 0) { html.Append(raisedTag); _openInline.Add((raisedTag, "</span>")); }
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
+        int drawnFrom = html.Length;
         yield return new(RenderRunChildren(run, html, formatting));
+        // a raised run that drew nothing (a field's characters) leaves no span: empty, it would still make the line higher
+        if (raised.Length > 0 && html.Length == drawnFrom)
+        {
+            html.Length = start;
+            int open = 1 + (hasSpan ? 1 : 0) + (linkTag is null ? 0 : 1);
+            _openInline.RemoveRange(_openInline.Count - open, open);
+            yield break;
+        }
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
+        if (raised.Length > 0) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
     }
 
@@ -822,7 +845,6 @@ public sealed class DocxBlockHtmlRenderer
             if (runFormatting.IsHidden) continue;
             if (string.IsNullOrWhiteSpace(text)) { trailing.Add(run); continue; }
             trailing.Clear();
-            if (runFormatting.IsSuperscript || runFormatting.IsSubscript) continue;
             hasText = true;
             isUniform &= Math.Abs(Points(runFormatting, basePoints) - basePoints) < 0.01
                          && string.Equals(runFormatting.EffectiveFontName, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase);
@@ -832,10 +854,15 @@ public sealed class DocxBlockHtmlRenderer
         // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
         // (and text its style raises by points would make the exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
         if (isExact) return isUniform && baseRun.PositionHalfPoints == 0 ? default : new RunLinePlan(0, 0, null, "line-height:0;");
-        // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
-        if (baseRun.IsSuperscript || baseRun.IsSubscript) return new RunLinePlan(0, 0, spaces);
         return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
     }
+
+    private static bool IsSpaceOnly(XElement run) =>
+        run.Elements().All(e => e.Name.LocalName is "rPr" or "lastRenderedPageBreak" or "proofErr" || e.Name.LocalName == "t" && string.IsNullOrWhiteSpace(e.Value)) && run.Elements(W + "t").Any();
+
+    private static bool IsNoteMarkOnly(XElement run) =>
+        run.Elements().Any(e => e.Name.LocalName is "footnoteReference" or "endnoteReference" or "footnoteRef" or "endnoteRef")
+        && run.Elements().All(e => e.Name.LocalName is "rPr" or "lastRenderedPageBreak" or "footnoteReference" or "endnoteReference" or "footnoteRef" or "endnoteRef" || e.Name.LocalName == "t" && string.IsNullOrWhiteSpace(e.Value));
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above
     /// the line), or the side of an mc:AlternateContent not drawn (<see cref="ChosenAlternative"/>).</summary>

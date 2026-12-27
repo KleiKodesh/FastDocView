@@ -932,6 +932,12 @@ internal sealed class RtfParser
                 _footnoteDepth = _depth;
                 _isEndnote = false;
                 _sink.FootnoteStart();
+                // a note starts from the defaults, not from the text its mark stands in, up to its own \pard \plain: a mark typed there was as large and
+                // raised as the heading it notes (LibreOffice rtfdocumentimpl.cxx RTFDocumentImpl::resolveSubstream: a parser of its own, with only the encoding handed on)
+                ushort codePage = state.CodePage;
+                state.ResetParagraph();
+                if (TabStops.Count > 0) { TabStops.Clear(); _tabStopsChanged = true; }      // (back with the group's end)
+                state.ResetCharacter((short)_tables.DefaultFont, codePage);
                 return;
             case RtfWord.FootnoteIsEndnote: if (_footnoteDepth >= 0) _isEndnote = true; return;
             // Fields (RTF 1.5 spec "Fields": {\field {\*\fldinst ...} {\fldrslt ...}}): the result shows; the instruction is

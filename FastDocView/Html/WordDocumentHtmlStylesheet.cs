@@ -47,10 +47,9 @@ public static class WordDocumentHtmlStylesheet
             .word-document [style*="vertical-align:super"] :is(.text-box, .word-shape, math), .word-document [style*="vertical-align:sub"] :is(.text-box, .word-shape, math) { line-height: 1.15; }
             .word-document [style^="line-height:0;"] :is(.text-box, .word-shape, math, rt), .word-document [style*=";line-height:0;"] :is(.text-box, .word-shape, math, rt) { line-height: 1.15; }
             .word-document :not(span)[style^="line-height:0;"] > br, .word-document :not(span)[style*=";line-height:0;"] > br { line-height: normal; }
-            .word-document .note-reference { font-size: 0.65em; line-height: 0; vertical-align: baseline; position: relative; top: -0.45em; color: var(--fdv-link, #06c); cursor: pointer; padding: 0 1px; }
-            /* a mark whose run is raised already (Word's Footnote Reference style) is not raised a second time: it stood half above its line. LibreOffice raises it once, by its run's font (swfont.cxx SwSubFont::CalcEscAscent) */
-            .word-document span[style*="vertical-align:super"] > :is(.note-reference, .note-mark) { top: 0; }
-            .word-document .note-mark { vertical-align: baseline; position: relative; top: -0.45em; font-size: 0.65em; line-height: 0; color: var(--fdv-link, #06c); margin-inline-end: 0.25em; }
+            .word-document .note-reference { font-size: 0.58em; line-height: 0; vertical-align: baseline; position: relative; top: -0.64em; color: var(--fdv-link, #06c); cursor: pointer; padding: 0 1px; }
+            .word-document .note-mark { vertical-align: baseline; position: relative; top: -0.64em; font-size: 0.58em; line-height: 0; color: var(--fdv-link, #06c); margin-inline-end: 0.25em; }
+            .word-document :is([style*="vertical-align:super"], [style*="vertical-align:sub"]) :is(.note-reference, .note-mark) { font-size: 1em; top: 0; }
             .word-document .page-break { display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 6pt 0; }
             .word-document .column-break { display: block; }
             .word-document [data-page-break-before]:not(table)::before { content: ""; display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 0 0 6pt; }

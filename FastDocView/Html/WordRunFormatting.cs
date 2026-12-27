@@ -33,6 +33,13 @@ public sealed class WordRunFormatting
     public bool IsStrikethrough;
     public bool IsDoubleStrikethrough;      // w:dstrike / sprmCFDStrike
     public bool IsSuperscript;
+
+    /// <summary>
+    /// The size of raised and lowered text, percent of its run's: LibreOffice's for an automatic one (include/editeng/escapementitem.hxx DFLT_ESC_PROP), which its .docx, .doc and .rtf
+    /// import give w:vertAlign, sprmCIss and \super / \sub; an .odt names its own (style:text-position).
+    /// </summary>
+    public const int AutomaticRaisedPercent = 58;
+    public int RaisedPercent = AutomaticRaisedPercent;
     public bool IsSubscript;
     public bool IsHidden;
     public bool IsSmallCaps;
@@ -248,7 +255,7 @@ public sealed class WordRunFormatting
     /// The formatting as a paragraph's own element carries it. A block has no baseline to be raised from, and the run's
     /// line-height 0 on it left its lines no height: all of them were drawn at one place. The paragraph keeps its real size, so
     /// its lines are as high as unraised ones (LibreOffice sw/source/core/txtnode/swfont.cxx SwSubFont::CalcEscHeight: never
-    /// less than the unshrunk font's height), and its runs are raised (<see cref="ToCssInParagraph"/>).
+    /// less than the unshrunk font's height), and its runs are raised (<see cref="SpanCss"/>).
     /// </summary>
     public WordRunFormatting WithoutBaselineShift()
     {
@@ -267,6 +274,51 @@ public sealed class WordRunFormatting
     /// <summary>What raises or lowers this text, alone; empty for text on the baseline.</summary>
     public string BaselineShiftCss => HasBaselineShift ? ToCss(WithoutBaselineShift(), WordDecorationOutput.None) : "";
 
+    /// <summary>The size raised text is drawn at: in points where the run has a size of its own (the element around it another), else a part of the size around it.</summary>
+    private string RaisedSizeCss(WordRunFormatting? baseline)
+    {
+        int size = EffectiveFontSizeHalfPoints;
+        return size > 0 && (baseline is null || size != baseline.EffectiveFontSizeHalfPoints)
+            ? "font-size:" + (size / 2.0 * RaisedPercent / 100).ToString("0.##", CultureInfo.InvariantCulture) + "pt;"
+            : "font-size:" + RaisedPercent.ToString(CultureInfo.InvariantCulture) + "%;";
+    }
+
+    /// <summary>
+    /// A raised or lowered run as two spans, one in the other: <c>Run</c>, the run as it would stand unraised - its size and face, all that decides its line - and <c>Raised</c>, which
+    /// raises and shrinks what stands in it and carries the rest of its look. So every rule for a run's line, a blank line, a tab or a space holds for it as for any other
+    /// (LibreOffice sw/source/core/txtnode/swfont.cxx SwSubFont::CalcEscAscent and CalcEscHeight: an automatic escapement has the unshrunk font's ascent and height). Any other run is one span, <c>Raised</c> empty. An empty style: no span.
+    /// </summary>
+    public (string Run, string Raised) SpanCss(WordRunFormatting around, WordDecorationOutput decorations = WordDecorationOutput.Combined)
+    {
+        if (!(IsSuperscript && !around.IsSuperscript || IsSubscript && !around.IsSubscript)) return (ToCss(around, decorations), "");
+        WordRunFormatting inside = around.Clone();
+        (inside.FontName, inside.ComplexScriptFontName) = (EffectiveFontName, EffectiveFontName);
+        (inside.FontSizeHalfPoints, inside.ComplexScriptFontSizeHalfPoints) = (EffectiveFontSizeHalfPoints, EffectiveFontSizeHalfPoints);
+        return (LineCss(around), ToCss(inside, decorations));
+    }
+
+    /// <summary><see cref="SpanCss"/> of white space alone. Larger than the text around it, the box of the run unraised would stand over its line's top: the one span then, which raises it.</summary>
+    public (string Run, string Raised) SpaceCss(WordRunFormatting around, WordDecorationOutput decorations = WordDecorationOutput.Combined)
+        => (IsSuperscript || IsSubscript) && EffectiveFontSizeHalfPoints > around.EffectiveFontSizeHalfPoints ? ("", ToCss(around, decorations)) : SpanCss(around, decorations);
+
+    /// <summary>The run's span without its raise, for what is not raised by it: a note's mark (it raises itself), an initial that fills its frame.</summary>
+    public (string Run, string Raised) UnraisedCss(WordRunFormatting around, WordDecorationOutput decorations = WordDecorationOutput.Combined)
+    {
+        if (!IsSuperscript && !IsSubscript) return (ToCss(around, decorations), "");
+        WordRunFormatting level = Clone(), plain = around.Clone();
+        level.IsSuperscript = level.IsSubscript = plain.IsSuperscript = plain.IsSubscript = false;
+        return (level.ToCss(plain, decorations), "");
+    }
+
+    /// <summary>What of the run decides its line: its size and face, where they are not <paramref name="around"/>'s.</summary>
+    public string LineCss(WordRunFormatting around)
+    {
+        var css = new StringBuilder();
+        AppendSizeCss(css, around);
+        AppendFaceCss(css, around);
+        return css.ToString();
+    }
+
     /// <summary>CSS for the whole formatting (used for the block's base font).</summary>
     public string ToCss() => ToCss(null);
 
@@ -282,10 +334,10 @@ public sealed class WordRunFormatting
         string emphasis = EmphasisCss();
         if (emphasis.Length > 0 && (baseline is null || emphasis != baseline.EmphasisCss())) css.Append(emphasis);
         else if (emphasis.Length == 0 && baseline is not null && baseline.EmphasisCss().Length > 0) css.Append("text-emphasis:none;");
-        // line-height 0: a raised or lowered run does not make its line taller - Word's PDF of hon-yosef.doc keeps its 14.7 pt
+        // line-height 0: raised or lowered text does not make its line taller (the run around it does, SpanCss) - Word's PDF of hon-yosef.doc keeps its 14.7 pt
         // pitch on lines with superscript note references, where the run's own line box, moved up, made ours 0.7-1.5 pt taller
-        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;font-size:smaller;line-height:0;");
-        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;font-size:smaller;line-height:0;");
+        if (IsSuperscript && (baseline is null || !baseline.IsSuperscript)) css.Append("vertical-align:super;").Append(RaisedSizeCss(baseline)).Append("line-height:0;");
+        else if (IsSubscript && (baseline is null || !baseline.IsSubscript)) css.Append("vertical-align:sub;").Append(RaisedSizeCss(baseline)).Append("line-height:0;");
         else if (baseline is not null && (baseline.IsSuperscript || baseline.IsSubscript) && !IsSuperscript && !IsSubscript) css.Append("vertical-align:baseline;");
         if (IsHidden) css.Append("display:none;");
         bool isFontVariantReset = IsSmallCaps && (baseline is null || !baseline.IsSmallCaps);
@@ -304,9 +356,7 @@ public sealed class WordRunFormatting
         if (CharacterSpacingTwips != 0 && (baseline is null || CharacterSpacingTwips != baseline.CharacterSpacingTwips))
             css.Append("letter-spacing:").Append((CharacterSpacingTwips / 20.0).ToString("0.##", CultureInfo.InvariantCulture)).Append("pt;");
 
-        int size = EffectiveFontSizeHalfPoints;
-        if (size > 0 && (baseline is null || size != baseline.EffectiveFontSizeHalfPoints) && !IsSuperscript && !IsSubscript)
-            css.Append("font-size:").Append((size / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
+        if (!IsSuperscript && !IsSubscript) AppendSizeCss(css, baseline);
 
         if (ColorHex is not null && (baseline is null || ColorHex != baseline.ColorHex)) css.Append("color:").Append(WordHtmlColor.Css(ColorHex)).Append(';');
         else if (ColorHex is null && baseline?.ColorHex is not null) css.Append("color:inherit;");
@@ -319,9 +369,20 @@ public sealed class WordRunFormatting
             // undo the outer element's fill: background-clip is not inherited but its transparent colour is
             css.Append("background-image:none;color:").Append(ColorHex is null ? "initial" : WordHtmlColor.Css(ColorHex)).Append(';');
 
+        AppendFaceCss(css, baseline);
+        return css.ToString();
+    }
+
+    private void AppendSizeCss(StringBuilder css, WordRunFormatting? baseline)
+    {
+        int size = EffectiveFontSizeHalfPoints;
+        if (size > 0 && (baseline is null || size != baseline.EffectiveFontSizeHalfPoints)) css.Append("font-size:").Append((size / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
+    }
+
+    private void AppendFaceCss(StringBuilder css, WordRunFormatting? baseline)
+    {
         string? font = EffectiveFontName;
         if (font is not null && (baseline is null || font != baseline.EffectiveFontName)) css.Append("font-family:'").Append(WordHtmlText.CssFontName(font)).Append("';");
-        return css.ToString();
     }
 }
 

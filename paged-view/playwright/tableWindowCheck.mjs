@@ -17,8 +17,8 @@ import { createServer } from 'vite'
 
 const here = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), timed = process.argv[2] === '--time' ? path.resolve(process.argv[3]) : null
 const isProfile = process.argv[2] === '--profile'
-const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox'] } : {})
 const serve = async folder => { const vite = await createServer({ configFile: path.join(folder, 'demo/vite.config.ts'), logLevel: 'error' }); await vite.listen(); return `${vite.resolvedUrls.local[0]}blocks.html` }
 const layOut = async (url, blocks, mode, isDrawn, limit = 20_000) => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
