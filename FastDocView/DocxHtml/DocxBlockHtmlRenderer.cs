@@ -19,6 +19,10 @@ public sealed class DocxBlockHtmlRenderer
     public double ColumnWidthPt { get; set; }
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
+    /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
+    public Html.WordPageBox PageBox { get; set; }
+    /// <summary>Set when a drawing's size or side was worked out from the section's page (a size in percent, an offset across): not final while the section is not known.</summary>
+    public bool UsedSection { get; set; }
     private static readonly XNamespace W = DocxStyleCascade.W;
 
     /// <summary>(kind, note id in footnotes.xml/endnotes.xml) → its number and label, or null when unknown.</summary>
@@ -365,6 +369,8 @@ public sealed class DocxBlockHtmlRenderer
         string? attributes = formatting.ParagraphAttributes;
         if (_textBoxDepth == 0 && DocxStyleCascade.PaginationAttributes(_styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties)) is { } pagination)
             attributes = attributes is null ? pagination : attributes + " " + pagination;
+        if (_textBoxDepth == 0 && AfterEnterAttributes(formatting, styleId, pPr, levelProperties, dropCapParagraph is not null) is { } afterEnter)
+            attributes = attributes is null ? afterEnter : attributes + " " + afterEnter;
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
@@ -432,6 +438,28 @@ public sealed class DocxBlockHtmlRenderer
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
+    }
+
+    /// <summary>
+    /// What the second half of the paragraph has otherwise after an Enter (DocxParagraphEditor.Split), for a host that draws the Enter itself before the file has it: data-enter-pagination -
+    /// its pagination attributes without the "data-" (what the paragraph says itself stays with the first half); data-enter-space="none" -
+    /// no space between the halves (contextual spacing): the first has no margin-bottom, the second no margin-top, everything else of the two margins stays; not where the empty second half gets another style ("end");
+    /// data-enter-read - only the file tells how the halves look: "always" (a box joined over both, automatic spacing, an initial), "end" (an empty second half gets the style's next one).
+    /// Null: a copy of the paragraph is right.
+    /// </summary>
+    private string? AfterEnterAttributes(WordParagraphFormatting formatting, string? styleId, XElement? pPr, XElement? levelProperties, bool hasInitial)
+    {
+        if (formatting.BorderGroupKey is not null || formatting.IsSpaceBeforeAuto || formatting.IsSpaceAfterAuto || formatting.DropCapLines > 0 || hasInitial) return "data-enter-read=\"always\"";
+        string? attributes = _styles.NextStyleOf(styleId) is null ? null : "data-enter-read=\"end\"";
+        void Add(string attribute) => attributes = attributes is null ? attribute : attributes + " " + attribute;
+        if (pPr is not null && (pPr.Element(W + "pageBreakBefore") ?? pPr.Element(W + "keepNext") ?? pPr.Element(W + "keepLines")) is not null)
+        {
+            DocxParagraphPagination Of(bool isAfterEnter) => _styles.ResolvePagination(styleId, pPr, _tableStyleId, _tableConditions, levelProperties, isAfterEnter) & ~DocxParagraphPagination.WidowControlOff;
+            if (Of(true) is var after && after != Of(false)) Add("data-enter-pagination=\"" + (DocxStyleCascade.PaginationAttributes(after)?.Replace("data-", "") ?? "") + "\"");
+        }
+        // both halves have this one's style and setting (WordParagraphFormatting.ResolveContextualSpacing)
+        if (formatting.IsContextualSpacing && (formatting.SpaceBeforeTwips != 0 || formatting.SpaceAfterTwips != 0)) Add("data-enter-space=\"none\"");
+        return attributes;
     }
 
     private readonly Dictionary<string, XElement?> _levelParagraphProperties = new(StringComparer.Ordinal);   // one per numbering level
@@ -1341,7 +1369,10 @@ public sealed class DocxBlockHtmlRenderer
             _ => (string?)picture.Attribute("wrapText") switch { "left" => WordPictureSide.Right, "right" => WordPictureSide.Left, _ => WordPictureSide.Left },
         };
         double offset = align is null && picture.Attribute("posOffset") is not null ? Math.Max(0, Emu("posOffset")) : 0;
-        double width = Emu("cx"), height = Emu("cy");
+        double Percent(string name) => double.TryParse((string?)picture.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value / 1000 : 0;
+        UsedSection |= Percent("sizeRelH") > 0 || Percent("sizeRelV") > 0 || offset > 0;
+        (double width, double height) = new WordRelativeSize(Percent("sizeRelH"), WordRelativeSize.Origin((string?)picture.Attribute("sizeRelFromH")), Percent("sizeRelV"), WordRelativeSize.Origin((string?)picture.Attribute("sizeRelFromV")))
+            .On(PageBox, Emu("cx"), Emu("cy"), fitsText: picture.Attribute("autoFit") is not null, hasVerticalText: (string?)picture.Attribute("vert") is not (null or "horz"));
         return new WordPictureLayout(width, height, pictureWrap, side, Emu("distT"), Emu("distR"), Emu("distB"), Emu("distL"), offset,
                                      TextSidesOf((string?)picture.Attribute("wrapText")),
                                      WordPictureContour.FromWordUnits(WordPictureContour.ParsePairs((string?)picture.Attribute("wrapPolygon")), width, height),
@@ -1489,7 +1520,12 @@ public sealed class DocxBlockHtmlRenderer
             _ => (string?)picture.Attribute("wrapText") switch { "left" => WordPictureSide.Right, "right" => WordPictureSide.Left, _ => WordPictureSide.Left },
         };
         double offset = isAnchored && horizontal is null or "absolute" ? Math.Max(0, Length("margin-left")) : 0;
-        double width = Length("width"), height = Length("height");
+        // the size in percent: mso-width-percent / mso-height-percent in tenths of a percent (LibreOffice vmlshape.cxx:816-838)
+        double Percent(string name) => style.TryGetValue(name, out string? value) && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) ? percent / 10 : 0;
+        string? Relative(string name) => style.TryGetValue(name, out string? value) ? value : null;
+        UsedSection |= Percent("mso-width-percent") > 0 || Percent("mso-height-percent") > 0 || offset > 0;
+        (double width, double height) = new WordRelativeSize(Percent("mso-width-percent"), WordRelativeSize.Origin(Relative("mso-width-relative")), Percent("mso-height-percent"), WordRelativeSize.Origin(Relative("mso-height-relative")))
+            .On(PageBox, Length("width"), Length("height"), fitsText: picture.Attribute("autoFit") is not null || Relative("mso-fit-shape-to-text") == "t", hasVerticalText: picture.Attribute("verticalText") is not null);
         // wrapcoords: x,y pairs in Word's 21600 space over the shape (see NOTES.md "Two-sided and contour wrap"); only for tight / through
         string? coords = wrap is "tight" or "through" ? (string?)picture.Attribute("wrapcoords") : null;
         return new WordPictureLayout(width, height, pictureWrap, side, Length("mso-wrap-distance-top"), Length("mso-wrap-distance-right"),

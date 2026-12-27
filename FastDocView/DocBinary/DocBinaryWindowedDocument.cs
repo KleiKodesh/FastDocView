@@ -717,6 +717,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         WordDocumentSection layout = user ?? (Sections.Count > 0 ? Sections[0] : DocBinarySectionTable.DefaultLayout);
         DocBinaryFloatingPictures? bodyDrawings = _renderer.FloatingPictures;
         double width = _renderer.ColumnWidthPt, left = _renderer.ColumnLeftPt;
+        Html.WordPageBox page = _renderer.PageBox;
         Fields.WordFieldContext? context = _renderer.FieldContext;
         int? block = context?.CurrentBlock;
         bool usedIncompleteIndex = context?.UsedIncompleteIndex ?? false;
@@ -724,6 +725,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.FloatingAnchorBase = FileInformationBlock.HeaderStoryStart;
         _renderer.ColumnWidthPt = layout.TextWidthTwips / 20.0;
         _renderer.ColumnLeftPt = layout.ColumnLeftTwips >= 0 ? layout.ColumnLeftTwips / 20.0 : -1;
+        _renderer.PageBox = Html.WordPageBox.Of(layout);
         if (context is not null) context.CurrentBlock = layout.FirstBlockIndex;     // fields that look at "the block before" look at the section's start
         try { return Html.WordParagraphFloats.Hoist(_renderer.RenderStory(start, end)); }
         finally
@@ -732,6 +734,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             _renderer.FloatingAnchorBase = 0;
             _renderer.ColumnWidthPt = width;
             _renderer.ColumnLeftPt = left;
+            _renderer.PageBox = page;
             if (context is not null) { context.CurrentBlock = block; context.UsedIncompleteIndex = usedIncompleteIndex; }
         }
     }
@@ -874,6 +877,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            _renderer.PageBox = WordDocumentPageSetup.PageBoxAt(Sections, blockIndex);
             string html;
             IReadOnlyList<WordDocumentNoteHtml> notes;
             if (kind == WordDocumentBlockKind.TableRow)

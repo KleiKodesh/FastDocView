@@ -282,6 +282,19 @@ public static class WordDocumentPageSetup
     public static (int WidthGutter, int LeftGutter) GutterPlacement(int gutterTwips, bool isRightToLeft, bool isAtTop)
         => isAtTop ? (0, 0) : (gutterTwips, isRightToLeft ? 0 : gutterTwips);
 
+    /// <summary>The page of block <paramref name="blockIndex"/>'s section, for sizes in percent.</summary>
+    public static Html.WordPageBox PageBoxAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => Html.WordPageBox.Of(SectionAt(sections, blockIndex));
+
+    /// <summary>The same where a percent of the text's width is of the column the object is anchored in (LibreOffice fly.cxx SwFlyFrame::CalcRel: the frame around its anchor).</summary>
+    public static Html.WordPageBox ColumnPageBoxAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
+    {
+        WordDocumentSection section = SectionAt(sections, blockIndex);
+        Html.WordPageBox page = Html.WordPageBox.Of(section);
+        if (section.ColumnCount <= 1 || page.TextWidthPt <= 0) return page;
+        double gaps = (section.ColumnSpacingTwips >= 0 ? section.ColumnSpacingTwips : 720) / 20.0 * (section.ColumnCount - 1);
+        return page with { TextWidthPt = Math.Max(0, page.TextWidthPt - gaps) / section.ColumnCount };
+    }
+
     private static WordDocumentSection SectionAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
     {
         int low = 0, high = sections.Count - 1, found = -1;      // the last section starting at or before the block

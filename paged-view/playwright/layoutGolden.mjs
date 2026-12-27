@@ -1,13 +1,18 @@
 // Page starts of the whole layout over a corpus, recorded or compared with golden files, and the layout's speed numbers.
 //   node playwright/layoutGolden.mjs <corpus list> [--shard i/n] [--record <file>] [--check <file>] [--tree <repository>]
-//     [--letters <record>] [--check-letters <file>] [--warmup each|<file>] [--verify-y0] [--pages-per-pass <n>] [--compare <file>]
+//     [--letters <record>] [--check-letters <file>] [--warmup each|<file>] [--verify-y0] [--kept] [--pages-per-pass <n>] [--compare <file>]
 // Each document is opened in the paged view's demo (DevServer + Chromium), laid out to its end from page 1 (the canonical run,
 // no scrolling), and its page starts are read. Numbers only are printed - never the document's text:
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
 //   LETTERS <i> seen=<n> lost=<n> twice=<n>   (--letters: letters drawn on no page / on more than one, over the first pages;
 //                          --check-letters: a run with more of either than the file has fails: LETTERS-WORSE <i>)
+//   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
+//                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
+//   AGAIN <i> ...          (a request got no connection to the demo's own web server, Vite in this process: laid out once more; REQUEST-FAILED tells which)
+//   HOLE <i> ...           (--record: a document whose result is no result, and the run fails: an error other than a file the service does not open, a stall, an
+//                          error in the page, or another end than its warmup's; else a hole goes into the golden files unseen)
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
 // it ("|c<block>.<ordinal>.<shown>") and shown on it ("|n<block>.<ordinal>.<from>.<to>"): the rest of the layout's output.
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
@@ -31,7 +36,7 @@ const recordFile = option('--record')
 // --compare <file>: as --check, but differences are only reported (the run does not fail)
 const checkFile = option('--check') ?? option('--compare')
 const failOnDiff = option('--check') !== undefined
-const timeoutSeconds = Number(process.env.PAGED_GOLDEN_TIMEOUT ?? 900)
+const timeoutSeconds = Number(process.env.PAGED_GOLDEN_TIMEOUT ?? 900), NEVER_OPENS_SECONDS = 120
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 
 // a document's lost and repeated letters, file<TAB>lost<TAB>twice; its first pages only (long documents)
@@ -42,20 +47,23 @@ if (checkLettersFile) for (const line of fs.readFileSync(checkLettersFile, 'utf8
   const [file, lost, twice] = line.split('\t')
   if (file) knownLetters.set(file, { lost: Number(lost), twice: Number(twice) })
 }
-/** The letters of the pages drawn now: per page its key, those seen in its body and those it holds outside of it. */
-const drawnLetters = () => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
+/** The letters of the pages drawn now: per page its key, those seen in its body and those it holds outside of it. `repeating`: the pages (block:offset) that begin inside a table under
+ *  its header rows again: rows of the block itself, there on every such page. */
+const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
   const paper = page.getBoundingClientRect(), bodyElement = page.querySelector('.paged-page-body'), body = bodyElement.getBoundingClientRect()
-  const seen = [], outside = [], range = document.createRange()
+  const seen = [], outside = [], range = document.createRange(), headed = repeating.includes(`${page.dataset.block}:${page.dataset.offset}`) ? page.dataset.block : null
   for (const block of bodyElement.querySelectorAll('.paged-block')) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     let at = 0
+    const rest = block.querySelector(':scope > .paged-cut-rest'), restTop = rest ? rest.getClientRects()[0].top : -Infinity     // (rows cut under repeated header rows: clipped at its top)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.parentElement.closest('style, script, .paged-repeated-header, .paged-mark-line')) continue
+      if (block.dataset.block === headed && node.parentElement.closest('tr[data-header-row]')) { at += node.data.length; continue }
       for (let i = 0; i < node.data.length; i++) {
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-        if (box.width > 0) (x > paper.left && x < paper.right && y > body.top && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
+        if (box.width > 0) (x > paper.left && x < paper.right && y > Math.max(restTop, bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
       }
       at += node.data.length
     }
@@ -72,7 +80,7 @@ const foot = block => {
   return { room: box.bottom - Math.max(...bottoms), line: first?.classList.contains('paged-empty-line') ? first.getBoundingClientRect().height : null }
 }
 async function letters(page, starts, i) {
-  const pagesOf = new Map(), all = new Set()
+  const pagesOf = new Map(), all = new Set(), repeating = starts.filter(start => start.repeatsHeader).map(start => `${start.block}:${start.offset}`)
   let before = null                                                 // the page before's room
   const last = Math.min(starts.length, LETTER_PAGES)
   for (let number = 1; number <= last; number++) {
@@ -88,7 +96,7 @@ async function letters(page, starts, i) {
     const at = await page.evaluate(foot, starts[number - 1].block)
     if (at?.line != null && before != null) console.log(`FOOT ${i} page=${number - 1} room=${before.room.toFixed(2)} next=${starts[number - 1].block} line=${at.line.toFixed(2)}`)
     before = at
-    for (const [key, seen, outside] of await page.evaluate(drawnLetters)) {
+    for (const [key, seen, outside] of await page.evaluate(drawnLetters, repeating)) {
       for (const letter of seen) { if (!pagesOf.has(letter)) pagesOf.set(letter, new Set()); pagesOf.get(letter).add(key) }
       for (const letter of outside) all.add(letter)
     }
@@ -100,7 +108,16 @@ async function letters(page, starts, i) {
 }
 
 const corpus = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((line, i) => ({ i: i + 1, file: line.trim() })).filter(e => e.file)
-const mine = corpus.filter(e => e.i % shards === shard)
+// --shard: the documents that take long (layout-corpus-seconds.txt, measured on the runner) first, each to the shard with the least so far; one that is not
+// there counts as a short one. The file only evens out the shards: every document of the list is in exactly one of them whatever it says
+const seconds = new Map(fs.readFileSync(path.join(here, 'layout-corpus-seconds.txt'), 'utf8').split(/\r?\n/).filter(Boolean).map(line => { const [file, time] = line.split('\t'); return [file, Number(time)] }))
+const secondsOf = entry => seconds.get(entry.file) ?? 0.9
+const loads = Array(shards).fill(0), shardOf = new Map()
+for (const entry of [...corpus].sort((a, b) => secondsOf(b) - secondsOf(a))) {
+  const least = loads.indexOf(Math.min(...loads))
+  loads[least] += secondsOf(entry); shardOf.set(entry.i, least)
+}
+const mine = corpus.filter(e => shardOf.get(e.i) === shard)
 const golden = new Map()
 if (checkFile) for (const line of fs.readFileSync(checkFile, 'utf8').split(/\r?\n/)) {
   const [file, status, starts] = line.split('\t')
@@ -123,6 +140,9 @@ await vite.listen()
 const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
 const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
 let browser = await chromium.launch()
+// a golden file is one browser's: Chromium below 143 (137 seen, 143 not) cuts a table row's first line in two at a page's foot (NOTES.md)
+console.log(`BROWSER ${browser.version()}`)
+if (parseInt(browser.version()) < 143) { console.log('the golden files are of a Chromium from 143 on'); devServer?.kill(); process.exit(1) }
 // a call into the page with a time limit: null when it did not answer in time (the page is busy for that long: a frame
 // that takes minutes on a stress file), so the run's limit holds even while the page cannot be asked anything
 const within = async (promise, milliseconds) => {
@@ -140,7 +160,9 @@ const breakOf = start => start.split('|')[0].split(',').slice(0, 4).join(',')
 
 const out = recordFile ? fs.createWriteStream(recordFile) : null
 const lettersOut = lettersFile ? fs.createWriteStream(lettersFile) : null
-let lettersWorse = 0
+let lettersWorse = 0, keptWrong = 0, holes = 0
+/** The service's own answer to a damaged or protected file (Program.cs OpenFailedMessage): that is such a document's result. */
+const isRefused = reason => /open failed: 400 .*FastDocViewOpenFailed:/.test(reason)
 const totals = { y0Checked: 0, y0Different: 0, documents: 0, matched: 0, breaksMatched: 0, diffs: 0, measured: 0, measuredColumns: 0, kept: 0 }
 try {
   // --warmup <file>: laid out first in this same browser and not counted (the first document a fresh browser lays out on a
@@ -150,20 +172,35 @@ try {
   // font for characters it has not shaped before after the first layout: only a second layout of the same text repeats)
   const runs = warmup === 'each' ? mine.flatMap(entry => [{ ...entry, isWarmup: true }, entry])
     : [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]
-  for (const { i, file, isWarmup } of runs) {
+  // a document that did not open in its time at the warmup is not waited for a second time: that is its result
+  const neverOpened = new Set(), warmups = new Map()
+  for (const [place, { i, file, isWarmup, isAgain }] of runs.entries()) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
-    let pageError = false
+    let pageError = false, began = Date.now(), asked = 0, isUnanswered = false
+    page.on('request', () => { asked++ })
     page.on('pageerror', () => { pageError = true })
+    // a request that got no answer (the page sees only "Failed to fetch"): which one, and the browser's reason
+    page.on('requestfailed', async request => {
+      const why = request.failure()?.errorText, at = Date.now() - began, count = asked
+      // (an embedded font's address, fdv-font:, is the host's to resolve: the app does, the demo does not)
+      if (why === 'net::ERR_ABORTED' || !request.url().startsWith('http')) return
+      if (/CONNECTION/.test(why ?? '')) isUnanswered = true
+      console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).host}${new URL(request.url()).pathname} ${why} at ${at} ms, request ${count}; the service ${await isUp() ? 'answers' : 'does not answer'}`)
+    })
     // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing
     if (process.env.PAGED_GOLDEN_CPU_SLOWDOWN) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PAGED_GOLDEN_CPU_SLOWDOWN) })
     let status = 'complete', starts = [], stats = null, reason = ''
-    const began = Date.now()
+    // the golden file has it as never opened, and no page to compare: a shorter time says as much
+    const isKnownNotToOpen = golden.get(file)?.status === 'timeout' && !golden.get(file).starts
+    const limitSeconds = isKnownNotToOpen ? Math.min(NEVER_OPENS_SECONDS, timeoutSeconds) : timeoutSeconds
+    began = Date.now()
     try {
+      if (neverOpened.has(i)) throw Object.assign(new Error('open did not return'), { isTimeout: true })
       await page.goto(url)
-      const remaining = () => timeoutSeconds * 1000 - (Date.now() - began)
+      const remaining = () => limitSeconds * 1000 - (Date.now() - began)
       const opened = await within(page.evaluate(f => window.__pagedViewTest.open(f), path.resolve(repository, file)), remaining())
-      if (!opened) throw Object.assign(new Error('open did not return'), { isTimeout: true })
+      if (!opened) { neverOpened.add(i); throw Object.assign(new Error('open did not return'), { isTimeout: true }) }
       const { firstPageMilliseconds } = opened.value
       // the view lays the canonical run out to the end by itself (a pass per frame); wait for it, or for it to stall
       let state
@@ -173,7 +210,7 @@ try {
         state = asked.value
         if (state?.isComplete) break
         if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
-        if (Date.now() - began > timeoutSeconds * 1000) { status = 'timeout'; break }
+        if (Date.now() - began > limitSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)
       }
       const layoutMs = Date.now() - began
@@ -198,6 +235,13 @@ try {
         if (checkLettersFile && (found.lost > known.lost || found.twice > known.twice)) { lettersWorse++; console.log(`LETTERS-WORSE ${i} lost=${known.lost}->${found.lost} twice=${known.twice}->${found.twice}`) }
       }
     }
+    if (argv.includes('--kept') && !isWarmup && status === 'complete') for (const from of [1, 2]) {
+      const told = await within(page.evaluate(block => window.__pagedViewTest.layOutFrom(block), from).catch(error => ({ error: String(error?.message ?? error).split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160) })), 600_000)
+      if (told?.value === null) continue                                 // fewer blocks than that
+      const found = told?.value ?? { error: 'no answer' }
+      console.log(`KEPT ${i} from=${from} ${Object.entries(found).map(([k, v]) => `${k}=${v}`).join(' ')}`)
+      if (found.error || found.different > 0) keptWrong++
+    }
     // PAGED_GOLDEN_MEMORY=1 (Linux): what the browser's page process holds after the layout, and the script heap of it
     if (process.env.PAGED_GOLDEN_MEMORY && !isWarmup) {
       const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo')
@@ -207,24 +251,30 @@ try {
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
     if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
+    // no connection for one request to the demo's web server, which passes it to the service (seen twice on a Windows runner, 7 s into a long document): laid out once more
+    if (status === 'error' && isUnanswered && !isAgain) { console.log(`AGAIN ${i}${isWarmup ? ' (warmup)' : ''}`); runs.splice(place + 1, 0, { i, file, isWarmup, isAgain: true }); continue }
     const line = starts.map(formatStart).join(' ')
-    if (isWarmup) { console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
+    if (isWarmup) { warmups.set(i, status); console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++
     totals.y0Checked += stats?.y0Checked ?? 0; totals.y0Different += stats?.y0Different ?? 0
     if (stats?.perPage != null && stats.keptHeight) { totals.measured += stats.perPage * stats.keptHeight; totals.measuredColumns += (stats.perPageColumns ?? 0) * stats.keptHeight; totals.kept += stats.keptHeight }
     console.log(`STATS ${i} status=${status} ` + (stats ? Object.entries(stats).map(([k, v]) => `${k}=${v}`).join(' ') : '')
       // the reason in ASCII only (an exception's message can quote a document's text)
       + (reason ? ` reason=${reason.split('\n')[0].replace(/[^ -~]/g, '?').slice(0, 160)}` : ''))
+    if (out && (status === 'stalled' || status === 'complete-pageerror' || (status === 'error' && !isRefused(reason)) || (warmups.get(i) ?? status) !== status)) {
+      holes++
+      console.log(`HOLE ${i} status=${status} warmup=${warmups.get(i) ?? '-'} pages=${starts.length}`)
+    }
     if (out) { out.write(`${file}\t${status}\t${line}\n`); console.log(`GOLDEN ${i} ${status} ${line}`) }
     if (checkFile) {
       const want = golden.get(file)
       if (!want) { console.log(`DIFF ${i} no-golden`); totals.diffs++; continue }
       let wanted = want.starts ? want.starts.split(' ') : [], got = line ? line.split(' ') : []
       // a layout stopped by the time limit: the pages it reached are final (the run goes front to back), so the pages both
-      // runs reached are compared
+      // runs reached are compared; one the golden file has whole must be whole here too
       const prefix = want.status === 'timeout' || status === 'timeout'
       if (prefix) { const n = Math.min(wanted.length, got.length); wanted = wanted.slice(0, n); got = got.slice(0, n) }
-      const statusEqual = prefix || want.status === status
+      const statusEqual = want.status === status || want.status === 'timeout'
       const breaksEqual = statusEqual && wanted.length === got.length && wanted.every((s, k) => breakOf(s) === breakOf(got[k]))
       if (statusEqual && wanted.join(' ') === got.join(' ')) { totals.matched++; totals.breaksMatched++; console.log(`MATCH ${i}${prefix ? ` first-pages=${got.length}` : ''}`); continue }
       if (breaksEqual) totals.breaksMatched++
@@ -244,5 +294,7 @@ const perPageColumns = totals.kept > 0 ? (totals.measuredColumns / totals.kept).
 console.log(`SUMMARY shard=${shard}/${shards} documents=${totals.documents} perPage=${perPage} perPageColumns=${perPageColumns} measured=${Math.round(totals.measured)} kept=${Math.round(totals.kept)}`
   + (argv.includes('--verify-y0') ? ` y0Checked=${totals.y0Checked} y0Different=${totals.y0Different}` : '')
   + (checkLettersFile ? ` lettersWorse=${lettersWorse}` : '')
+  + (argv.includes('--kept') ? ` keptWrong=${keptWrong}` : '')
+  + (recordFile ? ` holes=${holes}` : '')
   + (checkFile ? ` matched=${totals.matched} breaksMatched=${totals.breaksMatched} breakDiffs=${totals.diffs}` : ''))
-process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 ? 1 : 0)
+process.exit((failOnDiff && totals.diffs > 0) || lettersWorse > 0 || keptWrong > 0 || holes > 0 ? 1 : 0)

@@ -1,32 +1,63 @@
-# Pages view: the checks that need no document and no DevServer, in Edge (the app's engine), on every push that touches the paged view.
+# Pages view: the checks that need no document and no DevServer, in both Chromiums of
+# .github/actions/paged-chromium, on every push that touches the paged view.
 name: Pages view checks
 
 on:
   workflow_dispatch:
+    inputs:
+      only_floats:
+        description: Only the random documents with floating objects
+        type: boolean
+        default: false
+      float_seed:
+        description: The first of their 96 seeds
+        default: '101'
+      float_base:
+        description: A commit whose DevServer and paged view lay out the same documents too, told and not judged (empty = none)
+        default: ''
   push:
     branches: [master, 'wip/**', 'pages-layout*']
-    paths: ['paged-view/**', '.github/workflows/page-checks.yml']
+    paths: ['paged-view/**', '.github/actions/paged-chromium/**', '.github/workflows/page-checks.yml']
 
 jobs:
   checks:
+    if: ${{ !inputs.only_floats }}
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        chromium: [current, old]
     defaults:
       run:
         shell: bash
         working-directory: paged-view
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright@1.49.1
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
+      # the page list, the strip and the rows against a plain walk over all pages; what a page more costs
+      - name: The strip and its rows
+        run: node playwright/stripCheck.mjs
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         run: node playwright/noteEditCheck.mjs
       # the rows after an edit stay while the layout is on its way to them
       - name: Page rows after an edit
+        if: ${{ !cancelled() }}
         run: node playwright/rowsAfterEditCheck.mjs
       # blocks changed while the layout reads them: the pass is made again
       - name: A layout pass overtaken by a change
+        if: ${{ !cancelled() }}
         run: node playwright/overtakenPassCheck.mjs
+      # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
+      - name: Rows and pages an edit keeps
+        if: ${{ !cancelled() }}
+        run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+      # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
+      - name: Pages shown far apart
+        if: ${{ !cancelled() }}
+        run: node playwright/farPagesCheck.mjs
       # answers for the design of tables drawn by rows (docs/paged-view/TABLE-ROWS-DESIGN.md), not a check
       - name: What Chromium does with a table cut into parts
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
@@ -34,6 +65,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         with:
-          name: table-parts-probe
+          name: table-parts-probe-${{ matrix.chromium }}
           path: paged-view/probe-out
           if-no-files-found: ignore
+
+  # pictures and text boxes that text wraps around, among breaks, columns, kept headings and other margins: every word on one page (pagedFloats.ts)
+  floats:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        chromium: [current, old]
+        part: [0, 1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: recursive, fetch-depth: "${{ inputs.float_base && '0' || '1' }}" }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
+      - name: Build
+        run: dotnet build FastDocView.DevServer -c Release -nologo -v q
+      - name: Every word on one page, 32 documents
+        run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
+      - name: The same documents at the other commit
+        if: ${{ !cancelled() && inputs.float_base }}
+        run: |
+          git worktree add ../base "${{ inputs.float_base }}" && git -C ../base submodule update --init --recursive
+          dotnet build ../base/FastDocView.DevServer -c Release -nologo -v q && (cd ../base/paged-view && npm ci --no-audit --no-fund)
+          cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }})) --tree ../../base || echo "(told, not judged)"

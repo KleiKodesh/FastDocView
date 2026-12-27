@@ -575,7 +575,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         for (int block = forward ? from + 1 : Math.Min(from, _index.BlockCount - 1); forward ? block < limit : block > limit; block += forward ? 1 : -1)
         {
             if (!numbers.Contains(LookupTable.StyleOf(block))) continue;
-            var renderer = new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = null, ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, block), ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, block) };
+            var renderer = new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = null, ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, block), ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, block), PageBox = WordDocumentPageSetup.PageBoxAt(Sections, block) };
             long position = _file.Position;
             try { return (block, PlainHtmlText(renderer.Render(_file, _index, LookupTable, block).html).Trim()); }
             finally { _file.Position = position; }
@@ -606,7 +606,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         try
         {
             // its own renderer: this runs while the document's renderer is mid-block
-            var renderer = new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext, ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, block), ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, block) };
+            var renderer = new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext, ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, block), ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, block), PageBox = WordDocumentPageSetup.PageBoxAt(Sections, block) };
             long position = _file.Position;
             string html;
             try { html = renderer.Render(_file, _index, LookupTable, block).html; }
@@ -671,6 +671,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _fieldContext.UsedIncompleteIndex = false;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            _renderer.PageBox = WordDocumentPageSetup.PageBoxAt(Sections, blockIndex);
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(_file, _index, _table, blockIndex);
             carried = _renderer.PendingDropCap ?? _renderer.IncomingDropCap;     // an initial before a table runs on to the next paragraph
             if (carried is { } last && blockIndex == _index.BlockCount - 1)
@@ -746,6 +747,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                 IReadOnlyList<WordDocumentSection> sections = Sections;
                 _storyRenderer.ColumnWidthPt = sections.Count > 0 ? sections[0].TextWidthTwips / 20.0 : WordDocumentPageSetup.DefaultTextWidthTwips / 20.0;
                 _storyRenderer.ColumnLeftPt = sections.Count > 0 && sections[0].ColumnLeftTwips >= 0 ? sections[0].ColumnLeftTwips / 20.0 : -1;
+                _storyRenderer.PageBox = sections.Count > 0 ? Html.WordPageBox.Of(sections[0]) : default;
                 long position = _file.Position;
                 string html;
                 try { html = _storyRenderer.RenderStory(_file, stories, id); }

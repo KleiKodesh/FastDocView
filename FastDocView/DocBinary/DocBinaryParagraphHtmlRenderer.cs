@@ -1110,11 +1110,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     Flush();
                     if (!formatting.IsHidden) AppendPicture(html, location, runCp + i);   // hidden text (sprmCFVanish): e.g. the "_PictureBullets" pictures
                     continue;
-                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.At(runCp + i - FloatingAnchorBase) is { } floating:
+                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.At(runCp + i - FloatingAnchorBase, PageBox) is { } floating:
                     Flush();
                     WordPictureHtml.Append(html, floating.layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt }, floating.pictureId);
                     continue;
-                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.Drawing(runCp + i - FloatingAnchorBase) is { } drawing:
+                case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.Drawing(runCp + i - FloatingAnchorBase, PageBox) is { } drawing:
                     Flush();
                     AppendDrawing(html, drawing with { Layout = drawing.Layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt } });
                     continue;
@@ -1265,6 +1265,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
     public double ColumnWidthPt { get; set; }
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
+    /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
+    public Html.WordPageBox PageBox { get; set; }
     internal DocBinaryFloatingPictures? FloatingPictures { get; set; }
     /// <summary>The CP <see cref="FloatingPictures"/>' anchors count from: 0 for the main text's, the header document's start for
     /// the header shapes (PlcSpaHdr CPs count from the header story - ww8par.cxx:3656, ww8graf.cxx:2605-2620).</summary>
