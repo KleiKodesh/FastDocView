@@ -167,12 +167,16 @@ internal static class DocxExpressionFindTest
                         List<DocxJoinedMatch> all = find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, false, with, int.MaxValue, default, out _);
                         changes = all.Select(match => new DocxTextChange(match.Block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with.Fixed!)).ToArray();
                         var stepped = new List<DocxTextChange>();
-                        (int block, int offset, bool isFirst) = (range.Block, -1, true);
+                        (int block, int offset, bool isGoingOn) = (range.Block, range.Offset, false);
+                        listed.IsWaitedFor = files % 3 == 0 ? () => random.Next(2) == 0 : null;
                         while (block >= 0)
                         {
-                            DocxPlainMatches step = listed.FindJoined(find, range.Block, range.Offset, range.End - 1, range.EndOffset, block, isFirst ? -1 : offset, int.MaxValue, 0, with);
+                            DocxPlainMatches step = listed.FindPlain(find, block, offset, range.End - 1, range.EndOffset, int.MaxValue, 0, with, start: new(range.Block, range.Offset, isGoingOn));
                             for (int i = 0; i < step.Places.Length; i += 2) stepped.Add(new(step.Places[i], step.Places[i + 1], step.Ends![i], step.Ends[i + 1], step.Texts?[i / 2] ?? with.Fixed!));
-                            (block, offset, isFirst) = (step.NextBlock, step.NextOffset, false);
+                            // as the page goes on: a step that got no further is asked again
+                            if (step.NextOffset >= 0) (offset, isGoingOn) = (step.NextOffset, true);
+                            else if (step.NextBlock != block) (offset, isGoingOn) = (0, false);
+                            block = step.NextBlock;
                         }
                         if (!stepped.SequenceEqual(changes)) Differs($"{Path.GetFileName(file)}: /{source}/ {range} found otherwise in steps: {string.Join(" ", stepped.Except(changes).Take(2))} for {string.Join(" ", changes.Except(stepped).Take(2))} ({stepped.Count}, {changes.Length})");
                         files++;
@@ -564,15 +568,13 @@ internal static class DocxExpressionFindTest
         var either = new DocxExpressionFind(@"(a+)+\d\1|aab", true, false);
         foreach (bool isWaited in new[] { false, true })
         {
-            using var stop = new System.Threading.CancellationTokenSource();
-            long waitsFrom = isWaited ? 500 : long.MaxValue;
-            if (!isWaited) stop.CancelAfter(500);
+            document.IsWaitedFor = () => isWaited;
             watch.Restart();
-            document.IsWaitedFor = () => watch.ElapsedMilliseconds >= waitsFrom;
-            DocxPlainMatches step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: stop.Token);
-            TestReport.Check(step.Places.SequenceEqual([0, 0]) && step.NextBlock == 1 && watch.ElapsedMilliseconds is >= 400 and < 1500,
-                $"an endless find {(isWaited ? "gives way to another request" : "stopped")}: {step.Places.Length / 2} match, on from block {step.NextBlock}, in {watch.ElapsedMilliseconds} ms");
-            DocxPlainMatches again = document.FindPlain(either, 1, 2, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: new System.Threading.CancellationToken(true));
+            DocxPlainMatches step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
+            while (step.NextBlock == 0 && watch.ElapsedMilliseconds < 1000) step = document.FindPlain(either, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
+            TestReport.Check(step.Places.SequenceEqual([0, 0]) && step.NextBlock == 1 && watch.ElapsedMilliseconds < 1000,
+                $"an endless find's step ends{(isWaited ? " for another request" : "")}: {step.Places.Length / 2} match, on from block {step.NextBlock}, in {watch.ElapsedMilliseconds} ms");
+            DocxPlainMatches again = document.FindPlain(either, 1, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
             TestReport.Check(again.Places.Length == 0 && again.NextBlock == 1, "no further than its first block: asked for again from there");
             document.IsWaitedFor = null;
         }
@@ -581,7 +583,8 @@ internal static class DocxExpressionFindTest
         TestReport.Check(first.Places.SequenceEqual([0, 0]) && first.NextBlock == 1 && watch.ElapsedMilliseconds < 1000, $"as many as asked for stand before an endless match: it is not waited for ({watch.ElapsedMilliseconds} ms)");
         document.IsWaitedFor = () => true;
         var quick = new List<int>();
-        for (int next = 0, steps = 0; next >= 0 && steps < 20; steps++)
+        watch.Restart();
+        for (int next = 0; next >= 0 && watch.ElapsedMilliseconds < 10_000;)
         {
             DocxPlainMatches step = document.FindPlain(new DocxExpressionFind("a+b", true, false), next, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50);
             quick.AddRange(step.Places);
@@ -593,6 +596,43 @@ internal static class DocxExpressionFindTest
         TestReport.Check(document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind("a+b", true, false), new DocxReplaceText("X", true, false))).Replaced == 2, "the document is edited on after it");
         RunSlowCheck(path);
         RunFailureCheck(path);
+        RunManySlowCheck(path);
+    }
+
+    /// <summary>
+    /// More paragraphs without an end than processors, a find and a Replace All at them: the pool's threads stay free for all else, and the document closed, or changed by
+    /// another program, is not held by the search that goes on.
+    /// </summary>
+    private static void RunManySlowCheck(string path)
+    {
+        int count = 4 * Environment.ProcessorCount;
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, count).Select(_ => $"<w:p><w:r><w:t>{new string('a', 60)}!</w:t></w:r></w:p>")));
+        var find = new DocxExpressionFind(@"(a+)+\d\1", true, false);
+        long longest = 0, steps = 0;
+        void PoolAnswers(System.Diagnostics.Stopwatch until, int milliseconds)
+        {
+            while (until.ElapsedMilliseconds < milliseconds)
+            {
+                var asked = System.Diagnostics.Stopwatch.StartNew();
+                System.Threading.Tasks.Task.Run(() => { }).Wait();
+                longest = Math.Max(longest, asked.ElapsedMilliseconds);
+                System.Threading.Thread.Sleep(5);
+            }
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache") }))
+        {
+            document.ScanAhead(int.MaxValue);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var finding = new System.Threading.Thread(() => { for (; watch.ElapsedMilliseconds < 3000; steps++) document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50); });
+            finding.Start();
+            PoolAnswers(watch, 3000);
+            finding.Join();
+            TestReport.Check(longest < 300 && steps > 10, $"{count} paragraphs without an end searched at once: other work of the pool waits {longest} ms at most, {steps} steps");
+            File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 1));
+            string changed = "not seen";
+            try { document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, 50); } catch (WordDocumentSourceChangedException) { changed = "seen"; }
+            TestReport.Check(changed == "seen", $"the file changed by another program while a search goes on: {changed} at the next step");
+        }
     }
 
     /// <summary>
@@ -635,12 +675,8 @@ internal static class DocxExpressionFindTest
         string first = "";
         for (var watch = System.Diagnostics.Stopwatch.StartNew(); watch.ElapsedMilliseconds < 6000; rounds++)
         {
-            using (var stop = new System.Threading.CancellationTokenSource())
-            {
-                // its matches are many and slow: the step ends at its 50 ms, with the threads inside paragraphs
-                stop.Cancel();
-                if (document.FindPlain(new DocxExpressionFind(@"(\w+ )+\1x|w(?=.*q)", true, false), 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50, stop: stop.Token).NextBlock >= 0) left++;
-            }
+            // its matches are many and slow: the step ends at its 50 ms, with the threads inside paragraphs; the next find of the same finder stops them
+            if (document.FindPlain(new DocxExpressionFind(@"(\w+ )+\1x|w(?=.*q)", true, false), 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, 50).NextBlock >= 0) left++;
             for (int again = 0; again < 3; again++)
             {
                 var found = new List<string>();
@@ -678,10 +714,69 @@ internal static class DocxExpressionFindTest
         DocxPlainMatches found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
         long finding = watch.ElapsedMilliseconds;
         TestReport.Check(found.Places.SequenceEqual([0, 1, 1, 0, 1, letters + 4, 2, 0]) && found.NextBlock == -1, $"a slow match ends like any other: {found.Places.Length / 2} matches in {finding} ms (tried once {once} ms)");
+        RunHeldCheck(document, letters, finding);
         watch.Restart();
         DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, find, new DocxReplaceText("[$2]", true, false)));
         string?[] texts = document.FindTexts(0, 3).Texts;
         TestReport.Check(outcome.Replaced == 4 && texts.SequenceEqual(["x[a]", $"[a] {new string('a', letters)}![a]", "[a]"]), $"and is replaced, in {watch.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>
+    /// Two finders at a slow match, step after step in turn, while another request always waits: both get to their ends, in about the time one takes, each step short.
+    /// A search that goes on between its steps is not taken up for another text or another thing asked.
+    /// </summary>
+    private static void RunHeldCheck(DocxWindowedDocument document, int letters, long finding)
+    {
+        DocxExpressionFind Find(string more) => new(@"(a+)+\d\1|(a)b" + more, true, false);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        document.IsWaitedFor = () => true;
+        string[] finders = ["one", "two"];
+        var next = new int[2];
+        List<int>[] places = [[], []];
+        long longest = 0;
+        for (int turn = 0; next.Max() >= 0 && watch.ElapsedMilliseconds < 20 * finding; turn++)
+        {
+            int i = turn % 2;
+            if (next[i] < 0) continue;
+            long began = watch.ElapsedMilliseconds;
+            DocxPlainMatches step = document.FindPlain(Find(i == 0 ? "" : "|q"), next[i], 0, int.MaxValue, int.MaxValue, 100 - places[i].Count, 50, null, false, finders[i]);
+            longest = Math.Max(longest, watch.ElapsedMilliseconds - began);
+            places[i].AddRange(step.Places);
+            next[i] = step.NextBlock;
+        }
+        int[] expected = [0, 1, 1, 0, 1, letters + 4, 2, 0];
+        TestReport.Check(next.Max() < 0 && places.All(expected.SequenceEqual) && longest < 1000, $"two finds in turn at a slow match, always asked to give way: both end in {watch.ElapsedMilliseconds} ms (one alone {finding}), the longest step {longest} ms");
+
+        // the same with a line end in it, over the paragraphs joined
+        var joined = new DocxExpressionFind(@"(a+)+\d\1|(b)\n", true, false);
+        document.IsWaitedFor = null;
+        watch.Restart();
+        DocxPlainMatches whole = document.FindPlain(joined, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
+        long alone = watch.ElapsedMilliseconds;
+        document.IsWaitedFor = () => true;
+        var stepped = new List<int>();
+        (int block, int offset, bool isGoingOn, longest) = (0, 0, false, 0);
+        for (watch.Restart(); block >= 0 && watch.ElapsedMilliseconds < 20 * alone;)
+        {
+            long began = watch.ElapsedMilliseconds;
+            DocxPlainMatches step = document.FindPlain(joined, block, offset, int.MaxValue, int.MaxValue, int.MaxValue, 50, start: new(0, 0, isGoingOn));
+            longest = Math.Max(longest, watch.ElapsedMilliseconds - began);
+            stepped.AddRange(step.Places);
+            if (step.NextOffset >= 0) (offset, isGoingOn) = (step.NextOffset, true);
+            else if (step.NextBlock != block) (offset, isGoingOn) = (0, false);
+            block = step.NextBlock;
+        }
+        TestReport.Check(block < 0 && whole.Places.SequenceEqual([0, 2, 1, letters + 5]) && stepped.SequenceEqual(whole.Places) && longest < 1000, $"a slow match with a line end, always asked to give way: ends in {watch.ElapsedMilliseconds} ms (alone {alone}), the longest step {longest} ms, {stepped.Count / 2} matches");
+
+        // the text changed while the search went on: what is found is the new text's
+        DocxPlainMatches held = document.FindPlain(Find(""), 0, 0, int.MaxValue, int.MaxValue, 100, 50);
+        for (watch.Restart(); held.NextBlock == 0 && watch.ElapsedMilliseconds < 1000;) held = document.FindPlain(Find(""), 0, 0, int.MaxValue, int.MaxValue, 100, 50);
+        document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("a", true, false), new DocxReplaceText("b", false, false)));
+        DocxPlainMatches after = document.FindPlain(Find(""), 1, 0, int.MaxValue, int.MaxValue, 100, 50);
+        document.Undo();
+        DocxPlainMatches other = document.FindPlain(new DocxPlainFind("ab", true, false), 1, 0, int.MaxValue, int.MaxValue, 100, int.MaxValue);
+        document.IsWaitedFor = null;
+        TestReport.Check(held.NextBlock == 1 && after.Places.SequenceEqual([2, 0]) && other.Places.Take(4).SequenceEqual([1, 0, 1, letters + 4]), "a search that went on is not taken up for a changed text, nor for something else");
     }
 
     private static void RunCorpusChecks(string folder)

@@ -20,9 +20,12 @@ public sealed class DocxReplaceText
 
     /// <summary>The one text every match becomes; null: it is made from each match (<see cref="For"/>).</summary>
     public string? Fixed { get; }
+    /// <summary>Two with the same key make the same text of a match.</summary>
+    internal string Key { get; }
 
     public DocxReplaceText(string source, bool isExpression, bool preservesCase)
     {
+        Key = $"{isExpression} {preservesCase} {source}";
         if (isExpression) Parse(source);
         else _pieces.Add(new Piece(source, 0, ""));
         if (_pieces.Count == 0) _pieces.Add(new Piece("", 0, ""));

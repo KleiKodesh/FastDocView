@@ -113,24 +113,116 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The matches of <paramref name="find"/> from <paramref name="fromBlock"/> (its <paramref name="fromOffset"/>) to
     /// <paramref name="endOffset"/> of <paramref name="endBlock"/>: searched where the text is, only the places handed over. A step ends
-    /// at <paramref name="limit"/> matches (at the end of the block that reached it), after <paramref name="milliseconds"/>, or after the
-    /// batch under way when another request waits for the document (<see cref="IsWaitedFor"/>), so what the user does next never waits
-    /// for a search of the whole document.
+    /// at <paramref name="limit"/> matches (at the end of the block that reached it), after <paramref name="milliseconds"/>, or as soon as another
+    /// request waits for the document (<see cref="IsWaitedFor"/>), so what the user does next never waits for a search of the whole document, nor for one
+    /// match of an expression, which may take any time. The search a step ends in goes on without it (<see cref="HeldFind"/>), and the next step takes it up.
     /// </summary>
     /// <param name="with">Each match's new text is handed over too, when it is made from the match.</param>
     /// <param name="seesLines">For an expression: the text before the first place, and past the last, on their lines is seen (<see cref="DocxTextFind.Matches"/>).</param>
-    /// <param name="stop">Ends the step inside its batch, whatever a match still takes, with what was found up to there: <see cref="DocxPlainMatches.NextBlock"/> is
-    /// the block it was at (the first one again, when it got no further). So does another request that waits, once the step's time is up.</param>
+    /// <param name="finder">Who asks, step after step (one view's find): each has one search that goes on between its steps.</param>
+    /// <param name="start">Of a step after the first, for an expression with a line end in it: where the first one began, as a match sees the paragraphs before it.</param>
+    /// <returns><see cref="DocxPlainMatches.NextBlock"/> (and <see cref="DocxPlainMatches.NextOffset"/>): where the next step begins, the first block again when this one got no further.</returns>
     public DocxPlainMatches FindPlain(DocxTextFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                      DocxReplaceText? with = null, bool seesLines = false, CancellationToken stop = default)
+                                      DocxReplaceText? with = null, bool seesLines = false, string finder = "", DocxFindStart? start = null)
         => find is DocxExpressionFind { Reach: not null } joined
-            ? FindJoined(joined, new(fromBlock, seesLines ? 0 : fromOffset, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1, endOffset), seesLines ? (fromBlock, fromOffset) : null, false, seesLines, limit, milliseconds, with, stop)
-            : FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, stop, out _);
+            ? FindJoined(joined, start ?? new(fromBlock, seesLines ? 0 : fromOffset, false), fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, finder)
+            : FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, default, out _, finder: finder);
 
-    /// <summary>A find step's batch, once read, is searched for this long at least before the step may end inside it.</summary>
+    /// <summary>A find step's batch, once read, is searched for this long at least before the step's time ends it.</summary>
     private const int BatchMilliseconds = 50;
-    /// <summary>While a batch takes longer than its step, how often it is asked whether the step is to end without it.</summary>
+    /// <summary>While a batch is searched, how often it is asked whether the step is to end without it.</summary>
     private const int LookMilliseconds = 20;
+    /// <summary>How long a search goes on for a next step that does not come.</summary>
+    private const int HeldMilliseconds = 5000;
+
+    /// <summary>What a find step is asked: <paramref name="What"/> to look for, in the text as it is now (<paramref name="Text"/>, <paramref name="Version"/>), from where to where.</summary>
+    private readonly record struct AskedFind(string What, object Text, long Version, int EndBlock, int EndOffset, int Block, int Offset);
+
+    /// <summary>A search that goes on between the steps of a find.</summary>
+    private abstract class HeldSearch
+    {
+        /// <summary>The step that goes on with it; null: not held yet.</summary>
+        public AskedFind? Next;
+        /// <summary>When it was held last (Environment.TickCount), and what ends it then.</summary>
+        public int HeldFrom;
+        public Timer? Timer;
+        private protected abstract void End();
+
+        /// <summary>Not wanted any more: it ends at its look's end (<see cref="WaitFor"/>).</summary>
+        public void Stop() { Timer?.Dispose(); End(); }
+    }
+
+    /// <summary>
+    /// The batch a find step ended in, searched on by its own threads over bytes copied out of the document: the finder's next step takes it up when it asks for the
+    /// same thing of the same text, so a slow match goes on however often the document is asked for something else meanwhile. Else it is stopped: something
+    /// else is looked for, the text is another one, the document is closed, or nobody asked for <see cref="HeldMilliseconds"/>.
+    /// </summary>
+    private sealed class HeldFind(List<(int blockIndex, int start, int length)> blocks, int after) : HeldSearch
+    {
+        public Task Search = null!;
+        public readonly CancellationTokenSource Left = new();
+        public readonly List<(int blockIndex, int start, int length)> Blocks = blocks;
+        public readonly DocxBlockMatches[] Found = new DocxBlockMatches[blocks.Count];
+        public readonly bool[] IsSearched = new bool[blocks.Count];
+        /// <summary>The block after the batch.</summary>
+        public readonly int After = after;
+        /// <summary>The batch's blocks told already.</summary>
+        public int Told;
+        private protected override void End() { Left.Cancel(); LeaveBehind(Search); }
+    }
+    private readonly Dictionary<string, HeldSearch> _heldFinds = new(StringComparer.Ordinal);
+
+    private AskedFind Asked(string what, int block, int offset, int endBlock, int endOffset)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSourceChanged();      // (a search that goes on reads nothing, so would not see it)
+            return new(what, _live?.Tree ?? (object)_blocks, _live?.Tree.Version ?? _edits.Version, endBlock, endOffset, block, offset);
+        }
+    }
+
+    /// <summary>The finder's search that goes on, when it is the one asked for now; another one of its is stopped.</summary>
+    private HeldSearch? TakeHeldFind(string finder, AskedFind asked)
+    {
+        lock (_heldFinds)
+        {
+            if (!_heldFinds.TryGetValue(finder, out HeldSearch? held)) return null;
+            _heldFinds.Remove(finder);
+            if (held.Next == asked) return held;
+            held.Stop();
+            return null;
+        }
+    }
+    private void HoldFind(string finder, HeldSearch held, AskedFind next)
+    {
+        lock (_heldFinds)
+        {
+            held.Next = next;
+            held.HeldFrom = Environment.TickCount;
+            _heldFinds[finder] = held;
+            held.Timer ??= new Timer(_ => EndHeldFind(finder, held));
+            held.Timer.Change(HeldMilliseconds, Timeout.Infinite);
+        }
+    }
+    /// <summary>Its time is up, unless it was taken up meanwhile: whoever takes it out of the list has it.</summary>
+    private void EndHeldFind(string finder, HeldSearch held)
+    {
+        lock (_heldFinds)
+        {
+            if (!_heldFinds.TryGetValue(finder, out HeldSearch? now) || now != held || unchecked(Environment.TickCount - held.HeldFrom) < HeldMilliseconds / 2) return;
+            _heldFinds.Remove(finder);
+            held.Stop();
+        }
+    }
+    /// <summary>The document is closed: nobody asks any more.</summary>
+    private void EndHeldFinds()
+    {
+        lock (_heldFinds)
+        {
+            foreach (HeldSearch held in _heldFinds.Values) held.Stop();
+            _heldFinds.Clear();
+        }
+    }
 
     /// <summary>
     /// Waits for work given to another thread, or no longer once a stop is asked (<see cref="OperationCanceledException"/>): .NET's engine cannot be stopped inside a match
@@ -173,9 +265,9 @@ public sealed partial class DocxWindowedDocument
     /// _largeReplaceAll makes the new text in the same pass over the text that finds the matches (one String.replace over the model's
     /// value). A block the fast path does not take (a match over several runs, a table) is replaced by the run.</param>
     /// <param name="given">With <paramref name="run"/>: the changes are known (<see cref="ReplaceEachLocked"/>), nothing is searched (no <paramref name="find"/>) or answered.</param>
-    /// <param name="readTicks">The time spent reading (Stopwatch ticks), counted by this call alone.</param>
+    /// <param name="readTicks">With <paramref name="run"/>: the time spent reading (Stopwatch ticks).</param>
     private DocxPlainMatches FindPlain(DocxTextFind? find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                       DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null)
+                                       DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null, string finder = "")
     {
         readTicks = 0;
         var places = new List<int>();
@@ -226,10 +318,10 @@ public sealed partial class DocxWindowedDocument
             void Make(ReplaceSlot slot) => made![i] = Replaced(bytes.AsSpan(blocks[i].start, blocks[i].length), here, isRead, slot);
         }
         // a searched batch's matches gathered in block order (on this thread); false: the limit is reached at stoppedAt
-        bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, DocxBlockMatches[] found, ReplaceSlot? slot)
+        bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, DocxBlockMatches[] found, ReplaceSlot? slot, int from = 0)
         {
             long collectStart = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-            for (int i = 0; i < found.Length; i++)
+            for (int i = from; i < found.Length; i++)
             {
                 (int block, int start, int length) = blocks[i];
                 if (run is not null)
@@ -284,7 +376,7 @@ public sealed partial class DocxWindowedDocument
                 if (slot.Blocks is null)
                 {
                     ReadFindBatch(slot.First, slot.First + slot.Count, fromIndex: true, out bytes, out slot.Blocks, out slot.Kinds);
-                    WaitFor(slot.Search = Task.Run(() => SearchBlocksOf(slot, bytes)), stop);
+                    WaitFor(slot.Search = DocxSearchThreads.Run(() => SearchBlocksOf(slot, bytes)), stop);
                 }
                 Collect(bytes, slot.Blocks, slot.Found, slot);
                 free.Push(searching.Dequeue());
@@ -307,7 +399,7 @@ public sealed partial class DocxWindowedDocument
                     readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
                     if (slot.Count == 0) { free.Push(slot); break; }
                     next += slot.Count;
-                    slot.Search = slot.Length < 0 ? Task.CompletedTask : Task.Run(() => SearchSlot(slot));
+                    slot.Search = slot.Length < 0 ? Task.CompletedTask : DocxSearchThreads.Run(() => SearchSlot(slot));
                     searching.Enqueue(slot);
                 }
                 while (searching.Count > 0) GatherOldest();
@@ -328,44 +420,60 @@ public sealed partial class DocxWindowedDocument
             }
             return Answer(-1);
         }
-        while (next < end)
+        AskedFind asked = Asked($"{find!.Key}\n{with?.Key}\n{seesLines}", fromBlock, fromOffset, endBlock, endOffset);
+        var batch = (HeldFind?)TakeHeldFind(finder, asked);
+        for (; batch is not null || next < end; batch = null)
         {
-            long readStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
-            readTicks += System.Diagnostics.Stopwatch.GetTimestamp() - readStart;
-            if (count == 0) break;
-            var found = new DocxBlockMatches[kinds.Length];
-            var isSearched = new bool[kinds.Length];
+            batch ??= Begin();
+            if (batch is null) break;
+            // the blocks searched up to the first one that is not yet, and their matches
+            int searched = batch.Told, matched = places.Count / 2;
+            void CountSearched() { for (; searched < batch.Found.Length && Volatile.Read(ref batch.IsSearched[searched]); searched++) matched += batch.Found[searched].Count; }
+            // one match may take any time: the step does not wait for it when enough are found before it, when its time is up, or when the document is asked for something else
             long began = watch.ElapsedMilliseconds;
-            bool IsUp(int time) => watch.ElapsedMilliseconds - began >= time;
-            var left = new CancellationTokenSource();      // the step ended without its batch: what is still searched is not wanted
-            Task search = Task.Run(() => Parallel.For(0, kinds.Length, () => new System.Runtime.CompilerServices.StrongBox<char[]>(System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, loop, chars) =>
+            bool isLeft = false, isHeld = false;
+            while (!isLeft && !isHeld && Task.WaitAny([batch.Search], LookMilliseconds) < 0)
             {
-                // a slow expression: the step ends inside its batch, the blocks before that are searched all the same (Break)
-                if (i > 0 && IsUp(Math.Max(milliseconds, BatchMilliseconds))) { loop.Break(); return chars; }
-                SearchBlock(i, bytes, blocks, kinds, found, null, ref chars.Value!, left.Token);
-                Volatile.Write(ref isSearched[i], true);
+                CountSearched();
+                isLeft = matched >= limit;
+                isHeld = !isLeft && searched < batch.Found.Length && (watch.ElapsedMilliseconds - began >= Math.Max(milliseconds, BatchMilliseconds) || IsWaitedFor?.Invoke() == true);
+            }
+            if (isLeft) batch.Stop();
+            if (!isLeft && !isHeld)
+            {
+                batch.Search.GetAwaiter().GetResult();
+                CountSearched();
+            }
+            next = searched < batch.Found.Length ? batch.Blocks[searched].blockIndex : batch.After;
+            int told = batch.Told;
+            batch.Told = searched;
+            DocxBlockMatches[] found = batch.Found.AsSpan(0, searched).ToArray();      // (a list of its own: the threads still at work write in the other)
+            if (isHeld) HoldFind(finder, batch, asked with { Block = next, Offset = next == fromBlock ? fromOffset : 0 });
+            if (!Collect([], batch.Blocks, found, null, told)) return Answer(stoppedAt);
+            if (isLeft || isHeld || watch.ElapsedMilliseconds >= milliseconds || IsWaitedFor?.Invoke() == true) break;
+        }
+        return Answer(next < end ? next : -1);
+
+        // the next batch read, and its search begun; null: nothing is left to read
+        HeldFind? Begin()
+        {
+            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            if (count == 0) return null;
+            var begun = new HeldFind(blocks, next + count);
+            long began = watch.ElapsedMilliseconds;
+            CancellationToken left = begun.Left.Token;
+            begun.Search = DocxSearchThreads.Run(() => Parallel.For(0, kinds.Length, DocxSearchThreads.Loop, () => new System.Runtime.CompilerServices.StrongBox<char[]>(System.Buffers.ArrayPool<char>.Shared.Rent(4096)), (i, loop, chars) =>
+            {
+                // a slow expression: the batch ends after a step's time, the blocks before that are searched all the same (Break)
+                if (i > 0 && watch.ElapsedMilliseconds - began >= Math.Max(milliseconds, BatchMilliseconds)) { loop.Break(); return chars; }
+                SearchBlock(i, bytes, blocks, kinds, begun.Found, null, ref chars.Value!, left);
+                Volatile.Write(ref begun.IsSearched[i], true);
                 return chars;
                 // (in a box: a paragraph read may have taken a longer array for this one, and a search that is stopped then ends in an exception. Given back must be the one held:
                 // the first one, back in the pool already, would go to two readers)
             }, chars => System.Buffers.ArrayPool<char>.Shared.Return(chars.Value!)));
-            // the blocks searched up to the first one that is not yet, and their matches
-            int searched = 0, matched = places.Count / 2;
-            void CountSearched() { for (; searched < kinds.Length && Volatile.Read(ref isSearched[searched]); searched++) matched += found[searched].Count; }
-            // one match may take any time: the step does not wait for it when enough are found before it, when it is stopped, or when its time is up and the document is asked for something else
-            while (Task.WaitAny([search], LookMilliseconds) < 0)
-            {
-                CountSearched();
-                if (matched >= limit || (stop.IsCancellationRequested && IsUp(BatchMilliseconds)) || (IsWaitedFor?.Invoke() == true && IsUp(Math.Max(milliseconds, BatchMilliseconds)))) { left.Cancel(); LeaveBehind(search); break; }
-            }
-            if (!left.IsCancellationRequested) search.GetAwaiter().GetResult();
-            CountSearched();
-            next = searched < found.Length ? blocks[searched].blockIndex : next + count;
-            // a list of its own: a worker left behind may still write in the other
-            if (!Collect(bytes, blocks, found.AsSpan(0, searched).ToArray(), null)) return Answer(stoppedAt);
-            if (watch.ElapsedMilliseconds >= milliseconds || IsWaitedFor?.Invoke() == true || stop.IsCancellationRequested || left.IsCancellationRequested) break;
+            return begun;
         }
-        return Answer(next < end ? next : -1);
     }
 
     /// <summary>
@@ -807,7 +915,7 @@ public sealed partial class DocxWindowedDocument
                 {
                     // its notes, fields and cells as they are now, which the worker's new text did not have
                     (string? text, int[]? marks) = FindTextOf(IsTableBlock(now) ? WordDocumentBlockKind.Table : IsContentControlBlock(now) ? WordDocumentBlockKind.ContentControl : WordDocumentBlockKind.Paragraph, made[i]);
-                    if (text is not null) WaitFor(Task.Run(() => { if (Find.Matches(text.AsSpan(), marks, 0, int.MaxValue, false, null, Stop).Count > 0) MayMatchAgain = true; }), Stop);
+                    if (text is not null) WaitFor(DocxSearchThreads.Run(() => { if (Find.Matches(text.AsSpan(), marks, 0, int.MaxValue, false, null, Stop).Count > 0) MayMatchAgain = true; }), Stop);
                 }
             }
         }

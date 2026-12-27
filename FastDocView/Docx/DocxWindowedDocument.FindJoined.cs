@@ -93,7 +93,7 @@ public sealed partial class DocxWindowedDocument
             if (slot.Count == 0) { _free.Push(slot); return false; }
             if (slot.Length < 0) document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
             _next += slot.Count;
-            slot.Reading = Task.Run(() =>
+            slot.Reading = DocxSearchThreads.Run(() =>
             {
                 slot.Blocks ??= DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.IsEndExact, out slot.Kinds);
                 if (slot.Blocks is not null) slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds);      // null: what the bytes do not tell, the index is asked (Read)
@@ -108,7 +108,7 @@ public sealed partial class DocxWindowedDocument
             if (slot.Blocks is null)
             {
                 document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
-                WaitFor(slot.Reading = Task.Run(() => slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds)), stop);
+                WaitFor(slot.Reading = DocxSearchThreads.Run(() => slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds)), stop);
             }
             return slot.Read;
         }
@@ -152,14 +152,14 @@ public sealed partial class DocxWindowedDocument
             var blocks = new DocxFindBlock[after - before];
             for (int i = 0; i < blocks.Length; i++) blocks[i] = BlockAt(before + i, stop);
             CancellationToken cancel = _workers.Token;
-            slot.Search = Task.Run(() =>
+            slot.Search = DocxSearchThreads.Run(() =>
             {
                 slot.Matches = find.MatchesIn(block => blocks[block - before], range, slot.First, slot.Last, from, isGoingOn, with, limit, cancel, out slot.Ended);
                 if (makes) Make(slot, cancel);
             });
         }
 
-        /// <summary>The paragraphs of a batch with changes of their own replaced (as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, CancellationToken)"/>'s workers do); what goes over a paragraph's end is left to the build.</summary>
+        /// <summary>The paragraphs of a batch with changes of their own replaced (as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, string, DocxFindStart?)"/>'s workers do); what goes over a paragraph's end is left to the build.</summary>
         private void Make(JoinedSlot slot, CancellationToken cancel)
         {
             slot.Made = new ReplacedBlock?[slot.Kinds.Length];
@@ -213,53 +213,82 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    /// <summary>
-    /// The matches of an expression with a line end in it, a step as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, CancellationToken)"/>'s: it ends at
-    /// <paramref name="limit"/>, after <paramref name="milliseconds"/> at the end of a batch, or, a match taking long, when it is stopped or the document is asked for something else.
-    /// </summary>
-    /// <param name="range">What is searched, joined; what stands outside is not seen.</param>
-    /// <param name="from">Where in it this step begins; null: at its start.</param>
-    /// <param name="isGoingOn">A match of the step before ended at <paramref name="from"/>.</param>
-    /// <param name="staysInside">Find next: the paragraphs are seen to their end, and a match that ends past the range's is none.</param>
-    public DocxPlainMatches FindJoined(DocxTextFind find, int rangeBlock, int rangeOffset, int endBlock, int endOffset, int fromBlock, int fromOffset, int limit, int milliseconds, DocxReplaceText? with = null, CancellationToken stop = default) =>
-        FindJoined((DocxExpressionFind)find, new(rangeBlock, rangeOffset, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1, endOffset), (fromBlock, Math.Max(0, fromOffset)), fromOffset >= 0, false, limit, milliseconds, with, stop);
-
-    private DocxPlainMatches FindJoined(DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, bool staysInside, int limit, int milliseconds, DocxReplaceText? with, CancellationToken stop)
+    /// <summary>The search a step ended in (<see cref="HeldSearch"/>), its batches read or being searched, and where it stands.</summary>
+    private sealed class HeldJoined(JoinedSearch search, int limit) : HeldSearch
     {
+        public readonly JoinedSearch Search = search;
+        /// <summary>The most matches it looks for in a batch: a step that wants more is not gone on with.</summary>
+        public readonly int Limit = limit;
+        /// <summary>Where the last match ended.</summary>
+        public (int Block, int Offset)? Ended;
+        /// <summary>Where the oldest batch's search begins, when not at its start; and whether a match ended there.</summary>
+        public (int Block, int Offset)? From;
+        public bool IsGoingOn;
+        private protected override void End() => Search.End();
+    }
+
+    /// <summary>
+    /// The matches of an expression with a line end in it, a step as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, string, DocxFindStart?)"/>'s: it ends at
+    /// <paramref name="limit"/>, after <paramref name="milliseconds"/>, or when the document is asked for something else; its search goes on for the finder's next step.
+    /// </summary>
+    /// <param name="start">Where the range searched begins; what stands before it is not seen.</param>
+    /// <param name="seesLines">Find next: the paragraphs are seen to their end, and a match that ends past the range's is none.</param>
+    private DocxPlainMatches FindJoined(DocxExpressionFind find, DocxFindStart start, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds, DocxReplaceText? with, bool seesLines, string finder)
+    {
+        var range = new DocxExpressionFind.JoinedRange(start.Block, start.Offset, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1, seesLines ? int.MaxValue : endOffset);
         lock (_readLock) range = range with { End = Math.Min(BlockCount, range.End) };
-        int endOffset = range.EndOffset;
-        if (staysInside) range = range with { EndOffset = int.MaxValue };
         var places = new List<int>();
         var ends = new List<int>();
         List<string>? texts = with is { Fixed: null } ? [] : null;
         DocxPlainMatches Answer(int nextBlock, int nextOffset = -1) => new(places.ToArray(), nextBlock) { Ends = ends.ToArray(), NextOffset = nextOffset, Texts = texts?.ToArray() };
-        if (range.Block >= range.End || from?.Block >= range.End) return Answer(-1);
+        if (range.Block >= range.End || fromBlock >= range.End) return Answer(-1);
+        string What(bool isGoingOn) => $"{find.Key}\n{with?.Key}\n{seesLines} {start.Block} {start.Offset} {isGoingOn}";
+        AskedFind asked = Asked(What(start.IsGoingOn), fromBlock, fromOffset, endBlock, endOffset);
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        bool IsUp(int time) => watch.ElapsedMilliseconds >= time;
-        var search = new JoinedSearch(this, find, range, with, makes: false, limit);
+        bool IsOver(int time) => watch.ElapsedMilliseconds >= time || IsWaitedFor?.Invoke() == true;
+        var held = (HeldJoined?)TakeHeldFind(finder, asked);
+        if (held?.Limit < limit)
+        {
+            held.Stop();
+            held = null;
+        }
+        bool isHeld = false;
+        if (held is null)
+        {
+            held = new HeldJoined(new JoinedSearch(this, find, range, with, makes: false, limit), limit) { IsGoingOn = start.IsGoingOn };
+            // from the start of a block the search goes by whole batches
+            if (start.IsGoingOn || (fromBlock, fromOffset) != (range.Block, range.Offset) && (fromOffset > 0 || fromBlock == range.Block)) held.From = (fromBlock, fromOffset);
+            if (start.IsGoingOn) held.Ended = held.From;
+            held.Search.Begin(fromBlock);
+        }
+        JoinedSearch search = held.Search;
+        // the step is over: the next one goes on here
+        DocxPlainMatches Hold()
+        {
+            (int Block, int Offset)? on = held.Ended is { } last && last.Block >= search.Next ? last : null;
+            int block = on?.Block ?? search.Next, offset = on?.Offset ?? (block == fromBlock ? fromOffset : 0);
+            isHeld = true;
+            HoldFind(finder, held, asked with { What = What(on is not null || (block == fromBlock && start.IsGoingOn)), Block = block, Offset = offset });
+            return Answer(block, on?.Offset ?? -1);
+        }
         try
         {
-            search.Begin(from?.Block ?? range.Block);
-            (int Block, int Offset)? ended = isGoingOn ? from : null;
-            if (!isGoingOn && from is { Offset: 0 } && from.Value.Block > range.Block) from = null;
             while (true)
             {
-                if (!search.Start(readsAhead: !IsUp(milliseconds), from, isGoingOn, stop)) return Answer(-1);
+                if (!search.Start(readsAhead: watch.ElapsedMilliseconds < milliseconds, held.From, held.IsGoingOn, default)) return Answer(-1);
                 while (true)
                 {
-                    Task work = search.Oldest.Search!;
-                    while (Task.WaitAny([work], LookMilliseconds) < 0)
-                        if ((stop.IsCancellationRequested && IsUp(BatchMilliseconds)) || (IsWaitedFor?.Invoke() == true && IsUp(Math.Max(milliseconds, BatchMilliseconds))))
-                            return Answer(search.Next, ended?.Block == search.Next ? ended.Value.Offset : -1);
-                    work.GetAwaiter().GetResult();
-                    if (from is not null || ended is not { } place || !GoesInto(place, search.Oldest, range)) break;
-                    from = place;      // searched again, from there
-                    search.StartAgain(place, stop);
+                    while (Task.WaitAny([search.Oldest.Search!], LookMilliseconds) < 0)
+                        if (IsOver(Math.Max(milliseconds, BatchMilliseconds))) return Hold();
+                    search.Oldest.Search!.GetAwaiter().GetResult();
+                    if (held.From is not null || held.Ended is not { } place || !GoesInto(place, search.Oldest, range)) break;
+                    held.From = place;      // searched again, from there
+                    search.StartAgain(place, default);
                 }
                 JoinedSlot slot = search.Oldest;
                 foreach (DocxJoinedMatch match in slot.Matches)
                 {
-                    if (staysInside && (match.EndBlock, match.EndOffset).CompareTo((range.End - 1, endOffset)) > 0) return Answer(-1);
+                    if (seesLines && (match.EndBlock, match.EndOffset).CompareTo((range.End - 1, endOffset)) > 0) return Answer(-1);
                     places.Add(match.Block);
                     places.Add(match.Offset);
                     ends.Add(match.EndBlock);
@@ -267,16 +296,14 @@ public sealed partial class DocxWindowedDocument
                     texts?.Add(match.Text!);
                     if (ends.Count / 2 >= limit) return Answer(match.EndBlock, match.EndOffset);
                 }
-                ended = slot.Ended ?? ended;
-                (from, isGoingOn) = (null, false);
-                search.Drop(stop);
+                held.Ended = slot.Ended ?? held.Ended;
+                (held.From, held.IsGoingOn) = (null, false);
+                search.Drop(default);
                 if (search.IsAtEnd) return Answer(-1);
-                if (IsUp(milliseconds) || IsWaitedFor?.Invoke() == true || stop.IsCancellationRequested)
-                    return ended is { } last && last.Block >= search.Next ? Answer(last.Block, last.Offset) : Answer(search.Next);
+                if (IsOver(milliseconds)) return Hold();
             }
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return Answer(search.Next); }
-        finally { search.End(); }
+        finally { if (!isHeld) held.Stop(); }
     }
 
     /// <summary>A match ended inside a batch, or where the text ends: what was found from the batch's start does not hold.</summary>

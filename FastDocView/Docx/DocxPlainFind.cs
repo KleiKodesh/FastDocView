@@ -15,10 +15,13 @@ public sealed class DocxPlainFind : DocxTextFind
     {
         if (!Reads(query, matchCase)) throw new ArgumentException("The text is not one found here.", nameof(query));
         _query = query;
+        Key = $"text {matchCase} {wholeWord} {query}";
         _wholeWord = wholeWord;
         _foldsCase = !matchCase && query.Any(IsAsciiLetter);
         _firstForms = _foldsCase ? FormsOf(query[0]) : [query[0]];
     }
+
+    internal override string Key { get; }
 
     /// <summary>
     /// Not empty, inside one line, no half of a surrogate pair (an expression with "u" passes over pairs whole), and with the case
@@ -90,6 +93,9 @@ public sealed class DocxPlainFind : DocxTextFind
         return -1;
     }
 }
+
+/// <summary>Where the first step of a find began (<see cref="DocxWindowedDocument.FindPlain"/>), and whether a match ended where this one begins.</summary>
+public readonly record struct DocxFindStart(int Block, int Offset, bool IsGoingOn);
 
 /// <summary>The matches of one bounded step: block and start for each, ascending. <see cref="NextBlock"/>: where the next step goes on; -1 at the end.</summary>
 public sealed record DocxPlainMatches(int[] Places, int NextBlock)
