@@ -192,8 +192,12 @@ internal static class DocxParagraphText
             if (text.IsEmpty) return false;          // an element left empty goes
             textDelta += text.Length - raw.Length;
             cutter?.Touched.Add((k, text.Length - raw.Length));
-            // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes
-            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0) return false;
+            // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes (as DocxRunEditor writes it), which with a cutter, and for a change of the text alone, is the full editor's
+            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0)
+            {
+                if (cutter is not null) return false;
+                made.Insert(textStart - 1, " xml:space=\"preserve\""u8);
+            }
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));

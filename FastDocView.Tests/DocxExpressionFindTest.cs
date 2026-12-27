@@ -86,6 +86,7 @@ internal static class DocxExpressionFindTest
         RunSectionBreakChecks(folder);
         RunParagraphEndChecks(folder);
         RunInsideBlockChecks(folder);
+        RunJoinedPartChecks(folder);
     }
 
     /// <summary>
@@ -109,11 +110,17 @@ internal static class DocxExpressionFindTest
                 double finding = watch.Elapsed.TotalMilliseconds;
                 watch.Restart();
                 replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(cases[i + 1], true, false))).Replaced;
-                times.Add($"{finding:0}/{watch.Elapsed.TotalMilliseconds:0}");
+                double replacing = watch.Elapsed.TotalMilliseconds;
                 if (Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {document.LastEditStages}");
+                watch.Restart();
+                document.Undo();
+                double undoing = watch.Elapsed.TotalMilliseconds;
+                watch.Restart();
+                document.Redo();
+                times.Add($"{finding:0}/{replacing:0}/{undoing:0}/{watch.Elapsed.TotalMilliseconds:0}");
                 document.Undo();
             }
-            Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All ms: {string.Join(" ", times)}");
+            Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All/undo/redo ms: {string.Join(" ", times)}");
         }
     }
 
@@ -169,6 +176,49 @@ internal static class DocxExpressionFindTest
                 .Select(block => $"{{{int.Parse(System.Text.RegularExpressions.Regex.Match(block.xml, "w:left=\"(\\d+)\"").Groups[1].Value) / 20}}}{block.text}"));
             bool isUntouched = expected != Same || source.StartsWith(@"\n", StringComparison.Ordinal) && source.Length > 2 || Enumerable.Range(0, document.BlockCount).All(i => document.BlockXml(i) == xml[i]);
             TestReport.Check(now == expected && isUntouched, $"/{source}/ to '{with}': {now}{(now == expected ? "" : $", not {expected}")}{(isUntouched ? "" : ", not the same bytes")}{(inWord is null ? "" : $" (in Word {inWord})")}");
+        }
+    }
+
+    /// <summary>
+    /// Paragraphs joined by a Replace All: white space the new text puts at a text's end is kept in the file (xml:space, ECMA-376 Part 1 17.3.3.31), once; and the document is the same whatever the size
+    /// of the batches, of which many wait while the paragraphs before them are made.
+    /// </summary>
+    private static void RunJoinedPartChecks(string folder)
+    {
+        string path = Path.Combine(folder, "joined-parts.docx");
+        string[] heads = ["", "<w:pPr/>", "<w:pPr><w:jc w:val=\"center\"/></w:pPr>", "<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>"];
+        string[] runs = ["<w:r><w:t>one</w:t></w:r>", "<w:r><w:t xml:space=\"preserve\"> two </w:t></w:r>", "", "<w:r><w:rPr><w:i/></w:rPr><w:t>a &amp; b</w:t></w:r><w:r><w:t>c</w:t></w:r>", "<w:r><w:t>\u05d0\u05d1</w:t></w:r>"];
+        const int Count = 230;
+        string Body(int i) => $"<w:p>{heads[i % heads.Length]}{runs[i % runs.Length]}{(i % 23 == 22 ? "<w:r><w:t>stop</w:t></w:r>" : "")}</w:p>";
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, Count).Select(Body)));
+        foreach ((string source, string with) in new[] { (@"\n", " abc "), (@"(?<!stop)\n", " "), (@"\n+", "\\n "), (@"(.)\n(.)", "$1$2") })
+        {
+            string? first = null;
+            bool isSame = true, isKept = true;
+            foreach (int? size in new int?[] { null, 1, 2, 7 })
+            {
+                DocxWindowedDocument.SearchPieceBlocksForTest = size;
+                try
+                {
+                    using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                    document.ScanAhead(int.MaxValue);
+                    string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+                    string before = All();
+                    document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(source, true, false), new DocxReplaceText(with, true, false)));
+                    string made = All();
+                    isSame &= made != before && made == (first ??= made);
+                    foreach (System.Text.RegularExpressions.Match text in System.Text.RegularExpressions.Regex.Matches(made, "<w:t([^>]*)>([^<]*)</w:t>"))
+                    {
+                        int spaces = System.Text.RegularExpressions.Regex.Matches(text.Groups[1].Value, "xml:space").Count;
+                        isKept &= spaces <= 1 && (spaces == 1 || text.Groups[2].Value.Trim() == text.Groups[2].Value);
+                    }
+                    document.Undo();
+                    isSame &= All() == before;
+                }
+                finally { DocxWindowedDocument.SearchPieceBlocksForTest = null; }
+            }
+            TestReport.Check(isSame, $"/{source}/ to '{with}': one document whatever the batches' size, and undone as before");
+            TestReport.Check(isKept, $"/{source}/ to '{with}': white space at a text's end is kept in the file");
         }
     }
 

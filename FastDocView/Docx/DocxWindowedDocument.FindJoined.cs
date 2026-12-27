@@ -17,6 +17,9 @@ public sealed partial class DocxWindowedDocument
         public DocxFindBlock[] Read = [];
         public Task? Reading;
         public JoinedGroup? Group;
+        /// <summary>How much of it a Replace All has not put in its run yet: its buffers are not used again before, also when the search is done with it (<see cref="IsDropped"/>).</summary>
+        public int Steps;
+        public bool IsDropped;
         public int Last => First + Count;
     }
 
@@ -100,6 +103,7 @@ public sealed partial class DocxWindowedDocument
             JoinedSlot slot = _free.Count > 0 ? _free.Pop() : new JoinedSlot(run is null ? null : new DocxDirectionCutter(run.DirectionOf));
             slot.First = _next;
             slot.Group = null;
+            slot.IsDropped = false;
             slot.Blocks = null;
             // a Replace All holds the document until it is made; a find step reads under the lock of each read (as FindPlain)
             slot.Length = 0;
@@ -236,7 +240,16 @@ public sealed partial class DocxWindowedDocument
             }
             _grown.Forget(_kept.Length > 0 ? _keptFirst : group.Last);
             _live.RemoveRange(0, group.Slots.Length);
-            foreach (JoinedSlot slot in group.Slots) _free.Push(slot);
+            foreach (JoinedSlot slot in group.Slots) if (!(slot.IsDropped = slot.Steps > 0)) _free.Push(slot);
+        }
+
+        /// <summary>One of a batch's <see cref="JoinedSlot.Steps"/> is made.</summary>
+        /// <returns>The last one was.</returns>
+        public bool Release(JoinedSlot slot)
+        {
+            if (--slot.Steps > 0) return false;
+            if (slot.IsDropped) _free.Push(slot);
+            return true;
         }
 
         /// <summary>The search ends, before its range does or not: workers still at it are left behind (<see cref="WaitFor"/>), their buffers with them.</summary>
@@ -360,14 +373,27 @@ public sealed partial class DocxWindowedDocument
         var changes = new List<DocxTextChange>();
         var search = new JoinedSearch(this, find, range, edit.With, run, int.MaxValue);
         // what the batches searched become, in order: a block as it is or replaced, or a match over a paragraph's end with the ones that begin where it goes: one replacement, made once the first block
-        // after them is reached
-        var steps = new List<(JoinedSlot Slot, int Index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? Group)>();
+        // after them is reached. While paragraphs are being made the batches after them are searched, and their own groups begun: the steps wait, of so many batches at most (and see ReplaceRun.MadeAheadBytes)
+        const int HeldBatches = 16;
+        int held = 0;
+        var steps = new Queue<(JoinedSlot Slot, int Index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? Group)>();
         (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? pending = null;
         JoinedSlot? pendingSlot = null;
+        void Add(JoinedSlot slot, int index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? group)
+        {
+            steps.Enqueue((slot, index, group));
+            Hold(slot);
+            if (group is { } own) { if (!own.Made.TakesOthers) run.Expect(own.Block, own.LastBlock, own.Here.ToArray(), BytesOf(slot, own.Block, own.LastBlock)); }
+            else if (index < slot.Made.Length && slot.Made[index] is { Left: not null } left && left.Here[left.Here.Length - 1].EndBlock is var end && end > slot.Blocks![index].blockIndex)
+                run.Expect(slot.Blocks[index].blockIndex, slot.Blocks[index].blockIndex, left.Here, [left.Left]);
+        }
+        void Hold(JoinedSlot slot) { if (slot.Steps++ == 0) held++; }
+        void Release(JoinedSlot slot) { if (search.Release(slot)) held--; }
         void Flush(int block)
         {
             if (pending is not { } group || block <= group.LastBlock) return;
-            steps.Add((pendingSlot!, 0, group));
+            Add(pendingSlot!, 0, group);
+            Release(pendingSlot!);
             pending = null;
         }
         // the blocks of a group as the batch has them; null: another has some
@@ -408,20 +434,25 @@ public sealed partial class DocxWindowedDocument
                         group.Here.AddRange(inside.Here);
                         pending = group with { Made = group.Made with { TakesOthers = false }, LastBlock = Math.Max(group.LastBlock, LastChangedBlock(inside.Here[inside.Here.Length - 1])) };
                     }
-                    else if (made is { } alone && alone.LastBlock > block) (pending, pendingSlot) = ((block, alone.LastBlock, alone, [.. alone.Here]), slot);
-                    else steps.Add((slot, i, null));
+                    else if (made is { } alone && alone.LastBlock > block)
+                    {
+                        (pending, pendingSlot) = ((block, alone.LastBlock, alone, [.. alone.Here]), slot);
+                        Hold(slot);
+                    }
+                    else Add(slot, i, null);
                 }
                 Flush(search.IsLast ? int.MaxValue : search.Oldest.Last);      // what was made of it is the batch's
-                foreach ((JoinedSlot slot, int i, var step) in steps)
-                    if (step is { } group) { if (!group.Made.TakesOthers) run.Expect(group.Block, group.LastBlock, group.Here.ToArray(), BytesOf(slot, group.Block, group.LastBlock)); }
-                    else if (i < slot.Made.Length && slot.Made[i] is { Left: not null } left && left.Here[left.Here.Length - 1].EndBlock is var end && end > slot.Blocks![i].blockIndex) run.Expect(slot.Blocks[i].blockIndex, slot.Blocks[i].blockIndex, left.Here);
-                foreach ((JoinedSlot slot, int i, var step) in steps)
+                run.MakeAhead();
+                while (steps.Count > 0)
                 {
+                    (JoinedSlot slot, int i, var step) = steps.Peek();
+                    if (!search.IsLast && held < HeldBatches && run.IsBeingMade(step?.Block ?? slot.Blocks![i].blockIndex)) break;
+                    steps.Dequeue();
                     if (step is { } group) run.Matched(group.Block, group.Made with { Here = group.Here.ToArray(), LastBlock = group.LastBlock }, slot.New);
                     else if (i < slot.Made.Length && slot.Made[i] is { } replaced) run.Matched(slot.Blocks![i].blockIndex, replaced, slot.New);
                     else run.Unmatched(slot.Blocks![i].blockIndex, slot.Bytes.AsSpan(slot.Blocks[i].start, slot.Blocks[i].length));
+                    Release(slot);
                 }
-                steps.Clear();
                 search.Drop(edit.Stop);
             }
             ThrowIfSourceChanged();

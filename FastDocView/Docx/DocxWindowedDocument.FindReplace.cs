@@ -1085,6 +1085,8 @@ public sealed partial class DocxWindowedDocument
             public readonly List<DocxTextChange> LeftOut = [];
             public List<string> Made = [];
             public Task? Making;
+            /// <summary>The bytes of <see cref="Held"/> while they are being made.</summary>
+            public long Size;
 
             public void Make()
             {
@@ -1102,6 +1104,9 @@ public sealed partial class DocxWindowedDocument
         private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[][]? Read)> _expected = new();
         private readonly Queue<Paragraphs> _making = new();
         private const int MadeAhead = 32;
+        /// <summary>No more is begun while the paragraphs being made are this big together: a section of a book may be one group.</summary>
+        private const long MadeAheadBytes = 32 << 20;
+        private long _makingBytes;
 
         /// <summary>Told before <see cref="Replace"/> asks for them, in order: changes over the ends of paragraphs, made on several threads while the run is built (a paragraph's XML is read and written several times for one).</summary>
         /// <param name="read">Their bytes, when the find has them.</param>
@@ -1129,7 +1134,21 @@ public sealed partial class DocxWindowedDocument
                 alone.Make();
                 return alone;
             }
-            while (_making.Count < MadeAhead && _expected.Count > 0)
+            MakeAhead(block, bytes);
+            Paragraphs taken = _making.Dequeue();
+            _makingBytes -= taken.Size;
+            WaitFor(taken.Making!, Stop);
+            return taken;
+        }
+
+        /// <summary>Whether the paragraphs from this block on, told (<see cref="Expect"/>), are not made yet: what comes after them can be found meanwhile.</summary>
+        public bool IsBeingMade(int block) => _making.Count > 0 && _making.Peek() is var next && next.Block == block && !next.Making!.IsCompleted;
+
+        /// <summary>The next ones told are read and their making begun, as many as <see cref="MadeAhead"/> and <see cref="MadeAheadBytes"/> let.</summary>
+        /// <param name="block">The one wanted now, its bytes read (-1: none is).</param>
+        public void MakeAhead(int block = -1, byte[]? bytes = null)
+        {
+            while (_making.Count < MadeAhead && (_making.Count == 0 || _makingBytes < MadeAheadBytes) && _expected.Count > 0)
             {
                 (int first, int last, DocxTextChange[] changes, byte[][]? found) = _expected.Peek();
                 Paragraphs read;
@@ -1138,10 +1157,8 @@ public sealed partial class DocxWindowedDocument
                 _expected.Dequeue();
                 LeaveBehind(read.Making = DocxSearchThreads.Run(read.Make));
                 _making.Enqueue(read);
+                _makingBytes += read.Size = read.Held.Sum(held => (long)held.Length);
             }
-            Paragraphs taken = _making.Dequeue();
-            WaitFor(taken.Making!, Stop);
-            return taken;
         }
 
         /// <summary>The run takes the place of its blocks in the live body (<paramref name="edit"/>: the same changes, its last block the run's).</summary>

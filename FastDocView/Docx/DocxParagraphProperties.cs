@@ -447,10 +447,12 @@ internal static class DocxParagraphPropertyXml
     /// <summary>A w:pPr child's whole XML, null when the paragraph has none.</summary>
     internal static string? Child(string paragraphXml, string localName)
     {
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.ReadProperties(paragraphXml);
         if (tags.Count == 0 || tags[0].Kind != DocxEditXmlTagKind.Open) return null;
         string prefix = tags[0].Prefix;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
+        bool isFirst = tags.Count > 1 && tags[1].LocalName == "pPr";
+        if (isFirst && tags[1].Prefix != prefix) (isFirst, tags) = (false, DocxEditXmlTags.Read(paragraphXml));
+        foreach (int child in isFirst ? [1] : DocxEditXmlTags.ChildrenOf(tags, 0))
         {
             if (tags[child].LocalName != "pPr" || tags[child].Prefix != prefix) continue;
             if (tags[child].Kind == DocxEditXmlTagKind.Empty) return null;

@@ -7371,6 +7371,9 @@ match over a paragraph's end read and wrote the whole block: `\n` to a space ove
 10-12 s, of 2,000 rows now 0.07-0.46 s (cloud machine, 4 processors, find and edit). What lies between two joined paragraphs (`w:bookmarkStart`, `w:commentRangeEnd` ...) goes inside the paragraph made, where
 the end was, as LibreOffice's bookmarks, places in the text, move with a join (ndtxt.cxx `SwTextNode::JoinNext`): put behind the paragraph, as before, a bookmark could end before it began. A match over the
 end of a section in a content control is left and counted, as in the body. The end of a paragraph beside a content control or a table in its cell stays: the text of a match over it is made, the paragraphs are not joined.
+While paragraphs are being made, the batches after them are searched and their own begun (16 batches at most wait, 32 MB of paragraphs in the making), so sections that are one paragraph each no longer wait
+for one another; white space put at a text's end adds `xml:space` in the bytes, and a paragraph's properties are read without the rest of it. The sample book (123,007 blocks), `\n` to ` abc `: 4.7 s before, 3.0 s
+now (cloud machine, 4 processors, find and edit, nothing drawn; the timing run, `--replace-expression-time`, tells undo and redo too: 0.6 s and 0.5 s).
 Not as fast: an edit that adds or removes paragraphs in a document with many lists reads the lists of all it changed twice, before and after (`BeforeChangeLocked`): 1.5 s of the 2.7 s on a document of
 92 MB XML and 123,000 paragraphs.
 
