@@ -96,6 +96,8 @@ public sealed partial class OdtBlockHtmlRenderer
     public double ColumnWidthPt { get; set; }
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
+    /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
+    public Html.WordPageBox PageBox { get; set; }
     public int CurrentBlockIndex { get; set; } = -1;
 
     /// <summary>
@@ -761,7 +763,7 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>A chart drawn as SVG in the frame's box, placed like a picture (the same renderer .docx charts use).</summary>
     private void AppendChart(XElement frame, DocxHtml.DocxChart chart, StringBuilder html)
     {
-        double width = Points((string?)frame.Attribute(SvgNs + "width")), height = Points((string?)frame.Attribute(SvgNs + "height"));
+        (double width, double height) = FrameSize(frame);
         WordPictureLayout layout = WithContour(frame, Placement(frame, width, height), width, height, null);
         WordShapeHtml.OpenFrame(html, layout, growsWithText: false);
         html.Append(chart.Svg(width, height));
@@ -825,7 +827,7 @@ public sealed partial class OdtBlockHtmlRenderer
             string part = href.StartsWith("./", StringComparison.Ordinal) ? href.Substring(2) : href;
             if (WordPictureHtml.ContentTypeOf(part) is not null) pictureId = PackagePicturePrefix + part;
         }
-        double width = Points((string?)frame.Attribute(SvgNs + "width")), height = Points((string?)frame.Attribute(SvgNs + "height"));
+        (double width, double height) = FrameSize(frame);
         WordPictureLayout layout = WithContour(frame, Placement(frame, width, height), width, height, null);
         if (pictureId is not null && GraphicProperty(frame, OdtStyleCascade.Fo + "clip") is { } clip && ClipLengths(clip) is { } lengths
             && PictureSizeOf(pictureId) is { } size)
@@ -855,6 +857,34 @@ public sealed partial class OdtBlockHtmlRenderer
             points[i] = Math.Abs(twips) > 400000 * 72 * 20 / 2540.0 ? 0 : twips / 20.0;
         }
         return (points[0], points[1], points[2], points[3]);
+    }
+
+    /// <summary>
+    /// A frame's width and height in points. style:rel-width / style:rel-height in percent are what counts, svg:width / svg:height only what they were when last saved (LibreOffice
+    /// XMLTextFrameContext.cxx:925-1010, fly.cxx SwFlyFrame::CalcRel; tdf148897.odt: 70 % beside 14.019 cm): of the text between the margins, or of the page (loext:rel-width-rel / rel-height-rel "page").
+    /// "scale" and "scale-min" keep the frame in proportion to its other side. In a table cell or a text box the percent is of that, which is not known here: the saved length stays.
+    /// </summary>
+    private (double Width, double Height) FrameSize(XElement frame)
+    {
+        double width = Points((string?)frame.Attribute(SvgNs + "width")), height = Points((string?)frame.Attribute(SvgNs + "height"));
+        string? across = (string?)frame.Attribute(OdtStyleCascade.Style + "rel-width"), down = (string?)frame.Attribute(OdtStyleCascade.Style + "rel-height");
+        if ((across ?? down) is null) return (width, height);
+        (double drawnWidth, double drawnHeight) = RelativeSize(frame, across, down).On(PageBox, width, height);
+        if (across is "scale" or "scale-min" && height > 0) drawnWidth = width * drawnHeight / height;
+        else if (down is "scale" or "scale-min" && width > 0) drawnHeight = height * drawnWidth / width;
+        // not larger than the page, a picture in proportion (flylay.cxx SwFlyFreeFrame::CheckClip; keepwithnext-fullheight.fodt: 100 % of 2229.5 pt, 1662.4 pt wide beside a page 1635.1 pt high)
+        double fits = Math.Min(PageBox.WidthPt > 0 && drawnWidth > 0 ? Math.Min(1, PageBox.WidthPt / drawnWidth) : 1, PageBox.HeightPt > 0 && drawnHeight > 0 ? Math.Min(1, PageBox.HeightPt / drawnHeight) : 1);
+        if (fits < 1 && frame.Element(DrawNs + "image") is not null) return (drawnWidth * fits, drawnHeight * fits);
+        return (drawnWidth, drawnHeight);
+    }
+
+    private WordRelativeSize RelativeSize(XElement frame, string? across, string? down)
+    {
+        if (frame.Ancestors().Any(one => one.Name == DrawNs + "text-box" || one.Name == TableNs + "table-cell")) return default;
+        static double Percent(string? value) => value is not null && value.EndsWith("%", StringComparison.Ordinal)
+            && double.TryParse(value.Substring(0, value.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) ? percent : 0;
+        WordSizeOrigin Of(string name) => _styles.GraphicProperty((string?)frame.Attribute(DrawNs + "style-name"), LibreOfficeNs + name) is "page" ? WordSizeOrigin.Page : WordSizeOrigin.Margin;
+        return new WordRelativeSize(Percent(across), Of("rel-width-rel"), Percent(down), Of("rel-height-rel"));
     }
 
     private static double Points(string? length) => length is not null && OdtStyleCascade.Twips(length) is { } twips ? twips / 20.0 : 0;
@@ -927,19 +957,23 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <see cref="WordPictureHtml.OpenTextBox"/>. Size: the frame's svg:width / svg:height; fo:min-height of the text box
     /// "overrides the height of a text box specified by the svg:height" (ODF 1.3 part 3 19.240) and the box grows with its
     /// text - LibreOffice xmloff XMLTextFrameContext.cxx:950-1010 reads fo:min-width / fo:min-height as the size with
-    /// bMinWidth / bMinHeight, :637-661 sets SizeType::MIN only for text boxes. Percentages are not resolved (no page here).
+    /// bMinWidth / bMinHeight, :637-661 sets SizeType::MIN only for text boxes. Percentages: <see cref="FrameSize"/>.
     /// Look from the graphic style: fo:padding(-*), fo:border (first side found), fill (<see cref="FillCss"/>). The box's own
     /// paragraphs go through <see cref="RenderParagraph"/>; lists and tables in a text box are not drawn (search skips them too).
     /// </summary>
     private void AppendTextBox(XElement frame, XElement textBox, StringBuilder html)
     {
-        double width = Points((string?)frame.Attribute(SvgNs + "width")), height = Points((string?)frame.Attribute(SvgNs + "height"));
+        (double width, double height) = FrameSize(frame);
         bool grows = false;
         // on the text box (19.240 / 19.241), else in the frame's graphic style (20.212 / 20.213 - LibreOffice 25.x writes it there)
         string? minWidth = (string?)textBox.Attribute(OdtStyleCascade.Fo + "min-width") ?? GraphicProperty(frame, OdtStyleCascade.Fo + "min-width");
         string? minHeight = (string?)textBox.Attribute(OdtStyleCascade.Fo + "min-height") ?? GraphicProperty(frame, OdtStyleCascade.Fo + "min-height");
-        if (minWidth is not null && !minWidth.Contains('%') && Points(minWidth) > width) width = Points(minWidth);
-        if (minHeight is not null && !minHeight.Contains('%')) { height = Points(minHeight); grows = true; }
+        if (minWidth is not null) width = Math.Max(width, minWidth.Contains('%') ? RelativeSize(frame, minWidth, null).On(PageBox, width, height).WidthPt : Points(minWidth));
+        if (minHeight is not null)
+        {
+            height = minHeight.Contains('%') ? RelativeSize(frame, null, minHeight).On(PageBox, width, height).HeightPt : Points(minHeight);
+            grows = true;
+        }
         (string? borderColor, double borderWidth, bool borderDash) = Border(frame);
         WordPictureLayout layout = WithContour(frame, Placement(frame, width, height), width, height, null);
         var box = new StringBuilder();

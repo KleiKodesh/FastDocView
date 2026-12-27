@@ -7508,6 +7508,26 @@ was: 2ef6e723 takes 67 for the same replacement where the file has the three run
 10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
 1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.
 
+## Objects sized in percent of their page (2026-12-27; .docx, .doc, .rtf, .odt)
+
+`Html/WordRelativeSize.cs`, one place for all formats: the percent counts, the length saved beside it is only what the size was at the last save.
+
+| What | Word (16.0 build 17932, `scripts/word-relative-size-probe.ps1`: each document as .docx, saved as .rtf and .doc, and the .rtf with its box made 50 x 35 pt larger) | LibreOffice | Ours |
+|---|---|---|---|
+| the percent beside another saved size | the percent, in all three formats | the percent in .docx and .rtf (GraphicImport.cxx lcl_attribute, rtfsdrimport.cxx resolve, fly.cxx SwFlyFrame::CalcRel); .doc: not read | as Word |
+| parts of a percent | kept (7.6 % of 595.3 = 45.25 pt) | rounded to a whole percent | as Word |
+| what it is of, not given (.rtf / .doc sizerelh, VML mso-width-relative) | the page | the page (.rtf) | the page |
+| inside / outside margin | the right / left one, on odd and even pages, margins mirrored | the same (PAGE_RIGHT / PAGE_LEFT) | the same |
+| top / bottom margin | the margin of the page setup, a header or not | PAGE_PRINT_AREA(_BOTTOM) | as Word |
+| an object as high as its text (spAutoFit, fFitShapeToText) | the text's height | not compared | the saved height at least, grows with the text (as before) |
+| text running down or up | the width stays the saved one, the height in percent | both left out when the text is turned beforehand (TextPreRotateAngle) | as Word |
+| .odt style:rel-width / rel-height, "scale", "scale-min", fo:min-width / min-height in percent, loext:rel-width-rel / rel-height-rel "page" | - | XMLTextFrameContext.cxx:925-1010; not larger than the page, a picture in proportion (flylay.cxx CheckClip) | as LibreOffice |
+
+- Word is up to 2 pt below the percent, by no rule found; ours is the percent. groupshape-relsize.docx is 754.75 pt high in Word, 90.9 % is 765.3 (ours): not explained.
+- .odt, in a table cell or a text box: LibreOffice takes the percent of that (CalcRel: the anchor's upper), which the renderer does not know: the saved length stays. It is LibreOffice's own last size, so only a file made by hand differs.
+- Drawn otherwise since then: 71 of the 1,581 files in test-data that hold such a size (before / after HTML of both builds compared); most by 1 to 2 pt, where the size saved was of another page much more.
+- Tests: `--relative-size` (Word's answers, LibreOffice's PDFs).
+
 ## The browsers the Pages view is checked in (2026-12-26)
 
 Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).

@@ -818,6 +818,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     public double ColumnWidthPt { get; set; }
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
+    /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
+    public Html.WordPageBox PageBox { get; set; }
 
     private WordPictureLayout ShapeLayout(RtfShapePlacement shape, double widthPt, double heightPt)
     {
@@ -910,13 +912,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         FlushRun();
         WrapWordArt(root);
-        double width = Math.Max(0, root.Right - root.Left) / 20.0, height = Math.Max(0, root.Bottom - root.Top) / 20.0;
+        (double width, double height) = root.RelativeSize.On(PageBox, Math.Max(0, root.Right - root.Left) / 20.0, Math.Max(0, root.Bottom - root.Top) / 20.0, fitsText: root.FitsShapeToText, root.HasVerticalText);
         if (!root.IsGroup && !root.HasText && root.Picture is { } picture)
         {
             Picture(picture with
             {
-                WidthTwips = root.Right > root.Left ? root.Right - root.Left : picture.WidthTwips,
-                HeightTwips = root.Bottom > root.Top ? root.Bottom - root.Top : picture.HeightTwips,
+                WidthTwips = width > 0 ? (int)Math.Round(width * 20) : picture.WidthTwips,
+                HeightTwips = height > 0 ? (int)Math.Round(height * 20) : picture.HeightTwips,
                 Placement = root,
             }, state);
             return;

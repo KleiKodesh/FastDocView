@@ -258,11 +258,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <param name="BodyVersion">The body its fields read (REF, STYLEREF, a list number ...); null: none read it, so no edit of the body changes it.</param>
     /// <param name="Name">The note's number as shown; the story's part.</param>
     /// <param name="Held">The note's XML when this session made or changed it (<see cref="DocxLiveBody.Notes"/>).</param>
-    private sealed record DrawnStory(string Html, bool IsProvisional, long? BodyVersion, int StylesVersion, double ColumnWidthPt, double ColumnLeftPt, string Name, string? Held);
+    private sealed record DrawnStory(string Html, bool IsProvisional, long? BodyVersion, int StylesVersion, double ColumnWidthPt, double ColumnLeftPt, Html.WordPageBox PageBox, string Name, string? Held);
 
-    private bool Stands(DrawnStory drawn, double columnWidthPt, double columnLeftPt, string name, string? held = null) =>
+    private bool Stands(DrawnStory drawn, double columnWidthPt, double columnLeftPt, Html.WordPageBox pageBox, string name, string? held = null) =>
         (drawn.BodyVersion ?? _bodyVersion) == _bodyVersion && drawn.StylesVersion == _styles.Version && drawn.ColumnWidthPt == columnWidthPt && drawn.ColumnLeftPt == columnLeftPt
-        && drawn.Name == name && ReferenceEquals(drawn.Held, held);
+        && drawn.PageBox == pageBox && drawn.Name == name && ReferenceEquals(drawn.Held, held);
 
     /// <summary>Counts the index's changes: every edit, undo and redo of the body.</summary>
     private long _bodyVersion;
@@ -447,6 +447,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         IReadOnlyList<WordDocumentSection> sections = Sections;
         _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
         _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
+        _renderer.PageBox = WordDocumentPageSetup.PageBoxAt(sections, blockIndex);
     }
 
     /// <summary>Notes [firstNoteIndex, +count) of the known references, each read on demand from its part (the same bounded cache as the blocks' notes).</summary>
@@ -525,7 +526,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         // a note made or edited in this session is held by the live body (its part does not have it yet)
         string? held = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml) ? xml : null;
         bool isCached = _noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out DrawnStory? cached);
-        if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held))
+        if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, _renderer.PageBox, label, held))
         {
             _readsOtherBlocks = cached!.BodyVersion is not null;
             return (cached.Html, cached.IsProvisional);
@@ -537,7 +538,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }
         else if (isCached) _noteHtmlCacheCharacters -= cached!.Html.Length;
         _noteHtmlCache[(reference.Kind, reference.NoteId)] = new DrawnStory(html, isProvisional, _readsOtherBlocks ? _bodyVersion : null, _styles.Version,
-                                                                            _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held);
+                                                                            _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, _renderer.PageBox, label, held);
         _noteHtmlCacheCharacters += html.Length;
         return (html, isProvisional);
     }
@@ -1018,7 +1019,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             WordDocumentSection section = StorySection(id);
             (double width, double left) = StoryColumn(section);
             bool isCached = _headerFooterHtmlCache.TryGetValue(id, out DrawnStory? cached);
-            if (isCached && Stands(cached!, width, left, partName)) return new WordDocumentHeaderFooterHtml(id, cached!.Html);
+            if (isCached && Stands(cached!, width, left, Html.WordPageBox.Of(section), partName)) return new WordDocumentHeaderFooterHtml(id, cached!.Html);
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
@@ -1036,7 +1037,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 {
                     if (_headerFooterHtmlCacheCharacters + html.Length > HeaderFooterHtmlCacheCharacterLimit) { _headerFooterHtmlCache.Clear(); _headerFooterHtmlCacheCharacters = 0; }
                     else if (isCached) _headerFooterHtmlCacheCharacters -= cached!.Html.Length;
-                    _headerFooterHtmlCache[id] = new DrawnStory(html, false, _readsOtherBlocks ? _bodyVersion : null, _styles.Version, width, left, partName, null);
+                    _headerFooterHtmlCache[id] = new DrawnStory(html, false, _readsOtherBlocks ? _bodyVersion : null, _styles.Version, width, left, Html.WordPageBox.Of(section), partName, null);
                     _headerFooterHtmlCacheCharacters += html.Length;
                 }
                 return new WordDocumentHeaderFooterHtml(id, html);
@@ -1074,6 +1075,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             FieldContext = _renderer.FieldContext,
             ColumnWidthPt = width,
             ColumnLeftPt = left,
+            PageBox = Html.WordPageBox.Of(section),
         };
         Fields.WordFieldContext? context = _renderer.FieldContext;
         int? savedBlock = context?.CurrentBlock;

@@ -274,6 +274,9 @@ public static class WordDocumentPageSetup
     public static (int WidthGutter, int LeftGutter) GutterPlacement(int gutterTwips, bool isRightToLeft, bool isAtTop)
         => isAtTop ? (0, 0) : (gutterTwips, isRightToLeft ? 0 : gutterTwips);
 
+    /// <summary>The page of block <paramref name="blockIndex"/>'s section, for sizes in percent.</summary>
+    public static Html.WordPageBox PageBoxAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => Html.WordPageBox.Of(SectionAt(sections, blockIndex));
+
     private static WordDocumentSection SectionAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
     {
         int low = 0, high = sections.Count - 1, found = -1;      // the last section starting at or before the block
