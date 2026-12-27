@@ -1,0 +1,58 @@
+documents: 13
+================ CASE dml-groupshape-relsize.docx
+Word 16.0 build 16.0.17932, process 6832
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, pages 1
+  Group 3: 187.2 x 128.1; percent 40 of 0, 20 of 0
+CASE dml-groupshape-relsize.docx made
+================ CASE dml-rectangle-relsize.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, pages 1
+  Rectangle 468: 238.1 x 589.35; percent 40 of 1, 70 of 1
+  Rectangle 469: 220.25 x 9.35; percent 37 of 1, -999999 of 0
+CASE dml-rectangle-relsize.docx made
+================ CASE dml-shape-relsize.docx
+  page 612 x 792, margins left 70.85 right 70.85 top 70.85 bottom 70.85, pages 1
+  Rectangle 1: 187.2 x 128.1; percent 40 of 0, 20 of 0
+CASE dml-shape-relsize.docx made
+================ CASE fdo78957.docx
+  page 612 x 792, margins left 90 right 108 top 58.5 bottom 72, pages 1
+CASE fdo78957.docx made
+================ CASE pagerelsize.docx
+  page 612 x 792, margins left 354.4 right 70.9 top 70.9 bottom 354.4, pages 1
+  Text Box 2: 243.6 x 71.7; percent 40 of 1, 20 of 0
+  Text Box 2: 72.9 x 156.3; percent 40 of 0, 20 of 1
+CASE pagerelsize.docx made
+================ CASE rel-size-round.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, pages 1
+  Rectangle 130: 45.25 x 82.1; percent 7.6 of 1, 9.8 of 1
+CASE rel-size-round.docx made
+================ CASE tdf115719.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, pages 2
+  5-Point Star 2: 79.5 x 56.25; percent -999999 of 0, -999999 of 0
+  Text Box 2: 258.45 x 344.9; percent -999999 of 0, 20 of 0
+  Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0
+  Isosceles Triangle 1: 75 x 72; percent -999999 of 0, -999999 of 0
+CASE tdf115719.docx made
+================ CASE tdf115719b.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, pages 2
+  5-Point Star 2: 79.5 x 56.25; percent -999999 of 0, -999999 of 0
+  Text Box 2: 258.5 x 344.9; percent -999999 of 0, 20 of 0
+  Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0
+  Isosceles Triangle 1: 75 x 72; percent -999999 of 0, -999999 of 0
+CASE tdf115719b.docx made
+================ CASE tdf123243.docx
+  page 612 x 792, margins left 36 right 36 top 36 bottom 36, pages 2
+  Text Box 2: 258.75 x 344.9; percent -999999 of 0, 20 of 0
+  Text Box 2: 245.85 x 52.9; percent -999999 of 0, 20 of 0
+CASE tdf123243.docx made
+================ CASE tdf89165.docx
+  page 595.3 x 841.9, margins left 21.3 right 21.2 top 21.3 bottom 21.3, pages 1
+CASE tdf89165.docx made
+================ CASE groupshape-relsize.docx
+  page 595.3 x 841.9, margins left 90 right 90 top 72 bottom 72, pages 2
+  Group 119: 524.85 x 754.75; percent 88.2 of 1, 90.9 of 1
+CASE groupshape-relsize.docx made
+Exception: D:\a\_temp\word-open\work\20261227-001421-word-relative-size-probe-31414\scripts\word-probe-cases.ps1:86
+Line |
+  86 |  … me -in $script:casesAsked) { throw "Two cases are named $caseName." }
+     |                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Two cases are named tdf115719b.docx.
