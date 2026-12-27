@@ -12,9 +12,12 @@ public static partial class DocxFidelityTest
         string justified = "<w:p><w:pPr><w:jc w:val=\"both\"/><w:ind w:firstLine=\"360\"/></w:pPr><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:p>";
         string stretched = RenderAll("compat-justify", justified)[0];
         string plain = RenderAll("compat-justify-off", justified, settings: "<w:compat><w:doNotExpandShiftReturn/></w:compat>")[0];
-        TestReport.Check(stretched.Contains("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">one</span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">two</span>"),
+        TestReport.Check(stretched.Contains("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">one<br></span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">two</span>"),
                          "justified paragraph: the line before a manual break is stretched, the last line is not");
         TestReport.Check(!plain.Contains("justified-lines") && plain.Contains("one<br>two"), "doNotExpandShiftReturn: a plain break");
+
+        string ending = RenderAll("compat-justify-end", justified.Replace("<w:t>two</w:t>", ""))[0];
+        TestReport.Check(ending.Contains("text-align-last:justify\">one<br></span></p>") && !ending.Contains("after-justified-lines"), "a manual break with nothing after it: no block of no height after it");
 
         // 3. autospacing: 280 twips (14pt), 100 (5pt) with doNotUseHTMLParagraphAutoSpacing; none before the document's first paragraph
         string auto = "<w:p><w:pPr><w:spacing w:before=\"0\" w:beforeAutospacing=\"1\" w:after=\"0\" w:afterAutospacing=\"1\"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
