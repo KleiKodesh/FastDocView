@@ -4,7 +4,8 @@
 # Each case on a new copy of a document made here. Printed: what Execute answered, the text (\r a paragraph's end, \a a cell's or a row's), whether one undo brings
 # the text back, and for the documents without a table the paragraphs Word saves.
 param([switch]$BodiesOnly,      # without the tables' cases
-      [switch]$ControlsOnly)    # only what stands beside a content control of whole paragraphs, and a blank paragraph before a table
+      [switch]$ControlsOnly,    # only what stands beside a content control of whole paragraphs, and a blank paragraph before a table
+      [switch]$BreaksOnly)      # only line, page and column breaks
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 . "$PSScriptRoot/word-probe-paragraphs.ps1"
@@ -119,6 +120,20 @@ function Show-Case([string]$name, [string]$body, $asked, [bool]$isTable) {
     # read once Word has let go of it: while the document is open Word holds the file
     if (-not $isTable) { foreach ($line in Get-Lines $saved) { "    $line" } }
   }
+}
+
+if ($BreaksOnly) {
+  $page = '<w:r><w:br w:type="page"/></w:r>'; $column = '<w:r><w:br w:type="column"/></w:r>'; $line = '<w:r><w:br/></w:r>'
+  $texts = [ordered]@{
+    'a page break alone'  = (P (T 'one')) + (P $page) + (P (T 'two'))
+    'breaks in the text'  = (P ((T 'one') + $line + (T 'two') + $page + (T 'three') + $column + (T 'four'))) + (P (T 'five'))
+    'a section''s end'    = (P (T 'one')) + (P (T 'two') '<w:sectPr><w:type w:val="nextPage"/></w:sectPr>') + (P (T 'three'))
+  }
+  foreach ($name in $texts.Keys) {
+    foreach ($ask in @(@('^p', '_', $false), @('^l', '_', $false), @('^13', '_', $true), @('^11', '_', $true), @('^m', '_', $false), @('^p^m', '_', $false))) { Show-Case $name $texts[$name] $ask $false }
+  }
+  Complete-WordCases
+  return
 }
 
 if ($ControlsOnly) {

@@ -7392,6 +7392,41 @@ A block's text says at each of its two ends what stands there (`DocxFindEdges`: 
 | A control of several paragraphs, not all of which become one | joins (a control a paragraph) | the text goes, the end stays | the file has no control around a paragraph and a half: left as it is and counted as left, as a section's end is |
 | A control that keeps its text (`w:lock`), at its edge | - | joins at `^p` | joins at `\n`; only a change of its text is left |
 
+Each kind of block between two paragraphs, asked of LibreOffice 24.2.7 itself (its search for `$`, by UNO; tools RevKinds.cs and rev-kinds.py on wip/replace-review), and why: findtxt.cxx `DoSearch` moves one place on
+from the paragraph's end and takes it for a match only when that leads to the next node (`SwNodeOffset(1) == abs(...)`), so whatever has nodes of its own in between ends a text.
+
+| Between or beside | LibreOffice finds the end | Ours |
+| --- | --- | --- |
+| Table, nested table | not before it, not at a cell's last paragraph, not at the last one before a nested table; between a cell's own paragraphs yes | the same |
+| Content control of paragraphs | at all its paragraphs' ends, and the one before it | the same; not where a table stands at the control's edge (there LibreOffice neither) |
+| Bookmark's or comment range's end | yes | the same |
+| Paragraph of a picture, or of a formula, alone | before it and after it: it is a paragraph | the same |
+| Page break before (a property), section of another page | yes | the same; the section's end is found, and left when it would go |
+| Continuous section with columns | not at its last paragraph (a section node) | found, and left, as any section's end |
+| Page break or column break in the text | the paragraph is two there: an end for `$`; `\n` finds a line break only | **`\n` finds it as a line break, and a replace takes it out** (a break of any type is `\n` in the text). Open |
+| Paragraphs a field goes over, `w:customXml` around paragraphs | at most of them | no text here (as all of the search): a text ends there |
+
+`a`, blank, table (`one`, blank \| `three` \|\| blank \| `four`), blank, `end`: three ends. After `a`, after `one` in its cell, after the blank paragraph behind the table; LibreOffice finds the same three. Not the blank one's
+before the table, nor any cell's last.
+
+What an expression sees at the edge of a text (`a`, table (`x`, `y` \| `z`), `b`, `c`): each edge is the start or the end of a text, as the document's own first and last places are.
+
+| Expression | Before | Now |
+| --- | --- | --- |
+| Without a line end (`^a`, `b$`, `^$`, `^.*$`, `\w+$`, `\bab\b`, `(?<!a)b`...) | matched on each line by itself | the same |
+| `\n`, `\w\n\b`, `(.*)\n` | after `x`, `y`, `b` | after `x`, `b` |
+| `(?<=\n)\w` | x, y, z, b, c | y, c |
+| `(?<!\n)\w`, `(?<!\n)^\w` | a | a, x, z, b |
+| `\w(?!\n)`, `\w$(?!\n)` | none | a, y, z, c |
+| `\w\n?$` | a, x, y, z, b | a, x, y, z, b, c |
+
+Checked on 4,000 random documents (tables in tables, controls, notes, fields, tracked changes; RevPlaces.cs), 46 expressions: the 16 without a line end find the same 591,235 places as before; the page's engine finds the
+service's 1,435,546 places, all of them, and steps from each to the next; Replace All and the replace of the listed places make the same document, one alone (150,492) is made or left. Only `a?` steps to places its list
+has not: the empty one behind a match that ends its line, as in VS Code (textModelSearch.ts `Searcher.next`: a match up to the line's end is the line's last; a step begins anew).
+
+Time (57,500 paragraphs, 5,000 cells in 500 tables or in one; Linux, 7 runs each, the middle one): `\n`, `\n\n`, `b\n(?=a)`, `ab$`, `ab`: 31-87 ms to find, 34-466 ms to replace, before and now within the spread of one
+version's own runs.
+
 What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (into the next paragraph only when the match takes the first from its start and not the last to its end), `sw_JoinText`, and ndtxt.cxx
 `SwTextNode::JoinNext`, where `ContentIdxStore` moves the bookmarks. Word was asked by scripts/word-replace-over-ends-probe.ps1; its answers, with ours beside them where they differ, are the cases of
 `DocxExpressionFindTest.RunOverEndsChecks` (both kinds of index, undo and redo).
