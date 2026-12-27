@@ -32,7 +32,7 @@ interface PageExtras {
   notes?: readonly PagedPageNote[]
   /** The text's height where it is not its geometry's body height. */
   bodyHeight?: number
-  /** How far the box of its last line reaches below its text height. */
+  /** How far the box of the last line reaches below that (lastLineGapAt). */
   lastLineGap?: number
 }
 
@@ -315,10 +315,10 @@ function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: reado
   if (start.breaksAnywhere) extras.breaksAnywhere = true
   if (start.cells?.length) extras.cells = start.cells
   if (start.columns) extras.columns = start.columns
-  if (lastLineGap > 0) extras.lastLineGap = lastLineGap
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight
+  if (lastLineGap > 0) extras.lastLineGap = lastLineGap
   if (notes.length > 0) extras.notes = notes
   return extras
 }

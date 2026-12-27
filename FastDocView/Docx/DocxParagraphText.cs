@@ -45,7 +45,7 @@ internal static class DocxParagraphText
     /// for a find over the whole document, which needs only where the matches start. <paramref name="length"/> -1: a paragraph the
     /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
     /// </summary>
-    /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxByteWriter, out int)"/>.</param>
+    /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/>.</param>
     public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, Pieces? pieces = null)
     {
         length = -1;
@@ -63,16 +63,16 @@ internal static class DocxParagraphText
                     length = written;
                     return true;
                 case Part.Tab:
-                    pieces?.Add(new Piece(-1, 0, 0, written, 1));
+                    pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.TagStart));
                     Put(ref chars, ref written, '\t');
                     break;
                 case Part.Break:
-                    pieces?.Add(new Piece(-1, 0, 0, written, 1));
+                    pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.TagStart));
                     Put(ref chars, ref written, '\n');
                     break;
                 default:
                     int before = written;
-                    if (reader.TextLength == 0) { pieces?.Add(new Piece(reader.TagStart, reader.TextStart, 0, before, 0)); continue; }
+                    if (reader.TextLength == 0) { pieces?.Add(new Piece(reader.TagStart, reader.TextStart, 0, before, 0, reader.TagStart)); continue; }
                     ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
                     if (raw.IndexOf((byte)'&') >= 0)
                     {
@@ -86,7 +86,7 @@ internal static class DocxParagraphText
                         Reserve(ref chars, written + reader.TextLength);      // UTF-8 never makes more UTF-16 units than bytes
                         written += Encoding.UTF8.GetChars(bytes, start + reader.TextStart, reader.TextLength, chars, written);
                     }
-                    pieces?.Add(new Piece(reader.TagStart, reader.TextStart, reader.TextLength, before, written - before));
+                    pieces?.Add(new Piece(reader.TagStart, reader.TextStart, reader.TextLength, before, written - before, reader.TagStart));
                     break;
             }
         }
@@ -117,28 +117,35 @@ internal static class DocxParagraphText
     /// plain text put in; false otherwise (nothing written), and for what <see cref="TryRead"/> leaves to the full reader.
     /// </summary>
     /// <param name="changes">Ascending, not overlapping, all in this paragraph.</param>
+    /// <param name="cutter">Puts new text of the other direction than its run's in runs of its own (<see cref="DocxTextDirection"/>).</param>
     /// <param name="made">Receives the paragraph's new bytes.</param>
     /// <param name="textDelta">By how much the bytes between the w:t tags grew.</param>
-    public static bool TryReplaceEach(byte[] xml, ReadOnlySpan<DocxTextChange> changes, DocxByteWriter made, out int textDelta)
+    public static bool TryReplaceEach(byte[] xml, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter cutter, DocxByteWriter made, out int textDelta)
     {
         char[] chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
         try
         {
             var pieces = new Pieces();
             textDelta = 0;
-            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, made, out textDelta);
+            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, cutter, made, out textDelta);
         }
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
 
-    /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxByteWriter, out int)"/> The paragraph as
+    /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
     /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again.</summary>
-    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxByteWriter made, out int textDelta)
+    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter cutter, DocxByteWriter made, out int textDelta)
     {
         textDelta = 0;
         made.Clear();
         if (!xml.StartsWith("<w:p"u8)) return false;
         int copied = 0, next = 0;      // bytes copied, the next change
+        int directionOf = 0, lookedTo = 0;      // the pieces whose run's direction was looked for, and the bytes up to the last
+        bool? isRightToLeft = null;
+        List<(int From, int Length)>? toCut = null;      // new text that may need runs of its own, by its places in the new text
+        int moved = 0;
+        cutter.Clear();
+        int textLength = pieces.Count == 0 ? 0 : pieces[pieces.Count - 1].CharStart + pieces[pieces.Count - 1].CharCount;
         for (int k = 0; k < pieces.Count && next < changes.Length; k++)      // the pieces after the last change stay as they are
         {
             Piece piece = pieces[k];
@@ -155,12 +162,18 @@ internal static class DocxParagraphText
             if (raw.IndexOfAny((byte)'&', (byte)'>') >= 0) return false;
             int at = 0, atChar = piece.CharStart, textStart = made.Length;
             bool isTouched = false;
+            if (changes[next].Offset >= end) continue;
+            for (; directionOf <= k; directionOf++)      // looked for from the piece before on: with no run between, the two are of one
+                if (pieces[directionOf].TagStart is >= 0 and var tag) { isRightToLeft = RunDirection(xml.Slice(lookedTo, tag - lookedTo), isRightToLeft); lookedTo = tag; }
+            if (isRightToLeft is not { } isOfRightToLeft) return false;
             while (next < changes.Length)
             {
                 DocxTextChange change = changes[next];
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
-                if (SplitsPair(chars, change.Offset, piece.CharStart, end) || SplitsPair(chars, change.EndOffset, piece.CharStart, end)) return false;
+                if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
+                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, isOfRightToLeft)) (toCut ??= []).Add((change.Offset + moved, change.Text.Length));
+                moved += change.Text.Length - (change.EndOffset - change.Offset);
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
                 if (to > raw.Length) return false;      // bytes that are no UTF-8 (read as U+FFFD): the characters do not tell the places
@@ -183,19 +196,27 @@ internal static class DocxParagraphText
             ReadOnlySpan<byte> text = made.Written(textStart);
             if (text.IsEmpty) return false;          // an element left empty goes
             textDelta += text.Length - raw.Length;
+            cutter.Touched.Add((k, text.Length - raw.Length));
             // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes
             if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0) return false;
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));
-        return true;
+        return toCut is null || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes, toCut);
     }
 
-    /// <summary>A place between the two halves of a surrogate pair inside [<paramref name="start"/>, <paramref name="end"/>).</summary>
-    private static bool SplitsPair(char[] chars, int at, int start, int end) => at > start && at < end && char.IsLowSurrogate(chars[at]) && char.IsHighSurrogate(chars[at - 1]);
+    /// <summary>Whether the run whose text element comes after <paramref name="before"/> is right-to-left (no run begins there: <paramref name="last"/>); null: left to the full reader.</summary>
+    private static bool? RunDirection(ReadOnlySpan<byte> before, bool? last)
+    {
+        int run = Math.Max(before.LastIndexOf("<w:r>"u8), before.LastIndexOf("<w:r "u8));
+        if (run < 0) return last;
+        ReadOnlySpan<byte> look = before.Slice(run);
+        int flag = look.IndexOf("<w:rtl"u8);
+        return flag < 0 ? false : look.Slice(flag).StartsWith("<w:rtl/>"u8) ? true : null;
+    }
 
-    /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1).</summary>
-    internal readonly record struct Piece(int TagStart, int TextStart, int TextLength, int CharStart, int CharCount);
+    /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1). <see cref="At"/>: where its element starts, whichever it is.</summary>
+    internal readonly record struct Piece(int TagStart, int TextStart, int TextLength, int CharStart, int CharCount, int At);
 
     /// <summary>The pieces of the paragraph read last, in one list used again for the next.</summary>
     internal sealed class Pieces
@@ -249,7 +270,7 @@ internal static class DocxParagraphText
         private int _links = 0;      // the w:hyperlinks open here: the runs' depth is one more
         private int _until = 0;      // looking ahead in a link: the end of the one that made _links this many ends the reading
 
-        /// <summary>Of a <see cref="Part.Text"/>: where its tag starts, where its text starts, and the text's length.</summary>
+        /// <summary>Of a <see cref="Part.Text"/> (a tab, a break): where its tag starts; where its text starts, and the text's length.</summary>
         public int TagStart { get; private set; } = 0;
         public int TextStart { get; private set; } = 0;
         public int TextLength { get; private set; } = 0;
@@ -307,7 +328,7 @@ internal static class DocxParagraphText
                             case Part.End: _links++; break;
                         }
                     }
-                    else if (isOwn && !isEmpty && name.SequenceEqual("fldSimple"u8) && MayBeLinkCode(whole)) return Part.Unknown;      // DocxLinks.IsLink decides
+                    else if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link, or a field: DocxNoteFields decides
                 }
                 else if (_depth == 2 + _links && _isInRun)
                 {
@@ -324,33 +345,15 @@ internal static class DocxParagraphText
                             found = Part.Text;
                         }
                     }
-                    else if (name.SequenceEqual("tab"u8)) found = Part.Tab;
-                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) found = Part.Break;
-                    else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8) || name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
+                    else if (name.SequenceEqual("tab"u8)) (TagStart, found) = (tagStart, Part.Tab);
+                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) (TagStart, found) = (tagStart, Part.Break);
+                    else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
+                    else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }
                 // the properties hold no text of the paragraph: gone past in one search, not tag by tag (most of a paragraph's bytes)
                 if (!isEmpty && PassedOver(tag)) continue;
                 if (!isEmpty) _depth++;
                 if (found is { } part) return part;
-            }
-        }
-
-        /// <summary>False: the w:fldSimple's tag surely has no HYPERLINK code (<see cref="DocxLinks.IsLink"/>), so its result is not the paragraph's text.</summary>
-        private static bool MayBeLinkCode(ReadOnlySpan<byte> tag)
-        {
-            while (true)
-            {
-                int at = tag.IndexOf("instr"u8);
-                if (at < 0) return false;
-                tag = tag.Slice(at + 5);
-                int i = 0;
-                while (i < tag.Length && (tag[i] <= ' ' || tag[i] is (byte)'=' or (byte)'"' or (byte)'\'')) i++;
-                if (i >= tag.Length) continue;
-                if (tag[i] >= 0x80) return true;      // white space outside ASCII, perhaps
-                if (tag.Length - i < 9) continue;
-                bool isLink = true;
-                for (int k = 0; k < 9 && isLink; k++) isLink = (tag[i + k] & 0xDF) == "HYPERLINK"u8[k];
-                if (isLink) return true;
             }
         }
 

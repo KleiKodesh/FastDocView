@@ -1,0 +1,566 @@
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using FastDocView.Docx;
+
+namespace FastDocView.Tests;
+
+/// <summary>
+/// The directions of the runs an edit makes (<see cref="DocxTextDirection"/>): what real Word saved for the same (<see cref="WordCases"/>), and that what stood in the file stays as it was.
+/// R: a run with w:rtl, L: one without.
+/// </summary>
+public static class DocxTextDirectionTest
+{
+    private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    private const string Hebrew = "<w:rPr><w:b/><w:rtl/><w:lang w:bidi=\"he-IL\"/></w:rPr>", Latin = "<w:rPr><w:b/><w:lang w:bidi=\"he-IL\"/></w:rPr>";
+    private static readonly WordIndexPolicy InMemory = new() { ForcedMode = WordIndexMode.InMemory };
+
+    public static void Run()
+    {
+        TestReport.Step("Docx: the direction of the runs an edit makes");
+        string folder = Path.Combine(TestReport.OutputDirectory, "text-direction");
+        Directory.CreateDirectory(folder);
+        AsWord(folder);
+        Typed(folder);
+        TypedOn(folder);
+        Placed(folder);
+        InNote(folder);
+        Beside(folder);
+        Random(folder);
+        Lines();
+        LongParagraph(folder);
+    }
+
+    /// <summary>The runs, neighbours of one direction as one: what Word draws.</summary>
+    private static string Directions(string xml) => Regex.Replace(Runs(xml), @"(?<=(^|\|)([RL]):[^|]*)\|\2:", "");
+    private static string Runs(string xml) => string.Join("|", Regex.Matches(xml, "<w:r>.*?</w:r>").Cast<Match>()
+        .Select(run => (run.Value.Contains("<w:rtl/>") ? "R:" : "L:") + Regex.Replace(Regex.Replace(run.Value, "<w:tab/>", "\t"), "<[^>]*>", "")).Where(run => run.Length > 2));
+    private static string Run(string text) => text.Length == 0 ? "" : $"<w:r>{(text[0] == 'R' ? Hebrew : Latin)}<w:t xml:space=\"preserve\">{text.Substring(2)}</w:t></w:r>";
+    private static string P(bool isRightToLeft, params string[] runs) => $"<w:p>{(isRightToLeft ? "<w:pPr><w:bidi/></w:pPr>" : "")}{string.Concat(runs.Select(Run))}</w:p>";
+    private static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}, not {expected}"));
+
+    private static DocxWindowedDocument Open(string folder, string body, string name = "direction.docx")
+    {
+        string path = Path.Combine(folder, name);
+        File.Delete(path);
+        using (ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Entry(string entry, string text)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(entry).Open(), new System.Text.UTF8Encoding(false));
+                writer.Write(text);
+            }
+            const string Office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", Package = "http://schemas.openxmlformats.org/package/2006";
+            const string Word = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+            Entry("[Content_Types].xml", $"<Types xmlns=\"{Package}/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                + $"<Override PartName=\"/word/document.xml\" ContentType=\"{Word}.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"{Word}.styles+xml\"/></Types>");
+            Entry("_rels/.rels", $"<Relationships xmlns=\"{Package}/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
+            Entry("word/_rels/document.xml.rels", $"<Relationships xmlns=\"{Package}/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/styles\" Target=\"styles.xml\"/></Relationships>");
+            Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+                + "<w:style w:type=\"paragraph\" w:styleId=\"Rtl\"><w:name w:val=\"Rtl\"/><w:pPr><w:bidi/></w:pPr></w:style></w:styles>");
+            Entry("word/document.xml", $"<w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
+        }
+        DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        return document;
+    }
+
+    private static string TextOf(string xml) => DocxParagraphEditor.Text(xml);
+
+    /// <summary>
+    /// What Word saved (word-digits-in-hebrew-probe.ps1, runs 51999930365, 52001404819, 52001718219, 52002323433): a file's runs (none: an empty paragraph), the place, what is done there first and to
+    /// how much, the text and how it is put in, the runs then (neighbours of one direction as one, ¶ between paragraphs). Keys: a letter at a time.
+    /// </summary>
+    private static readonly (string Name, bool IsRightToLeft, string Runs, int At, string First, string Count, string Text, string How, string Expected)[] WordCases =
+    [
+        ("number", true, "", 0, "", "0", "של 12 ועוד", "keys", "R:של 12 ועוד"),
+        ("number", true, "", 0, "", "0", "של 12 ועוד", "pasted", "R:של 12 ועוד"),
+        ("digit-before-latin", true, "", 0, "", "0", "סרט 3D ועוד", "keys", "R:סרט 3|L:D |R:ועוד"),
+        ("digit-before-latin", true, "", 0, "", "0", "סרט 3D ועוד", "pasted", "R:סרט 3|L:D|R: ועוד"),
+        ("numbers-and-stops", true, "", 0, "", "0", "עמ' 5, 7-9 (ועוד 12)", "keys", "R:עמ' 5, 7-9 (ועוד 12)"),
+        ("numbers-and-stops", true, "", 0, "", "0", "עמ' 5, 7-9 (ועוד 12)", "pasted", "R:עמ' 5, 7-9 (ועוד 12)"),
+        ("in-latin", false, "", 0, "", "0", "one של 12 two", "keys", "L:one |R:של 12 |L:two"),
+        ("in-latin", false, "", 0, "", "0", "one של 12 two", "pasted", "L:one |R:של 12|L: two"),
+        ("latin-words", true, "", 0, "", "0", "גופן abc def ועוד", "keys", "R:גופן |L:abc def |R:ועוד"),
+        ("latin-words", true, "", 0, "", "0", "גופן abc def ועוד", "pasted", "R:גופן |L:abc def|R: ועוד"),
+        ("digits-after-latin", true, "", 0, "", "0", "גופן part 12 ועוד", "keys", "R:גופן |L:part 12 |R:ועוד"),
+        ("digits-after-latin", true, "", 0, "", "0", "גופן part 12 ועוד", "pasted", "R:גופן |L:part 12|R: ועוד"),
+        ("letter-digit", true, "", 0, "", "0", "גופן A4 ועוד", "keys", "R:גופן |L:A4 |R:ועוד"),
+        ("letter-digit", true, "", 0, "", "0", "גופן A4 ועוד", "pasted", "R:גופן |L:A4|R: ועוד"),
+        ("digit-dash-letter", true, "", 0, "", "0", "גופן 3-D ועוד", "keys", "R:גופן 3-|L:D |R:ועוד"),
+        ("digit-dash-letter", true, "", 0, "", "0", "גופן 3-D ועוד", "pasted", "R:גופן 3-|L:D|R: ועוד"),
+        ("brackets-after-latin", true, "", 0, "", "0", "של abc (def) ועוד", "keys", "R:של |L:abc (def) |R:ועוד"),
+        ("brackets-after-latin", true, "", 0, "", "0", "של abc (def) ועוד", "pasted", "R:של |L:abc (def)|R: ועוד"),
+        ("latin-in-brackets", true, "", 0, "", "0", "של (abc) ועוד", "keys", "R:של (|L:abc) |R:ועוד"),
+        ("latin-in-brackets", true, "", 0, "", "0", "של (abc) ועוד", "pasted", "R:של (|L:abc|R:) ועוד"),
+        ("stops-after-latin", true, "", 0, "", "0", "של abc, def. ועוד", "keys", "R:של |L:abc, def. |R:ועוד"),
+        ("stops-after-latin", true, "", 0, "", "0", "של abc, def. ועוד", "pasted", "R:של |L:abc, def|R:. ועוד"),
+        ("accent", true, "", 0, "", "0", "cafe\u0301 של", "keys", "L:cafe\u0301 |R:של"),
+        ("accent", true, "", 0, "", "0", "cafe\u0301 של", "pasted", "L:cafe\u0301|R: של"),
+        ("hebrew-in-brackets-in-latin", false, "", 0, "", "0", "one של (לכל) two", "keys", "L:one |R:של (לכל) |L:two"),
+        ("hebrew-in-brackets-in-latin", false, "", 0, "", "0", "one של (לכל) two", "pasted", "L:one |R:של (לכל)|L: two"),
+        ("hebrew-words-in-latin", false, "", 0, "", "0", "one לכל שלום two", "keys", "L:one |R:לכל שלום |L:two"),
+        ("hebrew-words-in-latin", false, "", 0, "", "0", "one לכל שלום two", "pasted", "L:one |R:לכל שלום|L: two"),
+        ("numbers-both-sides-in-latin", false, "", 0, "", "0", "one 12 של 34 two", "keys", "L:one 12 |R:של 34 |L:two"),
+        ("numbers-both-sides-in-latin", false, "", 0, "", "0", "one 12 של 34 two", "pasted", "L:one 12 |R:של 34|L: two"),
+        ("into-digit-in-number", true, "R:של 12 ועוד", 4, "", "0", "9", "keys", "R:של 192 ועוד"),
+        ("into-digit-after-number", true, "R:של 12 ועוד", 5, "", "0", "3", "keys", "R:של 123 ועוד"),
+        ("into-digit-at-the-end", true, "R:של 12", 5, "", "0", "3", "keys", "R:של 123"),
+        ("into-latin-after-digit", true, "R:של 3 ועוד", 4, "", "0", "D", "keys", "R:של 3|L:D|R: ועוד"),
+        ("into-latin-after-latin", true, "R:של abc", 6, "", "0", " def", "keys", "R:של abc |L:def"),
+        ("into-latin-in-latin", true, "R:של abc ועוד", 4, "", "0", "x", "keys", "R:של a|L:x|R:bc ועוד"),
+        ("into-unflagged-in-word", true, "L:שלום ועוד", 2, "", "0", "א", "keys", "L:של|R:א|L:ום ועוד"),
+        ("into-unflagged-after", true, "L:שלום ועוד", 9, "", "0", " עוד", "keys", "L:שלום ועוד |R:עוד"),
+        ("into-digits-after-unflagged-in-latin", false, "L:של", 2, "", "0", "12", "keys", "L:של12"),
+        ("start-number-latin", true, "", 0, "", "0", "12 abc", "keys", "R:12 |L:abc"),
+        ("start-number-latin", true, "", 0, "", "0", "12 abc", "pasted", "R:12 |L:abc"),
+        ("start-brackets", true, "", 0, "", "0", "(abc) של", "keys", "R:(|L:abc) |R:של"),
+        ("start-brackets", true, "", 0, "", "0", "(abc) של", "pasted", "R:(|L:abc|R:) של"),
+        ("start-number-hebrew", true, "", 0, "", "0", "12 של", "keys", "R:12 של"),
+        ("start-number-hebrew", true, "", 0, "", "0", "12 של", "pasted", "R:12 של"),
+        ("start-number-latin-ltr", false, "", 0, "", "0", "12 abc", "keys", "L:12 abc"),
+        ("start-number-latin-ltr", false, "", 0, "", "0", "12 abc", "pasted", "L:12 abc"),
+        ("start-brackets-ltr", false, "", 0, "", "0", "(abc) של", "keys", "L:(abc) |R:של"),
+        ("start-brackets-ltr", false, "", 0, "", "0", "(abc) של", "pasted", "L:(abc) |R:של"),
+        ("start-number-hebrew-ltr", false, "", 0, "", "0", "12 של", "keys", "L:12 |R:של"),
+        ("start-number-hebrew-ltr", false, "", 0, "", "0", "12 של", "pasted", "L:12 |R:של"),
+        ("start-digits-alone", true, "", 0, "", "0", "12, 34", "keys", "R:12, 34"),
+        ("start-digits-alone", true, "", 0, "", "0", "12, 34", "pasted", "R:12, 34"),
+        ("start-pair-of-both", true, "", 0, "", "0", "abc (def של) ועוד", "keys", "L:abc (def |R:של) ועוד"),
+        ("start-pair-of-both", true, "", 0, "", "0", "abc (def של) ועוד", "pasted", "L:abc|R: (|L:def|R: של) ועוד"),
+        ("start-pair-of-both-ltr", false, "", 0, "", "0", "של (לכל abc) two", "keys", "R:של (לכל |L:abc) two"),
+        ("start-pair-of-both-ltr", false, "", 0, "", "0", "של (לכל abc) two", "pasted", "R:של|L: (|R:לכל|L: abc) two"),
+        ("start-percent-ltr", false, "", 0, "", "0", "one של 5% two", "keys", "L:one |R:של 5% |L:two"),
+        ("start-percent-ltr", false, "", 0, "", "0", "one של 5% two", "pasted", "L:one |R:של 5%|L: two"),
+        ("start-range-ltr", false, "", 0, "", "0", "one של 12-34, 5 two", "keys", "L:one |R:של 12-34, 5 |L:two"),
+        ("start-range-ltr", false, "", 0, "", "0", "one של 12-34, 5 two", "pasted", "L:one |R:של 12-34, 5|L: two"),
+        ("edit-edge-digit", true, "R:של |L:abc|R: ועוד", 6, "", "0", "5", "keys", "R:של |L:abc5|R: ועוד"),
+        ("edit-edge-digit", true, "R:של |L:abc|R: ועוד", 6, "", "0", "5", "pasted", "R:של |L:abc5|R: ועוד"),
+        ("edit-edge-stop", true, "R:של |L:abc|R: ועוד", 6, "", "0", ",", "keys", "R:של |L:abc,|R: ועוד"),
+        ("edit-edge-stop", true, "R:של |L:abc|R: ועוד", 6, "", "0", ",", "pasted", "R:של |L:abc|R:, ועוד"),
+        ("edit-edge-digit-before-latin", true, "R:של |L:abc|R: ועוד", 3, "", "0", "5", "keys", "R:של 5|L:abc|R: ועוד"),
+        ("edit-edge-digit-before-latin", true, "R:של |L:abc|R: ועוד", 3, "", "0", "5", "pasted", "R:של 5|L:abc|R: ועוד"),
+        ("edit-edge-bracket-before-latin", true, "R:של |L:abc|R: ועוד", 3, "", "0", "(", "keys", "R:של (|L:abc|R: ועוד"),
+        ("edit-edge-bracket-before-latin", true, "R:של |L:abc|R: ועוד", 3, "", "0", "(", "pasted", "R:של (|L:abc|R: ועוד"),
+        ("edit-edge-words", true, "R:של |L:abc|R: ועוד", 6, "", "0", " def, ", "keys", "R:של |L:abc def, |R: ועוד"),
+        ("edit-edge-words", true, "R:של |L:abc|R: ועוד", 6, "", "0", " def, ", "pasted", "R:של |L:abc def|R:,  ועוד"),
+        ("edit-first-digit", true, "L:abc|R: של", 0, "", "0", "5", "keys", "L:5abc|R: של"),
+        ("edit-first-digit", true, "L:abc|R: של", 0, "", "0", "5", "pasted", "L:5abc|R: של"),
+        ("edit-first-space", false, "R:של|L: abc", 0, "", "0", " ", "keys", "R: של|L: abc"),
+        ("edit-first-space", false, "R:של|L: abc", 0, "", "0", " ", "pasted", "L: |R:של|L: abc"),
+        ("edit-deleted-digit", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", "5", "keys", "R:של 5 ועוד"),
+        ("edit-deleted-digit", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", "5", "pasted", "R:של 5 ועוד"),
+        ("edit-deleted-space", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", " ", "keys", "R:של   ועוד"),
+        ("edit-deleted-space", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", " ", "pasted", "R:של   ועוד"),
+        ("edit-deleted-hebrew", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", "ב", "keys", "R:של ב ועוד"),
+        ("edit-deleted-hebrew", true, "R:של |L:abc|R: ועוד", 3, "delete", "3", "ב", "pasted", "R:של ב ועוד"),
+        ("edit-deleted-first-digit", true, "L:abc|R: של", 0, "delete", "3", "5", "keys", "R:5 של"),
+        ("edit-deleted-first-digit", true, "L:abc|R: של", 0, "delete", "3", "5", "pasted", "R:5 של"),
+        ("edit-deleted-all-digit", true, "L:abc", 0, "delete", "3", "5", "keys", "R:5"),
+        ("edit-deleted-all-digit", true, "L:abc", 0, "delete", "3", "5", "pasted", "R:5"),
+        ("edit-over-digit", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "5", "keys", "R:של |L:5|R: ועוד"),
+        ("edit-over-digit", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "5", "pasted", "R:של |L:5|R: ועוד"),
+        ("edit-over-stop", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "(", "keys", "R:של |L:(|R: ועוד"),
+        ("edit-over-stop", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "(", "pasted", "R:של ( ועוד"),
+        ("edit-over-hebrew", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "בב 5", "keys", "R:של בב 5 ועוד"),
+        ("edit-over-hebrew", true, "R:של |L:abc|R: ועוד", 3, "select", "3", "בב 5", "pasted", "R:של בב 5 ועוד"),
+        ("edit-over-both", true, "R:של |L:abc|R: ועוד", 2, "select", "3", "5", "keys", "R:של|L:5c|R: ועוד"),
+        ("edit-over-both", true, "R:של |L:abc|R: ועוד", 2, "select", "3", "5", "pasted", "R:של5|L:c|R: ועוד"),
+        ("edit-enter-digit", true, "R:של |L:abc|R: ועוד", 5, "enter", "0", "5", "keys", "R:של |L:ab¶L:5c|R: ועוד"),
+        ("edit-enter-digit", true, "R:של |L:abc|R: ועוד", 5, "enter", "0", "5", "pasted", "R:של |L:ab¶L:5c|R: ועוד"),
+        ("edit-enter-edge-digit", true, "R:של |L:abc|R: ועוד", 6, "enter", "0", "5", "keys", "R:של |L:abc¶R:5 ועוד"),
+        ("edit-enter-edge-digit", true, "R:של |L:abc|R: ועוד", 6, "enter", "0", "5", "pasted", "R:של |L:abc¶R:5 ועוד"),
+        ("edit-enter-end-digit", true, "R:של |L:abc", 6, "enter", "0", "5", "keys", "R:של |L:abc¶R:5"),
+        ("edit-enter-end-digit", true, "R:של |L:abc", 6, "enter", "0", "5", "pasted", "R:של |L:abc¶R:5"),
+        ("edit-enter-end-space-hebrew", true, "R:של |L:abc", 6, "enter", "0", " ב", "keys", "R:של |L:abc¶R: ב"),
+        ("edit-enter-end-space-hebrew", true, "R:של |L:abc", 6, "enter", "0", " ב", "pasted", "R:של |L:abc¶R: ב"),
+        ("edit-replace-all-latin", true, "L:abc|R: ש |L:def", 0, "replace", "c ש", "x", "replaced", "L:abx|R: |L:def"),
+        ("edit-replace-all-digit", true, "R:של |L:abc|R: ועוד", 0, "replace", "abc", "5", "replaced", "R:של |L:5|R: ועוד"),
+        ("edit-replace-all-words", true, "R:של בב ועוד", 0, "replace", "בב", "abc, def.", "replaced", "R:של |L:abc, def|R:. ועוד"),
+        ("edit-replace-all-number", true, "R:של 125 ועוד", 0, "replace", "2", "9", "replaced", "R:של 195 ועוד"),
+    ];
+
+    /// <summary>Where ours differs from Word's, with ours: EDIT-FIDELITY.md says why.</summary>
+    private static readonly Dictionary<string, string> Named = new()
+    {
+        // one line pasted comes from the page as typed text does, so stops and spaces behind its last letter wait in the run at the caret (as Word's own keys leave them)
+        ["edit-edge-stop-pasted"] = "R:של |L:abc,|R: ועוד",
+        ["edit-edge-stop-keys"] = "R:של |L:abc,|R: ועוד",
+        ["edit-edge-words-pasted"] = "R:של |L:abc def, |R: ועוד",
+        ["edit-edge-words-keys"] = "R:של |L:abc def, |R: ועוד",
+        ["edit-first-space-pasted"] = "R: של|L: abc",
+        ["edit-first-space-keys"] = "R: של|L: abc",
+        ["edit-over-stop-pasted"] = "R:של |L:(|R: ועוד",
+        ["edit-over-stop-keys"] = "R:של |L:(|R: ועוד",
+        // a paragraph's first run keeps its look when its text goes (as at a caret after a deletion anywhere: LibreOffice)
+        ["edit-deleted-first-digit-keys"] = "L:5|R: של",
+        ["edit-deleted-first-digit-pasted"] = "L:5|R: של",
+        // a space before a Hebrew letter after Hebrew in runs without w:rtl: Word was asked by keys only, where it stays; put in whole not measured, by the rule it is the paragraph's
+        ["into-unflagged-after-keys"] = "L:שלום ועוד|R: עוד",
+        // typed over a selection: into the run it begins in
+        ["edit-over-both-keys"] = "R:של5|L:c|R: ועוד",
+    };
+
+    private static void AsWord(string folder)
+    {
+        string drawn = Path.Combine(folder, "drawn");      // for scripts/word-text-direction-check.ps1: ours, and the runs Word saved
+        if (Directory.Exists(drawn)) Directory.Delete(drawn, recursive: true);
+        Directory.CreateDirectory(drawn);
+        var whole = WordCases.Where(word => word.How == "pasted").ToDictionary(word => word.Name, word => word.Expected);
+        foreach ((string name, bool isRightToLeft, string runs, int at, string first, string count, string text, string how, string measured) in WordCases)
+        {
+            // typed: as the same text put in whole (Word's own keys, Selection.TypeText, leave each sign in the run at the caret)
+            string expected = how == "keys" ? whole.GetValueOrDefault(name, measured) : measured;
+            string source = P(isRightToLeft, runs.Split('|', StringSplitOptions.RemoveEmptyEntries)), file = $"{name}-{how}";
+            using DocxWindowedDocument document = Open(folder, source);
+            int block = 0, place = at;
+            if (first == "replace") document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind(count, false, false), count.Length, text));
+            else
+            {
+                int length = int.Parse(count);
+                if (first == "delete") { document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(at, length, "")); length = 0; }
+                if (first == "enter") { document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(at, 0, at, ["", ""])); (block, place) = (1, 0); }
+                foreach (string part in how == "keys" ? text.Select(key => key.ToString()).ToArray() : [text])
+                {
+                    document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(place, length, part));
+                    (place, length) = (place + part.Length, 0);
+                }
+            }
+            string made = string.Join("¶", Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest).Where(xml => xml.StartsWith("<w:p>", StringComparison.Ordinal)).Select(Directions));
+            Is(made, Named.GetValueOrDefault(file, expected), $"{file}: \"{text}\" {first} at {at} of \"{runs}\", as Word");
+            if (runs.Length > 0 || Named.ContainsKey(file)) continue;
+            document.SaveEdits();
+            File.Copy(Path.Combine(folder, "direction.docx"), Path.Combine(drawn, $"{file}-ours.docx"));
+            using (Open(folder, P(isRightToLeft, expected.Split('|')))) { }
+            File.Copy(Path.Combine(folder, "direction.docx"), Path.Combine(drawn, $"{file}-word.docx"));
+        }
+    }
+
+    /// <summary>Text of one direction typed at once or key by key: the same runs. A number that stands in a run goes on in it, wherever it is typed in.</summary>
+    private static void Typed(string folder)
+    {
+        void Is(bool isRightToLeft, string runs, int at, string text, string expected)
+        {
+            foreach (bool byKey in new[] { false, true })
+            {
+                using DocxWindowedDocument document = Open(folder, P(isRightToLeft, runs.Split('|', StringSplitOptions.RemoveEmptyEntries)));
+                int place = at;
+                foreach (string part in byKey ? text.EnumerateRunes().Select(key => key.ToString()).ToArray() : [text])
+                {
+                    document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(place, 0, part));
+                    place += part.Length;
+                }
+                DocxTextDirectionTest.Is(Directions(document.BlockXmlForTest(0)), expected, $"\"{text}\" typed {(byKey ? "by key" : "at once")} at {at} of \"{runs}\"");
+            }
+        }
+        Is(true, "R:גופן ", 5, "abc def ", "R:גופן |L:abc def ");
+        Is(true, "R:גופן |L:abc ", 9, "def", "R:גופן |L:abc def");
+        Is(true, "R:של ", 3, "abc, def (ghi) 12.5% ", "R:של |L:abc, def (ghi) 12.5% ");
+        Is(true, "", 0, "cafe\u0301 ", "L:cafe\u0301 ");
+        Is(false, "L:one ", 4, "שָׁלוֹם ", "L:one |R:שָׁלוֹם ");
+        Is(true, "R:של ", 3, "\U0001F600 a\U0001D400b", "R:של \U0001F600 |L:a\U0001D400b");
+        Is(true, "R:של |L:abc|R: ועוד", 6, "ב", "R:של |L:abc|R:ב ועוד");
+        // a stop between the two directions, in a left-to-right paragraph
+        Is(false, "", 0, "one של. two", "L:one |R:של|L:. two");
+        Is(false, "", 0, "one של, לכל: two", "L:one |R:של, לכל|L:: two");
+        // a digit goes with the letter before it, in a number too; right before one of the other direction Word cuts the number (ask-number-before-number)
+        Is(true, "R:של 12 ועוד", 3, "pq 5", "R:של |L:pq 5|R:12 ועוד");
+        // a number is in one run
+        Is(true, "R:של 12", 5, "3", "R:של 123");
+        Is(true, "R:של 12 ועוד", 4, "9", "R:של 192 ועוד");
+        Is(true, "R:19", 2, "48", "R:1948");
+        Is(true, "R:של 12/3", 7, "/20", "R:של 12/3/20");
+        Is(true, "R:של 12 ועוד", 5, "%", "R:של 12% ועוד");
+        Is(true, "R:של 12 ועוד", 5, ".5", "R:של 12.5 ועוד");
+        Is(true, "R:של 12 ועוד", 3, "9", "R:של 912 ועוד");
+        Is(true, "R:של |L:12|R: ועוד", 4, "9", "R:של |L:192|R: ועוד");       // LibreOffice's file
+        Is(true, "R:של |L:12|R: ועוד", 5, ",5", "R:של |L:12,5|R: ועוד");
+        Is(true, "R:של abc 12", 9, "3", "R:של abc 123");
+    }
+
+    /// <summary>What is no letter turns only while it is typed on: not once another edit, an undo or a caret elsewhere came between, nor what stood in the file. The turn is of the letter's own undo step, and its journal record's.</summary>
+    private static void TypedOn(string folder)
+    {
+        static void Keys(DocxWindowedDocument document, int at, string text, int block = 0)
+        {
+            foreach (char key in text) document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(at++, 0, key.ToString()));
+        }
+        void Is(DocxWindowedDocument document, string expected, string what) => DocxTextDirectionTest.Is(Directions(document.BlockXmlForTest(0)), expected, what);
+        string source = P(true, "R:של ");
+        using (DocxWindowedDocument document = Open(folder, source))
+        {
+            Keys(document, 3, "abc. ");
+            Is(document, "R:של |L:abc. ", "a stop and a space typed after Latin wait there");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(8, 0, "ו"));
+            Is(document, "R:של |L:abc|R:. ו", "and go over with the Hebrew letter after them");
+            document.Undo();
+            Is(document, "R:של |L:abc. ", "one undo takes the letter and their turn");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(8, 0, "ו"));
+            Is(document, "R:של |L:abc. |R:ו", "typed after an undo: they stay");
+        }
+        using (DocxWindowedDocument document = Open(folder, source))
+        {
+            Keys(document, 3, "abc. x");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(8, 1, ""));
+            Keys(document, 8, "ועוד");
+            Is(document, "R:של |L:abc|R:. ועוד", "a Backspace between is typing too");
+        }
+        using (DocxWindowedDocument document = Open(folder, source))
+        {
+            Keys(document, 3, "abc. ");
+            Keys(document, 0, "ו");
+            Keys(document, 9, "ו");
+            Is(document, "R:ושל |L:abc. |R:ו", "typed elsewhere between: they stay");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של (", "L:abc")))
+        {
+            Keys(document, 7, ") ");
+            Is(document, "R:של (|L:abc|R:) ", "a bracket that closes one of the file goes to that one's run");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:abc (def")))
+        {
+            Keys(document, 11, ") ועוד");
+            Is(document, "R:של |L:abc (def)|R: ועוד", "the same after a Latin one");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של (א) [", "L:abc (d) e")))
+        {
+            Keys(document, 17, "]) ו");
+            Is(document, "R:של (א) [|L:abc (d) e|R:]) ו", "past pairs that are closed; one that closes nothing is a stop");
+        }
+        // the notebook saves by itself while its user types, and goes on in the copy opened on the saved file: its body in memory, and too big for that
+        foreach (bool isBig in new[] { false, true })
+            foreach ((string first, string then, string expected) in new[] { ("abc. ", "ועוד", "R:של |L:abc|R:. ועוד"), ("abc (def", ") ועוד", "R:של |L:abc (def)|R: ועוד") })
+            {
+                var policy = new WordIndexPolicy { ForcedMode = isBig ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+                string file = Path.Combine(folder, "direction.docx"), held = Path.Combine(folder, "direction-saved");
+                if (Directory.Exists(held)) Directory.Delete(held, recursive: true);
+                using (Open(folder, source)) { }
+                DocxEditHistory? history;
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(file, policy))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    document.AttachJournal(held);
+                    Keys(document, 3, first);
+                    document.SaveEdits();
+                    history = document.TakeEditHistory();
+                }
+                using DocxWindowedDocument saved = DocxWindowedDocument.Open(file, policy);
+                saved.AdoptEditHistory(history!);
+                saved.ScanAhead(int.MaxValue);
+                saved.AttachJournal(held);
+                Keys(saved, 3 + first.Length, then);
+                Is(saved, expected, $"typed on across a save ({(isBig ? "a big document" : "a small one")})");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:abc. ")))
+        {
+            Keys(document, 8, "ו");
+            Is(document, "R:של |L:abc. |R:ו", "what the file has stays");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(false, "L:one ")))
+        {
+            Keys(document, 4, "של. two");
+            Is(document, "L:one |R:של|L:. two", "a stop before Latin in a left-to-right paragraph goes with the paragraph");
+        }
+        string cell = $"<w:tbl><w:tr><w:tc>{source}</w:tc><w:tc>{P(true, "R:ב")}</w:tc></w:tr></w:tbl><w:p/>";
+        using (DocxWindowedDocument document = Open(folder, cell))
+        {
+            Keys(document, 3, "(abc) ועוד");
+            Is(document, "R:של (|L:abc|R:) ועודב", "typed in a cell");
+        }
+        // the journal's replay turns the same, as the count is in the record
+        string path = Path.Combine(folder, "direction.docx"), journals = Path.Combine(folder, "direction-journal");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        string made;
+        using (Open(folder, source)) { }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            Keys(document, 3, "(abc) ועוד abc, ");
+            document.Undo();
+            Keys(document, 18, " ועוד");
+            made = document.BlockXmlForTest(0);
+        }
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
+            TestReport.Check(document.BlockXmlForTest(0) == made && Directions(made).StartsWith("R:של (|L:abc|R:) ועוד |L:abc", StringComparison.Ordinal), $"the journal's replay: {Directions(document.BlockXmlForTest(0))}, was {Directions(made)}");
+        }
+    }
+
+    /// <summary>However text comes there, in a cell and with the direction of the paragraph's style; what stood there stays.</summary>
+    private static void Placed(string folder)
+    {
+        void After(string what, string body, string expected, DocxParagraphEdit edit)
+        {
+            using DocxWindowedDocument document = Open(folder, body);
+            document.ApplyParagraphEdit(0, edit);
+            string made = string.Join("/", Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest).Where(xml => xml.Contains("<w:p>")).Select(Directions));
+            Is(made, expected, what);
+        }
+        After("lines pasted", P(true, "R:שלום ", "R:לכל"), "R:שלום |L:one two|R:. /L:three four/R:חמש, |L:six|R:!/L:end|R: לכל", new DocxParagraphReplaceRange(5, 0, 5, ["one two. ", "three four", "חמש, six!", "end "]));
+        After("lines pasted in a Latin run of a right-to-left paragraph", P(true, "L:abc"), "L:abcx/L:one|R:. /L:ab/R:של, /L:y", new DocxParagraphReplaceRange(3, 0, 3, ["x", "one. ", "ab", "של, ", "y"]));
+        After("lines pasted before a number, the last ending in one", P(true, "R:12"), "R:ש|/L:pq 5|R:12".Replace("|/", "/"), new DocxParagraphReplaceRange(0, 0, 0, ["ש", "pq 5"]));
+        After("lines pasted in a run of the paragraph's direction", P(true, "R:של"), "R:שלא/R:ב. /L:one|R: /R:ג, /R:ד", new DocxParagraphReplaceRange(2, 0, 2, ["א", "ב. ", "one ", "ג, ", "ד"]));
+        string cell = P(true, "R:של 12 ועוד"), table = $"<w:tbl><w:tr><w:tc>{cell}</w:tc><w:tc>{P(true, "L:x", "R: ב ", "L:y")}</w:tc></w:tr></w:tbl><w:p/>";
+        After("in a number in a cell", table, "R:של 192 ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(4, 0, "9"));
+        After("Latin in a cell", table, "R:של 12|L:D|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(5, 0, "D"));
+        After("over two cells", table, "R:ש|L:z|R: |L:y", new DocxParagraphReplaceText(1, 13, "z"));
+        After("lines pasted in a cell", table, "R:של 12|L:one|R:. |L:two|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceRange(5, 0, 5, ["one. ", "two"]));
+        After("replaced in a cell", table, "R:של 19 ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("2", false, false), 1, "9"));
+        After("replaced by Latin in a cell", table, "R:של |L:abc|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("12", false, false), 2, "abc"));
+        After("a formatted paste whose style turns the paragraph", P(false, "L:x"), "L:xabc|R:./L:y",
+            new DocxParagraphReplaceRangeFormatted(1, 0, 1, [new DocxPastedParagraph([new DocxPastedRun("abc.", null)], "Rtl"), new DocxPastedParagraph([new DocxPastedRun("y", null)], null)]));
+        string many = string.Concat(Enumerable.Repeat(P(true, "R:של ", "L:abc", "R: של"), 3));
+        After("Replace All, Latin to Hebrew", many, "R:של ועוד של/R:של ועוד של/R:של ועוד של", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("abc", false, false), 3, "ועוד"));
+        After("Replace All, Hebrew to Latin", many, "L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("של", false, false), 2, "xy"));
+        After("a replace with a line end", P(true, "L:abc", "R: של ", "L:def"), "L:abc. x/L:y|R: |L:def", new DocxParagraphReplaceEach(0, [new(0, 3, 0, 6, ". x\ny")]));
+        string styled = $"<w:p><w:pPr><w:pStyle w:val=\"Rtl\"/></w:pPr></w:p>";
+        After("right to left by its style", styled, "R:12", new DocxParagraphReplaceText(0, 0, "12"));
+        After("its own direction over its style's", styled.Replace("</w:pPr>", "<w:bidi w:val=\"0\"/></w:pPr>"), "L:12", new DocxParagraphReplaceText(0, 0, "12"));
+        // files saved with their words cut: nothing of them is touched
+        string cut = P(true, "R:גופן ", "L:abc", "R: ", "L:def");
+        After("typed at the end of cut words", cut, "R:גופן |L:abc|R: |L:def jkl", new DocxParagraphReplaceText(12, 0, " jkl"));
+        After("a Latin letter typed at a cut space", cut, "R:גופן |L:abc|R: |L:xdef", new DocxParagraphReplaceText(9, 0, "x"));
+        After("a word deleted", cut, "R:גופן  |L:def", new DocxParagraphReplaceText(5, 3, ""));
+    }
+
+    /// <summary>In a note: the same, by its own edits.</summary>
+    private static void InNote(string folder)
+    {
+        using DocxWindowedDocument document = Open(folder, P(true, "R:שלום"));
+        document.ApplyParagraphEdit(0, new DocxParagraphInsertNote(4));
+        void Type(int at, int end, string text) => document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(at, 0, end, [text]))]));
+        string typed = "";
+        foreach (string word in new[] { "שלום ", "לכל ", "abc" }) { Type(1 + typed.Length, 1 + typed.Length, word); typed += word; }
+        string path = Path.Combine(folder, "direction-note.docx");
+        File.Delete(path);
+        document.SaveEditsAsCopy(path);
+        using ZipArchive saved = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(saved.GetEntry("word/footnotes.xml")!.Open());
+        string note = reader.ReadToEnd();
+        TestReport.Check(Directions(note).EndsWith("L: |R:שלום לכל|L: abc", StringComparison.Ordinal), "typed in a note (left to right), a word at a time: " + Directions(note));
+    }
+
+    /// <summary>What stands beside the runs: it stays where it is, and what is not known is left.</summary>
+    private static void Beside(string folder)
+    {
+        string Typed(string xml, string text, bool atEnd = true)
+        {
+            using DocxWindowedDocument document = Open(folder, xml);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(TextOf(document.BlockXmlForTest(0)).Length, 0, text));
+            return document.BlockXmlForTest(0);
+        }
+        // a picture, a note's mark, a symbol, another look, a tracked change or a link before a space: Latin typed after the space is a run behind it, and nothing else in the paragraph changes
+        const string Symbol = "<w:sym w:font=\"Symbol\" w:char=\"F0A7\"/>";
+        foreach (string held in new[] { $"<w:r>{Latin}<w:t>abc</w:t><w:drawing/></w:r>", $"<w:r>{Latin}<w:t>abc</w:t><w:footnoteReference w:id=\"2\"/></w:r>", $"<w:r>{Latin}<w:t>abc</w:t>{Symbol}</w:r>",
+                "<w:r><w:rPr><w:i/></w:rPr><w:t>abc</w:t></w:r>", $"{Run("L:abc")}<w:del w:id=\"1\"><w:r>{Hebrew}<w:delText>שלום</w:delText></w:r></w:del>", $"<w:hyperlink w:anchor=\"a\">{Run("L:abc")}</w:hyperlink>",
+                $"{Run("L:abc")}<w:ins w:id=\"1\">{Run("R:שלום")}</w:ins>", $"{Run("R:של")}<w:ins w:id=\"1\">{Run("L:xy")}</w:ins>" })
+        {
+            string source = $"<w:p><w:pPr><w:bidi/></w:pPr>{held}{Run("R: ")}</w:p>";
+            Is(Regex.Replace(Typed(source, "def"), " xml:space=\"preserve\"", ""), Regex.Replace(source.Replace("</w:p>", Run("L:def") + "</w:p>"), " xml:space=\"preserve\"", ""), "Latin typed after " + held);
+        }
+        // written by Word: Hebrew in runs without w:rtl, a link with a page number; an edit beside it changes nothing of it
+        const string Plain = "<w:t xml:space=\"preserve\">", Page = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGEREF place </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string whole = $"<w:hyperlink w:anchor=\"place\"><w:r>{Plain}כותרת </w:t></w:r>{Page}</w:hyperlink>", flagged = $"<w:hyperlink w:anchor=\"place\">{Run("R:כותרת ")}{Page}</w:hyperlink>";
+        foreach (string held in new[] { whole, flagged })
+            foreach (string properties in new[] { "", "<w:pPr><w:bidi/></w:pPr>" })
+                foreach (string rest in new[] { $"<w:r>{Plain} אחרי הקישור</w:t></w:r>", $"<w:r>{Plain} after it</w:t></w:r>", Run("R: אחרי") })
+                    foreach (string text in new[] { "", "ב", "b", " ", "(" })
+                    {
+                        using DocxWindowedDocument document = Open(folder, $"<w:p>{properties}{held}{rest}</w:p>");
+                        int length = TextOf(document.BlockXmlForTest(0)).Length, from = length - TextOf($"<w:p>{rest}</w:p>").Length;
+                        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(from, length - from, text));
+                        string made = document.BlockXmlForTest(0);
+                        if (!made.Contains(held.Replace("</w:hyperlink>", ""))) TestReport.Check(false, $"\"{text}\" in place of what follows a link (it may join the link's text): what the link holds stays: {made}");
+                    }
+        // LibreOffice's own file: digits after Hebrew in a left-to-right run stay in it, and so does what is put into the number
+        foreach ((int at, int count, string text, string expected) in new[]
+            { (4, 0, "5", "R:של |L:152|R: ועוד"), (3, 0, "5", "R:של 5|L:12|R: ועוד"), (5, 0, "5", "R:של |L:125|R: ועוד"), (5, 0, ",5", "R:של |L:12,5|R: ועוד"), (3, 1, "", "R:של |L:2|R: ועוד"),
+              (1, 0, "ב", "R:שבל |L:12|R: ועוד"), (6, 0, "ב", "R:של |L:12|R: בועוד"), (3, 2, "7", "R:של |L:7|R: ועוד") })
+        {
+            using DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:12", "R: ועוד"));
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(at, count, text));
+            Is(Directions(document.BlockXmlForTest(0)), expected, $"\"{text}\" in place of {count} at {at} beside a number LibreOffice wrote");
+        }
+        string unflagged = $"<w:p><w:r>{Plain}שלום, לכל </w:t></w:r></w:p>";
+        Is(Runs(Typed(unflagged, " ")), "L:שלום, לכל  ", "a space typed in a Hebrew run without w:rtl");
+        Is(Runs(Typed(unflagged, "ב")), "L:שלום, לכל |R:ב", "a letter typed there has its own; what Word wrote stays");
+        string look = Typed(P(true, "R:שלום"), "x");
+        TestReport.Check(Regex.IsMatch(look, $"<w:r>{Regex.Escape(Latin)}<w:t[^>]*>x</w:t></w:r>") && look.Contains(Hebrew), "the rest of the look stays, in its order: " + look);
+        Is(Runs(Typed(P(true, "L:abc") .Replace("</w:p>", "<w:r><w:tab/></w:r></w:p>"), "ש")), "L:abc|L:\t|R:ש", "a tab stays in its run");
+    }
+
+    /// <summary>A pasted line cut by its paragraph's shape is what the paragraph read into its runs gives.</summary>
+    private static void Lines()
+    {
+        const string Letters = "abcאבג   .,12%()[]-&<\t";
+        var random = new Random(52002323);
+        int cut = 0, left = 0;
+        string? wrong = null;
+        foreach (bool isRightToLeft in new[] { true, false })
+        {
+            var cutter = new DocxDirectionCutter(_ => isRightToLeft);
+            for (int i = 0; i < 2000 && wrong is null; i++)
+            {
+                string line = string.Concat(Enumerable.Range(0, random.Next(1, 14)).Select(_ => Letters[random.Next(Letters.Length)]));
+                string paragraph = DocxParagraphEditor.ReplaceEach(P(isRightToLeft, [random.Next(2) == 0 ? "L:q" : "R:ש", .. random.Next(9) == 0 ? new[] { "R:" } : []]), [(0, 1, line)]);
+                string whole = DocxTextDirection.Directed(paragraph, [(0, line.Length)], isRightToLeft, isWhole: true);
+                if (cutter.CutLine(paragraph, line) is not { } made) { left++; continue; }
+                if (made != paragraph) cut++;
+                if (made != whole) wrong = $"\"{line}\": {made}, not {whole}";
+            }
+        }
+        TestReport.Check(wrong is null && cut > 1000 && left < 2000, $"pasted lines cut by their shape: {cut} cut, {left} left (a tab) {wrong}");
+    }
+
+    /// <summary>Random typing, deletes and pastes: each letter that stood there keeps its direction, and each new one stands in a run of its own.</summary>
+    private static void Random(string folder)
+    {
+        const string Letters = "abcאבג   .,12%()[]-";
+        var random = new Random(51984210);
+        string? wrong = null;
+        static string Sides(string xml) => string.Concat(Regex.Matches(xml, "<w:r>.*?</w:r>").Cast<Match>().Select(run => new string(run.Value.Contains("<w:rtl/>") ? 'R' : 'L', TextOf($"<w:p>{run.Value}</w:p>").Length)));
+        for (int round = 0; round < 60 && wrong is null; round++)
+        {
+            bool isRightToLeft = round % 2 == 0;
+            using DocxWindowedDocument document = Open(folder, P(isRightToLeft, isRightToLeft ? "R:אב" : "L:ab"));
+            (int From, int To) on = (-1, -1);      // typed on: what is no letter there may turn
+            for (int edit = 0; edit < 40 && wrong is null; edit++)
+            {
+                string before = document.BlockXmlForTest(0), was = Sides(before), old = TextOf(before);
+                int from = random.Next(old.Length + 1), count = random.Next(3) == 0 ? random.Next(Math.Min(4, old.Length - from + 1)) : 0;
+                string text = string.Concat(Enumerable.Range(0, random.Next(6)).Select(_ => Letters[random.Next(Letters.Length)]));
+                bool isReplaced = random.Next(3) == 0 && count > 0, goesOn = !isReplaced && from + count == on.To && from >= on.From && (count == 0 || text.Length == 0);
+                document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, from, 0, from + count, text)]) : new DocxParagraphReplaceText(from, count, text));
+                int typedFrom = goesOn ? on.From : from;
+                on = isReplaced ? (-1, -1) : (typedFrom, from + text.Length);
+                string made = document.BlockXmlForTest(0), now = Sides(made), whole = TextOf(made);
+                string kept = now.Remove(from, text.Length);
+                kept = string.Concat(kept.Select((side, i) => i >= typedFrom && i < from && !char.IsLetterOrDigit(old[i]) ? was[i] : side));
+                bool areOwn = Enumerable.Range(from, text.Length).All(at => whole[at] is < 'א' or > 'ת' ? !char.IsLetter(whole[at]) || now[at] == 'L' : now[at] == 'R');
+                if (whole != old.Remove(from, count).Insert(from, text) || kept != was.Remove(from, count) || !areOwn) wrong = $"round {round}, \"{text}\" at {from} of {Runs(before)}, {count}: {Runs(made)}";
+            }
+        }
+        TestReport.Check(wrong is null, "random edits: what stood there before the caret was placed stays, new letters are in runs of their own direction " + wrong);
+    }
+
+    /// <summary>The work of a paragraph's edit is its length: many places in one long paragraph are one pass (the time against four times fewer).</summary>
+    private static void LongParagraph(string folder)
+    {
+        double Time(int matches)
+        {
+            double best = double.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                using DocxWindowedDocument document = Open(folder, P(true, "R:" + string.Concat(Enumerable.Repeat("של ועוד ", matches))));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind("של", false, false), 2, "abc"));
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+            }
+            return best;
+        }
+        double few = Time(1000), many = Time(4000);
+        TestReport.Check(many < Math.Max(40, few * 9), $"Hebrew to Latin in one paragraph: 1000 places {few:F0} ms, 4000 {many:F0} ms");
+    }
+}

@@ -165,6 +165,7 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Pages view: a footnote that does not fit below its reference's line is cut (at least its first two lines on the page) or moved whole, the line staying, as in Word (NOTES.md 2026-12-03) | yes | yes | yes | yes | n.a. | n.a. |
 | Editing (small .docx): insert a footnote, edit its text (plain lines), delete it with its reference; numbers counted again locally; saved into footnotes.xml (NOTES.md "Editing footnotes") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): the text of a note that holds fields - PAGE, REF, NOTEREF and the like as one character, HYPERLINK and unknown fields (ADDIN) as text, each kept with its code (NOTES.md "Fields in an edited note"; harness `--note-edit`) | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): the text of a body or cell paragraph that holds fields, a caption with its number too; Backspace right after a field that is text, or Delete right before it, takes the field and leaves the text (NOTES.md "Fields in an edited paragraph"; harness `--field-typing`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): insert an endnote; the Footnote and Endnote dialog (location, number format incl. hebrew1 / hebrew2, start at, numbering) saved to every w:sectPr and settings.xml (NOTES.md "Editing endnotes and note properties") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Layout > Page Setup - Margins, Orientation, Size of the caret's section (w:pgSz / w:pgMar in schema order, one undo step, the index kept locally; NOTES.md "Layout and Insert tabs in the Pages view") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Layout > Columns - One, Two, Three, More Columns (count, spacing, line between; widths of their own where the section has them) for the caret's section (w:cols in schema order, one undo step, the index kept locally; uneven widths are kept in the file but the Pages view draws equal columns; NOTES.md "Columns (Layout > Columns)") | yes | - | - | - | n.a. | n.a. |
@@ -283,7 +284,7 @@ One engine (`Fields/`) for docx, doc and rtf. A cached result shows once; a fiel
 it; a locked one stays empty), a dirty unlocked one and the fields Word draws from their code are computed. What Word prints wins over a stale saved result:
 an unlocked REF (and a bare { bookmark }), NOTEREF, STYLEREF, SEQ, DATE, TIME, PRINTDATE or SAVEDATE is computed over its
 saved result, as Word's print / PDF export does with its default options (test-data/word-fields/field-stale-result-v1); every other
-field, a locked one, and one that cannot be computed here keep the saved result. Computed: SEQ, REF (\n \r \w \h), NOTEREF, STYLEREF (block-relative),
+field, a locked one, and one that cannot be computed here keep the saved result. Computed: SEQ (\c \r \s \h, and the number at a bookmark), REF (\n \r \w \h), NOTEREF, STYLEREF (block-relative),
 TOC (from the index's headings), INDEX / TOA, LISTNUM, AUTONUM*, = formulas, IF, COMPARE, date / time and document
 properties, SYMBOL, EQ (as MathML Core), MACROBUTTON, GOTOBUTTON, HYPERLINK, form fields (text, check box, drop-down),
 ADVANCE, and the `\*` number / case switches. Page placeholders: PAGE, PAGEREF (\h still links), NUMPAGES, SECTION,

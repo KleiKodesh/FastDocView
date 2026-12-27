@@ -35,7 +35,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private WordDocumentBlockRenderGuard? _blockRenderGuardField;
     private WordDocumentBlockRenderGuard _blockRenderGuard => _blockRenderGuardField ??= new WordDocumentBlockRenderGuard(FilePath);
     private readonly object _readLock = new();          // one package stream is shared by the block and note readers (and the on-demand scan)
-    private readonly Dictionary<(WordDocumentNoteKind kind, int id), (string html, bool isProvisional, bool readsOtherBlocks)> _noteHtmlCache = new();
+    private readonly Dictionary<(WordDocumentNoteKind kind, int id), DrawnStory> _noteHtmlCache = new();
     private long _noteHtmlCacheCharacters;
     private const long NoteHtmlCacheCharacterLimit = 2_000_000;   // bounded: a few MB of rendered notes, never the part
     private readonly Dictionary<(WordDocumentNoteKind kind, int id), DocxNoteReference> _noteNumbers = new();
@@ -127,6 +127,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     {
         Html.WindowsFontFamilies.Begin();
         policy ??= WordIndexPolicy.Default;
+        DocxSetAside.PutBack(filePath);
         var info = new FileInfo(filePath);
         string indexPath = policy.IndexPathFor(filePath);
         DocxRandomAccessIndex? cached = DocxRandomAccessIndex.TryLoad(indexPath, filePath);
@@ -236,7 +237,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         };
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
-        if (_renderer.FieldContext is { } fieldContext) fieldContext.IsRightToLeftText = IsRightToLeft;
+        if (_renderer.FieldContext is { } fieldContext) (fieldContext.IsRightToLeftText, fieldContext.CounterAtBookmark) = (IsRightToLeft, CounterAtBookmark);
         if (WordWindowedDocumentOpener.LoadsEverythingAtOpen) { parts.LoadDeferredNow(); _ = Stylesheet; }
     }
 
@@ -248,6 +249,26 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _readsOtherBlocks = true;
         return value;
     }
+
+    /// <summary>
+    /// A note, a header or a footer as it was drawn. It stands through an edit of the body until what it was drawn from is another: LibreOffice, a text
+    /// frame is told of a change of its own text node alone (sw/source/core/text/txtfrm.cxx <c>SwTextFrame::SwClientNotify</c>: InvalidateRange_ of the
+    /// text put in), and of its note's number when that changes (RES_TXTATR_FTN, sent by ftnidx.cxx UpdateFootnote from the note that moved on).
+    /// </summary>
+    /// <param name="BodyVersion">The body its fields read (REF, STYLEREF, a list number ...); null: none read it, so no edit of the body changes it.</param>
+    /// <param name="Name">The note's number as shown; the story's part.</param>
+    /// <param name="Held">The note's XML when this session made or changed it (<see cref="DocxLiveBody.Notes"/>).</param>
+    private sealed record DrawnStory(string Html, bool IsProvisional, long? BodyVersion, int StylesVersion, double ColumnWidthPt, double ColumnLeftPt, string Name, string? Held);
+
+    private bool Stands(DrawnStory drawn, double columnWidthPt, double columnLeftPt, string name, string? held = null) =>
+        (drawn.BodyVersion ?? _bodyVersion) == _bodyVersion && drawn.StylesVersion == _styles.Version && drawn.ColumnWidthPt == columnWidthPt && drawn.ColumnLeftPt == columnLeftPt
+        && drawn.Name == name && ReferenceEquals(drawn.Held, held);
+
+    /// <summary>Counts the index's changes: every edit, undo and redo of the body.</summary>
+    private long _bodyVersion;
+
+    /// <summary>For tests: the notes, headers and footers drawn so far.</summary>
+    internal int StoriesDrawnForTest { get; private set; }
 
     /// <summary>The note numbers by id are out of date (an edit moved references): made again at the next ask.</summary>
     private bool _noteNumbersStale;
@@ -397,25 +418,35 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
             string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
-            if (_renderer.FieldContext is { } fieldContext) { fieldContext.CurrentBlock = blockIndex; fieldContext.UsedIncompleteIndex = false; }
+            if (_renderer.FieldContext is { } fieldContext) (fieldContext.UsedIncompleteIndex, fieldContext.HasCounted) = (false, false);
             _usedUnknownNoteSection = false;
             _readsOtherBlocks = false;
-            _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
-            _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            DrawAtBlockLocked(blockIndex);
             string html;
             _drawingBlock = blockIndex;
             DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
             try { html = _renderer.Render(element, label, previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
             finally { _drawingBlock = -1; }
+            bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection)
             {
                 ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
                 ListLevels = label?.CountedLevels ?? 0,
                 ReadsOtherBlocks = _readsOtherBlocks,
+                ShowsCounter = showsCounter,
             });
         }
         return result;
+    }
+
+    /// <summary>What is drawn next stands at block <paramref name="blockIndex"/> (a note: its reference does): in its section's text column, its fields read from there.</summary>
+    private void DrawAtBlockLocked(int blockIndex)
+    {
+        if (_renderer.FieldContext is { } fieldContext) fieldContext.CurrentBlock = blockIndex;
+        IReadOnlyList<WordDocumentSection> sections = Sections;
+        _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
+        _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
     }
 
     /// <summary>Notes [firstNoteIndex, +count) of the known references, each read on demand from its part (the same bounded cache as the blocks' notes).</summary>
@@ -433,6 +464,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 for (int i = first; i < end; i++)
                 {
                     DocxNoteReference reference = references[i];
+                    DrawAtBlockLocked(reference.BlockIndex);
                     notes.Add(RenderNote(reference));
                 }
                 return notes;
@@ -476,32 +508,36 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _usedUnknownNoteSection = false;
         if (_renderer.FieldContext is { } context) context.UsedIncompleteIndex = false;
         string label = NoteLabel(reference);
+        bool blockReadsOthers = _readsOtherBlocks;
+        _readsOtherBlocks = false;
         (string html, bool bodyProvisional) = _rendersNoteBodies ? RenderNoteBody(reference, label) : ("", false);
-        bool isProvisional = _usedUnknownNoteSection || bodyProvisional;
+        bool isProvisional = _usedUnknownNoteSection || bodyProvisional, readsOthers = _readsOtherBlocks;
+        _readsOtherBlocks |= blockReadsOthers;
         _usedUnknownNoteSection = outerSection || _usedUnknownNoteSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
-        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional);
+        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional) { ReadsOtherBlocks = readsOthers };
     }
 
     /// <summary>One note read on demand from its part (never the whole part), rendered, kept in a size-bounded cache with its provisional flag
     /// (a cached body drawn over the partial index stays provisional; the cache is dropped once the index completes).</summary>
     private (string html, bool isProvisional) RenderNoteBody(DocxNoteReference reference, string label)
     {
-        if (_noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out (string html, bool isProvisional, bool readsOtherBlocks) cached))
-        {
-            _readsOtherBlocks |= cached.readsOtherBlocks;
-            return (cached.html, cached.isProvisional);
-        }
-        bool blockReadsOthers = _readsOtherBlocks;
-        _readsOtherBlocks = false;
         // a note made or edited in this session is held by the live body (its part does not have it yet)
-        XElement? body = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? held)
-            ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
+        string? held = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml) ? xml : null;
+        bool isCached = _noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out DrawnStory? cached);
+        if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held))
+        {
+            _readsOtherBlocks = cached!.BodyVersion is not null;
+            return (cached.Html, cached.IsProvisional);
+        }
+        StoriesDrawnForTest++;
+        XElement? body = held is not null ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
         bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }
-        _noteHtmlCache[(reference.Kind, reference.NoteId)] = (html, isProvisional, _readsOtherBlocks);
-        _readsOtherBlocks |= blockReadsOthers;
+        else if (isCached) _noteHtmlCacheCharacters -= cached!.Html.Length;
+        _noteHtmlCache[(reference.Kind, reference.NoteId)] = new DrawnStory(html, isProvisional, _readsOtherBlocks ? _bodyVersion : null, _styles.Version,
+                                                                            _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held);
         _noteHtmlCacheCharacters += html.Length;
         return (html, isProvisional);
     }
@@ -768,34 +804,101 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return null;
     }
 
-    private string? BookmarkText(string name)
+    private string? BookmarkText(string name) => ReadBookmark(name, out _);
+
+    private int? CounterAtBookmark(string counter, string bookmark) => ReadBookmark(bookmark, out var counters) is null ? null : counters?.ValueOf(counter);
+
+    private string? ReadBookmark(string name, out Fields.WordFieldSequenceCounters? counters)
     {
+        counters = null;
         if (KnownBookmark(name) is not { } block) return null;
         XElement? element = null;
+        string? openFields;
         lock (_readLock)
+        {
             foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) element = read;
-        return element is null ? null : BookmarkTextIn(element, name);
+            openFields = _blocks.OpenFieldsAt(block);
+        }
+        return element is null ? null : ReadBookmark(element, name, block, openFields, _renderer.FieldContext, out counters);
     }
 
-    /// <summary>REF's text of bookmark <paramref name="name"/> inside its block: the w:t / w:tab between its start and its end
-    /// (deleted runs left out); "" when the block has no start of that name. Shared with the quick search's read.</summary>
-    internal static string BookmarkTextIn(XElement element, string name)
+    /// <summary>REF's text of bookmark <paramref name="name"/> inside its block (<paramref name="block"/>, <paramref name="openFields"/>: the
+    /// fields open and the counters where it starts): what shows between its start and its end - a caption's number counted, not the saved one
+    /// (LibreOffice updates the number fields before the references that copy their text: DocumentTimerManager.cxx DoIdleJobs, UpdateExpFields
+    /// then UpdateRefFields). Deleted runs are left out; "" when the block has no start of that name. Shared with the quick search's read.</summary>
+    internal static string BookmarkTextIn(XElement element, string name, int block, string? openFields, Fields.WordFieldContext? context)
+        => ReadBookmark(element, name, block, openFields, context, out _);
+
+    /// <summary>As BookmarkTextIn; <paramref name="counters"/>: as they stand at the bookmark's end (or its block's), null when not read.</summary>
+    internal static string ReadBookmark(XElement element, string name, int block, string? openFields, Fields.WordFieldContext? context, out Fields.WordFieldSequenceCounters? counters)
     {
+        counters = null;
         XNamespace w = element.Name.Namespace;
         XElement? start = element.Descendants(w + "bookmarkStart").FirstOrDefault(b => (string?)b.Attribute(w + "name") == name);
         if (start is null) return "";
         string? id = (string?)start.Attribute(w + "id");
         var text = new System.Text.StringBuilder();
-        bool inside = false;
-        foreach (XElement node in element.Descendants())
+        // a bookmark around a reference to itself, or to one around this: the saved text ends the round
+        bool isMetAgain = context is null || context.BookmarksRead.Contains(name);
+        var fields = isMetAgain ? null : new Fields.WordFieldStack(context) { Counters = new Fields.WordFieldSequenceCounters() };
+        fields?.Restore(openFields);
+        bool isInside = false;
+        int? drawnBlock = context?.CurrentBlock;
+        context?.BookmarksRead.Add(name);
+        if (context is not null) context.CurrentBlock = block;
+        try { Read(element); }
+        finally
         {
-            if (node == start) { inside = true; continue; }
-            if (!inside) continue;
-            if (node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) break;
-            if (node.Name == w + "t" && !node.Ancestors(w + "del").Any()) text.Append(node.Value);
-            else if (node.Name == w + "tab") text.Append('	');
+            context?.BookmarksRead.RemoveAt(context.BookmarksRead.Count - 1);
+            if (context is not null) context.CurrentBlock = drawnBlock;
         }
+        counters = fields?.Counters;
         return text.ToString();
+
+        void Show(string shown) { if (isInside && (fields is null || fields.Route(shown) == Fields.WordFieldTextRoute.Visible)) text.Append(shown); }
+        void ShowOutput(Fields.WordFieldOutput output, bool shows) { if (isInside && shows && output.Text is { } computed) text.Append(computed); }
+        void SeparateField() { if (fields!.Separate() is { } output) ShowOutput(output, fields.OutputShows); }
+        void EndField() { if (fields!.End(out _) is { } output) ShowOutput(output, fields.Route() == Fields.WordFieldTextRoute.Visible); }
+
+        // false: the bookmark's end was met
+        bool Read(XElement parent)
+        {
+            foreach (XElement node in parent.Elements())
+            {
+                if (node == start) { isInside = true; continue; }
+                if (isInside && node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) return false;
+                bool isWord = node.Name.Namespace == w;
+                switch (isWord ? node.Name.LocalName : "")
+                {
+                    case "del": case "moveFrom": case "pPr": case "rPr": break;
+                    case "t": Show(node.Value); break;
+                    case "tab": Show("\t"); break;
+                    case "instrText": fields?.AppendInstruction(node.Value); break;
+                    case "fldChar" when fields is not null:
+                        switch ((string?)node.Attribute(w + "fldCharType"))
+                        {
+                            case "begin": fields.Begin(DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "dirty")), DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "fldLock")), DocxBlockHtmlRenderer.FormFieldState(node)); break;
+                            case "separate": SeparateField(); break;
+                            case "end": EndField(); break;
+                        }
+                        break;
+                    case "fldSimple" when fields is not null:
+                        fields.Begin(DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "dirty")), DocxBlockHtmlRenderer.IsOn(node.Attribute(w + "fldLock")));
+                        fields.AppendInstruction((string?)node.Attribute(w + "instr") ?? "");
+                        if (DocxBlockHtmlRenderer.HasSimpleFieldResult(node))
+                        {
+                            SeparateField();
+                            if (!Read(node)) return false;
+                        }
+                        EndField();
+                        break;
+                    default:
+                        if (!Read(node)) return false;
+                        break;
+                }
+            }
+            return true;
+        }
     }
 
     /// <summary>Page text width per section from the index; while scanning, the sections ended so far.</summary>
@@ -895,7 +998,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>No w:doNotUseHTMLParagraphAutoSpacing (<see cref="IWordDocumentWithParagraphSpacing"/>).</summary>
     public bool UsesLargerParagraphSpacing => !_parts.Compatibility.DoesNotUseHtmlParagraphAutoSpacing;
 
-    private readonly Dictionary<int, string> _headerFooterHtmlCache = new();
+    private readonly Dictionary<int, DrawnStory> _headerFooterHtmlCache = new();
     private long _headerFooterHtmlCacheCharacters;
     private const long HeaderFooterHtmlCacheCharacterLimit = 1_000_000;   // bounded: a document has a few stories, each small
 
@@ -918,10 +1021,15 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         lock (_readLock)
         {
             if (HeaderFooterPart(id) is not { } partName) return null;
-            if (_headerFooterHtmlCache.TryGetValue(id, out string? cached)) return new WordDocumentHeaderFooterHtml(id, cached);
+            WordDocumentSection section = StorySection(id);
+            (double width, double left) = StoryColumn(section);
+            bool isCached = _headerFooterHtmlCache.TryGetValue(id, out DrawnStory? cached);
+            if (isCached && Stands(cached!, width, left, partName)) return new WordDocumentHeaderFooterHtml(id, cached!.Html);
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
+                StoriesDrawnForTest++;
+                _readsOtherBlocks = false;
                 // drawings collapsed to their layout first, as a body block's or a note's bytes are (DocxXmlFragment.Parse); a malformed part keeps what precedes its first error
                 XElement? root = null;
                 if (_parts.ReadPartBytes(partName) is { } bytes)
@@ -929,11 +1037,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     ArraySegment<byte> stripped = DocxDrawingStripper.Strip(bytes, 0, bytes.Length);
                     root = WordDocumentXml.LoadPartKeepingContentBeforeFirstError(() => new MemoryStream(stripped.Array!, stripped.Offset, stripped.Count, writable: false))?.Root;
                 }
-                (string html, bool isProvisional) = root is null ? ("", false) : RenderStory(partName, root, StorySection(id));
+                (string html, bool isProvisional) = root is null ? ("", false) : RenderStory(partName, root, section);
                 if (!isProvisional)
                 {
                     if (_headerFooterHtmlCacheCharacters + html.Length > HeaderFooterHtmlCacheCharacterLimit) { _headerFooterHtmlCache.Clear(); _headerFooterHtmlCacheCharacters = 0; }
-                    _headerFooterHtmlCache[id] = html;
+                    else if (isCached) _headerFooterHtmlCacheCharacters -= cached!.Html.Length;
+                    _headerFooterHtmlCache[id] = new DrawnStory(html, false, _readsOtherBlocks ? _bodyVersion : null, _styles.Version, width, left, partName, null);
                     _headerFooterHtmlCacheCharacters += html.Length;
                 }
                 return new WordDocumentHeaderFooterHtml(id, html);
@@ -955,18 +1064,22 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return sections[0];
     }
 
+    private static (double WidthPt, double LeftPt) StoryColumn(WordDocumentSection section) =>
+        (section.TextWidthTwips / 20.0, section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1);
+
     /// <param name="section">The section whose text column the story is laid out in.</param>
     private (string html, bool isProvisional) RenderStory(string partName, XElement root, WordDocumentSection section)
     {
         IReadOnlyDictionary<string, string> hyperlinks = _parts.ReadHyperlinkTargetsOf(partName);
+        (double width, double left) = StoryColumn(section);
         var renderer = new DocxBlockHtmlRenderer(_styles, ResolveNoteLabel, hyperlinks, pictures: (_, relationshipId) => PartPictureId(partName, relationshipId))
         {
             RelatedPart = (_, relationshipId) => ReadRelatedPartOf(partName, relationshipId),
             PictureSize = (_, relationshipId) => RelationshipsOf(partName).TryGetValue(relationshipId, out var target) ? WordPictureSize.Read(_parts.ReadPartBytes(target.PartName)) : null,
             PartPictureId = PartPictureId,
             FieldContext = _renderer.FieldContext,
-            ColumnWidthPt = section.TextWidthTwips / 20.0,
-            ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1,
+            ColumnWidthPt = width,
+            ColumnLeftPt = left,
         };
         Fields.WordFieldContext? context = _renderer.FieldContext;
         int? savedBlock = context?.CurrentBlock;
@@ -1053,6 +1166,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         {
             lock (_readLock)
             {
+                if (_index is not null && _noteReferences is not null) return _noteReferences;      // an edit that moves them drops them
                 IReadOnlyList<DocxNoteReference> references = (IReadOnlyList<DocxNoteReference>?)_index?.NoteReferences ?? _builder!.KnownNoteReferences;
                 if (_noteReferences is null || _noteReferences.Length != references.Count)
                     _noteReferences = references.Select(r => new WordDocumentNoteReference(r.Kind, r.Number, r.BlockIndex)).ToArray();
@@ -1123,8 +1237,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     _searchText.Fields = _searchFields;
                     long pieceStartOffset = -1;            // a byte piece's start in the part while it is scanned: hit block starts are recorded
                     var pieceHitStarts = new List<long>();  // to verify the scanner's numbering if the piece fails
+                    IEnumerator<(int Block, int Level)>? headings = null;    // of the piece being fed: its counters run on over the blocks
                     void BlockEnded(int blockIndex)
                     {
+                        if (headings?.Current.Block == blockIndex + 1)
+                        {
+                            _searchFields!.Heading(headings.Current.Level);
+                            if (!headings.MoveNext()) headings = null;
+                        }
                         List<string> drawings = mode == DocxSearchTextMode.ReferenceXmlReader ? _referenceDrawingIds : _searchText!.DrawingRelationshipIds;
                         foreach (string drawing in drawings) FeedDrawing(null, drawing, matcher);
                         drawings.Clear();
@@ -1157,9 +1277,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                             matcher.Reset();
                             _searchText.DrawingRelationshipIds.Clear();
                             _searchFields.Restore(_blocks.OpenFieldsAt(scanFrom));      // the fields open where the piece starts
+                            headings = compact.HeadingsIn(scanFrom + 1, pieceEnd).GetEnumerator();
+                            if (!headings.MoveNext()) headings = null;
                             if (_renderer.FieldContext is { } pieceContext) pieceContext.CurrentBlock = scanFrom;
                             WordSearchBlocksResult result = _searchText.FeedBlocks(buffer.AsSpan(start, length), scanFrom, pieceEnd, matcher, BlockEnded, out long stoppedAt);
                             pieceStartOffset = -1;
+                            headings = null;
                             WordSearchPieceVerdict verdict = WordSearchPiece.Judge(result, isEndExact, stoppedAt, length);
                             if (verdict == WordSearchPieceVerdict.FallBackFromFailedBlock)
                             {
@@ -1351,7 +1474,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private DocxSearchFields? _searchFields;
     private WordXmlSearchText? _referenceSearchText;
 
-    public bool HasSourceChanged => _releasableFile?.HasSourceChanged ?? false;
+    public bool HasSourceChanged
+    {
+        get
+        {
+            if (_releasableFile is not { HasSourceChanged: true } file) return false;
+            lock (_readLock) return file.HasSourceChanged;       // (a file written again as it was is known under the lock)
+        }
+    }
 
     public void Dispose()
     {
@@ -1361,6 +1491,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             _blockReader.Dispose();
             _livePackage?.Dispose();
             _live?.DisposeHeld();
+            _tableRows = null;
             _carried?.Dispose();
             _savedHistory?.Dispose();
             _journal?.Dispose();

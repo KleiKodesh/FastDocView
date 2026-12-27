@@ -113,7 +113,7 @@ public sealed partial class DocxWindowedDocument
                 }
                 else isDropped = !isWhole || !IsStillWanted(wanted);      // stopped: edits made since are to be kept by another round
             }
-            // away for a moment (a program that saves by deleting and renaming), or with its folder or drive: no error of the copy's
+            // away for a moment (a program that saves by deleting and renaming; our own save, which set it aside: DocxSetAside), or with its folder or drive: no error of the copy's
             catch (Exception exception) when (exception is FileNotFoundException || (exception is DirectoryNotFoundException or DriveNotFoundException && !File.Exists(FilePath)))
             {
                 isAway = true;
@@ -178,7 +178,8 @@ public sealed partial class DocxWindowedDocument
     {
         string fullPath = Path.GetFullPath(documentPath);
         string journalPath = DocxEditJournal.PathFor(journalFolder, fullPath);
-        if (!File.Exists(journalPath) || DocxEditJournal.IsOfAnotherVersion(journalPath)) return false;
+        if (!File.Exists(journalPath) || DocxEditJournal.IsOfAnotherVersion(journalPath)) return false;       // AttachJournal puts another version's beside, and says so
+        DocxSetAside.PutBack(fullPath);      // a document missing after a save cut short is no document changed outside
         List<(string Path, long LastWriteTicksUtc)> originals = DocxEditJournal.FindOriginals(journalPath);
         var now = new FileInfo(fullPath);
         if (now.Exists && originals.Exists(one => now.LastWriteTimeUtc.Ticks == one.LastWriteTicksUtc && now.Length == new FileInfo(one.Path).Length)) return false;

@@ -1,5 +1,5 @@
 # Which font Word draws for a w:rFonts name that is not a short family name (NOTES "Finding a font's file"): full names of more than 31 letters,
-# a variable font's names, full names that fit. Run: word-automation-probe.yml, input script = scripts/word-font-name-probe.ps1.
+# a variable font's names, full names that fit. Run: scripts/ask-word.sh scripts/word-font-name-probe.ps1.
 # Printed per name: Font.Name as Word gives it, the distance of two lines (24 pt text), the fonts in the PDF Word makes. The PDF decides: a font of the
 # same family has the same line height. 'no-such-font' shows what Word takes when it finds nothing.
 # -Japanese yes: the Japanese fonts of Windows installed first (minutes), for Yu Mincho's bold: the family has a Demibold face under a name of its own.

@@ -100,6 +100,10 @@ var shapes = new (string Name, Func<int, string> Paragraph)[]
     ("plain", i => $"<w:p>{Run($"paragraph {i} of ordinary text with a word in it and some more words after it")}</w:p>"),
     ("formatted runs", i => $"<w:p w14:paraId=\"{i:X8}\"><w:pPr><w:pStyle w:val=\"Body\"/><w:bidi/><w:jc w:val=\"both\"/><w:rPr><w:rtl/></w:rPr></w:pPr>{string.Concat(Enumerable.Range(0, 1 + i % 5).Select(run => Run($"run {run} of {i}, some words ", looks[(i / 5 + run * (1 + i % 3)) % looks.Length])))}</w:p>"),
     ("a bookmark in each", i => $"<w:p><w:bookmarkStart w:id=\"{i}\" w:name=\"b{i}\"/>{Run($"paragraph {i} of ordinary text")}<w:bookmarkEnd w:id=\"{i}\"/>{Run(" with some more words after it")}</w:p>"),
+    ("a picture in each", i => $"<w:p>{Run($"paragraph {i} of ordinary text")}<w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"360000\" cy=\"180000\"/><wp:docPr id=\"{i + 1}\" name=\"Picture {i + 1}\"/></wp:inline></w:drawing></w:r>{Run(" with some more words after it")}</w:p>"),
+    ("every fourth a table", i => i % 4 == 2        // (never the first or the last of the cut)
+        ? $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p>{Run($"cell {i} of ordinary text")}</w:p></w:tc><w:tc><w:p>{Run("a second cell")}</w:p></w:tc></w:tr></w:tbl>"
+        : $"<w:p>{Run($"paragraph {i} of ordinary text with some more words after it")}</w:p>"),
 };
 foreach ((string name, Func<int, string> paragraph) in shapes)
     foreach ((string where, int count) in new[] { ("all of", 50_002), ("a third of", 150_000) })

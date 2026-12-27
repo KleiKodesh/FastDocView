@@ -15,6 +15,12 @@ public sealed partial class DocxWindowedDocument
     private sealed class ParagraphFormatContext(DocxWindowedDocument document, int listNumId) : IDocxParagraphFormatContext
     {
         public int ListNumId => listNumId;
+        public string? StyleWithList(string? styleId, bool isListed)
+        {
+            bool isDefault = styleId is null || styleId == document._styles.DefaultParagraphStyleId;
+            if (isListed) return isDefault ? document.BuiltInStyleLocked("List Paragraph") ?? styleId : styleId;
+            return !isDefault && styleId == document._styles.ParagraphStyleIdByName("List Paragraph") ? null : styleId;
+        }
         /// <summary>A paragraph asked about was a list item.</summary>
         public bool HasListItem { get; private set; }
         public bool IsRightToLeft(string? styleId) => document._styles.ResolveParagraphStyle(styleId).IsRightToLeft;
@@ -186,15 +192,14 @@ public sealed partial class DocxWindowedDocument
             return string.Concat(lead, split.Head.Substring(0, split.TagEnd), made, split.Tail);
         }
         // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++,
-            editTable: format.List is not null || format.ListItemsOnly ? null : (block, xml) =>
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset),
+            editTable: format.List is not null || format.ListItemsOnly ? null : (block, text, textStart) =>
             {
-                DocxTableText text = DocxTableText.Read(xml, keepsCodes: true);
                 var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
                 try
                 {
-                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset : 0, block == edit.EndBlock ? edit.EndOffset : int.MaxValue, (at, paragraph) =>
+                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), (at, paragraph) =>
                     {
                         if (!setsIndents) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
@@ -322,6 +327,43 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// Those of Word's built-in paragraph styles <paramref name="names"/> ("heading 1", "Title") the document has not, in the look they get on their first use
+    /// (<see cref="BuiltInStyleLocked"/>): the gallery offers them too, nothing is added to the document. Id: Word's own.
+    /// </summary>
+    public IReadOnlyList<DocxQuickStyle> MissingBuiltInStyles(IEnumerable<string> names)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                XNamespace w = DocxStyleCascade.W;
+                var styles = new List<DocxQuickStyle>();
+                foreach (string name in names)
+                {
+                    if (_styles.ParagraphStyleIdByName(name) is not null || DocxBuiltInStyles.Named(name, "paragraph") is not { } definition) continue;
+                    var chain = new List<XElement>();       // the nearest first, down to the document's own
+                    XElement? style = definition;
+                    while (style is not null && style.Attribute(w + "default") is null && (style == definition || _styles.ParagraphStyleIdByName(DocxBuiltInStyles.NameOf(style)) is null))
+                    {
+                        chain.Add(style);
+                        style = (string?)style.Element(w + "basedOn")?.Attribute(w + "val") is { } on ? DocxBuiltInStyles.WithId(on) : null;
+                    }
+                    WordRunFormatting run = _styles.DocumentDefaults.Clone().RunFormatting;
+                    string? held = style is null ? null : style.Attribute(w + "default") is not null ? _styles.DefaultParagraphStyleId : _styles.ParagraphStyleIdByName(DocxBuiltInStyles.NameOf(style));
+                    foreach (XElement layer in _styles.ChainOf(held).Select(layer => layer.Style).Concat(Enumerable.Reverse(chain)))
+                        DocxStyleCascade.ApplyRunProperties(run, layer.Element(w + "rPr"), _parts.Theme, WordStyleLayer.ParagraphStyle);
+                    DocxStyleCascade.ResolveToggles(run);
+                    int priority = int.TryParse(Value(definition, "uiPriority"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : int.MaxValue;
+                    styles.Add(new DocxQuickStyle((string)definition.Attribute(w + "styleId")!, name, false, priority, run.FontSizeHalfPoints, run.IsBold, run.IsItalic, run.IsUnderlined, run.IsAllCaps, run.ColorHex, run.FontName));
+                }
+                return styles;
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     /// <summary>The paragraph's resolved look: its style's paragraph properties with its own on top, its list and its level.</summary>
     /// <param name="offset">In a table: the place whose paragraph is meant (past its text - typing not saved yet - the last one).</param>
     public DocxParagraphLooks ParagraphLooks(int blockIndex, int offset = 0)
@@ -332,6 +374,13 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 ThrowUnlessParagraphOrTable(blockIndex);
+                // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
+                if (_live is { } live && IsTableLocked(blockIndex))
+                {
+                    int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
+                    TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                    return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
+                }
                 string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
                 if (IsTableLocked(blockIndex))
                 {

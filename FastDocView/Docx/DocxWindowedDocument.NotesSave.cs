@@ -128,9 +128,10 @@ public sealed partial class DocxWindowedDocument
         string partName = namedPart ?? folder + root + ".xml";
         var xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
         xml.Append($"<w:{root} xmlns:w=\"{DocxNoteEditor.WordNamespace}\">");
+        const string Spacing = "<w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>";       // as Word's own
         // sw/source/filter/ww8/docxattributeoutput.cxx FootnotesEndnotes: separator id 0, continuationSeparator id 1
-        xml.Append($"<w:{element} w:type=\"separator\" w:id=\"0\"><w:p><w:r><w:separator/></w:r></w:p></w:{element}>");
-        xml.Append($"<w:{element} w:type=\"continuationSeparator\" w:id=\"1\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:{element}>");
+        xml.Append($"<w:{element} w:type=\"separator\" w:id=\"0\"><w:p>{Spacing}<w:r><w:separator/></w:r></w:p></w:{element}>");
+        xml.Append($"<w:{element} w:type=\"continuationSeparator\" w:id=\"1\"><w:p>{Spacing}<w:r><w:continuationSeparator/></w:r></w:p></w:{element}>");
         foreach (string note in notes) xml.Append(note.Replace($" xmlns:w=\"{DocxNoteEditor.WordNamespace}\"", ""));
         xml.Append($"</w:{root}>");
         parts.Added[partName] = new MemoryStream(new UTF8Encoding(false).GetBytes(xml.ToString()), writable: false);

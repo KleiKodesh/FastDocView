@@ -128,10 +128,10 @@ public static class DocxFormatEditTest
                          "clear character formatting removes direct run properties in the range, keeps the character style, direction and language");
         string plain = $"<w:p {W}><w:r><w:rPr><w:b/></w:rPr><w:t>ab</w:t></w:r></w:p>";
         TestReport.Check(!DocxParagraphFormatter.FormatRange(plain, 0, 2, new DocxRunFormat(Clear: true)).Contains("rPr"), "a run left with no properties loses its rPr");
-        string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
+        string paragraph = $"<w:p {W}><w:pPr><w:pStyle w:val=\"Heading1\"/><w:keepNext/><w:pageBreakBefore/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/><w:bidi/>"
                            + "<w:rPr><w:b/><w:rtl/></w:rPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";
-        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
-                         "clear all formatting: Normal style, direct paragraph formatting gone, list / direction / the mark's direction kept");
+        TestReport.Check(DocxParagraphFormatter.ResetParagraph(paragraph).Contains("<w:pPr><w:pStyle w:val=\"Heading1\"/><w:pageBreakBefore/><w:numPr><w:numId w:val=\"1\"/></w:numPr><w:bidi/><w:rPr><w:rtl/></w:rPr></w:pPr>"),
+                         "clear all formatting: direct paragraph formatting gone, the style / page break / list / direction / the mark's direction kept");
 
         string path = WritePackage("format-clear-v1.docx", "",
             "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:i/><w:highlight w:val=\"green\"/></w:rPr><w:t>one</w:t></w:r></w:p>"
@@ -144,10 +144,22 @@ public static class DocxFormatEditTest
         document.Undo();
         TestReport.Check(document.ParagraphText(0) == "one", "the typed plain text is one undo step");
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(1, 1, 2, new DocxRunFormat(Clear: true), ResetParagraphs: true));
-        TestReport.Check(!document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
-                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, both paragraphs reset");
+        TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(0).Contains("<w:t>o</w:t>") && !document.BlockXml(1).Contains("<w:b/><w:t>tw")
+                         && document.BlockXml(1).Contains("<w:t>o</w:t>"), "clear all formatting over two paragraphs: run range cleared, a paragraph taken in part keeps its properties");
         document.Undo();
         TestReport.Check(document.BlockXml(0).Contains("jc") && document.BlockXml(1).Contains("<w:b/>") && !document.CanUndo, "clear all formatting is one undo step");
+        string Cleared(int from, int endBlock, int to)
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, endBlock, to, new DocxRunFormat(Clear: true), ResetParagraphs: true));
+            string xml = document.BlockXml(0);
+            document.Undo();
+            return xml;
+        }
+        TestReport.Check(Cleared(0, 0, 2).Contains("jc") && Cleared(1, 0, 3).Contains("jc") && Cleared(1, 1, 2).Contains("jc"), "clear all over a part of a paragraph leaves its properties (LibreOffice: SwDoc::ResetAttrs)");
+        const string field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string withField = $"<w:p {W}><w:r><w:t>ab</w:t></w:r>{field}</w:p>";
+        TestReport.Check(!DocxParagraphFormatter.IsResetBy(withField, 0, 2) && DocxParagraphFormatter.IsResetBy(withField, 0, 3), "a field's result counts as its text, its code does not refuse the clearing");
+        TestReport.Check(!Cleared(0, 0, 3).Contains("jc") && !Cleared(1, 0, 1).Contains("jc") && !Cleared(0, 1, 1).Contains("jc"), "over all of its text or at a caret it does not");
     }
 
     /// <summary>A Hebrew Word's styles: built-in names, other ids ("1" for heading 1, "a" for Normal). Found by name, no definition added.</summary>
@@ -371,6 +383,9 @@ public static class DocxFormatEditTest
             string styles = StylesXml(path);
             TestReport.Check(!styles.Contains("w:styleId=\"m\"") && styles.Contains("<!-- <w:style> -->") && styles.Contains("w:styleId=\"k\"") && !styles.Contains("w:val=\"m\""),
                              "saved: the style is gone from the part, the one based on it is based on Normal");
+            string child = styles.Substring(styles.IndexOf("w:styleId=\"k\"", StringComparison.Ordinal));
+            child = child.Substring(0, child.IndexOf("</w:style>", StringComparison.Ordinal));
+            TestReport.Check(child.Contains("<w:b />") && child.Contains("w:val=\"C00000\"") && child.Contains("<w:keepNext />") && child.Contains("<w:basedOn w:val=\"a\"") && child.Contains("w:left=\"200\""), "the one based on it holds what the deleted one gave: " + child);
         }
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
@@ -429,7 +444,8 @@ public static class DocxFormatEditTest
         string path = WritePackage("format-undo-v1.docx", "",
             "<w:p><w:r><w:t>plain text</w:t></w:r></w:p>"
             + "<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>link</w:t></w:r></w:hyperlink><w:r><w:t> after</w:t></w:r></w:p>"
-            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t>x</w:t></w:r></w:p>");
+            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t>x</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>TOC</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>");
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
         document.ScanAhead(int.MaxValue);
@@ -445,11 +461,13 @@ public static class DocxFormatEditTest
         TestReport.Check(link.Changed && link.UnformattedRuns == 0 && Count(document.BlockXml(1), "<w:i/>") == 2, "text inside a link is formatted, nothing reported as left");
         DocxEditOutcome afterLink = document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(2, 1, 6, new DocxRunFormat(Underline: true)));
         TestReport.Check(afterLink.Changed && afterLink.UnformattedRuns == 0, "part of a link's text and the text after it");
-        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 1, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
+        TestReport.Check(document.ApplyParagraphEdit(2, new DocxParagraphFormatRange(0, 2, 2, new DocxRunFormat(Bold: true))).Changed && Count(document.BlockXml(2), "<w:b/>") == 5
                          && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "a field in the range gets the format, its code kept (4 runs and the mark: all of the paragraph is taken)");
-        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
-                         && RefusedFor(() => document.ParagraphText(2), DocxEditRefusal.Field) && document.ParagraphText(2, keepsCodes: true) == "x",
-                         "typing in a paragraph holding a field is still refused with the reason Field");
+        TestReport.Check(RefusedFor(() => document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "y")), DocxEditRefusal.Field)
+                         && RefusedFor(() => document.ParagraphText(3), DocxEditRefusal.Field) && document.ParagraphText(3, keepsCodes: true) == "one",
+                         "typing in a paragraph holding one end of a field is still refused with the reason Field");
+        document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(0, 0, "y"));
+        TestReport.Check(document.ParagraphText(2) == $"y{DocxNoteFields.FieldCharacter}x" && document.BlockXml(2).Contains("<w:instrText>PAGE</w:instrText>"), "typing in a paragraph holding a whole field");
     }
 
     private static int Count(string text, string part) => (text.Length - text.Replace(part, "").Length) / part.Length;
@@ -462,14 +480,15 @@ public static class DocxFormatEditTest
         string Text(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
         var bold = new DocxRunFormat(Bold: true);
         string field = $"<w:p {W}>{Text("see ")}{Begin}{Code(" ref abc ")}{Separate}{Text("cd")}{End}{Text(" end")}</w:p>";      // "see cd end"
-        string before = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), result = DocxParagraphFormatter.FormatRange(field, 4, 6, bold),
-            after = DocxParagraphFormatter.FormatRange(field, 6, 10, bold), part = DocxParagraphFormatter.FormatRange(field, 5, 6, bold);
-        TestReport.Check(Count(before, "<w:b/>") == 1 && before.Contains(Begin), "text before a field alone: the field is untouched");
-        TestReport.Check(Count(result, "<w:b/>") == 5 && result.Contains(Text("see ")) && result.Contains(Text(" end")), "a field's whole result: its code gets the format too");
-        TestReport.Check(Count(after, "<w:b/>") == 1 && after.Contains(Text("cd")) && after.Contains(Begin) && after.Contains(End) && after.Contains(Code(" ref abc ")), "text after a field: its code and result are untouched");
-        TestReport.Check(DocxParagraphEditor.Text(part, keepsCodes: true) == "see cd end" && part.Contains(Code(" ref abc ")) && part.Contains(Begin), "part of a result: split there, the code is untouched");
-        string cased = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
-        TestReport.Check(DocxParagraphEditor.Text(cased, keepsCodes: true) == "SEE CD END" && cased.Contains("> ref abc <"), "a change of case leaves the field's code");
+        // the field is one character of the text, formatted whole
+        string beside = DocxParagraphFormatter.FormatRange(field, 0, 4, bold), whole = DocxParagraphFormatter.FormatRange(field, 4, 5, bold), past = DocxParagraphFormatter.FormatRange(field, 5, 9, bold);
+        TestReport.Check(DocxParagraphEditor.Text(field) == $"see {DocxNoteFields.FieldCharacter} end", "a field counts one character");
+        TestReport.Check(Count(beside, "<w:b/>") == 1 && beside.Contains(Begin) && beside.Contains(Text("cd")), "text before a field alone, by today's count: the field is untouched");
+        TestReport.Check(Count(whole, "<w:b/>") == 5 && whole.Contains(Text("see ")) && whole.Contains(Text(" end")), "a field alone: all its runs get the format, its code too: " + whole);
+        TestReport.Check(Count(past, "<w:b/>") == 1 && past.Contains(Begin + Code(" ref abc ") + Separate + Text("cd") + End), "text after a field, by today's count: the field is untouched");
+        string capitals = DocxParagraphFormatter.FormatRange(field, 0, int.MaxValue, new DocxRunFormat { ChangeCase = "upper" });
+        TestReport.Check(DocxParagraphEditor.Text(capitals) == $"SEE {DocxNoteFields.FieldCharacter} END" && capitals.Contains("> ref abc <"), "a change of case over a field leaves its code: " + capitals);
+
         string deleted = $"<w:p {W}>{Text("a")}<w:r><w:delText>gone</w:delText></w:r>{Text("b")}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold), "<w:b/>") == 3 && DocxParagraphFormatter.FormatRange(deleted, 0, 2, bold).Contains("<w:delText>gone</w:delText>"), "a tracked deletion is kept, with the format");
         string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";
@@ -645,7 +664,7 @@ public static class DocxFormatEditTest
             document.Redo();
             TestReport.Check(document.BlockXml(first).Contains("<w:b/>"), "redo formats again");
 
-            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "heading 9"))), "an unknown style is refused");
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "no such style"))), "an unknown style is refused");
             TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "Strong"))), "a character style's name is not a paragraph style");
             document.ApplyParagraphEdit(title, new DocxParagraphSetStyle(title, "heading 1"));
             TestReport.Check(document.Headings.Any(h => h.BlockIndex == title && h.Level == 1 && h.Text == "title"), "the styled paragraph is a heading in the index");
@@ -697,7 +716,7 @@ public static class DocxFormatEditTest
             document.ScanAhead(int.MaxValue);
             document.AttachJournal(journals);
             block = Enumerable.Range(0, document.BlockCount).First(b => document.BlockXml(b).Contains("gamma"));
-            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "heading 2"))),
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "no such style"))),
                              "a missing style without a definition is refused");
             TestReport.Check(Throws<ArgumentException>(() => document.ApplyParagraphEdit(block, new DocxParagraphSetStyle(block, "heading 2", definition.Replace("heading 2", "other")))),
                              "a definition of another name is refused");
@@ -730,7 +749,7 @@ public static class DocxFormatEditTest
         }
     }
 
-    private static string StylesXml(string path)
+    internal static string StylesXml(string path)
     {
         using System.IO.Compression.ZipArchive zip = System.IO.Compression.ZipFile.OpenRead(path);
         using var reader = new StreamReader(zip.GetEntry("word/styles.xml")!.Open());

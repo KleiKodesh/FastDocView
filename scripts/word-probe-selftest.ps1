@@ -1,4 +1,4 @@
-# Proves that word-automation-probe.yml is red or green as it must be; input script = scripts/word-probe-selftest.ps1 -Mode <mode>.
+# Proves that an ask (scripts/word-open.ps1) is red or green as it must be: scripts/ask-word.sh scripts/word-probe-selftest.ps1 -Mode <mode>.
 #   retry: a case that fails once, two whose Word is closed by the time limit (one only reads, which gives no
 #          error), and one after Word was open for a minute: all made (green)
 #   fails: a case that never can be made (red)                         missing: a probe that stops before its last line (red)

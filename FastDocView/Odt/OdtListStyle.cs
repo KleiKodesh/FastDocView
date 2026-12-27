@@ -449,13 +449,13 @@ public sealed class OdtListStyle
             // outline level like a number level, its format defaulting to none)
             string? format = attribute("num-format", true);
             level.NumberFormat = string.IsNullOrEmpty(format) ? "" : NumberFormatOf(format, attribute("num-letter-sync", true));
-            if (int.TryParse(attribute("start-value", false), NumberStyles.Integer, CultureInfo.InvariantCulture, out int start)) level.StartValue = start < 0 ? 1 : start;
+            if (attribute("start-value", false) is { } start) level.StartValue = LevelStartOf(start);
             if (int.TryParse(attribute("display-levels", false), NumberStyles.Integer, CultureInfo.InvariantCulture, out int display)) level.DisplayLevels = Math.Max(1, display);
         }
         else if (isTextNamespace && localName == "list-level-style-number")
         {
             level.NumberFormat = NumberFormatOf(attribute("num-format", true), attribute("num-letter-sync", true));
-            if (int.TryParse(attribute("start-value", false), NumberStyles.Integer, CultureInfo.InvariantCulture, out int start)) level.StartValue = start < 0 ? 1 : start;
+            if (attribute("start-value", false) is { } start) level.StartValue = LevelStartOf(start);
             if (int.TryParse(attribute("display-levels", false), NumberStyles.Integer, CultureInfo.InvariantCulture, out int display)) level.DisplayLevels = Math.Max(1, display);
         }
         else if (isTextNamespace && localName == "list-level-style-bullet")
@@ -624,6 +624,21 @@ public sealed class OdtListStyle
     /// </summary>
     public static string NumberFormatOf(string? format, string? letterSync)
         => format is "a" or "A" && letterSync == "true" ? format + format + format : format ?? "1";
+
+    // The start values LibreOffice takes: 16 bits, which is all that bounds a label there - its repeated letters (defaultnumberingprovider.cxx
+    // lcl_formatChars1) and Roman thousands (toRoman) have no limit of their own, unlike Word's lists.
+
+    /// <summary>A level's text:start-value: below 0 is 1, over 32,767 is 32,767 (xmlnumi.cxx SvxXMLListLevelStyleContext_Impl's constructor).</summary>
+    internal static int LevelStartOf(string value) => Int32Of(value) is var start && start < 0 ? 1 : Math.Min(start, short.MaxValue);
+
+    /// <summary>A list item's text:start-value, -1 when there is none or it is outside 0..32,767: then not taken (XMLTextListItemContext.cxx).</summary>
+    internal static int ItemStartOf(string? value) => value is not null && Int32Of(value) is >= 0 and <= short.MaxValue and var start ? start : -1;
+
+    /// <summary>A heading's text:start-value, cut to 16 bits (txtparai.cxx XMLParaContext); null below 0 (unoobj.cxx lcl_SetNodeNumStart: no start).</summary>
+    internal static int? HeadingStartOf(string? value) => value is not null && unchecked((short)Int32Of(value)) is >= 0 and var start ? start : null;
+
+    /// <summary>As LibreOffice's toInt32 (strtmpl.hxx toInt): 0 for no number, or one past 32 bits. Digits followed by other text are 0 here, there their number.</summary>
+    private static int Int32Of(string value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : 0;
 
     /// <summary>style:num-format -> label text, as LibreOffice draws it (<see cref="ListNumberingTypes"/>); "" = no number.</summary>
     public static string FormatNumber(int value, string format, string? language = null)

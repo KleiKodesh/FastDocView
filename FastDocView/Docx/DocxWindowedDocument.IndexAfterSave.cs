@@ -33,7 +33,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>Builds the saved file's index from <paramref name="old"/> and the edited blocks, and saves it as the sidecar.</summary>
     private void SaveRebasedIndexLocked(DocxRandomAccessIndex old, List<EditedBlockShape> edited, (long Length, long LastWriteTicksUtc) saved)
     {
-        if (_sidecarIndexPath is null || edited.Any(block => old.OpenFieldsAt(block.BlockIndex) is not null)) return;
+        if (_sidecarIndexPath is null || edited.Any(block => old.OpenFieldStackAt(block.BlockIndex) is not null)) return;
         using FileStream package = WordDocumentFileStream.OpenShared(FilePath);
         ZipEntryLocation body = ZipEntryLocator.Locate(package, old.DocumentEntry.Name)
                                 ?? throw new InvalidDataException($"The saved package has no {old.DocumentEntry.Name}.");

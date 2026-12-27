@@ -48,6 +48,8 @@ public static class WordDocumentHtmlStylesheet
             .word-document [style^="line-height:0;"] :is(.text-box, .word-shape, math, rt), .word-document [style*=";line-height:0;"] :is(.text-box, .word-shape, math, rt) { line-height: 1.15; }
             .word-document :not(span)[style^="line-height:0;"] > br, .word-document :not(span)[style*=";line-height:0;"] > br { line-height: normal; }
             .word-document .note-reference { font-size: 0.65em; line-height: 0; vertical-align: baseline; position: relative; top: -0.45em; color: var(--fdv-link, #06c); cursor: pointer; padding: 0 1px; }
+            /* a mark whose run is raised already (Word's Footnote Reference style) is not raised a second time: it stood half above its line. LibreOffice raises it once, by its run's font (swfont.cxx SwSubFont::CalcEscAscent) */
+            .word-document span[style*="vertical-align:super"] > :is(.note-reference, .note-mark) { top: 0; }
             .word-document .note-mark { vertical-align: baseline; position: relative; top: -0.45em; font-size: 0.65em; line-height: 0; color: var(--fdv-link, #06c); margin-inline-end: 0.25em; }
             .word-document .page-break { display: block; border-top: 1px dashed var(--fdv-rule, #bbb); margin: 6pt 0; }
             .word-document .column-break { display: block; }

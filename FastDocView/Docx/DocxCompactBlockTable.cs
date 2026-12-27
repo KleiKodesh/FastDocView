@@ -350,6 +350,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     }
 
     public string? OpenFieldsAt(int blockIndex) => _index.OpenFieldsAt(blockIndex);
+    public IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end) => _index.HeadingsIn(first, end);
 
     public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex)
         => _index.NoteReferencesInBlocks(firstBlockIndex, lastBlockIndex);

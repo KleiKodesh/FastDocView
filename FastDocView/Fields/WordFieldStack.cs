@@ -121,7 +121,7 @@ public sealed class WordFieldStack
         Counters = counters;
         // a counted field (SEQ) was computed at its separator from the counters there; here they are off, so decide as there
         if (!field.IsLocked && !field.IsPrivateResult && !field.IsInsideInstruction && field.Parsed is { } parsed
-            && WordFieldEvaluator.IsCounted(parsed.Name) && WordFieldEvaluator.IsRecomputedAtPrint(parsed) && !parsed.Has("\\h"))
+            && WordFieldEvaluator.IsCounted(parsed.Name) && WordFieldEvaluator.IsRecomputedAtPrint(parsed) && !WordFieldCount.HidesNumber(parsed))
             field.SuppressesResult = true;
         // its result began in an earlier block: a result that crosses a block holds at least that block's paragraph mark
         field.HasResultContent = true;
@@ -264,7 +264,11 @@ public sealed class WordFieldStack
         field.IsInsideInstruction = IsInsideInstruction(_fields.IndexOf(field));
         // a counted field inside another field's code is part of that code, not counted (as the index passes count)
         int? counted = null;
-        if (Counters is not null && !field.IsInsideInstruction && WordFieldEvaluator.IsCounted(instruction.Name)) counted = WordFieldEvaluator.Count(instruction, Counters);
+        if (Counters is not null && !field.IsInsideInstruction && WordFieldEvaluator.IsCounted(instruction.Name))
+        {
+            counted = WordFieldEvaluator.Count(instruction, Counters);
+            Context.HasCounted = true;
+        }
         field.CountedValue = counted;
         if (field.IsInsideInstruction)
         {
@@ -295,7 +299,7 @@ public sealed class WordFieldStack
                                            || WordFieldEvaluator.IsRecomputedAtPrint(instruction));
         if (!compute) return WordFieldOutput.None;
         WordFieldOutput computed = WordFieldEvaluator.Compute(instruction, Context, counted, field.Form);
-        if (computed.IsEmpty)
+        if (computed.IsEmpty || hasResult && ReferenceEquals(computed.Text, WordFieldEvaluator.BookmarkNotDefined))      // the saved one says it in the document's language
         {
             // nothing computed: a field drawn from its code shows nothing else (its cached result is empty in Word too)
             if (WordFieldEvaluator.IsDrawnFromCode(instruction.Name) && instruction.Name is not "SYMBOL") field.SuppressesResult = hasResult;

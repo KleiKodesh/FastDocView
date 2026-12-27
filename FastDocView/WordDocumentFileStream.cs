@@ -16,7 +16,7 @@ public sealed class WordDocumentFileStream : Stream
     private const int BufferSize = 1 << 16;
 
     private readonly long _lengthAtOpen;
-    private readonly long _lastWriteTicksAtOpen;
+    private long _lastWriteTicksAtOpen;
     private FileStream? _file;
     private long _position;
 
@@ -61,9 +61,17 @@ public sealed class WordDocumentFileStream : Stream
         {
             Interlocked.Increment(ref _processSourceChecks);
             var info = new FileInfo(WatchedPath);
-            return !info.Exists || info.Length != _lengthAtOpen || info.LastWriteTimeUtc.Ticks != _lastWriteTicksAtOpen;
+            if (!info.Exists || info.Length != _lengthAtOpen) return true;
+            long ticks = info.LastWriteTimeUtc.Ticks;
+            return ticks != _lastWriteTicksAtOpen && !(IsWrittenAgainAsItWas?.Invoke(ticks) ?? false);
         }
     }
+
+    /// <summary>Asked when the file has another write time (told) and its length: whether it is the same all the same (a sync or a backup wrote it again).</summary>
+    internal Func<long, bool>? IsWrittenAgainAsItWas;
+
+    /// <summary>The file is the version opened under another write time.</summary>
+    internal void FollowWriteTime(long lastWriteTicksUtc) => _lastWriteTicksAtOpen = lastWriteTicksUtc;
 
     /// <summary>Closes the OS handle; the next read reopens the file. Safe to call at any time.</summary>
     public void Release()

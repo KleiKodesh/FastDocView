@@ -178,9 +178,10 @@ internal sealed partial class DocxLiveBody
     /// <summary>
     /// The steps made ready for the copy of the saved file, before the save (the old file is read here for the last time). Nothing of
     /// this body changes. <paramref name="openFile"/>: a new file for text too long for memory (null: none, memory).
-    /// O(pieces of the body and the steps · log), plus one read of the text no longer in the body.
+    /// O(pieces of the body and the steps · log), plus one read of the text no longer in the body. <paramref name="isCopy"/>: this
+    /// document goes on too (Save As), so the history made shares nothing with it: held text is written out again, into a file of its own.
     /// </summary>
-    public DocxCarriedHistory Carry(Func<Stream?> openFile)
+    public DocxCarriedHistory Carry(Func<Stream?> openFile, bool isCopy = false)
     {
         Splice[] undo = _undo.ToArray(), redo = _redo.ToArray();
         // where each buffer's bytes stand in the body being saved: ranges in buffer order, none over another
@@ -264,6 +265,7 @@ internal sealed partial class DocxLiveBody
                                             .Select(old => (DocxHeldTextBuffer)old.Key).ToList();
         DocxHeldTextFile? file = stay.FirstOrDefault()?.File;
         if (file is not null && file.Length / 2 > stay.Sum(part => part.Length) + 32L * DocxCarriedHistory.HeldInMemoryBytes) (file, stay) = (null, []);
+        if (isCopy) (file, stay) = (null, []);
         foreach (DocxHeldTextBuffer part in stay) gone.Remove(part);
         long total = 0;
         foreach (List<(long Start, long End, long At)> ranges in gone.Values)
@@ -361,9 +363,19 @@ internal sealed partial class DocxLiveBody
     }
 
     /// <summary>The rest of the history put with its steps, once the save is done (<see cref="MarkSaved"/>).</summary>
-    public void CompleteCarried(DocxCarriedHistory carried) =>
-        carried.State = new CarriedState(_nextId, _savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
-                                         new(_stylesInFile, StringComparer.Ordinal), (int[])_maxNoteIdSeen.Clone());
+    public void CompleteCarried(DocxCarriedHistory carried) => CompleteCarried(carried, _savedId, new(_stylesInFile, StringComparer.Ordinal));
+
+    /// <summary><see cref="CompleteCarried(DocxCarriedHistory)"/> for a copy written of this body as it stands: the copy is saved at this step (as <see cref="MarkSaved"/>), this document is not.</summary>
+    public void CompleteCopied(DocxCarriedHistory carried)
+    {
+        var inFile = new Dictionary<string, string?>(_stylesInFile, StringComparer.Ordinal);
+        foreach (KeyValuePair<string, string?> style in _styles) inFile[style.Key] = style.Value;
+        CompleteCarried(carried, TopId, inFile);
+    }
+
+    private void CompleteCarried(DocxCarriedHistory carried, long savedId, Dictionary<string, string?> stylesInFile) =>
+        carried.State = new CarriedState(_nextId, savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
+                                         stylesInFile, (int[])_maxNoteIdSeen.Clone());
 
     /// <summary>
     /// Takes over a history (this body: the saved one, no change made yet): its steps read this body and the buffers it brought. All its

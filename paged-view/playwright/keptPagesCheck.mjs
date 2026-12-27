@@ -118,7 +118,8 @@ try {
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`)
     window.openText = async (blocks, sections, options = {}) => {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
-      const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}) })
+      const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: block.noteHtml ?? `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}),
+        showsCounter: block.showsCounter, readsOtherBlocks: block.readsOtherBlocks })
       const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
         isRightToLeft: false, sections: doc.sections, weights: null, ...options.source,
         renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
@@ -284,6 +285,42 @@ try {
   }
   // a held Enter (30 presses a second), the new paragraphs known at once and everything else 150 ms away in the file: the page shows each press without
   // waiting for a read, however far the file is behind, and no pass is thrown away
+  // a page that stands while an edit moves a counter, or what a note on it reads of the text: those blocks and that note are drawn anew, the rest are the same elements
+  await check('a counter and a note that reads the text, on a page kept', `
+    const line = text => '<p style="margin:0 0 8px;font:16px/20px Arial">' + text + '</p>'
+    const wrong = []
+    for (const [where, at] of [['the first page', 0], ['a page farther on', 1985]]) {
+      const page = await openText(Array.from({ length: 3000 }, () => ({ words: 3 })), [plainSection])
+      let number = 1
+      const put = (index, by) => {
+        page.blocks[index] = by === 'counter' ? { html: line('Figure ' + number), showsCounter: true }
+          : { html: line('lorem<sup class="note-reference" data-note-kind="footnote">1</sup>'), note: 1, noteHtml: line('see ' + number), readsOtherBlocks: true }
+      }
+      put(at + 9, 'counter'); put(at + 11, 'note')
+      page.view.cache.dropRange(0, 2999)
+      page.view.blocksRefetched(at, at + 20)
+      if (at > 0) { const starts = await settled(page.view); await page.viewport.showRow(starts.findIndex(start => Number(start.split(':')[0]) > at + 2) - 1, 0) }
+      await new Promise(resolve => setTimeout(resolve, 100)); await settled(page.view)
+      const drawn = index => page.viewport.box.querySelector('.paged-page:not([data-retiring]) .paged-block[data-block="' + index + '"]')
+      const step = async (name, added, reach, edit) => {
+        number++
+        put(at + 9, 'counter'); put(at + 11, 'note')
+        const plain = drawn(at + 10)
+        if (!plain) { wrong.push([where, name, 'not shown']); return }
+        const noteCell = index => page.viewport.box.querySelector('.paged-note[data-note-block="' + index + '"]')?.textContent
+        await edit(reach)
+        await settled(page.view); await new Promise(resolve => setTimeout(resolve, 50))
+        const shown = [drawn(at + 9 + added)?.textContent, noteCell(at + 11 + added), drawn(at + 10 + added) === plain]
+        if (JSON.stringify(shown) !== JSON.stringify(['Figure ' + number, 'see ' + number, true])) wrong.push([where, name, shown])
+      }
+      const counted = { first: at + 7, end: at + 20 }
+      await step('an edit in place', 0, { counted }, reach => page.view.blocksChanged(at + 6, at + 6, at + 6, reach))
+      await step('Replace All', 0, { counted }, reach => page.view.blocksChangedInPlace([at + 6, at + 6], reach))
+      await step('an edit over two blocks', 0, { counted, isReadElsewhere: true }, reach => page.view.blocksChanged(at + 3, at + 4, at + 4, reach))
+      await step('an Enter', 1, { counted: { first: at + 8, end: at + 21 } }, reach => { page.blocks.splice(at + 6, 0, { words: 2 }); return page.view.blocksChanged(at + 6, at + 6, at + 7, reach) })
+      page.dispose()
+    }
+    return wrong.length === 0 ? null : wrong`)
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)
@@ -634,7 +671,7 @@ try {
       const wrong = []
       for (const [name, blocks] of Object.entries(cases)) for (const before of [0, 3, 7, 12, 17, 22]) {
         const doc = await openText([...Array.from({ length: before }, () => ({ words: 30 })), ...blocks, { words: 5 }], [plainSection])
-        const starts = await settled(doc.view), seen = new Map(), whole = new Map()
+        const starts = await settled(doc.view), seen = new Map(), whole = new Map(), cut = []
         for (let row = 0; row < doc.view.rowCount; row++) {
           await doc.viewport.showRow(row, 0); await new Promise(resolve => setTimeout(resolve, 60))
           const body = doc.viewport.rows.get(row)?.querySelector('.paged-page-body'), box = body?.getBoundingClientRect(), range = document.createRange()
@@ -648,11 +685,18 @@ try {
             if (!node.data.endsWith('x') || node.parentElement.closest('.paged-repeated-header')) continue
             range.selectNodeContents(node)
             const at = range.getClientRects()[0]
-            if (at && at.left >= box.left && at.right <= box.right + 90 && at.top + at.height / 2 > box.top && at.top + at.height / 2 < box.bottom) seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+            if (!at || at.left < box.left || at.right > box.right + 90) continue
+            // what is seen of the line: a cut block is laid out whole and clipped behind the header rows repeated above it (.paged-cut-rest)
+            let top = Math.max(at.top, box.top), bottom = Math.min(at.bottom, box.bottom)
+            for (let parent = node.parentElement; parent !== body; parent = parent.parentElement) if (getComputedStyle(parent).overflowY !== 'visible') { const clip = [...parent.getClientRects()].find(piece => at.left >= piece.left - 1 && at.left < piece.right) ?? box; top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom) }
+            if (bottom - top <= 1) continue
+            seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
+            if (bottom - top < at.height - 1) cut.push(`${node.data} on ${row + 1}: ${Math.round(bottom - top)} of ${at.height} px`)
           }
         }
         const words = blocks[0].html.replace(/<[^>]*>/g, ' ').split(/\s+/).filter(Boolean), off = words.filter(word => seen.get(word)?.length !== 1)
         if (off.length > 0) wrong.push(`${name}, ${before} before: ${off.length} lines not on one page, first ${off[0]} on [${seen.get(off[0]) ?? ''}]`)
+        if (cut.length > 0) wrong.push(`${name}, ${before} before: ${cut.length} lines cut in two, first ${cut[0]}`)
         // (each picture of the table shown whole, on one page)
         for (let picture = 0; picture < blocks[0].html.split('<img').length - 1; picture++) if (whole.get(picture)?.length !== 1) wrong.push(`${name}, ${before} before: picture ${picture + 1} is whole on pages [${whole.get(picture) ?? ''}]`)
         const place = start => start.split(':').map(Number)

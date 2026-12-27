@@ -1,5 +1,5 @@
 # What real Word does with Home > Paragraph's stored forms (NOTES "Character-unit indents", "Lists: restart, continue, set value").
-# Run in GitHub Actions: word-automation-probe.yml, input script = scripts/word-home-probe.ps1.
+# Run: scripts/ask-word.sh scripts/word-home-probe.ps1.
 #   indents: w:ind with character-unit attributes (leftChars, rightChars, firstLineChars, hangingChars; startChars, endChars), direct and
 #            inherited: the indents Word gives, and the w:pPr Word itself writes when the user changes them.
 #   lists  : the numbers Word draws after an item that points at another w:num of the same w:abstractNum with a w:startOverride.

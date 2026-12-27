@@ -1178,7 +1178,8 @@ export class PagedLayout {
    * Word's multiple line spacing puts a line's gap after the line, so the page's last line needs only its text height
    * (PagedMeasurer.nextPageFirstLineGap; Word's PDF of hon-yosef.doc page 5: its last line's text ends at 615.3 pt, the
    * separator at 615.76 pt, the line's gap below that). The next page's first line comes onto this page when it fits so and
-   * its notes still fit; the body height (the notes area's top) stays.
+   * its notes still fit; the body height (the notes area's top) stays, and the page is drawn with the gap below it (lastLineGapAt): drawn at the body height
+   * alone, Chromium 147 put a table row with that line on the next page, which began after it, and the row was on neither (abi11870-2.odt).
    */
   private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
                           blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number },

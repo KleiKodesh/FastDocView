@@ -77,8 +77,7 @@ internal static partial class DocxTableEditor
                 if (start >= range.FirstRow) changes.Add(PropertiesOf(table, cell, properties => SetCellProperty(properties, table.Prefix, "vMerge", $"<{table.Prefix}vMerge {table.Prefix}val=\"restart\"/>")));
             }
         string xml = Splice(table.Xml, changes);
-        int remaining = inner.Rows.Count - (range.LastRow - range.FirstRow + 1);
-        return (xml, PlaceInCell(xml, inner.Start, Math.Min(range.FirstRow, remaining - 1), range.FirstColumn));
+        return (xml, PlaceBesideRows(xml, inner.Start, range.FirstRow, inner.RowsAfter > 0));
     }
 
     /// <summary>
@@ -134,7 +133,9 @@ internal static partial class DocxTableEditor
         return (xml, PlaceInCell(xml, inner.Start, range.FirstRow, at));
     }
 
-    /// <summary>The range's columns taken out; null when no cell would be left (the table goes). A cell reaching past them loses their part; the other columns keep their widths.</summary>
+    /// <summary>The range's columns taken out; null when no cell would be left (the table goes). The table keeps its width:
+    /// the columns beside them share what they leave, half each, all of it to the one side at the table's edge (swnewtable.cxx PrepareDeleteCol, from ndtbl.cxx SwDoc::DeleteRowCol); a cell reaching past
+    /// them keeps what its columns then have. Word leaves the other columns as wide as they were, and the table narrower.</summary>
     public static (string Xml, int CaretOffset)? DeleteColumns(DocxTableText table, CellRange range)
     {
         DocxTableText.Table inner = range.Table;
@@ -142,6 +143,11 @@ internal static partial class DocxTableEditor
         int Overlap(int start, int length) => Math.Max(0, Math.Min(start + length, to) - Math.Max(start, from));
         if (inner.Rows.All(row => row.Cells.All(cell => Overlap(cell.Column, cell.Span) == cell.Span))) return null;
         List<int> widths = GridOf(inner);
+        int left = 0;
+        for (int column = from; column < to; column++) left += widths[column];
+        int before = from == 0 ? 0 : to == widths.Count ? left : left / 2;
+        if (from > 0) widths[from - 1] += before;
+        if (to < widths.Count) widths[to] += left - before;
         widths.RemoveRange(from, to - from);
         var changes = new List<(int start, int end, string xml)>();
         AddGridChanges(table, inner, widths, changes);
@@ -288,16 +294,63 @@ internal static partial class DocxTableEditor
         return $"<{p}tc>{CellAtColumns(properties, p, like.Span, 1, width)}{EmptyCellContent(table, inner, like)}</{p}tc>";
     }
 
-    /// <summary>The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above).</summary>
+    /// <summary>The caret's place when the table draws no cell any more, or none in the rows read: under the table (<see cref="PlaceBesideRows"/>).</summary>
+    public const int NoCell = -1;
+
+    /// <summary>
+    /// The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above;
+    /// neither drawn: another cell of the row).
+    /// </summary>
     private static int PlaceInCell(string xml, int tableStart, int row, int column)
+    {
+        (DocxTableText edited, DocxTableText.Table inner) = EditedTable(xml, tableStart);
+        DocxTableText.Cell? cell = null;
+        for (int at = Math.Min(row, inner.Rows.Count - 1); at >= 0 && cell is null; at--)
+            cell = CellShownAt(inner, at, column) ?? inner.Rows[at].Cells.FindLast(one => one.IsDrawn);
+        return PlaceOf(edited, inner, cell);
+    }
+
+    /// <summary>
+    /// The caret's place after rows were taken out from <paramref name="row"/> on: the next row's first cell, else the last cell of the row before, else under
+    /// the table - after a table in a cell, or <see cref="NoCell"/> (LibreOffice fetab.cxx SwFEShell::DeleteRow). A row deleted as a tracked change is not drawn and is passed over (there where
+    /// changes are hidden), and so is a cell that is not (merged down from another: the next drawn one of the row).
+    /// </summary>
+    private static int PlaceBesideRows(string xml, int tableStart, int row, bool hasRowsAfter)
+    {
+        (DocxTableText edited, DocxTableText.Table inner) = EditedTable(xml, tableStart);
+        DocxTableText.Cell? cell = null;
+        for (int at = row; at < inner.Rows.Count && cell is null; at++)
+            cell = inner.Rows[at].Cells.Find(one => one.IsDrawn) ?? MergedOver(at, last: false);
+        if (cell is null && inner.Parent is null && hasRowsAfter) return NoCell;
+        for (int at = Math.Min(row, inner.Rows.Count) - 1; at >= 0 && cell is null; at--)
+            cell = inner.Rows[at].Cells.FindLast(one => one.IsDrawn) ?? MergedOver(at, last: true);
+        return PlaceOf(edited, inner, cell);
+
+        // (every cell of a row goes on from the rows above)
+        DocxTableText.Cell? MergedOver(int at, bool last) => inner.Rows[at].IsDeleted ? null
+            : (last ? inner.Rows[at].Cells.AsEnumerable().Reverse() : inner.Rows[at].Cells).Where(one => !one.IsDeleted).Select(one => CellShownAt(inner, at, one.Column)).FirstOrDefault(one => one is not null);
+    }
+
+    private static (DocxTableText Edited, DocxTableText.Table Inner) EditedTable(string xml, int tableStart)
     {
         DocxTableText edited = DocxTableText.Read(xml);
         _ = edited.Text;
-        DocxTableText.Table inner = edited.Root.Start == tableStart ? edited.Root : edited.Tables.First(nested => nested.Start == tableStart);
-        DocxTableText.Cell? cell = null;
-        for (int at = Math.Min(row, inner.Rows.Count - 1); at >= 0 && cell is not { IsDrawn: true }; at--)
-            cell = CellAt(inner, at, column) ?? inner.Rows[at].Cells.LastOrDefault();
-        // (the cell's first paragraph, a table nested in its start included)
-        return (edited.Paragraphs.Find(paragraph => cell is not null && ReferenceEquals(CellIn(inner, paragraph.Cell), cell)) ?? edited.Paragraphs[0]).TextStart;
+        return (edited, edited.Root.Start == tableStart ? edited.Root : edited.Tables.First(nested => nested.Start == tableStart));
+    }
+
+    /// <summary>The drawn cell at a row and column: the one there, or the one above that is merged down over it; null: none is drawn there.</summary>
+    private static DocxTableText.Cell? CellShownAt(DocxTableText.Table table, int row, int column)
+    {
+        DocxTableText.Cell? cell = CellAt(table, row, column);
+        while (cell is { IsDrawn: false, VerticalMerge: "continue" }) cell = CellAt(table, --row, column);
+        return cell is { IsDrawn: true } ? cell : null;
+    }
+
+    /// <summary>The start of <paramref name="cell"/> (its first paragraph, a table nested in its start included); null: after a table in a cell, or <see cref="NoCell"/>.</summary>
+    private static int PlaceOf(DocxTableText edited, DocxTableText.Table inner, DocxTableText.Cell? cell)
+    {
+        DocxTableText.Paragraph? place = edited.Paragraphs.Find(paragraph => cell is not null && ReferenceEquals(CellIn(inner, paragraph.Cell), cell));
+        if (place is null && inner.Parent is not null) place = edited.Paragraphs.Find(paragraph => paragraph.Start >= inner.End);
+        return place?.TextStart ?? NoCell;
     }
 }

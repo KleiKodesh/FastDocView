@@ -363,7 +363,7 @@ public static class DocxNoteFieldsTest
     }
 
     /// <summary>As the page reads a note's drawing (app notebookDomText.ts domText): a field-object is one character, another field's drawing none.</summary>
-    private static string DrawnText(string html)
+    internal static string DrawnText(string html)
     {
         var text = new System.Text.StringBuilder();
         int locked = 0;

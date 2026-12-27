@@ -25,6 +25,8 @@ internal sealed class DocxTableText
         /// <summary>Rows, or cells of a row, inside a content control or other wrapper: not drawn, not counted in <see cref="Rows"/>.</summary>
         public bool HasWrappedRows;
         public readonly List<Row> Rows = [];
+        /// <summary>How many more rows the table has before and after those read here (an edit reads the rows it is about).</summary>
+        public int RowsBefore, RowsAfter;
         public readonly List<int> Grid = [];
         /// <summary>The drawn paragraphs of this table, nested tables' included: [FirstParagraph, LastParagraph] of <see cref="Paragraphs"/>; empty when last &lt; first.</summary>
         public int FirstParagraph, LastParagraph = -1;

@@ -2,7 +2,7 @@
 #   plain: the field alone; update: settings.xml w:updateFields; dirty: w:dirty on the field.
 # LibreOffice shows one empty line for all three (24.2, to text). Word would ask about w:updateFields; hidden with its messages off (Start-ProbeWord) it
 # asks nothing, so "update" tells what it does by itself then, not what a user who answers Yes sees.
-#   word-automation-probe.yml, script: scripts/word-toc-without-result-probe.ps1
+#   scripts/ask-word.sh scripts/word-toc-without-result-probe.ps1
 . "$PSScriptRoot/word-probe-cases.ps1"
 $files = @(Get-ChildItem (Join-Path $PSScriptRoot '../test-data/toc-without-result') -Filter *.docx)
 if ($files.Count -ne 3) { throw "3 files expected, found $($files.Count)" }

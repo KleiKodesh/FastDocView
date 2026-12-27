@@ -400,7 +400,7 @@ public static class WordFieldsFidelityTest
                          && html[2].Contains("<a class=\"link\" href=\"#bookmark-Target\"") , "PAGE / NUMPAGES / PAGEREF: placeholders (PAGEREF \\h still links), page numbers not shown");
         TestReport.Check(html[3].Contains("nestedyes") && !html[3].Contains(">4<") && !html[3].Contains("nestedno"), "nested field in a code: its result is part of the code; IF without a result computed");
         TestReport.Check(html[4].Contains(">1<") || html[4].Contains("1"), "SEQ with a cached result shows it");
-        TestReport.Check(html[5].Contains("Figure 2") && html[5].Contains(" iii"), $"SEQ without a result counts on from the index's counters (2, then iii): {Strip(html[5])}");
+        TestReport.Check(Strip(html[5]).Contains("Figure 2") && Strip(html[5]).Contains(" iii"), $"SEQ without a result counts on from the index's counters (2, then iii): {Strip(html[5])}");
         TestReport.Check(Strip(html[17]).Contains("Figure 4"), $"SEQ counters reach a later block (Figure 4): {Strip(html[17])}");
         TestReport.Check(html[6].Contains("2") && !html[6].Contains("staleresult") && html[6].Contains("lockedresult"), "dirty field recomputed, dirty + locked field keeps its result");
         TestReport.Check(Strip(html[7]).EndsWith("10203"), $"table formula: SUM(ABOVE) over the cell above (3): {Strip(html[7])}");

@@ -175,7 +175,7 @@ public sealed class OdtStyleCascade
                     Prefix = (string?)element.Attribute(Style + "num-prefix") ?? "",
                     Suffix = (string?)element.Attribute(Style + "num-suffix") ?? "",
                 };
-                if (int.TryParse((string?)element.Attribute(Text + "start-value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset)) configuration.StartOffset = offset;
+                if (int.TryParse((string?)element.Attribute(Text + "start-value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int offset)) configuration.StartOffset = Math.Max(0, Math.Min(offset, short.MaxValue));      // XMLFootnoteConfigurationImportContext.cxx: convertNumber(.., 0, SAL_MAX_INT16)
                 bool isEndnote = (string?)element.Attribute(Text + "note-class") == "endnote";
                 configuration.RestartsAtChapter = !isEndnote && (string?)element.Attribute(Text + "start-numbering-at") == "chapter";
                 _notesConfigurations[isEndnote ? 1 : 0] = configuration;

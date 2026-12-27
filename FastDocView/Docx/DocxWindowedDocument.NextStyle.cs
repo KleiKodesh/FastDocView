@@ -23,4 +23,28 @@ public sealed partial class DocxWindowedDocument
         if (outline is >= 0 and <= 8 && (list > 0 || list < 0 && _styles.ResolveParagraphStyle(next).OutlineLevel is not (>= 0 and <= 8))) rest = DocxParagraphPropertyXml.SetChild(rest, "numPr", null);
         return DocxParagraphFormatter.SetStyle(rest, next == _styles.DefaultParagraphStyleId ? null : next);
     }
+
+    /// <summary>Enter with a look chosen at the caret, in a paragraph or a cell (of a table its row is read).</summary>
+    private DocxEditOutcome EnterLocked(DocxLiveBody live, int blockIndex, DocxParagraphEnter enter)
+    {
+        enter.Format.Validate();
+        string[] lines = ["", ""];
+        void Look(List<string> made, string? tableXml)
+        {
+            DocxParagraphFormatter.RunLooks looks = LooksLocked(enter.Format, tableXml);
+            made[0] = DocxParagraphFormatter.FormatRange(made[0], DocxParagraphEditor.Text(made[0]).Length, int.MaxValue, looks, out _);
+            if (DocxParagraphEditor.Text(made[1]).Length == 0) made[1] = DocxParagraphFormatter.FormatRange(made[1], 0, int.MaxValue, looks, out _);
+        }
+        if (IsTableLocked(blockIndex))
+        {
+            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, enter.Offset, enter.Offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            int at = enter.Offset - read.TextStart;
+            return new DocxEditOutcome(PutRowsLocked(live, blockIndex, read,
+                DocxTableEditor.ReplaceRange(read.Table.Xml, at, at, lines, (made, _) => Look(made, read.Table.Xml), afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore)));
+        }
+        List<string> halves = DocxParagraphEditor.ReplaceRange([CurrentBlockXmlLocked(blockIndex)], enter.Offset, enter.Offset, lines, afterEnd: WithNextStyleLocked, noteMarksBefore: enter.NoteMarksBefore);
+        Look(halves, null);
+        SpliceBlocksLocked(live, blockIndex, blockIndex, string.Concat(halves));
+        return new DocxEditOutcome(true);
+    }
 }

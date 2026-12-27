@@ -82,7 +82,7 @@ export function shortenFlow({ items, start, bodyHeight, unitsPerPixel, heightOf,
       let units = 0
       for (let k = i; k < end; k++) units += known[k]!.units
       // half a unit more: the browser rounds a length down to whole units
-      flow.push({ index: items[i]!.index, html: items[end - 1]!.html, kept: { last: items[end - 1]!.index, height: (units + 0.5) / unitsPerPixel } })
+      flow.push({ index: items[i]!.index, html: items[end - 1]!.html, kept: { last: items[end - 1]!.index, firstHtml: items[i]!.html, height: (units + 0.5) / unitsPerPixel } })
       i = end
     } else for (end = Math.max(end, i + 1); i < end; i++) flow.push(items[i]!)
   }

@@ -58,12 +58,13 @@ internal static class DocxLinks
         var links = new List<Link>();
         if (!MayHold(xml)) return links;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        int first = 0, position = 0;      // each link begins after the one before it: the runs are gone over once
         void Add(int parent)
         {
             foreach (int child in DocxEditXmlTags.ChildrenOf(tags, parent))
             {
                 if (!IsLink(xml, tags, child)) continue;
-                int start = tags[child].Start, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End, first = 0, position = 0;
+                int start = tags[child].Start, end = tags[DocxEditXmlTags.CloseOf(tags, child)].End;
                 while (first < runs.Count && runs[first].start < start) position += runs[first++].text.Length;
                 int last = first, textEnd = position;
                 while (last < runs.Count && runs[last].end <= end) textEnd += runs[last++].text.Length;
@@ -94,21 +95,27 @@ internal static class DocxLinks
             {
                 if (IsLink(xml, tags, child)) { Add(child); continue; }
                 if (!IsLinkElement(xml, tags, child)) continue;
-                int close = DocxEditXmlTags.CloseOf(tags, child), start = tags[child].Start, position = 0, depth = 0;
-                bool isBalanced = true;
+                int close = DocxEditXmlTags.CloseOf(tags, child), start = tags[child].Start, position = 0;
                 foreach ((int runStart, int runEnd, string text) in runs) if (runEnd <= start) position += text.Length;
-                for (int i = child + 1; i < close; i++)
-                {
-                    if (tags[i].LocalName != "fldChar" || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
-                    string tag = xml.Substring(tags[i].Start, tags[i].End - tags[i].Start);
-                    if (FieldBegin.IsMatch(tag)) depth++;
-                    else if (FieldEnd.IsMatch(tag) && --depth < 0) isBalanced = false;
-                }
-                found.Add((start, tags[close].End, position, isBalanced && depth == 0));
+                found.Add((start, tags[close].End, position, HoldsWholeFields(xml, tags, child, close)));
             }
         }
         if (tags[0].Kind == DocxEditXmlTagKind.Open) Add(0);
         return found;
+    }
+
+    /// <summary>Whether every field with an end in the element tags[<paramref name="open"/>]..tags[<paramref name="close"/>] has both in it.</summary>
+    internal static bool HoldsWholeFields(string xml, List<DocxEditXmlTag> tags, int open, int close)
+    {
+        int depth = 0;
+        for (int i = open + 1; i < close; i++)
+        {
+            if (tags[i].LocalName != "fldChar" || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            string tag = xml.Substring(tags[i].Start, tags[i].End - tags[i].Start);
+            if (FieldBegin.IsMatch(tag)) depth++;
+            else if (FieldEnd.IsMatch(tag) && --depth < 0) return false;
+        }
+        return depth == 0;
     }
 
     private static readonly Regex FieldBegin = new(@"fldCharType\s*=\s*[""']begin[""']", RegexOptions.CultureInvariant), FieldEnd = new(@"fldCharType\s*=\s*[""']end[""']", RegexOptions.CultureInvariant);

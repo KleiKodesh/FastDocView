@@ -1,0 +1,6 @@
+[
+ { "op": "type", "at": "Wseen |", "text": "Oseen " },
+ { "op": "type", "at": "added by Word|", "text": " and ours" },
+ { "op": "enter", "at": "added by Word and ours|" },
+ { "op": "type", "at": "added by Word and ours|", "down": 1, "text": "last line" }
+]

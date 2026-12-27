@@ -394,8 +394,16 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
         if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
 
+        if (inParts)
+        {
+            // a step names only the bytes it changed: for its undo to be several parts long, the edit takes a long text out
+            using DocxWindowedDocument longer = DocxWindowedDocument.Open(path, policy);
+            longer.ScanAhead(int.MaxValue);
+            longer.ApplyParagraphEdit(LongParagraph(longer), new DocxParagraphReplaceText(0, 0, string.Concat(Enumerable.Repeat("a line of plain test text, ", 24))));
+            longer.SaveEdits();
+        }
         int block;
-        string original;
+        string original, edited;
         DocxEditHistory? history;
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
@@ -403,7 +411,9 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             document.AttachJournal(journals);
             block = LongParagraph(document);
             original = document.ParagraphText(block);
-            document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "AB"));
+            int taken = inParts ? 600 : 0;
+            edited = "AB" + original.Substring(taken);
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, taken, "AB"));
             document.SaveEdits();
             history = document.TakeEditHistory();
         }
@@ -417,7 +427,7 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
             saved.Undo();
             TestReport.Check(saved.HasEdits && saved.ParagraphText(block) == original, "undo past the save takes the edit back");
             saved.Redo();
-            TestReport.Check(!saved.HasEdits && saved.ParagraphText(block) == "AB" + original, "redo back to the saved point: no edits");
+            TestReport.Check(!saved.HasEdits && saved.ParagraphText(block) == edited, "redo back to the saved point: no edits");
             if (inParts)
             {
                 // a journal write that fails halfway through the change's parts: the change is taken back and the
@@ -429,7 +439,7 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
                 try { saved.Undo(); }
                 catch (IOException) { failed = true; }
                 finally { DocxEditJournal.FailWriteAfterBytesForTest = -1; }
-                TestReport.Check(failed && !saved.HasEdits && saved.ParagraphText(block) == "AB" + original && saved.CanUndo,
+                TestReport.Check(failed && !saved.HasEdits && saved.ParagraphText(block) == edited && saved.CanUndo,
                                  "a journal write failing halfway through a change's parts takes the change back");
                 TestReport.Check(new FileInfo(journalFile).Length == lengthBefore,
                                  $"the journal is cut back to before the failed change ({new FileInfo(journalFile).Length} bytes, was {lengthBefore})");
@@ -450,7 +460,7 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
                 tornOpen.ScanAhead(int.MaxValue);
                 DocxEditJournal.LargestReadForTest = 0;
                 DocxEditJournalState tornState = tornOpen.AttachJournal(journals);
-                TestReport.Check(tornState == DocxEditJournalState.Recoverable && tornOpen.ParagraphText(block) == "AB" + original,
+                TestReport.Check(tornState == DocxEditJournalState.Recoverable && tornOpen.ParagraphText(block) == edited,
                                  $"a change torn inside its parts is not replayed; the changes before it are ({tornState}, edits {tornOpen.HasEdits}, starts '{tornOpen.ParagraphText(block).Substring(0, 2)}')");
                 TestReport.Check(DocxEditJournal.LargestReadForTest > 0 && DocxEditJournal.LargestReadForTest < fullLength / 2,
                                  $"the journal is read one record at a time (largest read {DocxEditJournal.LargestReadForTest} bytes of {fullLength})");

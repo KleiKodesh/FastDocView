@@ -20,13 +20,15 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    internal const int FormatVersion = 36;     // 36: a gutter at the top of the page takes no width; 35: per span, what its paragraphs do to their lists (was: the counters changed before it); 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    internal const int FormatVersion = 37;     // 37: a gutter at the top of the page takes no width; 36: the counted fields and headings (what each does to the counters) in place of the counters at every block; 35: per span, what its paragraphs do to their lists (was: the counters changed before it); 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
 
     public long SourceFileLength { get; }
-    public long SourceLastWriteTicksUtc { get; }
+    public long SourceLastWriteTicksUtc { get; private set; }
+    /// <summary>The file is the one indexed under another write time (<see cref="DocxPackageDirectory"/>).</summary>
+    internal void FollowWriteTime(long lastWriteTicksUtc) => SourceLastWriteTicksUtc = lastWriteTicksUtc;
     public ZipEntryLocation DocumentEntry { get; }
     public string RootOpenTag { get; }
     public long BodyEndOffset { get; }
@@ -89,7 +91,7 @@ public sealed class DocxRandomAccessIndex
     // with their blocks (VS Code decorations in an IntervalTree; DocxBlockRecordTree keeps them per record, positions as
     // block sums): the arrays are listed from them only when asked.
     [Flags]
-    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, All = 15 }
+    private enum RangeItems { None = 0, OpenFields = 1, Sections = 2, Bookmarks = 4, IndexEntries = 8, Counts = 16, All = 31 }
 
     // the kinds still only in the records (each listed at its own first ask, from the pieces holding any)
     private RangeItems _rangeItemsInRecords;
@@ -135,10 +137,28 @@ public sealed class DocxRandomAccessIndex
                 _bookmarkBlocks = bookmarks.Select(b => b.Block).ToArray();
                 break;
             }
+            case RangeItems.Counts:
+                _countBlocks = records.CountsFrom(0).Select(c => c.Block).ToArray();
+                _counts = records.CountsFrom(0).Select(c => c.Count).ToArray();
+                break;
             case RangeItems.IndexEntries:
                 _indexEntries = records.IndexEntries().Select(e => e.Block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + e.Code).ToArray();
                 break;
         }
+    }
+
+    /// <summary>The counted fields and headings (DocxBodyBlockScanner.Counts) and their blocks: the counters at a block come from them.</summary>
+    public int[] CountBlocks { get { ListRangeItems(RangeItems.Counts); return _countBlocks; } }
+    private int[] _countBlocks = [];
+    public Fields.WordFieldCount[] Counts { get { ListRangeItems(RangeItems.Counts); return _counts; } }
+    private Fields.WordFieldCount[] _counts = [];
+    private DocxCounterStates? _counterStates;
+
+    internal DocxRandomAccessIndex WithCounts(int[] blocks, Fields.WordFieldCount[] counts)
+    {
+        _countBlocks = blocks;
+        _counts = counts;
+        return this;
     }
 
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code", DocxBodyBlockScanner.IndexEntries).</summary>
@@ -172,6 +192,7 @@ public sealed class DocxRandomAccessIndex
             _sectionLayouts = records is not null ? [] : SectionLayouts, _sectionFootnoteRules = records is not null ? [] : SectionFootnoteRules,
             _sectionEndnoteRules = records is not null ? [] : SectionEndnoteRules, _bookmarkNames = records is not null ? [] : BookmarkNames,
             _bookmarkBlocks = records is not null ? [] : BookmarkBlocks, _indexEntries = records is not null ? [] : IndexEntries,
+            _countBlocks = records is not null ? [] : CountBlocks, _counts = records is not null ? [] : Counts,
         };
     }
 
@@ -193,7 +214,7 @@ public sealed class DocxRandomAccessIndex
                   IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
                   SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
                       i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
-                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]]))) : null;
+                  OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count))) : null;
         return this;
     }
 
@@ -214,7 +235,7 @@ public sealed class DocxRandomAccessIndex
             IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (e.block, e.code)),
             SectionLastBlocks.Select((last, i) => new DocxBlockRecordTree.SectionRecord(last, 0, i < SectionLayouts.Length ? SectionLayouts[i] : default,
                 i < SectionFootnoteRules.Length ? SectionFootnoteRules[i] : default, i < SectionEndnoteRules.Length ? SectionEndnoteRules[i] : default)),
-            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])));
+            OpenFieldBlocks.Select((block, i) => (block, OpenFieldStacks[OpenFieldIds[i]])), CountBlocks.Zip(Counts, (block, count) => (block, count)));
         return true;
     }
 
@@ -386,8 +407,8 @@ public sealed class DocxRandomAccessIndex
             ? after with { PreviousBlockKind = inserted.BlockKinds[added - 1], PreviousStyleId = StyleOfInserted(added - 1) } : null;
 
         // notes: the list moved for the host when references came or went, or blocks after them moved
-        int notesBefore = records.NotesBefore(first), notesThrough = records.NotesBefore(lastOld + 1);
-        bool notesMoved = inserted.NoteReferences.Count > 0 || notesThrough > notesBefore || (delta != 0 && notesThrough < records.Total.Notes);
+        bool notesMoved = delta != 0 ? inserted.NoteReferences.Count > 0 || records.NotesBefore(first) < records.Total.Notes
+                                     : !HoldSameNotes(records.NotesInBlocks(first, lastOld), inserted.NoteReferences, first);
         var byteLengths = new long[added];
         for (int block = 0; block < added; block++)
             byteLengths[block] = (block + 1 < added ? inserted.BlockStartOffsets[block + 1] : oldEnd + byteDelta) - inserted.BlockStartOffsets[block];
@@ -400,7 +421,8 @@ public sealed class DocxRandomAccessIndex
             inserted.BookmarkNames.Select((name, i) => (Math.Min(inserted.BookmarkBlocks[i], added - 1), name)),
             inserted.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (Math.Min(e.block, added - 1), e.code)),
             carriedSections,
-            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside)), listItems));
+            openFieldsInside is null ? null : Enumerable.Range(0, added).Select(block => (block, openFieldsInside)), listItems,
+            inserted.CountBlocks.Zip(inserted.Counts, (block, count) => (block, count))));
         RecordsReplaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - replaceBegan;
         // the section after the changed one, by its last block before the edit: how it starts now
         if (followingSection is { } sectionAfter) records.SetSectionStart(sectionAfter.Block + delta, sectionAfter.Start);
@@ -415,15 +437,29 @@ public sealed class DocxRandomAccessIndex
     }
 
     /// <summary>
+    /// Whether changed blocks refer to the same notes in the same places (<paramref name="now"/> counts its blocks from <paramref name="firstNow"/>), so that the
+    /// document's note list is what it was. A reference with a mark of its own counts as another: the mark is text of the paragraph.
+    /// </summary>
+    private static bool HoldSameNotes(DocxNoteReference[] were, IReadOnlyList<DocxNoteReference> now, int firstNow)
+    {
+        if (were.Length != now.Count) return false;
+        for (int i = 0; i < were.Length; i++)
+            if (were[i].BlockIndex != firstNow + now[i].BlockIndex || were[i].Kind != now[i].Kind || were[i].NoteId != now[i].NoteId || were[i].Number == 0 || now[i].Number == 0) return false;
+        return true;
+    }
+
+    /// <summary>
     /// This index after blocks [<paramref name="first"/>, first + <paramref name="removed"/>) were replaced by blocks an edit took out before (its undo or redo):
     /// their records are put back as they were (<see cref="DocxBlockRecordTree.PutBack"/>), nothing scanned. Null (nothing changed) when they do not fit any more.
     /// </summary>
     internal DocxRandomAccessIndex? WithBlocksPutBack(int first, int removed, long oldEnd, long byteDelta, DocxBlockRecordTree.TakenOut taken)
     {
         if (_records is null || FreshRecords is not { } records || first + removed > BlockCount || taken.Bytes != oldEnd + byteDelta - records.OffsetOf(first)) return null;
-        int notes = records.Total.Notes, before = records.NotesBefore(first), delta = taken.Blocks - removed;
-        bool notesMoved = taken.Notes > 0 || records.NotesBefore(first + removed) > before || (delta != 0 && notes > before);
+        int delta = taken.Blocks - removed;
+        bool notesMoved = delta != 0 && (taken.Notes > 0 || records.NotesBefore(first) < records.Total.Notes);
+        DocxNoteReference[]? were = delta == 0 ? records.NotesInBlocks(first, first + removed - 1) : null;
         if (!records.PutBack(first, removed, taken)) return null;
+        if (were is not null) notesMoved = !HoldSameNotes(were, records.NotesInBlocks(first, first + removed - 1), 0);
         return new DocxRandomAccessIndex(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints,
                                          BlockCount + delta, null!, null, null, null!, FootnotesPart, EndnotesPart)
         {
@@ -528,8 +564,24 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
-    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
+    /// <summary>The counters (<see cref="DocxCounterStates"/>) and the fields open where a block starts, as one text (<see cref="Fields.WordFieldStack.Restore"/>), or null.</summary>
     public string? OpenFieldsAt(int blockIndex)
+        => DocxCounterStates.Joined(CounterStates.TextAt(blockIndex), OpenFieldStackAt(blockIndex));
+
+    /// <summary>The counters at any block of it.</summary>
+    internal DocxCounterStates CounterStates => _records is not null ? FreshRecords!.CounterStates : _counterStates ??= new DocxCounterStates(new DocxCountList(_countBlocks, _counts));
+
+    /// <summary>The counted fields and headings the counters come from.</summary>
+    internal IDocxCounts CountedFields => _records is not null ? FreshRecords! : new DocxCountList(_countBlocks, _counts);
+
+    /// <summary>The headings in blocks [<paramref name="first"/>, <paramref name="end"/>) (<see cref="DocxCounterStates.HeadingsIn"/>).</summary>
+    public IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end) => CounterStates.HeadingsIn(first, end);
+
+    /// <summary>The counters alone where a block starts, serialized; null: nothing counted before it.</summary>
+    internal string? CountersAt(int blockIndex) => CounterStates.TextAt(blockIndex)?.Substring(1);
+
+    /// <summary>The fields open where a block starts (see DocxBodyBlockScanner.OpenFieldStacks), or null.</summary>
+    public string? OpenFieldStackAt(int blockIndex)
     {
         if (_records is not null) return FreshRecords!.OpenFieldsAt(blockIndex);
         int position = Array.BinarySearch(OpenFieldBlocks, blockIndex);
@@ -613,7 +665,7 @@ public sealed class DocxRandomAccessIndex
     internal bool IsHeading(int block)
     {
         if (block < 0 || block >= BlockCount) return false;
-        if (_records is not null) return FreshRecords!.HeadingAndPagesAt(block).Heading is not null;
+        if (_records is not null) return FreshRecords!.HeadingAt(block) is not null;
         WordDocumentHeading[] headings = Headings;
         int low = 0, high = headings.Length;
         while (low < high)
@@ -773,6 +825,13 @@ public sealed class DocxRandomAccessIndex
         IndexBinaryArrays.WriteDeltaVarints(writer, OpenFieldBlocks);
         IndexBinaryArrays.WriteVarints(writer, OpenFieldIds);
         Section($"open fields ({OpenFieldBlocks.Length} blocks)");
+        Fields.WordFieldCount[] distinctCounts = Counts.Distinct().ToArray();
+        var countIds = new Dictionary<Fields.WordFieldCount, int>();
+        foreach (Fields.WordFieldCount count in distinctCounts) countIds[count] = countIds.Count;
+        IndexBinaryArrays.WriteCompressedStrings(writer, distinctCounts.Select(count => count.Serialize()).ToArray());
+        IndexBinaryArrays.WriteDeltaVarints(writer, CountBlocks);
+        IndexBinaryArrays.WriteVarints(writer, Counts.Select(count => countIds[count]).ToArray());
+        Section($"counted fields and headings ({Counts.Length})");
         IndexBinaryArrays.WriteDeltaVarints(writer, SectionLastBlocks);
         // layouts: a few distinct ones over many sections -> a table of layouts + one id per section
         var layoutTable = new List<WordDocumentSection>();
@@ -861,6 +920,11 @@ public sealed class DocxRandomAccessIndex
         int[] openFieldIds = IndexBinaryArrays.ReadVarints(reader);
         if (openFieldIds.Length != openFieldBlocks.Length || openFieldIds.Any(id => id >= openFieldStacks.Length) || openFieldBlocks.Any(block => block >= blockCount))
             throw new InvalidDataException("Word index: open-field table does not match the blocks.");
+        Fields.WordFieldCount[] distinctCounts = IndexBinaryArrays.ReadCompressedStrings(reader).Select(Fields.WordFieldCount.Parse).ToArray();
+        int[] countBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
+        int[] countIds = IndexBinaryArrays.ReadVarints(reader);
+        if (countIds.Length != countBlocks.Length || countIds.Any(id => (uint)id >= (uint)distinctCounts.Length) || countBlocks.Any(block => (uint)block >= (uint)blockCount))
+            throw new InvalidDataException("Word index: the counted fields do not match the blocks.");
         int[] sectionLastBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
         string[] pageNumberFormats = IndexBinaryArrays.ReadCompressedStrings(reader);
         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
@@ -911,6 +975,7 @@ public sealed class DocxRandomAccessIndex
             .WithPageAnchors(pageAnchors)
             .WithBookmarks(bookmarkNames, bookmarkBlocks)
             .WithIndexEntries(indexEntries)
+            .WithCounts(countBlocks, countIds.Select(id => distinctCounts[id]).ToArray())
             .WithBlockStarts(blockStarts);
     }
 

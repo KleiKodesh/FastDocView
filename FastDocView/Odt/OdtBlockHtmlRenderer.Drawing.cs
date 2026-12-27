@@ -434,7 +434,7 @@ public sealed partial class OdtBlockHtmlRenderer
             {
                 OdtListStyle.Level? definition = listStyle?.LevelAt(depth);
                 int start = definition?.StartValue ?? 1;
-                if (int.TryParse((string?)item.Attribute(TextNs + "start-value"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int given)) counters[depth] = given;
+                if (OdtListStyle.ItemStartOf((string?)item.Attribute(TextNs + "start-value")) is >= 0 and var given) counters[depth] = given;
                 else counters[depth] = counters[depth] == int.MinValue ? start : counters[depth] + 1;
                 for (int i = 0; i < depth; i++) if (counters[i] == int.MinValue) counters[i] = listStyle?.LevelAt(i).StartValue ?? 1;
             }

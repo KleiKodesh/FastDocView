@@ -1,4 +1,4 @@
-import { mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, renumberedRanges, takeDirty, type BlocksEdit, type DirtyRange } from './pagedDirtyRanges'
+import { joinedSpans, mergeDirtyRanges, nextIdleRange, isOrderedPairs, pairsOf, renumberedRanges, takeDirty, type BlocksEdit, type BlockSpan, type DirtyRange } from './pagedDirtyRanges'
 import type { PagedBorderSide, PagedDocumentSource, PagedEditReach, PagedSection } from './pagedDocumentSource'
 import { PagedBlockCache, isSupersededFetchError } from './pagedBlockCache'
 import { NOTE_SPACE_LIMIT, PagedMeasurer, textNodes } from './pagedMeasurer'
@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, compareStarts, endPagesInColumns, isInlineBlock, isTextOffset, textBeforeStart, objectKept, PAGED_FLOW_CSS, type CutCell, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, compareStarts, endPagesInColumns, isInlineBlock, isTextOffset, textBeforeStart, objectKept, pagedFlowCss, type CutCell, type DrawnBlock, type PageStart } from './pagedFlow'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -141,7 +141,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 47   // 47: the Layout branch's pages: a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; its 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word; 45: the fidelity branch's; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 48   // 48: 47 of the Pages view with 47 of the Layout branch (the Layout branch's pages: a page that goes on with a footnote always shows a piece of it, a long table is laid out in slices with the whole table's columns, a rest of a table row starts at each cell's own line; its 35: a page that starts in a cut table row goes on in each cell from that cell's own line, one inside a table with rows that keep or a merged cell cut is laid out from its own start; a page start without text is a fraction between text offsets, in order; 34: a page break between two paragraphs of a section of columns starts a page, not the next column; 33: the mark after a page break has a line of its own only where Word gives it one (hasMarkLineAfterPageBreak), a section after it starts on that page; no dashed rule above a paragraph with a page break before; 32: every page starts after the one before it; repeated header rows give way as in Word (from mode 15 on a page its first row does not fit under, before it where nothing would fit), header rows and rows that keep are not split while they fit on a page, the last row of a table keeps with the text after it; a box without width at a column's edge counts in its own column; 31: from compatibility mode 15 a kept table that does not fit on a page with its title starts the page after it, repeated header rows always keep; before it they are asked; tables of .doc, .rtf and .odt keep too; 30: tables whose rows keep with the next move whole, rows that keep stay together, as Word); 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -207,6 +207,9 @@ const VIEW_CSS = `
 .paged-page { position: absolute; background: var(--paged-page-background, #fff); color: var(--paged-page-color, #000);
   box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: clip; contain: strict; }
 .paged-page-body { position: absolute; overflow-x: visible; overflow-y: clip; column-fill: auto; direction: ltr; }
+/* nothing of the page before stands above a page starting whole: its first line's letters, taller than an exact line, reach into the
+   margin (LibreOffice draws them there whole, measured 24.2); below, and above a cut block's part, the body is cut */
+.paged-page-body-open { overflow-y: visible; clip-path: inset(-9999px -9999px 0); }
 .paged-page-notes { position: absolute; overflow: clip; }
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
@@ -341,7 +344,7 @@ export class PagedView {
     this.root = this.document.createElement('div')
     this.root.className = 'paged-view'
     const style = this.document.createElement('style')
-    style.textContent = source.stylesheet + '\n' + PAGED_FLOW_CSS + VIEW_CSS
+    style.textContent = source.stylesheet + '\n' + pagedFlowCss(this.document) + VIEW_CSS
     this.root.append(style)
     host.appendChild(this.root)
     // the blocks of the pages on screen (and their footnotes) stay while the layout reads on through the document
@@ -689,7 +692,7 @@ export class PagedView {
     const realEditsAtStart = this.realEdits
     // an idle step gives way to a real edit, and to the shown pages' relayout (SwLayAction::InternalAction runs before SwLayIdle:
     // an idle step from the first page ran 418 ms ahead of a Columns undo's shown pages, shown after 615 ms, run 50717592511)
-    const isGivenUp = () => kind === 'idle' && (this.realEdits !== realEditsAtStart || this.shownRuns > 0)
+    const isGivenUp = () => kind === 'idle' && (this.realEdits !== realEditsAtStart || this.shownWaits > 0)
     const typed = drawnHtml !== undefined && first === oldLast && first === newLast ? this.cache.peek(first) : undefined
     // dirty ranges follow the new numbering (the edited blocks themselves are measured by this edit)
     if (newLast !== oldLast) {
@@ -739,11 +742,13 @@ export class PagedView {
         const touches = (from: number, end: number, notes: number[]) => overtaken !== null || delta !== 0
           ? end > first || notes.some(block => block >= first)                  // renumbered from here on: every page after
           : (from <= oldLast && end > first) || notes.some(block => block >= first && block <= oldLast)
-        // where the last page shown ends, by the new numbering: every page shown has its replacement before it is cut
+        // where the last page shown ends, by the new numbering: every page shown has its replacement before it is cut. Of the pages that follow
+        // each other at the edit, or next after it: one kept in the DOM farther on (the caret's) is not laid out up to, its page stays
         let shownEnd: PageStart | null = null
+        const shown = this.shownRanges().find(span => span.end > first)
         for (const element of this.mounted.values()) {
-          const next = this.pageBlocks.get(element)?.next
-          if (next && (!shownEnd || compareStarts(next, shownEnd) > 0)) shownEnd = next
+          const blocks = this.pageBlocks.get(element)
+          if (blocks && shown && blocks.from < shown.end && (!shownEnd || compareStarts(blocks.next, shownEnd) > 0)) shownEnd = blocks.next
         }
         if (shownEnd && shownEnd.block >= first) {
           shownEnd = { ...shownEnd, block: shownEnd.block >= oldLast ? shownEnd.block + delta : Math.min(shownEnd.block, newLast) }
@@ -882,8 +887,7 @@ export class PagedView {
       if (isOvertaken) do await this.edits; while (this.overtaken !== null && !this.isDisposed)
       if (isElsewhere && !this.isDisposed) {
         this.scheduleIdleLayout()
-        const shown = this.shownSpan()
-        if (shown) await this.cleanDirty(shown.from, shown.end - 1)
+        await this.cleanShown(null, 0)
       }
       return changed
     })
@@ -907,12 +911,7 @@ export class PagedView {
       const toPage = Math.max(fromPage, this.strip.ordinalAt(this.entryAt(this.anchorY({ block: last, offset: 0, delta: 0 }))))
       this.onDirtyMeasured?.(Promise.resolve({ fromPage, toPage }))
     }
-    let from = Number.MAX_SAFE_INTEGER, end = -1
-    for (const element of this.mounted.values()) {
-      const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
-    }
-    return end > from ? this.cleanDirty(from, end - 1) : Promise.resolve(null)
+    return this.edits.then(() => this.cleanShown(null, 0))
   }
 
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
@@ -1070,15 +1069,15 @@ export class PagedView {
     this.scheduleIdleLayout()
     // the shown pages' blocks are numbered as laid out: an edit still being laid out (a count change) renumbers them when it is
     // applied, so the shown span is read after the edits in line (the pairs and the dirty ranges follow the new numbering already)
-    this.shownRuns++
+    this.shownWaits++
     return this.edits.then(() => {
       if (this.isDisposed) return null
       return this.cleanShown(null, 0)
-    }).finally(() => { this.shownRuns-- })
+    }).finally(() => { this.shownWaits-- })
   }
 
   /** Shown-page relayouts asked for and not finished (layOutInPlace -> cleanShown): idle steps wait for them and give way to them. */
-  private shownRuns = 0
+  private shownWaits = 0
 
   /**
    * Lays out the dirty blocks of the pages in the DOM, then reads the pages in the DOM again and goes on while they still cover
@@ -1094,7 +1093,9 @@ export class PagedView {
     // after the first round only the pages in view (SwLayAction::IsShortCut: formatting stops at the first page below the visible
     // area): the scroller's overscan pages above mounted the page above them in turn, a walk up the document a page a round
     // (run 50662314269: six rounds each step, each one page higher)
-    const ranges = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    // the reader's place first, then the pages before it (a host keeps the caret's page in the DOM wherever the reader is)
+    const top = this.topBlock(), dirtyShown = this.shownRanges(round > 0).filter(range => this.dirty.some(one => one.last >= range.from && one.first < range.end))
+    const ranges = [...dirtyShown.filter(range => range.end > top), ...dirtyShown.filter(range => range.end <= top)]
     trace('shown round', () => ({ round, mounted: [...this.mounted].map(([key, element]) => ({ key: key.slice(0, 24), blocks: this.pageBlocks.get(element) ? [this.pageBlocks.get(element)!.from, this.pageBlocks.get(element)!.end] : null, connected: element.isConnected, row: element.parentElement?.parentElement ? this.attached.has(element.parentElement.parentElement) : null, loading: element.classList.contains('paged-page-loading') })), ranges: ranges.slice(0, 4), dirty: this.dirty.slice(0, 4), reflowing: this.reflowing.slice(0, 4) }))
     if (ranges.length === 0) return acc
     let merged = acc
@@ -1133,16 +1134,6 @@ export class PagedView {
       else runs.push({ ...span })
     }
     return runs
-  }
-
-  /** The blocks of the pages in the DOM: [from, end), or null when none is. */
-  private shownSpan(): { from: number; end: number } | null {
-    let from = Number.MAX_SAFE_INTEGER, end = -1
-    for (const element of this.mounted.values()) {
-      const blocks = this.pageBlocks.get(element)
-      if (blocks) { from = Math.min(from, blocks.from); end = Math.max(end, blocks.end) }
-    }
-    return end > from ? { from, end } : null
   }
 
   /** An idle step is asked for (requestIdleCallback of the view's own window), or running. */
@@ -1230,7 +1221,7 @@ export class PagedView {
     this.stopInputWatch = null
   }
 
-  /** One idle step: the next dirty range (from the shown pages on, then before them) laid out, then the next step asked. */
+  /** One idle step: the next dirty range (from the reader's place on, then before it) laid out, then the next step asked. */
   private async idleLayoutStep(): Promise<void> {
     if (this.isDisposed) return
     const quietFor = performance.now() - Math.max(this.lastRealEditAt, this.lastInputAt)
@@ -1241,15 +1232,15 @@ export class PagedView {
       const view = this.document.defaultView
       if (view) { view.setTimeout(() => { this.idleAsked = false; this.scheduleIdleLayout() }, this.quietMs - quietFor); return }
     }
-    if (this.inputSince || this.editsPending > 0 || this.shownRuns > 0) {
+    if (this.inputSince || this.editsPending > 0 || this.shownWaits > 0) {
       // interrupted: asked again (input or an edit in line first; the step waits for the next idle time)
       this.idleAsked = false
       this.scheduleIdleLayout()
       return
     }
     // after a paper change from the first page on, as SwLayIdle's SwLayAction (SetIdle: no shortcut) starts at the first page;
-    // otherwise from the shown pages on
-    const range = nextIdleRange(this.dirty, this.reflowing.length > 0 ? 0 : this.shownSpan()?.from ?? 0)
+    // otherwise from the reader's place on
+    const range = nextIdleRange(this.dirty, this.reflowing.length > 0 ? 0 : this.topBlock())
     // a paper change: its step yields after every pass (PagedLayout.planBlocksChanged reflows), so it is bounded in blocks, not
     // fitted to one frame's budget - as SwLayIdle formats page after page until input comes (SwLayAction::IsInterrupt)
     const reflows = range !== null && this.reflowing.some(one => one.last >= range.first && one.first <= range.last)
@@ -1317,17 +1308,16 @@ export class PagedView {
     // (SwLayAction::IsShortCut); the shown pages were laid out when the change came (layOutInPlace)
     if (!this.dirty.some(range => range.last >= from && range.first < end
       && !this.reflowing.some(one => one.first <= range.first && one.last >= Math.min(range.last, end - 1)))) return
-    // the pages drawn in one pass are laid out together: one blocksChanged over their span, not one per page
-    const span = this.shownDirtySpan
-    this.shownDirtySpan = span ? { from: Math.min(span.from, from), end: Math.max(span.end, end) } : { from, end }
-    if (span) return
+    // the pages drawn in one pass are laid out together where they follow each other: one blocksChanged a run of them, not one a page
+    this.shownDirty.push({ from, end })
+    if (this.shownDirty.length > 1) return
     queueMicrotask(() => {
-      const taken = this.shownDirtySpan
-      this.shownDirtySpan = null
-      if (taken && !this.isDisposed) void this.cleanDirty(taken.from, taken.end - 1)
+      const taken = joinedSpans(this.shownDirty)
+      this.shownDirty = []
+      if (!this.isDisposed) for (const span of taken) void this.cleanDirty(span.from, span.end - 1)
     })
   }
-  private shownDirtySpan: { from: number; end: number } | null = null
+  private shownDirty: BlockSpan[] = []
 
   /** Draws the shown pages again (the host's marks changed: a new search). Nothing is measured again. */
   redraw(): void {
@@ -2526,9 +2516,9 @@ export class PagedView {
    */
   private layOutLandedOn(): void {
     if (!this.shownRanges(true).some(shown => this.reflowing.some(range => range.last >= shown.from && range.first < shown.end))) return
-    this.shownRuns++
+    this.shownWaits++
     void this.edits.then(() => this.cleanShown(null, 1)).catch(error => { this.lastError = error; console.error('PagedView: laying out the pages jumped to failed', error) })
-      .finally(() => { this.shownRuns-- })
+      .finally(() => { this.shownWaits-- })
   }
   /** How many row changes that moved rows the scroller was told of. */
   private rowChangesTold = 0
@@ -2846,6 +2836,7 @@ export class PagedView {
       // ends, sideways content wider than the text (a wide table) runs into the margin as in Word
       columnWidth: `${geometry.bodyWidth}px`, columnGap: `${Math.ceil(geometry.pageWidth * 2)}px`,
     })
+    body.classList.toggle('paged-page-body-open', page.start.y0 === 0)
     element.style.setProperty('--paged-body-height', `${geometry.pageHeight / 2}px`)      // its header and footer (storyHeight)
     body.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     if (!again) element.append(body)

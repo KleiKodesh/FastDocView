@@ -60,7 +60,7 @@ export async function openDevServerSource(path: string, edited: Map<number, stri
       for (const block of blocks) if (block.provisional) provisional.add(block.index)
       // (a read begun before the index was complete can come back after it: once the view has these)
       if (isIndexComplete && provisional.size > 0) setTimeout(tellStale)
-      return blocks.map(({ index, html, notes, list, levels, readsOtherBlocks }) => ({ index, html: edited.get(index) ?? html, notes, list, levels, readsOtherBlocks }))
+      return blocks.map(({ index, html, notes, list, levels, readsOtherBlocks, showsCounter }) => ({ index, html: edited.get(index) ?? html, notes, list, levels, readsOtherBlocks, showsCounter }))
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)

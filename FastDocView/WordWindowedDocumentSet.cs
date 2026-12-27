@@ -150,7 +150,8 @@ public sealed class WordWindowedDocumentSet : IDisposable
     /// Read-only copies of the file stay open - other views hold them; their holders close them, or idle close does.
     /// <paramref name="documentId"/> itself is never closed. Returns how many were closed.
     /// </summary>
-    public int CloseOtherEditingCopiesOf(string documentId)
+    /// <param name="beforeClose">Sees to it that the edits a copy holds are somewhere else too; when it throws, that copy stays open and the error goes to the caller.</param>
+    public int CloseOtherEditingCopiesOf(string documentId, Action<Docx.DocxWindowedDocument>? beforeClose = null)
     {
         var others = new List<string>();
         lock (_documentsGate)
@@ -172,6 +173,7 @@ public sealed class WordWindowedDocumentSet : IDisposable
             bool editing;
             lock (other.Gate) editing = other.Document is Docx.DocxWindowedDocument { IsEditing: true };
             if (!editing) continue;
+            beforeClose?.Invoke((Docx.DocxWindowedDocument)other.Document);
             Close(id);
             closed++;
         }

@@ -13,7 +13,7 @@ namespace FastDocView.Docx;
 /// - text = character content of w:t (any depth inside it), entities and character references decoded, CDATA kept;
 ///   everything else (w:delText, w:instrText, attributes, comments) is not text;
 /// - w:tab = a space; w:br / w:cr, an empty w:p and the end of every w:p = separators;
-/// - w:pPr / w:rPr, w:moveFrom (a tracked move's source), w:rt (a ruby's guide text) and mc:Fallback are skipped whole;
+/// - w:pPr / w:rPr, w:moveFrom (a tracked move's source), a table row whose deletion is tracked (w:trPr / w:del), w:rt (a ruby's guide text) and mc:Fallback are skipped whole;
 /// - element names are resolved by namespace (the part root's declarations plus any declared inside the block), not by
 ///   prefix, and only for the few local names that matter;
 /// - an undefined entity or unterminated markup ends the block there (the reference reader throws there and keeps
@@ -142,6 +142,7 @@ internal sealed class DocxSearchTextScanner
         int rubyGuideStart = -1;       // where the open (skipped) w:rt's content starts
         bool rubyGuideHasComma = false; // the last guide had a comma: Word's Find reads the guide as written and not its base
         int rubyBaseDepth = -1;        // depth of the open w:rubyBase (its ")" are not drawn)
+        int rowDepth = -1, rowPropertiesDepth = -1;      // the last w:tr begun, its w:trPr while open
         stoppedAt = 0;
         while (position < end)
         {
@@ -237,6 +238,7 @@ internal sealed class DocxSearchTextScanner
                     fields.Closed(depth);
                 }
                 if (depth == rubyBaseDepth) rubyBaseDepth = -1;
+                if (depth == rowPropertiesDepth) rowPropertiesDepth = -1;
                 if (skipDepth >= 0)
                 {
                     if (depth == skipDepth)
@@ -395,6 +397,15 @@ internal sealed class DocxSearchTextScanner
                         break;
                     case 3 when Is(local, "tab") && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
                         if (MathKindAt(elementDepth - 1) != MathKind.Run) matcher.Feed(' ');      // a tab in an equation's run is not drawn
+                        break;
+                    case 2 when Is(local, "tr") && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
+                        if (!isEmpty) rowDepth = elementDepth;
+                        break;
+                    case 4 when Is(local, "trPr") && elementDepth == rowDepth + 1 && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
+                        if (!isEmpty) rowPropertiesDepth = elementDepth;
+                        break;
+                    case 3 when rowPropertiesDepth >= 0 && elementDepth == rowPropertiesDepth + 1 && Is(local, "del") && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:
+                        skipDepth = rowDepth;      // a deleted row is not drawn (DocxBlockHtmlRenderer): skipped to its end
                         break;
                     case 2 when Is(local, "rt") && Resolve(elementPrefix) == NamespaceKind.Wordprocessing:          // a ruby's guide text: shown above its base, searched when it closes
                         if (!isEmpty) { skipDepth = elementDepth; rubyGuideStart = position; }

@@ -20,6 +20,9 @@ public static class DocxRangeDeleteTest
         Directory.CreateDirectory(folder);
         WhatStays(folder);
         LikeOneByOne();
+        Objects();
+        ObjectsInDocument(folder);
+        RandomObjects(seed);
         PlaceNamed();
         LongParagraphs(folder);
         AfterEmptyParagraph(folder);
@@ -63,27 +66,212 @@ public static class DocxRangeDeleteTest
     private static string P(string content) => $"<w:p><w:pPr><w:jc w:val=\"both\"/></w:pPr>{content}</w:p>";
     private static string R(string text) => $"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
 
-    /// <summary>The marks of the paragraphs between stay in order, their runs and properties go with them (LibreOffice, SwUndoDelete: the nodes between are moved out whole).</summary>
+    /// <summary>The marks of the paragraphs between whose other ends are outside, and comments', stay in order; runs, properties and whole bookmarks go (LibreOffice, SwUndoDelete: the nodes between are moved out whole).</summary>
     private static void WhatStays(string folder)
     {
         string between = P("<w:proofErr w:type=\"spellStart\"/>" + R("one ") + "<w:r><w:tab/><w:t>two</w:t><w:br/></w:r><w:proofErr w:type=\"spellEnd\"/>")
                          + P("<w:bookmarkStart w:id=\"1\" w:name=\"a&gt;b\"/>" + R("three") + "<w:commentRangeStart w:id=\"2\"/>") + "<w:p/>"
-                         + P(R("four") + "<w:commentRangeEnd w:id=\"2\"/><w:permStart w:id=\"3\" w:edGrp=\"everyone\"/>") + P("<w:permEnd w:id=\"3\"/><w:bookmarkEnd w:id=\"1\"/>" + R("five"));
+                         + P(R("four") + "<w:commentRangeEnd w:id=\"2\"/><w:permStart w:id=\"3\" w:edGrp=\"everyone\"/><w:bookmarkEnd w:id=\"8\"/>") + P("<w:permEnd w:id=\"3\"/><w:bookmarkEnd w:id=\"1\"/><w:bookmarkStart w:id=\"9\" w:name=\"c\"/>" + R("five"));
         long edited = DocxTakenOutParagraphs.EditedForTest;
         using DocxWindowedDocument document = Open(folder, "stays.docx", P(R("first")) + between + P(R("last")) + P(R("after")));
         string joined = Deleted(document, 0, 2, 6, 2);
-        const string Marks = "<w:bookmarkStart w:id=\"1\" w:name=\"a&gt;b\"/><w:commentRangeStart w:id=\"2\"/><w:commentRangeEnd w:id=\"2\"/><w:permStart w:id=\"3\" w:edGrp=\"everyone\"/><w:permEnd w:id=\"3\"/><w:bookmarkEnd w:id=\"1\"/>";
-        TestReport.Check(joined == P(R("fi") + Marks + R("st")), $"the marks between stay, no emptied run nor spelling mark does: {joined}");
+        const string Marks = "<w:commentRangeStart w:id=\"2\"/><w:commentRangeEnd w:id=\"2\"/><w:bookmarkEnd w:id=\"8\"/><w:bookmarkStart w:id=\"9\" w:name=\"c\"/>";
+        TestReport.Check(joined == P(R("fi") + Marks + R("st")), $"the marks with an end outside stay, no emptied run, spelling mark nor whole bookmark does: {joined}");
         TestReport.Check(DocxTakenOutParagraphs.EditedForTest == edited, $"none of the paragraphs between is edited ({DocxTakenOutParagraphs.EditedForTest - edited})");
         document.Undo();
         TestReport.Check(document.BlockCount == 9 && document.BlockXmlForTest(2).Contains("three", StringComparison.Ordinal), "undone");
 
-        // one holding more than runs and marks is read and edited on its own, in its place among the marks
         edited = DocxTakenOutParagraphs.EditedForTest;
         using DocxWindowedDocument picture = Open(folder, "stays-picture.docx", P(R("first")) + P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>") + P(R("x") + "<w:r><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r>") + P(R("y") + "<w:bookmarkEnd w:id=\"1\"/>") + P(R("last")));
         joined = Deleted(picture, 0, 2, 4, 2);
-        TestReport.Check(joined == P(R("fi") + "<w:bookmarkStart w:id=\"1\" w:name=\"a\"/><w:r><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r><w:bookmarkEnd w:id=\"1\"/>" + R("st")) && DocxTakenOutParagraphs.EditedForTest == edited + 1,
-                         $"a paragraph with a symbol is edited alone, in its place ({DocxTakenOutParagraphs.EditedForTest - edited}): {joined}");
+        TestReport.Check(joined == P(R("fi") + R("st")) && DocxTakenOutParagraphs.EditedForTest == edited,
+                         $"a paragraph with a symbol is passed too, the symbol and the bookmark around it go ({DocxTakenOutParagraphs.EditedForTest - edited}): {joined}");
+    }
+
+    private const string Picture = "<w:r><w:drawing><wp:inline><wp:docPr id=\"1\"/><w:bookmarkStart w:id=\"70\" w:name=\"in\"/><w:bookmarkEnd w:id=\"70\"/></wp:inline></w:drawing></w:r>",
+        Floating = "<w:r><w:drawing><wp:anchor><wp:docPr id=\"2\"/></wp:anchor></w:drawing></w:r>", Symbol = "<w:r><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r>",
+        Note = "<w:r><w:footnoteReference w:id=\"2\"/></w:r>", CommentStart = "<w:commentRangeStart w:id=\"5\"/>", CommentEnd = "<w:commentRangeEnd w:id=\"5\"/>";
+    private static string Control(string content) => $"<w:sdt><w:sdtPr><w:lock w:val=\"sdtContentLocked\"/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+    private static string Start(int id, string name = "m") => $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>";
+    private static string End(int id) => $"<w:bookmarkEnd w:id=\"{id}\"/>";
+
+    /// <summary>What a deletion takes beside text, case by case, as LibreOffice (<see cref="DocxRangeContent"/>).</summary>
+    private static void Objects()
+    {
+        const string Cut = "cut";       // what is left is "one|two" with nothing between
+        const string Emptied = "<w:r><w:rPr><w:b/></w:rPr></w:r>";       // a run whose text all went
+        (string Name, string[] Paragraphs, int From, int To, int? StartItems, int? EndItems, string Left)[] cases =
+        [
+            ("a picture inside", [R("one") + Picture + R("two")], 2, 4, null, null, R("on") + R("wo")),
+            ("a picture at the start of the range", [R("one") + Picture + R("two")], 3, 4, null, null, R("one") + Picture + R("wo")),
+            ("the same, told to be in it", [R("one") + Picture + R("two")], 3, 4, 0, null, R("one") + R("wo")),
+            ("a picture at the end of the range", [R("one") + Picture + R("two")], 2, 3, null, null, R("on") + Picture + R("two")),
+            ("the same, told to be in it", [R("one") + Picture + R("two")], 2, 3, null, 1, R("on") + R("two")),
+            ("a picture alone", [R("one") + Picture + Symbol + R("two")], 3, 3, 0, 1, R("one") + Symbol + R("two")),
+            ("the symbol after it", [R("one") + Picture + Symbol + R("two")], 3, 3, 1, 2, R("one") + Picture + R("two")),
+            ("nothing", [R("one") + Picture + R("two")], 3, 3, null, null, R("one") + Picture + R("two")),
+            ("an anchored picture alone", [R("one") + Floating + R("two")], 3, 3, 0, 1, Cut),
+            ("an anchored picture inside", [R("one") + Floating + R("two")], 2, 4, null, null, R("on") + R("wo")),
+            ("an anchored picture at the paragraph's start, a part", [Floating + R("one")], 0, 1, null, null, Floating + R("ne")),
+            ("an anchored picture at the paragraph's start, into the next", [Floating + R("one"), R("two")], 0, 1, null, null, Emptied + R("wo")),
+            ("a picture in the line there", [Picture + R("one"), R("two")], 0, 1, null, null, Picture + Emptied + R("wo")),
+            ("an anchored picture at the paragraph's start, from the one before", [R("one"), Floating + R("two")], 1, 1, null, null, R("o") + R("wo")),
+            ("an anchored picture at the paragraph's end, from the one before to it", [R("one"), R("two") + Floating], 1, 3, null, null, R("o") + Emptied),
+            ("an anchored picture at the paragraph's end, from the one before", [R("one"), R("two") + Floating], 1, 2, null, null, R("o") + R("o") + Floating),
+            ("a paragraph of pictures between", [R("one"), Picture + Floating, R("two")], 3, 0, null, null, Cut),
+            ("content of a run between its text", ["<w:r><w:t>one</w:t><w:noBreakHyphen/><w:softHyphen/><w:t>two</w:t></w:r>"], 2, 4, null, null, "<w:r><w:t>on</w:t><w:t>wo</w:t></w:r>"),
+            ("a note's reference in a run with text", ["<w:r><w:t>one</w:t><w:footnoteReference w:id=\"2\"/><w:t>two</w:t></w:r>"], 2, 4, null, null, "<w:r><w:t>on</w:t><w:t>wo</w:t></w:r>"),
+            ("a note's reference alone", [R("one") + Note + R("two")], 3, 3, 0, 1, Cut),
+            ("a control, whatever its lock", [R("one") + Control(R("held")) + R("two")], 2, 4, null, null, R("on") + R("wo")),
+            ("marks in a control with their ends outside", [Start(1) + R("one") + Control(End(1) + CommentStart + R("held")) + R("two") + CommentEnd], 2, 4, null, null, Start(1) + R("on") + End(1) + CommentStart + R("wo") + CommentEnd),
+            ("a formula, a smart tag, a direction", [R("one") + "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath><w:smartTag>" + R("s") + "</w:smartTag><w:bdo w:val=\"rtl\">" + R("b") + "</w:bdo>" + R("two")], 2, 4, null, null, R("on") + R("wo")),
+            ("an insertion tracked (stays)", [R("one") + "<w:ins w:id=\"6\" w:author=\"A\">" + R("i") + "</w:ins>" + R("two")], 2, 4, null, null, R("on") + "<w:ins w:id=\"6\" w:author=\"A\">" + R("i") + "</w:ins>" + R("wo")),
+            ("a bookmark inside", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 8, null, null, R("on") + Emptied + R("wo")),
+            ("a bookmark exactly", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 7, null, null, R("one") + Start(1) + Emptied + End(1) + R("two")),
+            ("a bookmark over all the paragraph", [Start(1) + R("one") + End(1)], 0, 3, null, null, Emptied),
+            ("a bookmark from the range's start", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 8, null, null, R("one") + Emptied + R("wo")),
+            ("a bookmark to the range's end", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 7, null, null, R("on") + Emptied + R("two")),
+            ("a bookmark's first half", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 5, null, null, R("on") + Start(1) + R("ld") + End(1) + R("two")),
+            ("a point inside", [R("one") + Start(1) + End(1) + R("two")], 2, 4, null, null, R("on") + R("wo")),
+            ("a point at the start", [R("one") + Start(1) + End(1) + R("two")], 3, 4, null, null, R("one") + R("wo")),
+            ("a point at the end", [R("one") + Start(1) + End(1) + R("two")], 2, 3, null, null, R("on") + Start(1) + End(1) + R("two")),
+            ("a heading's reference mark in one paragraph", [R("one") + Start(1, "__RefHeading___Toc1_2") + End(1) + R("two")], 2, 4, null, null, R("on") + Start(1, "__RefHeading___Toc1_2") + End(1) + R("wo")),
+            ("the same over paragraphs", [R("one") + Start(1, "__RefHeading___Toc1_2") + End(1), R("two")], 2, 1, null, null, R("on") + R("wo")),
+            ("bookmarks from the first paragraph to the last", [R("one") + Start(1), Start(2) + R("x") + End(3), End(1) + R("two") + End(2)], 2, 1, null, null, R("on") + Start(2) + End(3) + R("wo") + End(2)),
+            ("a picture's own bookmark", [R("one") + Picture + Start(1) + End(1) + R("two")], 3, 4, 1, null, R("one") + Picture + R("wo")),
+        ];
+        foreach (var one in cases)
+        {
+            string left;
+            try
+            {
+                string gaps = "";
+                left = string.Concat(DocxParagraphEditor.ReplaceRange([.. one.Paragraphs.Select(content => $"<w:p>{content}</w:p>")], ref gaps, one.From, one.To, [""], false, false, null, new DocxRangeItems(one.StartItems, one.EndItems)));
+            }
+            catch (DocxEditRefusedException refused) { left = refused.Message; }
+            bool isLeft = left == $"<w:p>{(one.Left == Cut ? R("one") + R("two") : one.Left)}</w:p>";
+            TestReport.Check(isLeft, $"{one.Name}: {left}");
+        }
+        string half = "";
+        try { DocxParagraphEditor.ReplaceRange([P(R("one") + Control("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>") + R("two"))], 2, 4, [""]); }
+        catch (DocxEditRefusedException refused) { half = refused.Reason.ToString(); }
+        TestReport.Check(half == "Field", $"a control holding one end of a field is refused ({half})");
+        string replaced = DocxParagraphEditor.ReplaceTextDeletingNotes($"<w:p>{R("one") + Picture + Start(1) + End(1) + R("two")}</w:p>", 2, 2, "", isMatch: true);
+        TestReport.Check(replaced == $"<w:p>{R("on") + Picture + Start(1) + End(1) + R("wo")}</w:p>", $"a find's match over a picture and a bookmark leaves them: {replaced}");
+    }
+
+    /// <summary>Random paragraphs of characters, objects and marks, a random range: what is left is what a plain walk over them, item by item, leaves.</summary>
+    private static void RandomObjects(int seed)
+    {
+        var random = new Random(seed);
+        int made = 0, wrong = 0;
+        for (int round = 0; round < 6000 && wrong < 3; round++)
+        {
+            int count = random.Next(1, 5), ids = random.Next(1, 5);
+            var paragraphs = new List<List<string>>();       // "a" a character, "i" "f" "s" "c" objects, "S1" "E1" the ends of a mark
+            for (int i = 0; i < count; i++)
+                paragraphs.Add([.. Enumerable.Range(0, random.Next(0, 7)).Select(_ => random.Next(5) switch { < 2 => "a", 2 => "ifsc"[random.Next(4)].ToString(), _ => "" })]);
+            for (int id = 1; id <= ids; id++)
+            {
+                (int first, int second) = (random.Next(count), random.Next(count));
+                if (first > second) (first, second) = (second, first);
+                int at = random.Next(paragraphs[first].Count + 1), end = first == second ? random.Next(at, paragraphs[first].Count + 1) + 1 : random.Next(paragraphs[second].Count + 1);
+                paragraphs[first].Insert(at, "S" + id);
+                paragraphs[second].Insert(end, "E" + id);
+            }
+            foreach (List<string> paragraph in paragraphs) paragraph.RemoveAll(atom => atom.Length == 0);
+            int LengthOf(int i) => paragraphs[i].Count(atom => atom == "a");
+            int from = random.Next(LengthOf(0) + 1), to = random.Next(count == 1 ? from : 0, LengthOf(count - 1) + 1);
+            int ItemsAt(int i, int place)
+            {
+                int position = 0, items = 0;
+                foreach (string atom in paragraphs[i]) if (atom == "a") position++; else if (position == place && atom.Length == 1) items++;
+                return items;
+            }
+            int startItems = random.Next(ItemsAt(0, from) + 1), endItems = random.Next(count == 1 && from == to ? startItems : 0, ItemsAt(count - 1, to) + 1);
+            if (count == 1 && from == to && startItems == endItems) continue;
+            bool isLittle = count == 1 && from == to;
+            bool isWhole = from == 0 && to == LengthOf(count - 1);
+
+            // the walk: each atom before (0), at the start (1), inside (2), at the end (3) or after (4)
+            var places = new Dictionary<(int, int), int>();
+            for (int i = 0; i < count; i++)
+                for (int k = 0, position = 0, index = 0; k < paragraphs[i].Count; k++)
+                {
+                    string atom = paragraphs[i][k];
+                    int toStart = i > 0 ? 1 : position != from ? position.CompareTo(from) : index.CompareTo(startItems);
+                    int toEnd = i < count - 1 ? -1 : position != to ? position.CompareTo(to) : index.CompareTo(endItems);
+                    if (atom.Length == 1 && atom != "a" && toStart == 0) toStart = 1;      // the item after the edge
+                    if (atom == "a") (toStart, toEnd) = (i > 0 || position >= from ? 1 : -1, i < count - 1 || position < to ? -1 : 1);
+                    if (atom == "f" && !isLittle)
+                    {
+                        if (i == 0 && position == from) toStart = count > 1 && from == 0 ? 1 : -1;
+                        if (i == count - 1 && position == to) toEnd = count > 1 && to == LengthOf(i) ? -1 : 1;
+                    }
+                    places[(i, k)] = toStart < 0 ? 0 : toEnd > 0 ? 4 : toStart == 0 ? 1 : toEnd == 0 ? 3 : 2;
+                    if (atom == "a") (position, index) = (position + 1, 0); else if (atom.Length == 1) index++;
+                }
+            var goes = new HashSet<string>();
+            for (int id = 1; id <= ids; id++)
+            {
+                int PlaceOf(string atom) => places.First(one => paragraphs[one.Key.Item1][one.Key.Item2] == atom).Value;
+                int start = PlaceOf("S" + id), end = PlaceOf("E" + id);
+                if (start is 0 or 4 || end is 0 or 4) continue;
+                if (start == 2 || end == 2 || (start == end ? start == 1 : isWhole)) goes.UnionWith(["S" + id, "E" + id]);
+            }
+            string Xml(string atom) => atom[0] switch { 'a' => "<w:r><w:t>a</w:t></w:r>", 'i' => Picture, 'f' => Floating, 's' => Symbol, 'c' => Control(R("held")), 'S' => Start(int.Parse(atom.Substring(1))), _ => End(int.Parse(atom.Substring(1))) };
+            string expected = string.Concat(Enumerable.Range(0, count).SelectMany(i => paragraphs[i].Where((atom, k) => atom.Length == 1 ? places[(i, k)] != 2 : !goes.Contains(atom)).Select(Xml)));
+            string left = string.Concat(DocxParagraphEditor.ReplaceRange([.. paragraphs.Select(atoms => $"<w:p>{string.Concat(atoms.Select(Xml))}</w:p>")], ref _noGaps, from, to, [""], false, false, null, new DocxRangeItems(startItems, endItems)));
+            left = left.Replace("<w:r></w:r>", "");
+            made++;
+            if (left == $"<w:p>{expected}</w:p>") continue;
+            wrong++;
+            TestReport.Check(false, $"{string.Join(" | ", paragraphs.Select(atoms => string.Join(" ", atoms)))} from {from}:{startItems} to {to}:{endItems}: {left}, not {expected}");
+        }
+        TestReport.Check(wrong == 0, $"{made} random ranges over objects and marks leave what a walk over them leaves");
+    }
+
+    private static string _noGaps = "";
+
+    /// <summary>The same through the document: a control over paragraphs and a table go, marks between the paragraphs, one undo step with every byte back, the journal read again.</summary>
+    private static void ObjectsInDocument(string folder)
+    {
+        string table = "<w:tbl><w:tr><w:tc>" + P(Start(4) + R("cell")) + "</w:tc></w:tr></w:tbl>";
+        string body = P(R("first")) + Start(3) + P(Picture + Floating + R("x")) + Control(P(R("in")) + P(End(3) + R("a control"))) + table + P(R("last") + End(4) + Symbol) + P(R("after"));
+        using DocxWindowedDocument document = Open(folder, "objects.docx", body);
+        string[] Blocks() => [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)];
+        string[] before = Blocks();
+        int last = Array.FindIndex(before, xml => xml.Contains("last", StringComparison.Ordinal));
+        document.CheckDelete(0, 2, last, 2);
+        string joined = Deleted(document, 0, 2, last, 2);
+        TestReport.Check(joined == P(R("fi") + Start(4) + R("st") + End(4) + Symbol) && document.BlockCount == before.Length - last && document.LiveIndexMatchesFreshScan(out _), $"a control over paragraphs, a table and a bookmark between go: {joined}");
+        document.Undo();
+        TestReport.Check(Blocks().SequenceEqual(before) && !document.CanUndo, "one undo brings every byte back");
+        document.ApplyParagraphEdit(last, new DocxParagraphReplaceRange(4, last, 4, [""], 0, 1));
+        string without = document.BlockXmlForTest(last);
+        document.Undo();
+        TestReport.Check(without == P(R("last") + End(4)) && Blocks().SequenceEqual(before), $"the symbol alone deleted and undone: {without}");
+        string cells = DocxTableEditor.ReplaceRange("<w:tbl><w:tr><w:tc>" + P(R("ab") + Picture) + "</w:tc><w:tc>" + P(Floating + Symbol + R("cd")) + "</w:tc></w:tr></w:tbl>", 1, 4, [""]);
+        TestReport.Check(!cells.Contains("drawing", StringComparison.Ordinal) && !cells.Contains("w:sym", StringComparison.Ordinal), $"pictures at the edges between two cells the range runs over go: {cells}");
+        IReadOnlyList<string> note = DocxNoteFields.WithRange([$"<w:p><w:r><w:footnoteRef/></w:r>{R("ab") + Picture + Symbol}</w:p>"], 2, 2, [""], new DocxRangeItems(0, 1));
+        TestReport.Check(note[0] == $"<w:p><w:r><w:footnoteRef/></w:r>{R("ab") + Symbol}</w:p>", $"a picture alone in a note: {note[0]}");
+        // the journal keeps which of them the range takes
+        string path = Path.Combine(folder, "objects.docx"), journals = Path.Combine(folder, "objects-journals");
+        if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+        string left;
+        using (DocxWindowedDocument edited = DocxWindowedDocument.Open(path, InMemory))
+        {
+            edited.ScanAhead(int.MaxValue);
+            edited.AttachJournal(journals);
+            edited.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(0, 2, 1, [""], 1, null));
+            left = edited.BlockXmlForTest(2);
+        }
+        using (DocxWindowedDocument again = DocxWindowedDocument.Open(path, InMemory))
+        {
+            again.ScanAhead(int.MaxValue);
+            TestReport.Check(again.AttachJournal(journals) == DocxEditJournalState.Recoverable && again.BlockXmlForTest(2) == left && left.Contains(":inline", StringComparison.Ordinal), $"replayed from the journal: {again.BlockXmlForTest(2)}");
+        }
+        document.CheckDelete(0, DocxParagraphReplaceRange.DocumentEdge, document.BlockCount - 2, DocxParagraphReplaceRange.DocumentEdge);
     }
 
     /// <summary>Every paragraph the pass over the bytes takes leaves what editing it leaves; the others it hands over.</summary>
@@ -95,7 +283,10 @@ public static class DocxRangeDeleteTest
             ("<w:bookmarkStart w:name='a>b\"c' w:id=\"1\" /><w:bookmarkEnd w:id=\"1\"/>", true), ("<w:r><w:rPr/><w:lastRenderedPageBreak/><w:t>a</w:t><w:cr/></w:r>", true),
             ("<w:r><w:rPr><w:b/><w:rPrChange w:id=\"5\" w:author=\"A\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>c</w:t></w:r>", false),
             ("<w:bookmarkStart w:id=\"1\" w:name=\"x\"></w:bookmarkStart>", false), ("<w:r><w:footnoteReference w:id=\"2\"/></w:r>", true),
-            ("<w:r><w:t>a</w:t><w:footnoteReference w:id=\"2\"/></w:r>", false), ("<w:r><w:noBreakHyphen/></w:r>", false), ("<w:r><!-- </w:r> --><w:t>z</w:t></w:r>", false),
+            ("<w:r><w:t>a</w:t><w:footnoteReference w:id=\"2\"/></w:r>", true), ("<w:r><w:noBreakHyphen/></w:r>", true),
+            (Picture + Floating + Symbol + Start(1) + Start(2) + End(1), true), ("<w:r><w:pict><w:txbxContent><w:p><w:r><w:pict/><w:pict a='>'><v/></w:pict><w:picture/></w:r></w:p></w:txbxContent></w:pict><w:t>a</w:t></w:r>", true),
+            ("<w:r><mc:AlternateContent><w:drawing/></mc:AlternateContent><w:softHyphen/><w:ptab w:alignment=\"left\"/></w:r>", true), ("<w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>" + End(1) + Start(77), true),
+            (Start(4) + Control(R("a") + End(4) + Start(5)), false), ("<w:r><!-- </w:r> --><w:t>z</w:t></w:r>", false),
             ("<w:ins w:id=\"6\" w:author=\"A\"><w:r><w:t>i</w:t></w:r></w:ins>", false), ("<w:hyperlink w:anchor=\"t\"><w:r><w:t>l</w:t></w:r></w:hyperlink>", false),
         ];
         foreach (var (content, isPassed) in cases)
@@ -130,7 +321,9 @@ public static class DocxRangeDeleteTest
         for (int i = 0; i < 60; i++)
         {
             string mark = $"<w:bookmarkStart w:id=\"{i}\" w:name=\"b{i}\"/><w:bookmarkEnd w:id=\"{i}\"/>";
-            marks.Append(mark);
+            string open = $"<w:bookmarkEnd w:id=\"{1000 + i}\"/>";
+            marks.Append(open);
+            mark += open;
             body.Append(P(R(new string('x', i == 30 ? 700_000 : 9_000 + i * 131)) + mark + (i % 7 == 0 ? "<w:hyperlink w:anchor=\"t\">" + R("link") + "</w:hyperlink>" : "")));
         }
         using DocxWindowedDocument document = Open(folder, "long.docx", body + P(R("last")));
@@ -166,9 +359,17 @@ public static class DocxRangeDeleteTest
                          $"a mark between two paragraphs stays after the joined one, a table between goes: {joined}{mark}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
-        bool isRefused = false;
-        try { Deleted(document, 0, 2, before.Length - 2, 2); } catch (DocxEditRefusedException) { isRefused = true; }
-        TestReport.Check(isRefused && Blocks().SequenceEqual(before), "a content control between is refused, nothing changed");
+        joined = Deleted(document, 0, 2, before.Length - 2, 2);
+        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("ter")) && document.LiveIndexMatchesFreshScan(out _), $"a content control between goes: {joined}");
+        document.Undo();
+        TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
+        // forty bookmarks in a paragraph, one of them ends in the next, one began before the range
+        string Start(int id) => $"<w:bookmarkStart w:id=\"{id}\" w:name=\"m{id}\"/>";
+        string End(int id) => $"<w:bookmarkEnd w:id=\"{id}\"/>";
+        using DocxWindowedDocument many = Open(folder, "many.docx", P(Start(99) + R("first")) + P(string.Concat(Enumerable.Range(1, 40).Select(Start)) + R("x") + string.Concat(Enumerable.Range(2, 39).Select(End)))
+            + P(End(1) + End(99) + Start(50) + R("y")) + P(R("last") + End(50)));
+        joined = Deleted(many, 0, 2, 3, 2);
+        TestReport.Check(joined == P(Start(99) + R("fi") + End(99) + Start(50) + R("st") + End(50)), $"of many marks in a paragraph those with both ends in the range go: {joined}");
         using DocxWindowedDocument spaced = Open(folder, "spaced.docx", P(R("first")) + P(R("x")) + "<w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr ><w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("two") + "</w:p>"
             + "<w:p><w:r><w:rPr><w:b/></w:rPr ><w:t>three</w:t></w:r><w:bookmarkStart w:id=\"2\" w:name=\"b\"/></w:p>" + P(R("four")) + P(R("last") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"));
         joined = Deleted(spaced, 0, 2, 5, 2);

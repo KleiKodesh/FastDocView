@@ -160,6 +160,7 @@ public static class DocxRandomAccessIndexBuilder
                                         .WithPageAnchors(scanner.PageAnchors.ToArray())
                                         .WithBookmarks(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray())
                                         .WithIndexEntries(scanner.IndexEntries.ToArray())
+                                        .WithCounts(scanner.CountBlocks.ToArray(), scanner.Counts.ToArray())
                                         .WithBlockStarts(new DocxChunkedBlockStarts(scanner.BlockStartOffsets.ToArray()));
     }
 }

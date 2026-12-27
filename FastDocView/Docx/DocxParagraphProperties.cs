@@ -253,6 +253,11 @@ internal interface IDocxParagraphFormatContext
     (bool IsList, int NumId, int Level) ListOf(string? styleId, int numId, int level);
     /// <summary>The w:numId the range's list items get (made once per edit).</summary>
     int ListNumId { get; }
+    /// <summary>
+    /// The style a paragraph of the style <paramref name="styleId"/> has once it is made a list item, or no longer one (<paramref name="isListed"/>), as Word writes
+    /// it: "List Paragraph" goes on one of the default style with the list, and off with it; any other style stays.
+    /// </summary>
+    string? StyleWithList(string? styleId, bool isListed);
     /// <summary>How far the range's plain paragraphs move, twips: one Increase / Decrease Indent (<paramref name="steps"/> of them) of the first asked about.</summary>
     int IndentMove(DocxParagraphIndents first, int steps);
 }
@@ -293,6 +298,9 @@ internal static class DocxParagraphPropertyXml
             (int numId, int level) = DirectNumbering(xml, prefix);
             (bool isList, _, int current) = context.ListOf(styleId, numId, level);
             Dictionary<string, string?>? changes = null;
+            // the indents go by the style without a list: List Paragraph's own is under the list's
+            string? put = isList == (list == "none") ? context.StyleWithList(styleId, isListed: !isList) : styleId;
+            if (isList) SetStyle();
             if (list == "none")
             {
                 if (isList) changes = IndentsOf(xml, prefix, styleId, context).ListOffChanges(context.StyleIndents(styleId), context.LevelIndent(styleId, numId, level));
@@ -307,6 +315,13 @@ internal static class DocxParagraphPropertyXml
                 xml = SetChild(xml, "numPr", NumPr(prefix, context.ListNumId, isList ? current : 0));
             }
             if (changes is not null) xml = SetChild(xml, "ind", WithAttributes(Child(xml, "ind"), prefix, "ind", changes));
+            if (!isList) SetStyle();
+            void SetStyle()
+            {
+                if (put == styleId) return;
+                styleId = put;
+                xml = SetChild(xml, "pStyle", put is null ? null : $"<{prefix}pStyle {prefix}val=\"{DocxEditXmlText.EscapeAttribute(put)}\"/>");
+            }
         }
         if (format.IndentSteps != 0)
         {

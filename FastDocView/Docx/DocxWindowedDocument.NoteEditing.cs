@@ -12,7 +12,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome EditNoteLocked(DocxLiveBody live, int blockIndex, DocxParagraphEditNote edit)
     {
         DocxNoteReference reference = NoteReferenceLocked(blockIndex, edit.Ordinal);
-        if (edit.ExpectedNoteId >= 0 && reference.NoteId != edit.ExpectedNoteId)
+        if (edit.ExpectedNote is { } expected && expected != (reference.Kind, reference.NoteId))
             throw new DocxEditRefusedException("The note moved since it was opened: the edit is not made there.");
         string before = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
         string edited = before;
@@ -34,7 +34,14 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs => DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines));
+                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
+                {
+                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems));
+                    if (ReferenceEquals(edited, paragraphs) || edited.SequenceEqual(paragraphs)) return edited;
+                    List<string> directed = [.. edited];
+                    DirectLinesLocked(directed, range.Offset, range.Lines, range.TypedBefore);
+                    return directed;
+                });
             case DocxParagraphFormatRange format:
             {
                 format.Format.Validate();
@@ -48,7 +55,7 @@ public sealed partial class DocxWindowedDocument
                     if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
                     nested += nestedHere;
-                    return format.ResetParagraphs && !(i > 0 && to == 0) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
+                    return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 })).ToList()));
                 unformatted += nested;
                 return formatted;
@@ -73,19 +80,20 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The note referenced <paramref name="ordinal"/>-th in block <paramref name="blockIndex"/> as it is edited in place: its HTML, its own
-    /// paragraphs' texts (the offsets <see cref="DocxParagraphEditNote"/> counts; null: that one is not edited) and its id.
+    /// paragraphs' texts (the offsets <see cref="DocxParagraphEditNote"/> counts; null: that one is not edited) its id and its kind (each kind counts its own ids).
     /// </summary>
-    public (string Html, string?[] Paragraphs, int NoteId) NoteForEditing(int blockIndex, int ordinal)
+    public (string Html, string?[] Paragraphs, int NoteId, WordDocumentNoteKind Kind) NoteForEditing(int blockIndex, int ordinal)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
                 string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
-                return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId);
+                DrawAtBlockLocked(blockIndex);
+                return (NoteHtmlForEditingLocked(reference, xml), DocxNoteEditor.ParagraphTexts(xml), reference.NoteId, reference.Kind);
             }
             finally { _releasableFile?.Release(); }
         }
@@ -104,7 +112,7 @@ public sealed partial class DocxWindowedDocument
             ThrowIfSavedOver();
             try
             {
-                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.");
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
                 string xml = NoteXmlLocked(NoteReferenceLocked(blockIndex, ordinal)) ?? throw new DocxEditRefusedException("The note is not in the document.");
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(xml);
                 if (paragraph < 0 || paragraph >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraph {paragraph}.");

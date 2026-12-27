@@ -54,6 +54,12 @@ public sealed class WordFieldContext
     /// <summary>The text a bookmark marks (REF, and a bookmark name in a formula); null when the bookmark is not known here.</summary>
     public Func<string, string?>? BookmarkText { get; init; }
 
+    /// <summary>A counted field (SEQ, AUTONUM, LISTNUM) was met since this was last unset (the reader does, per block).</summary>
+    internal bool HasCounted { get; set; }
+
+    /// <summary>The bookmarks whose text is being read (a REF inside a bookmark that a REF shows): one met again gives its saved text.</summary>
+    internal List<string> BookmarksRead { get; } = [];
+
     /// <summary>The block the field being rendered is in (REF / NOTEREF \p, STYLEREF's search start); set by the reader per block.</summary>
     public int? CurrentBlock { get; set; }
 
@@ -96,6 +102,9 @@ public sealed class WordFieldContext
     /// </summary>
     public bool IsRightToLeftText { get; set; }
 
+    /// <summary>What a SEQ counter (first argument) shows at a bookmark (second); null: not known.</summary>
+    public Func<string, string, int?>? CounterAtBookmark { get; set; }
+
     /// <summary>The mark of the first note referenced in the bookmark's block (NOTEREF); null when none.</summary>
     public Func<string, string?>? NoteMarkOfBookmark { get; init; }
 
@@ -120,33 +129,63 @@ public sealed class WordFieldContext
 
 /// <summary>
 /// SEQ field counters (ECMA-376 Part 1 17.16.5.56): each identifier counts up at every SEQ that is not \c; \r n resets it to n;
-/// \s n resets it at each heading of level n. Word 16 check (2026-11-04): SEQ Fig → 1, 2; \c → 2; \h → (hidden, counts) ;
+/// \s n starts that field over when a heading of level 1 to n came since the last field of the name - of any field, so a plain SEQ after the
+/// heading counts on and the \s after it too (Word 16, word-automation-probe run 51491980241, cases seq-level-of-one-field and seq-levels).
+/// LibreOffice reads no \s from a .docx (DomainMapper_Impl.cxx, FIELD_SEQ: "TODO \s isn't handled"). Word 16 check (2026-11-04): SEQ Fig → 1, 2; \c → 2; \h → (hidden, counts) ;
 /// next → 4; \r 10 → 10; \* roman → xi.
 /// </summary>
 public sealed class WordFieldSequenceCounters
 {
     private readonly Dictionary<string, int> _values = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _resetLevels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _headings = new(StringComparer.OrdinalIgnoreCase);     // the highest heading (lowest level) since the last field of the name
 
     public WordFieldSequenceCounters Clone()
     {
         var clone = new WordFieldSequenceCounters();
         foreach (var pair in _values) clone._values[pair.Key] = pair.Value;
-        foreach (var pair in _resetLevels) clone._resetLevels[pair.Key] = pair.Value;
+        foreach (var pair in _headings) clone._headings[pair.Key] = pair.Value;
         return clone;
     }
 
-    /// <summary>The next value of a SEQ field, the counter advanced.</summary>
-    public int Advance(WordFieldInstruction instruction)
+    /// <summary>A counted field or a heading: what the field shows (a heading: 0), the counters moved on.</summary>
+    public int Apply(WordFieldCount count)
     {
-        string identifier = instruction.Arguments.Count > 0 ? instruction.Arguments[0] : "";
-        _values.TryGetValue(identifier, out int value);
-        if (instruction.SwitchArgument("\\s") is { Length: > 0 } level && int.TryParse(level, out int resetLevel)) _resetLevels[identifier] = resetLevel;
-        if (instruction.SwitchArgument("\\r") is { Length: > 0 } reset && int.TryParse(reset, NumberStyles.Integer, CultureInfo.InvariantCulture, out int resetTo)) value = resetTo;
-        else if (!instruction.Has("\\c")) value++;
-        _values[identifier] = value;
+        switch (count.Kind)
+        {
+            case WordFieldCount.CountKind.Heading: Heading(count.Level!.Value); return 0;
+            case WordFieldCount.CountKind.Reference: case WordFieldCount.CountKind.SequenceAt: return 0;
+            case WordFieldCount.CountKind.AutoNumber: return AdvanceAutoNumber();
+            case WordFieldCount.CountKind.ListNumber: return AdvanceListNumber(count.Level!.Value, count.Value);
+        }
+        _values.TryGetValue(count.Name, out int value);
+        if (_headings.TryGetValue(count.Name, out int heading))
+        {
+            if (count.Level >= heading) value = 0;
+            _headings.Remove(count.Name);
+        }
+        value = count.Value ?? (count.Repeats ? value : value + 1);
+        _values[count.Name] = value;
         return value;
     }
+
+    /// <summary>What SEQ <paramref name="name"/> shows last here; 0 before its first field.</summary>
+    public int ValueOf(string name) => _values.TryGetValue(name, out int value) ? value : 0;
+
+    /// <summary>Whether both count on alike; the SEQ names of <paramref name="unused"/> are not asked about, nor the headings since for one of <paramref name="withoutLevel"/> (no \s).</summary>
+    public bool IsSameAs(WordFieldSequenceCounters other, Predicate<string>? unused = null, Predicate<string>? withoutLevel = null)
+    {
+        return Holds(_values, other._values, null) && Holds(other._values, _values, null) && Holds(_headings, other._headings, withoutLevel) && Holds(other._headings, _headings, withoutLevel);
+
+        bool Holds(Dictionary<string, int> these, Dictionary<string, int> those, Predicate<string>? left)
+        {
+            foreach (var pair in those)
+                if (!(these.TryGetValue(pair.Key, out int value) && value == pair.Value) && !(unused?.Invoke(pair.Key) ?? false) && !(left?.Invoke(pair.Key) ?? false)) return false;
+            return true;
+        }
+    }
+
+    /// <summary>The counter of AUTONUM or a level of LISTNUM, no SEQ's.</summary>
+    internal static bool IsOwnName(string name) => name.StartsWith("\u0002", StringComparison.Ordinal);
 
     private const string AutoNumberKey = "\u0002AUTONUM";
     private const string ListNumberKey = "\u0002LISTNUM";
@@ -177,17 +216,17 @@ public sealed class WordFieldSequenceCounters
         return value;
     }
 
-    /// <summary>A heading of a level: sequences reset by that level (\s) or a higher one start over.</summary>
+    /// <summary>A heading of a level: the next field of each name starts over if its \s is that level or a deeper one.</summary>
     public void Heading(int level)
     {
-        foreach (var pair in _resetLevels.ToList())
-            if (level <= pair.Value) _values[pair.Key] = 0;
+        foreach (string name in _values.Keys)
+            if (!IsOwnName(name) && !(_headings.TryGetValue(name, out int highest) && highest <= level)) _headings[name] = level;
     }
 
-    /// <summary>The state as one string (index storage): identifier=value(:level) joined by U+0003.</summary>
+    /// <summary>The state as one string (index storage): identifier=value(;highest heading since) joined by U+0003, by name (the order they came in says nothing).</summary>
     public string Serialize()
-        => string.Join("\u0003", _values.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
-                                                     + (_resetLevels.TryGetValue(pair.Key, out int level) ? ":" + level.ToString(CultureInfo.InvariantCulture) : "")));
+        => string.Join("\u0003", _values.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)
+                                                     + (_headings.TryGetValue(pair.Key, out int level) ? ";" + level.ToString(CultureInfo.InvariantCulture) : "")));
 
     public static WordFieldSequenceCounters Deserialize(string? serialized)
     {
@@ -198,11 +237,11 @@ public sealed class WordFieldSequenceCounters
             int equals = entry.LastIndexOf('=');
             if (equals <= 0) continue;
             string rest = entry.Substring(equals + 1);
-            int colon = rest.IndexOf(':');
+            int colon = rest.IndexOf(';');
             if (int.TryParse(colon < 0 ? rest : rest.Substring(0, colon), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 counters._values[entry.Substring(0, equals)] = value;
             if (colon >= 0 && int.TryParse(rest.Substring(colon + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int level))
-                counters._resetLevels[entry.Substring(0, equals)] = level;
+                counters._headings[entry.Substring(0, equals)] = level;
         }
         return counters;
     }

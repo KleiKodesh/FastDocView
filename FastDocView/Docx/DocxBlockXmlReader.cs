@@ -100,8 +100,16 @@ public sealed class DocxBlockXmlReader : IDisposable
         (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = ReadBlockBytes(firstBlockIndex, count);
         foreach ((int blockIndex, int start, int length) in blocks)
         {
-            int end = start + length;
-            result.Add((blockIndex, DocxXmlFragment.Parse(_rootOpenTagBytes, _rootElementName!, bytes, start, end - start, $"Body block {blockIndex}")));
+            (byte[] Bytes, int Start, int Length) drawn = (bytes, start, length);
+            // a block with a field (few): those that are one character of its text as an edit counts it are marked for the renderer
+            if (bytes.AsSpan(start, length).IndexOf("fld"u8) >= 0 && table.BlockKindOf(blockIndex) is WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)
+            {
+                string xml = Encoding.UTF8.GetString(bytes, start, length), marked = xml;
+                try { marked = DocxNoteFields.ForDrawing(xml, table.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table); }
+                catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { }      // not edited: drawn as it is
+                if (!ReferenceEquals(marked, xml)) drawn = (Encoding.UTF8.GetBytes(marked), 0, Encoding.UTF8.GetByteCount(marked));
+            }
+            result.Add((blockIndex, DocxXmlFragment.Parse(_rootOpenTagBytes, _rootElementName!, drawn.Bytes, drawn.Start, drawn.Length, $"Body block {blockIndex}")));
         }
         return result;
     }

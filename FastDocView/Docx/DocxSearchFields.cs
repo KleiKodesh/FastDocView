@@ -34,6 +34,9 @@ internal sealed class DocxSearchFields
         _stack.Restore(openFields);
     }
 
+    /// <summary>The next block is a heading: its own fields count after it (the entry <see cref="Restore(string?)"/> reads has it in already).</summary>
+    public void Heading(int level) => _stack.Counters?.Heading(level);
+
     /// <summary>The state between blocks (no text box open), copied; null when a text box is open.</summary>
     public WordFieldStack? Snapshot() => _textBoxes.Count == 0 ? _stack.Clone() : null;
 

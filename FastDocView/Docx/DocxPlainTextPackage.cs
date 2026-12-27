@@ -127,7 +127,7 @@ public static class DocxPlainTextPackage
         string targetPath = Path.GetFullPath(copyPath);
         string folder = Path.GetDirectoryName(targetPath) ?? throw new ArgumentException("The copy has no folder.", nameof(copyPath));
         Directory.CreateDirectory(folder);      // the folder deleted or renamed outside: made again, the copy is not lost
-        string tempPath = Path.Combine(folder, DocxPackageSave.TempFilePrefix + Guid.NewGuid().ToString("N") + DocxPackageSave.TempFileExtension);
+        string tempPath = DocxSetAside.CopyTempPathIn(folder);
         try
         {
             using (var file = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))

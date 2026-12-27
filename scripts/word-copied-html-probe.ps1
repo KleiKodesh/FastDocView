@@ -1,7 +1,7 @@
 # What Word makes of the Pages view's own copy (the app's fastDocViewSelectedDrawing.ts copiedHtml): each file of test-data/copied-html (written by the app's
 # e2e-hosted/page-edge/edge.mjs, SAVE_COPIES) is put on the clipboard as Chromium puts it (CF_HTML, the whole string between the fragment marks) and
 # pasted between "BEFORE" and "AFTER" of one line. A part of one paragraph must stay in that line; a table must be a table.
-#   word-automation-probe.yml, script: scripts/word-copied-html-probe.ps1
+#   scripts/ask-word.sh scripts/word-copied-html-probe.ps1
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { powershell -NoProfile -STA -ExecutionPolicy Bypass -File $PSCommandPath; exit $LASTEXITCODE }
 Add-Type -AssemblyName System.Windows.Forms

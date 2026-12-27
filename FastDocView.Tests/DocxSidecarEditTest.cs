@@ -190,7 +190,7 @@ public static class DocxSidecarEditTest
             bool Refused(Action action)
             {
                 try { action(); return false; }
-                catch (DocxEditRefusedException refused) { return refused.Reason == DocxEditRefusal.ChangedOutside; }
+                catch (DocxEditRefusedException refused) { return refused.Reason == DocxEditRefusal.ChangedOutside && refused.KeptAt == document.EditJournalPath; }
             }
             int unedited = Enumerable.Range(0, model.Count).First(q => model[q].StartsWith("Line ", StringComparison.Ordinal));
             TestReport.Check(Refused(() => document.ApplyParagraphEdit(unedited, new DocxParagraphReplaceText(0, 0, "x"))), "changed outside: a paragraph edit is refused (ChangedOutside)");
@@ -211,9 +211,11 @@ public static class DocxSidecarEditTest
             using (var zip = System.IO.Compression.ZipFile.OpenRead(rescue))
             using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open()))
                 rescued = reader.ReadToEnd();
-            string typed = model.First(text => text.Contains("typed", StringComparison.Ordinal));
             TestReport.Check(rescued.Contains("typed", StringComparison.Ordinal) && !rescued.Contains(model[unedited], StringComparison.Ordinal),
                              "changed outside: the edits' text is saved to a new file (and none of the file's own text)");
+            List<string> edited = model.FindAll(text => text.Contains("typed", StringComparison.Ordinal));
+            int missing = edited.Count(text => !rescued.Contains(text, StringComparison.Ordinal));
+            TestReport.Check(edited.Count > 0 && missing == 0, $"changed outside: each paragraph typed in is in it whole ({edited.Count}, {missing} not)");
             TestReport.Check(document.EditJournalPath is { } journal && File.Exists(journal), "changed outside: the edit journal is named and kept");
             TestReport.Check(Refused2(() => document.SaveEditedTextAsCopy(path)), "the edited text is never saved over the document itself");
         }
@@ -326,7 +328,7 @@ public static class DocxSidecarEditTest
         DocxWindowedDocument.MismatchNextRunBlocksForTest = true;
         refused = false;
         try { document.ApplyParagraphEdit(p, new DocxParagraphFormatRange(0, p + 2, model[p + 2].Length, new DocxRunFormat(Italic: true))); }
-        catch (DocxEditRefusedException) { refused = true; }
+        catch (DocxEditRefusedException e) { refused = e.Reason == DocxEditRefusal.Inconsistent; }      // ours, not the place's
         finally { DocxWindowedDocument.MismatchNextRunBlocksForTest = false; }
         TestReport.Check(refused && document.BlockXml(p) == xmlBefore && document.CanRedo == canRedoBefore && document.LiveTreeMatchesIndex(out _),
                          "a range edit whose blocks are not where the index found them is taken back (not offered as a redo; the redo before it kept)");

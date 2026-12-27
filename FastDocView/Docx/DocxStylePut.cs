@@ -115,7 +115,7 @@ internal sealed class DocxStylePut(string? styleId, bool hasList, string? defaul
         tags[numPr].Kind == DocxEditXmlTagKind.Open && DocxEditXmlTags.ChildrenOf(tags, numPr).Any(child => tags[child].LocalName == "numId" && ValueOf(xml, tags, child) == "0");
 
     /// <summary>A break written as off (w:val 0) is none: not saved either.</summary>
-    private static bool IsOn(string xml, List<DocxEditXmlTag> tags, int tag) => ValueOf(xml, tags, tag) is not { } value || DocxOnOff.IsOn(value);
+    internal static bool IsOn(string xml, List<DocxEditXmlTag> tags, int tag) => ValueOf(xml, tags, tag) is not { } value || DocxOnOff.IsOn(value);
 
     private static string? ValueOf(string xml, List<DocxEditXmlTag> tags, int tag) => DocxParagraphPropertyXml.Attribute(Whole(xml, tags, tag), tags[tag].Prefix + "val");
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int tag) => xml.Substring(tags[tag].Start, tags[DocxEditXmlTags.CloseOf(tags, tag)].End - tags[tag].Start);
