@@ -7866,3 +7866,33 @@ of that slice; pages of 64 to 79 px after it, some without any note). The height
 Ways to ask again: `scripts/make-page-count-slices.py <docx> <folder> first:count ...`; `node paged-view/playwright/pageLines.mjs <docx>...` (ours); `scripts/ask-word.sh scripts/word-page-count-probe.ps1
 --file <folder>/slices` (every line, for short documents) and `scripts/word-page-starts-probe.ps1` (page starts, long ones). Not checked: LibreOffice on the whole document (no result after 20 minutes),
 the other documents, the app itself on this one, what each cause makes of the 158 pages with the document's own fonts.
+
+## Framed paragraphs in headers and footers (2026-12-28; .docx)
+
+A paragraph with `w:framePr` and no drop cap (a page number, mostly) took a line of its own, and every page's body began that much lower: 86-87 pages of the 4,515 above. Now it stands at its place.
+`WordParagraphFrame` holds what the frame says, `StoryLayout` turns it into the `WordPictureLayout` every object has, and `DocxBlockHtmlRenderer.FindStoryFrames` opens and closes a text box
+(`WordPictureHtml.OpenTextBox`) around its paragraphs. Nothing new in the Pages view: a header's floats and `placeStoryObjects` were there.
+
+| | Word 16 (116 documents, scripts/make-frame-cases.py, word-frame-probe.ps1) | LibreOffice | ours |
+|---|---|---|---|
+| Height of the header | its paragraphs; a frame counts for nothing | the same: hffrm.cxx `SwHeadFootFrame::FormatSize` | the same, but for a frame that hangs lower than the text (below) |
+| Text beside it in a header | goes round it, in every paragraph | 24.2.7 as run: text drawn over it. Master, read: the paragraph it is anchored to alone, compatibility mode 15 (txtfly.cxx `SwTextFly::InitAnchoredObjList`) | as Word at the left and right |
+| No width said | as wide as its text; the column with two paragraphs or more | the same: fly.cxx `lcl_CalcAutoWidth` | the same |
+| Paragraphs one after another | one frame when all their properties are the same | the same: DomainMapper_Impl.cxx `finishParagraph` | the same |
+| A place and an alignment on one axis | the place | the later one: DomainMapper.cxx `LN_CT_FramePr_x`, `_xAlign` | the place |
+| No origin across the page's height | the margin | the text, when no place or 0 is said: DomainMapper_Impl.cxx `MakeFrameProperties` | the margin |
+| At the right of the page | beside the text, in the margin | .doc: the same (ww8par6.cxx `WW8SwFlyPara`); .docx: at the paper's edge | as Word |
+| `inline`; a frame in a table cell | an ordinary paragraph (inline; the cell not asked) | the same: DomainMapper.cxx, DomainMapper_Impl.cxx `CheckUnregisteredFrameConversion` | the same |
+| A style's frame | counts; the paragraph's own values go over it | read so; 24.2.7 as run: at the left on a line of its own | as Word |
+
+Not as Word, told one by one in paged-view/playwright/frames-differ.json (10 of the 70 header and footer cases; the 60 others stand within 0.8 pt in place, the body too):
+- A frame centred or inside the line, or placed on the page: CSS has text at one side of an object only, so it stands out of the text's flow and takes no room. Text long enough to reach it runs under it.
+  Of 39 test files with a frame in a header or footer (dor-hamelaktim-shabbat.docx apart) none has such text on its first 8 pages.
+- A frame that hangs below the header's text: Word lets the body begin beside it, here the body begins under it. The same place when the frame is as wide as the column.
+- A paragraph's lines at its sides stand inside its width, as in LibreOffice; Word's hang out by their distance.
+- `inside` / `outside` are left / right as on an odd page (what Word does on even ones was not asked).
+Measured on two slices of the document above (0:360 and 44500:612 lines, one font): the same lines on the same pages as with the frame taken out, the body at 45.6 pt (Word 45.75).
+
+Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more.
+Checks: `--frames` (the boxes); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job).
+Open: frames in the body (they stay ordinary paragraphs; beside them the next block must not be a formatting context of its own), .doc and RTF, tracked changes in a frame, vertical text.

@@ -2,7 +2,7 @@
 """Framed paragraphs (w:framePr) of every kind, a document for each case, in a header, a footer and the body: what Word, LibreOffice and we do with them.
    make-frame-cases.py <folder>
 Words tell what is what in a PDF: FRAMEn the framed text, text the text beside it, BODY the first line under a header. scripts/word-frame-probe.ps1 has Word print them."""
-import os, sys, zipfile
+import os, re, sys, zipfile
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 def p(text='', ppr='', frame=None):
@@ -46,6 +46,23 @@ story = {     # in a header: the story's paragraphs
  'indented': f('FRAME1', AROUND, '<w:ind w:left="600"/>') + p('text line') + p(),
  'inline': f('FRAME1', 'wrap="auto" vAnchor="margin" hAnchor="text" yAlign="inline"') + p('text line') + p(),
 }
+BOX = '<w:pBdr>' + ''.join(f'<w:{e} w:val="single" w:sz="8" w:space="4" w:color="000000"/>' for e in ('top', 'left', 'bottom', 'right')) + '</w:pBdr>'
+story.update({
+ 'x-and-align': f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="margin" x="3000" xAlign="right" y="1"') + p('text line') + p(),
+ 'y-and-align': f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="margin" xAlign="center" y="4000" yAlign="bottom"') + p('text line') + p(),
+ 'anchor-missing-y': f('FRAME1', 'wrap="around" hAnchor="margin" xAlign="center" y="3000"') + p('text line') + p(),
+ 'anchor-missing': f('FRAME1', 'wrap="around" hAnchor="margin" xAlign="right"') + p('text line') + p(),
+ 'x-text': f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="text" x="2000" y="1"') + p('text line') + p(),
+ 'x-outside': f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="margin" x="-900" y="1"') + p('text line') + p(),
+ 'page-right': f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="page" xAlign="right" yAlign="top"') + p('text line') + p(),
+ 'only': f('FRAME1', AROUND + ' xAlign="center"'),
+ 'only-left': f('FRAME1', AROUND),
+ 'boxed': f('FRAME1', AROUND, BOX) + p('text line') + p(),
+ 'boxed-wide': f('FRAME1', 'w="3000" ' + AROUND, BOX + '<w:shd w:val="clear" w:color="auto" w:fill="DDDDDD"/>') + p('text line') + p(),
+ 'in-control': '<w:sdt><w:sdtContent>' + f('FRAME1', AROUND) + '</w:sdtContent></w:sdt>' + p('text line') + p(),
+ 'from-style': p('FRAME1', '<w:pStyle w:val="Framed"/>') + p('text line') + p(),
+ 'style-and-own': p('FRAME1', '<w:pStyle w:val="Framed"/><w:framePr w:x="3000"/>') + p('text line') + p(),
+})
 body = {k: v for k, v in story.items() if k not in ('none', 'around-only-empty', 'around-inside', 'around-outside')}
 body['page-end'] = ''.join(p(f'line{i}') for i in range(1, 47)) + f('FRAME1', AROUND + ' xAlign="right"') + p(LONG)
 body['tall'] = ''.join(f(f'FRAME{i}', AROUND + ' xAlign="right"') for i in range(1, 9)) + p('text line') + p('text two') + p('text three')
@@ -53,13 +70,13 @@ body['before-table'] = f('FRAME1', AROUND) + '<w:tbl><w:tblPr><w:tblW w:w="4000"
 body['last'] = p('text line') + f('FRAME1', AROUND + ' xAlign="right"') + p()
 TYPES = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>%s</Types>'
 RELS = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>'
-STYLES = f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>'
+STYLES = f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Framed"><w:name w:val="Framed"/><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/></w:pPr></w:style></w:styles>'
 SETTINGS = f'<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>'
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-def write(path, content, where):
+def write(path, content, where, rtl=False):
     part = {'header': 'hdr', 'footer': 'ftr'}.get(where)
     ref = f'<w:{where}Reference w:type="default" r:id="rId9"/>' if part else ''
-    sect = f'<w:sectPr>{ref}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1440" w:bottom="1000" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
+    sect = f'<w:sectPr>{ref}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="{2000 if rtl else 1440}" w:bottom="1000" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>{"<w:bidi/>" if rtl else ""}</w:sectPr>'
     parts = {'word/styles.xml': STYLES, 'word/settings.xml': SETTINGS, 'word/document.xml': f'<w:document {W}><w:body>{p("BODY starts here") + p("BODY second") if part else content}{sect}</w:body></w:document>'}
     rels = ''.join(f'<Relationship Id="rId{i}" Type="{R}/{k}" Target="{k}.xml"/>' for i, k in enumerate(('styles', 'settings'), 1))
     extra = ''
@@ -72,7 +89,11 @@ def write(path, content, where):
     parts['word/_rels/document.xml.rels'] = RELS % rels
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         for name, xml in parts.items(): z.writestr(zipfile.ZipInfo(name, (2026, 12, 28, 0, 0, 0)), HEAD + xml)
+def rtl_paragraphs(xml): return re.sub(r'(<w:framePr [^>]*/>)|<w:p>(?=<w:r>|</w:p>)', lambda m: m[1] + '<w:bidi/>' if m[1] else '<w:p><w:pPr><w:bidi/></w:pPr>', xml)
 os.makedirs(sys.argv[1], exist_ok=True)
 for name, content in story.items(): write(os.path.join(sys.argv[1], f'h-{name}.docx'), content, 'header')
 for name in ('none', 'around', 'same-three', 'around-long', 'not-beside', 'page-in-text'): write(os.path.join(sys.argv[1], f'f-{name}.docx'), story[name], 'footer')
 for name, content in body.items(): write(os.path.join(sys.argv[1], f'b-{name}.docx'), content, 'body')
+for name in ('around', 'around-right', 'around-center', 'around-inside', 'x-text', 'x-outside', 'page-high', 'page-right', 'same-three', 'not-beside'):     # a right-to-left section, its margins of two sizes
+    write(os.path.join(sys.argv[1], f'r-{name}.docx'), story[name], 'header', rtl=True)
+    write(os.path.join(sys.argv[1], f'rb-{name}.docx'), rtl_paragraphs(story[name]), 'header', rtl=True)

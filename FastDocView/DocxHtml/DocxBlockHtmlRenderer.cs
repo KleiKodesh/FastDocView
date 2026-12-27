@@ -302,9 +302,60 @@ public sealed class DocxBlockHtmlRenderer
         return _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions).BorderGroupKey;
     }
 
+    private Dictionary<XElement, WordPictureLayout?>? _storyFrames;    // a header's or footer's: the first paragraph of each frame
+    private readonly HashSet<XElement> _frameEnds = [], _exactFrames = [];
+
+    /// <summary>
+    /// The frames of a header or footer that is about to be rendered: which paragraphs begin and end one. Those in content controls count (their text is the story's), those in
+    /// tables do not (LibreOffice DomainMapper_Impl.cxx CheckUnregisteredFrameConversion). A story is short and drawn whole; the body's blocks, drawn one by one, stay in the text.
+    /// </summary>
+    public void FindStoryFrames(IEnumerable<XElement> blocks)
+    {
+        _storyFrames = null;
+        _frameEnds.Clear();
+        _exactFrames.Clear();
+        List<XElement> drawn = [];
+        void Collect(IEnumerable<XElement> elements)
+        {
+            foreach (XElement element in elements)
+                if (element.Name == W + "sdt") Collect(element.Element(W + "sdtContent")?.Elements() ?? []);
+                else if (element.Name == W + "tbl" || element.Name == W + "p" && !HasDeletedParagraphMark(element)) drawn.Add(element);   // (that one is drawn in the next)
+        }
+        Collect(blocks);
+        List<WordParagraphFrame?> frames = drawn.ConvertAll(FrameOf);
+        for (int first = 0, last; first < drawn.Count; first = last + 1)
+        {
+            last = first;
+            if (frames[first] is not { } frame) continue;
+            while (last + 1 < drawn.Count && frame.Equals(frames[last + 1])) last++;
+            (_storyFrames ??= [])[drawn[first]] = frame.StoryLayout(ColumnWidthPt, PageBox.TextTopPt, holdsSeveral: last > first, isLast: last == drawn.Count - 1, BoxSpacePt(drawn[first]));
+            _frameEnds.Add(drawn[last]);
+            if (frame.IsHeightExact) _exactFrames.Add(drawn[first]);
+        }
+    }
+
+    private WordParagraphFrame? FrameOf(XElement paragraph) => paragraph.Name == W + "p" && StoryFormatting(paragraph).Frame is { IsInline: false } frame ? frame : null;
+
+    /// <summary>What a paragraph's own lines at its sides add to its frame's width (DomainMapper_Impl.cxx lcl_MoveBorderPropertiesToFrame).</summary>
+    private double BoxSpacePt(XElement paragraph)
+    {
+        WordParagraphFormatting formatting = StoryFormatting(paragraph);
+        static double Of(string? line, int? space) => line is null or "none" ? 0 : (space ?? 80) / 20.0;
+        return Of(formatting.BorderLeftCss, formatting.BorderLeftSpaceTwips) + Of(formatting.BorderRightCss, formatting.BorderRightSpaceTwips);
+    }
+
+    private WordParagraphFormatting StoryFormatting(XElement paragraph)
+        => _styles.ResolveParagraph((string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val"), paragraph.Element(W + "pPr"), null, default);
+
     private IEnumerable<RenderStep> RenderBlock(XElement block, StringBuilder html)
     {
-        if (block.Name == W + "p") yield return new(RenderParagraph(block, html));
+        if (block.Name == W + "p")
+        {
+            if (_storyFrames?.TryGetValue(block, out WordPictureLayout? opened) == true && opened is { } layout)
+                WordPictureHtml.OpenTextBox(html, layout, new(0, 0, 0, 0, null, 0, false, null, 0, null, GrowsWithText: !_exactFrames.Contains(block)), isFrame: true);
+            yield return new(RenderParagraph(block, html));
+            if (_frameEnds.Contains(block)) WordPictureHtml.CloseTextBox(html);
+        }
         else if (block.Name == W + "tbl") yield return new(RenderTable(block, html));
         else if (block.Name == W + "sdt")
         {

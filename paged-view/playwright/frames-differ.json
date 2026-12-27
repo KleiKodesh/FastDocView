@@ -1,0 +1,12 @@
+{
+  "h-big-letters": "hangs below the header: the body begins under it, in Word beside it",
+  "h-lower": "hangs below the header: the body begins under it, in Word beside it",
+  "h-size-exact": "hangs below the header: the body begins under it, in Word beside it",
+  "h-size-least": "hangs below the header: the body begins under it, in Word beside it",
+  "h-boxed": "a paragraph's lines at its sides stand inside its width, as LibreOffice has them; Word's hang out of it",
+  "h-boxed-wide": "a paragraph's lines at its sides stand inside its width, as LibreOffice has them; Word's hang out of it",
+  "h-around-x": "stands inside the line: CSS has text at one side of an object only, so it takes no room and long text runs under it",
+  "h-page-in-text": "placed on the page over the header's text: it takes no room, the text runs under it",
+  "h-x-outside": "stands in the margin and reaches 3.6 pt into the text: it takes no room",
+  "r-x-outside": "stands in the margin and reaches 3.6 pt into the text: it takes no room"
+}
