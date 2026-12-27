@@ -133,8 +133,8 @@ internal static class DocxParagraphText
     }
 
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
-    /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again.</summary>
-    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter cutter, DocxByteWriter made, out int textDelta)
+    /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
+    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter? cutter, DocxByteWriter made, out int textDelta)
     {
         textDelta = 0;
         made.Clear();
@@ -142,7 +142,7 @@ internal static class DocxParagraphText
         int copied = 0, next = 0;      // bytes copied, the next change
         bool? ofStyle = null;      // the direction of the runs that say none
         int moved = 0;
-        cutter.Clear();
+        cutter?.Clear();
         int textLength = pieces.Count == 0 ? 0 : pieces[pieces.Count - 1].CharStart + pieces[pieces.Count - 1].CharCount;
         for (int k = 0; k < pieces.Count && next < changes.Length; k++)      // the pieces after the last change stay as they are
         {
@@ -167,7 +167,7 @@ internal static class DocxParagraphText
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters)) cutter.Places.Add((change.Offset + moved, change.Text.Length));
+                if (cutter is not null && !DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters)) cutter.Places.Add((change.Offset + moved, change.Text.Length));
                 moved += change.Text.Length - (change.EndOffset - change.Offset);
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
@@ -191,13 +191,13 @@ internal static class DocxParagraphText
             ReadOnlySpan<byte> text = made.Written(textStart);
             if (text.IsEmpty) return false;          // an element left empty goes
             textDelta += text.Length - raw.Length;
-            cutter.Touched.Add((k, text.Length - raw.Length));
+            cutter?.Touched.Add((k, text.Length - raw.Length));
             // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes
             if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0) return false;
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));
-        return cutter.Places.Count == 0 || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes);
+        return cutter is null || cutter.Places.Count == 0 || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes);
     }
 
     /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1). <see cref="RunStart"/>, <see cref="IsRightToLeft"/>:

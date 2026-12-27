@@ -724,6 +724,15 @@ public static class DocxParagraphEditor
     /// <param name="withoutEmptyRuns">Nor its runs that hold nothing, nor marks of a spelling check.</param>
     internal static string JoinedContent(string paragraphXml, bool withoutEmptyRuns = false)
     {
+        // most paragraphs: its tag, its properties once, its content and nothing after it
+        if (!withoutEmptyRuns && paragraphXml.StartsWith("<w:p", StringComparison.Ordinal) && paragraphXml.EndsWith("</w:p>", StringComparison.Ordinal) && paragraphXml.IndexOf("sectPr", StringComparison.Ordinal) < 0
+            && paragraphXml.Length > 4 && paragraphXml[4] is ' ' or '>' && paragraphXml.IndexOf('>') is var open && paragraphXml.IndexOf("</w:pPr>", open, StringComparison.Ordinal) is var properties
+            && (properties < 0 ? paragraphXml.IndexOf("<w:pPr", StringComparison.Ordinal) < 0
+                : string.CompareOrdinal(paragraphXml, open + 1, "<w:pPr>", 0, 7) == 0 && paragraphXml.IndexOf("<w:pPr", open + 8, StringComparison.Ordinal) < 0))
+        {
+            int from = properties < 0 ? open + 1 : properties + "</w:pPr>".Length;
+            return paragraphXml.Substring(from, paragraphXml.Length - "</w:p>".Length - from);
+        }
         List<DocxEditXmlTag> tags = ParagraphTags(paragraphXml);
         if (SectionBreakOf(paragraphXml, tags))
             throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");

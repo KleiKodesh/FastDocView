@@ -1037,7 +1037,6 @@ public sealed partial class DocxWindowedDocument
                 _builder.Add(_written.Written(), OneBlock);
                 return;
             }
-            var held = new List<string> { Encoding.UTF8.GetString(bytes) };
             var heldBytes = new List<byte[]> { bytes };
             List<string> made;
             if (IsTableBlock(bytes) || IsContentControlBlock(bytes))
@@ -1046,7 +1045,7 @@ public sealed partial class DocxWindowedDocument
                 try
                 {
                     var leftOut = new List<DocxTextChange>();
-                    made = [document.ReplaceInTable(held[0], here, leftOut)];
+                    made = [document.ReplaceInTable(Encoding.UTF8.GetString(bytes), here, leftOut)];
                     foreach (DocxTextChange change in leftOut) LeftOutChanges.Add((block, change.Offset));
                 }
                 catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(block); }
@@ -1055,16 +1054,18 @@ public sealed partial class DocxWindowedDocument
             else
             {
                 Paragraphs taken = Take(block, lastBlock, here, bytes);
-                (held, heldBytes, made) = (taken.Held, taken.HeldBytes, taken.Made);
+                (heldBytes, made) = (taken.Held, taken.Made);
                 foreach (DocxTextChange change in taken.LeftOut) LeftOutChanges.Add((change.Block, change.Offset));
             }
-            _changed |= !made.SequenceEqual(held, StringComparer.Ordinal);
-            if (made.Count != held.Count) { _texts.IsTextsOnly = false; _changedRanges.Drop(); }
-            else for (int i = 0; i < made.Count; i++) if (!string.Equals(made[i], held[i], StringComparison.Ordinal)) _changedRanges.Add(block + i, Encoding.UTF8.GetBytes(made[i]));
+            if (made.Count != heldBytes.Count) { _changed = true; _texts.IsTextsOnly = false; _changedRanges.Drop(); }
             for (int i = 0; i < made.Count; i++)
             {
                 byte[] now = Encoding.UTF8.GetBytes(block == _firstBlock && i == 0 ? DocxLiveBody.TrimLeadingBodyWhitespace(made[i]) : made[i]);
-                if (made.Count == held.Count) Renumbers(block + i, heldBytes[i], now);
+                if (made.Count == heldBytes.Count)
+                {
+                    if (!now.AsSpan().SequenceEqual(heldBytes[i])) { _changed = true; _changedRanges.Add(block + i, now); }
+                    Renumbers(block + i, heldBytes[i], now);
+                }
                 if (_texts.IsTextsOnly) _texts.Add(block + i, heldBytes[i], now);
                 _builder.Add(now, OneBlock);
                 if (Find is not null && !MayMatchAgain)
@@ -1080,8 +1081,7 @@ public sealed partial class DocxWindowedDocument
         private sealed class Paragraphs(int block, DocxTextChange[] here, Func<string, DocxParagraphDirection> directionOf)
         {
             public readonly int Block = block;
-            public readonly List<string> Held = [];
-            public readonly List<byte[]> HeldBytes = [];
+            public readonly List<byte[]> Held = [];
             public readonly List<DocxTextChange> LeftOut = [];
             public List<string> Made = [];
             public Task? Making;
@@ -1115,8 +1115,7 @@ public sealed partial class DocxWindowedDocument
                 byte[]? told = found?[next - block];
                 byte[] bytes = told is not null && _tree.BlockEndOffset(next) - _tree.BlockStartOffset(next) == told.Length ? told : (next == block ? first : null) ?? BytesOf(next);
                 if (!IsParagraphBlock(bytes)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.", block: next);
-                read.Held.Add(Encoding.UTF8.GetString(bytes));
-                read.HeldBytes.Add(bytes);
+                read.Held.Add(bytes);
             }
             return read;
         }
@@ -1454,7 +1453,7 @@ public sealed partial class DocxWindowedDocument
     /// (word-replace-paragraph-ends-probe.ps1, 2026-12-27). Paragraphs joined have the first one's properties, that of the next when nothing is left of it, as LibreOffice joins them
     /// (sw/source/core/doc/docedt.cxx sw_JoinText); Word gives them the last one's.</para>
     /// </summary>
-    private static List<string> ReplaceInParagraphs(List<string> paragraphs, DocxTextChange[] changes, int firstBlock, Func<string, DocxParagraphDirection> directionOf)
+    private static List<string> ReplaceInParagraphs(List<byte[]> paragraphs, DocxTextChange[] changes, int firstBlock, Func<string, DocxParagraphDirection> directionOf)
     {
         int count = paragraphs.Count;
         var own = new List<DocxTextChange>?[count];      // of each: the changes that begin in it
@@ -1474,9 +1473,10 @@ public sealed partial class DocxWindowedDocument
         bool IsEnded(int i) => GoesOver(i) && HasLineEnd(own[i]![own[i]!.Count - 1].Text);
         void Part(int i)
         {
-            string xml = paragraphs[i];
-            if (starts[i] == -2) { parts[i] = [new(DocxTakenOutParagraphs.WhatStays(xml, keepsObjects: true), 0, [], IsContent: true)]; return; }
             bool goesOver = GoesOver(i);
+            if (starts[i] != -2 && goesOver && !IsEnded(i) && QuickPart(paragraphs[i], own[i]!, Math.Max(0, starts[i])) is { } quick) { parts[i] = [quick]; return; }
+            string xml = Encoding.UTF8.GetString(paragraphs[i]);
+            if (starts[i] == -2) { parts[i] = [new(DocxTakenOutParagraphs.WhatStays(xml, keepsObjects: true), 0, [], IsContent: true)]; return; }
             if (own[i] is null && starts[i] < 0) { parts[i] = [new(xml, 0, [])]; return; }
             if (starts[i] >= 0 && SectionBreakOf(xml) is { } sectionBreak) (sectionBreaks[i], xml) = (sectionBreak, DocxParagraphPropertyXml.SetChild(xml, "sectPr", null));
             int start = Math.Max(0, starts[i]), length = DocxParagraphEditor.Text(xml).Length, now = length;
@@ -1544,7 +1544,7 @@ public sealed partial class DocxWindowedDocument
                 if (part.Xml is null) continue;
                 bool isAfterEnd = k > 0 && k == parts[i].Count - 1 && IsEnded(i);
                 joined.Add(isAfterEnd ? part with { Xml = DocxParagraphEditor.JoinedContent(part.Xml), IsContent = true } : part);
-                if (part is { Length: 0, IsContent: false } && k == 0 && GoesOver(i) && !IsEnded(i) && DocxRunEditor.Runs(paragraphs[i]).Count == 0)
+                if (part is { Length: 0, IsContent: false } && k == 0 && GoesOver(i) && !IsEnded(i) && DocxRunEditor.Runs(Encoding.UTF8.GetString(paragraphs[i])).Count == 0)
                 {
                     if (before.Length == 0) beforeAt = joined.Count - 1;
                     before.Append(WithBreaks(own[i]![0].Text));
@@ -1594,6 +1594,54 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>One thread's own, for <see cref="QuickPart"/>.</summary>
+    private sealed class PartReader
+    {
+        [ThreadStatic] private static PartReader? _own;
+        public static PartReader Own => _own ??= new();
+        public char[] Chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+        public readonly DocxParagraphText.Pieces Pieces = new();
+        public readonly DocxByteWriter Writer = new();
+    }
+
+    /// <summary>
+    /// The part of a paragraph whose end goes, its changes made in its bytes (most paragraphs), from <paramref name="start"/> of its text on; the directions of the new text are for the joined paragraph.
+    /// Null: it is read whole.
+    /// </summary>
+    private static ParagraphPart? QuickPart(byte[] paragraph, List<DocxTextChange> here, int start)
+    {
+        ReadOnlySpan<byte> bytes = paragraph;
+        // what goes without a text of its own (DocxParagraphEditor.TrimmedForJoin), and the end of a section
+        if (bytes.IndexOf("eference"u8) >= 0 || bytes.IndexOf("hyperlink"u8) >= 0 || bytes.IndexOf("fld"u8) >= 0 || bytes.IndexOf("sectPr"u8) >= 0) return null;
+        PartReader reader = PartReader.Own;
+        reader.Pieces.Clear();
+        if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, reader.Pieces) || length <= 0) return null;
+        var places = new List<DocxTextChange>(here.Count + 1);
+        var made = new List<(int From, int Length)>(here.Count);
+        int block = here[0].Block, moved = -start;
+        if (start > 0) places.Add(new DocxTextChange(block, 0, block, start, ""));
+        foreach (DocxTextChange change in here)
+        {
+            int to = change.EndBlock > block ? length : change.EndOffset;
+            if (change.Text.Length > 0) made.Add((change.Offset + moved, change.Text.Length));
+            moved += change.Text.Length - (to - change.Offset);
+            if (to > change.Offset) places.Add(change with { EndBlock = block, EndOffset = to });
+            else if (change.Text.Length == 0) continue;
+            // put in at the end: with the last character, in its run
+            else if (change.Offset < length || (places.Count > 0 && places[places.Count - 1].EndOffset == length)) return null;
+            else places.Add(new DocxTextChange(block, length - 1, block, length, reader.Chars[length - 1] + change.Text));
+        }
+        if (places.Count == 0) return new(Encoding.UTF8.GetString(paragraph), length, []);
+        if (!DocxParagraphText.TryReplaceEach(bytes, reader.Chars, reader.Pieces, places.ToArray(), null, reader.Writer, out _)) return null;
+        ReadOnlySpan<byte> written = reader.Writer.Written();
+#if NETFRAMEWORK
+        return new(Encoding.UTF8.GetString(written.ToArray()), length + moved, made.ToArray());
+#else
+        return new(Encoding.UTF8.GetString(written), length + moved, made.ToArray());
+#endif
+    }
+
+    private static string? SectionBreakOf(byte[] paragraph) => paragraph.AsSpan().IndexOf("sectPr"u8) < 0 ? null : SectionBreakOf(Encoding.UTF8.GetString(paragraph));
     private static string? SectionBreakOf(string paragraph) => paragraph.IndexOf("sectPr", StringComparison.Ordinal) < 0 ? null : DocxParagraphPropertyXml.Child(paragraph, "sectPr");
     private static bool HasLineEnd(string text) => text.IndexOfAny(['\n', '\r']) >= 0;
 
