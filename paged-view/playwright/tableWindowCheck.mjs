@@ -22,7 +22,23 @@ const browser = await chromium.launch(channel ? { executablePath: channel, args:
 const serve = async folder => { const vite = await createServer({ configFile: path.join(folder, 'demo/vite.config.ts'), logLevel: 'error' }); await vite.listen(); return `${vite.resolvedUrls.local[0]}blocks.html` }
 const layOut = async (url, blocks, mode, isDrawn, limit = 20_000) => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
-  try { await page.goto(url); await page.waitForFunction(() => window.__pagedBlocksTest); return await page.evaluate(values => window.__pagedBlocksTest.layOut(...values), [blocks, mode, undefined, isDrawn, limit]) }
+  try {
+    await page.goto(url)
+    await page.waitForFunction(() => window.__pagedBlocksTest)
+    if (!timed) return await page.evaluate(values => window.__pagedBlocksTest.layOut(...values), [blocks, mode, undefined, isDrawn, limit])
+    // timed: all the work of the page's thread until the pages in view are painted. By the clock up to the last page's start the two sides did other work: one version's
+    // demo viewport lays the pages drawn out within that time, the other's in a frame after it
+    const session = await page.context().newCDPSession(page)
+    await session.send('Performance.enable')
+    const work = async () => (await session.send('Performance.getMetrics')).metrics.find(one => one.name === 'TaskDuration').value * 1000
+    const before = await work()
+    const result = await page.evaluate(async values => {
+      const result = await window.__pagedBlocksTest.layOut(...values)
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return result
+    }, [blocks, mode, undefined, isDrawn, limit])
+    return { ...result, milliseconds: Math.round(await work() - before) }
+  }
   finally { await page.close() }
 }
 
