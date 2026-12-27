@@ -6268,7 +6268,7 @@ editStack.ts `pushEditOperation` -> pieceTreeTextBuffer.ts `applyEdits` -> viewM
 |---|---|---|---|---|
 | Reading the text | in memory | inflated by one thread (98-123 ms), the workers waiting for it | the spans between deflate checkpoints inflated beside each other, at most four held (`DocxInflatedView`); every checkpoint is a place to resume at (zlib examples/zran.c) | our text is in the docx on disk |
 | Making the edit | one string, then one edit (`replaceAll` over `model.getValue()`, `ReplaceCommand`) | found first, then built: the building began when the last match was found, though the reading thread had waited for the workers half of that time | each batch gathered goes into the new pieces at once (`ReplaceRun`), in that waiting; the new bytes are held a batch at a time, not for the whole document | our text is searched by several workers, put together by one |
-| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends after the batch under way when another request waits (`DocxWindowedDocument.IsWaitedFor`) | the count and the drawing are two requests to one service |
+| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends when another request waits (`DocxWindowedDocument.IsWaitedFor`), its search going on for the next step | the count and the drawing are two requests to one service |
 
 ### The edit journal's disk flush does not hold the document (2026-12-22)
 
@@ -7634,15 +7634,20 @@ How a match without an end is stopped. .NET's engine takes no stop: all it asks 
 virtual, its fields private; called from RegexInterpreter.cs at each backtrack). So a line is searched as usual for 2 s; when that is up and no stop was asked, it is gone through a place
 at a time (`Searcher.NextHere`), and a match that begins there is looked for for 4 s, again from its start for 8 s, and so on, without an upper end. What is done twice: the first 2 s, and at one
 place the looks cut short, together less than twice the last (measured: 5.2 s for a match of 2.2 s in a line looked at twice, once to find it and once in the look cut short); V8 and ICU look once.
-Who asked does not wait for a look's end: the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, and the wait in `FindPlain`). What is left
+Who asked does not wait for a look's end: the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, `HeldFind.Stop`). What is left
 behind ends at the next place of the line; when one place takes for ever, at the end of its look, so it works on for about as long as the match took so far, 2 s at least, and holds its
 batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile. Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
 their first 2 s. Each search has its own: several stopped one after the other can be left behind together.
 A thread left behind holds only what nobody else can get before it ends. A Replace All that fails leaves its threads behind the same way.
-A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds). A find step is ended by its own stop, by enough matches found before the slow one, and,
-its 50 ms over, by another request for the document: it answers with the matches up to the block it was at, and the next step begins at the start of that block. So a slow
-match needs the document to itself for as long as it takes; whoever types or scrolls meanwhile does not wait for it (in VS Code he does).
-A thread that reads paragraphs keeps its characters in a box (`FindPlain`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without the box
+A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds).
+A find is asked for in steps, and a step never waits for a match: it ends when enough matches are found before the slow one, after its 50 ms, or as soon as another request waits for the
+document (looked at every 20 ms). It answers with the matches up to the block it was at. The search it leaves goes on by itself (`HeldFind`), and the next step takes it up where it stands. So
+whoever types or scrolls meanwhile waits for neither step nor match (in VS Code he waits for the match), and the match is found however often the document is asked for something else, also when
+two windows look for something slow at once: each has a search of its own (`finder`). It is stopped when its finder asks for something else or from elsewhere, or the text is another one, which is seen at
+the next step, when the document is closed, and 2 s after the last step (the find bar closed). Up to there it holds its batch, as above.
+What was stopped works on below the normal priority (`DocxSearchThreads.LowOnceStopped`), so what is left behind gives way to the rest; Windows only, .NET sets no priority on Linux.
+Searches have threads of their own (`DocxSearchThreads`): on the pool, 8 slow paragraphs at once on 4 processors kept everything else there waiting for up to a second.
+A thread that reads paragraphs keeps its characters in an object of its own (`SearchWorker`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without that
 (as in `FindPlain` before this change, for any exception but a refusal after the array grew)
 the array given back was the first one, in the pool already, and two readers got the same: a search found, and could have written, another paragraph's letters (`RunLeftBehindCheck`).
 

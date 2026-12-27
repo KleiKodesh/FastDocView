@@ -1491,6 +1491,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
 
     public void Dispose()
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             _noteReader.Dispose();
