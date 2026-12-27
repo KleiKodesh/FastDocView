@@ -1,0 +1,19 @@
+{
+  "id": "20261227-230649-word-page-starts-probe-22376",
+  "script": "scripts/word-page-starts-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 186.7,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52182423765",
+  "at": "2026-12-27T23:07:00Z",
+  "args": [
+    "-Document",
+    "nj",
+    "-Step",
+    "100"
+  ],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 186.4,
+  "files": [],
+  "leftOut": []
+}

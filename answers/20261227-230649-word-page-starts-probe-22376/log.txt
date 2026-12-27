@@ -1,0 +1,69 @@
+FONT Times New Roman
+NOFONT Times New (W1)
+NOFONT David
+NOFONT FrankRuehl
+NOFONT Guttman Rashi
+NOFONT HadasaNewLight
+FONT Arial
+FONT Calibri
+FONT SimSun
+times.ttf 1177252 bytes, version 
+================ CASE slice-compat14.docx
+Word 16.0 build 16.0.17932, process 5484
+PAGES slice-compat14 107 after 3 s
+START slice-compat14 1 0 0
+START slice-compat14 101 2826 0
+CASE slice-compat14.docx made
+================ CASE slice-start.docx
+PAGES slice-start 107 after 3 s
+START slice-start 1 0 0
+START slice-start 101 2826 0
+CASE slice-start.docx made
+================ CASE whole-start.docx
+PAGES whole-start 4399 after 132 s
+START whole-start 1 0 0
+START whole-start 101 2586 0
+START whole-start 201 5543 687
+START whole-start 301 8455 0
+START whole-start 401 11114 0
+START whole-start 501 13887 0
+START whole-start 601 16223 0
+START whole-start 701 19177 0
+START whole-start 801 21975 0
+START whole-start 901 24581 305
+START whole-start 1001 27153 0
+START whole-start 1101 29845 0
+START whole-start 1201 32685 0
+START whole-start 1301 35756 0
+START whole-start 1401 38777 0
+START whole-start 1501 41506 187
+START whole-start 1601 44545 0
+START whole-start 1701 47412 0
+START whole-start 1801 50184 0
+START whole-start 1901 53087 199
+START whole-start 2001 55878 0
+START whole-start 2101 58560 0
+START whole-start 2201 61696 191
+START whole-start 2301 64400 394
+START whole-start 2401 67100 0
+START whole-start 2501 69767 702
+START whole-start 2601 72523 0
+START whole-start 2701 75117 0
+START whole-start 2801 77928 0
+START whole-start 2901 80557 0
+START whole-start 3001 83559 0
+START whole-start 3101 86237 298
+START whole-start 3201 89330 191
+START whole-start 3301 92428 0
+START whole-start 3401 95404 0
+START whole-start 3501 98268 0
+START whole-start 3601 100875 0
+START whole-start 3701 103524 0
+START whole-start 3801 106320 304
+START whole-start 3901 109098 0
+START whole-start 4001 111636 0
+START whole-start 4101 114469 0
+START whole-start 4201 117294 0
+START whole-start 4301 119709 0
+CASE whole-start.docx made
+CASES made 3 of 3
