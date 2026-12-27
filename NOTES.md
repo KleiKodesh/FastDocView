@@ -7770,12 +7770,15 @@ The fault: `overflow-wrap: anywhere` cut every word wider than the gap beside an
 
 `WordWholeWords.Mark` (last step of a block's HTML, all four formats) puts `data-whole-words` on a paragraph whose block holds an object and whose every word surely fits its line; the stylesheet
 gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a block is looked at: every view draws a block as a formatting context of its own (`display: flow-root`: pagedFlow.ts,
-the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text.
+the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text. In a block of several paragraphs (a content control), and in a header or footer,
+which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
+stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
   Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
-- `data-whole-words="small"`: the words fit 160 pt too. The flow view, whose column narrows with its window, uses only these; the Pages view uses both.
+- `data-whole-words="small"`: the words fit 160 pt too. The flow view, whose column narrows with its window, uses only these; the Pages view uses both. The 160 pt are our own choice, from no
+  source: a narrower column shows what the last of the open differences says.
 - Headings never had `anywhere`: they stand whole below an object already, and a word longer than the line runs over, as before.
 - The mark is made at each drawing, so undo, a join or a split never leaves an old one in what the service draws. What the page draws itself until then (a letter typed, a join) keeps the mark it had.
 
@@ -7789,3 +7792,5 @@ Measured in Chromium 131 and 147, the same lines in both: of 78 cases with an ob
 In the test files 382 of 385 paragraphs of text beside an object are marked; the three others hold words of 29, 48 and 223 letters. The mark is one pass over the HTML of a block that holds an object: 100 paragraphs of 2,000 letters, an object
 in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
 Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).
+Marked too seldom: of 3,600 random paragraphs beside an object 3,308 had no mark, 2,499 of them rightly (a word wider than the line); of the other 809, 384 had their width taken too large, 275 held
+scaled text, 81 a list label, 69 framed letters. The random words are far longer than real ones: in the test files 3 of 385 had none.

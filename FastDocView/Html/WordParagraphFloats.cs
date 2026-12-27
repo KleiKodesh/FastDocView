@@ -19,7 +19,7 @@ internal static class WordParagraphFloats
     public static string Finish(string html, double columnWidthPt, WordRunFormatting documentRun) => WordWholeWords.Mark(Hoist(html), columnWidthPt, documentRun);
 
     /// <summary>The block's HTML with every marked float moved to just after its paragraph's opening tag (the &lt;p&gt; or heading that holds it, not across a text box or shape).</summary>
-    private static string Hoist(string html)
+    public static string Hoist(string html)
     {
         if (html.IndexOf(Marker, StringComparison.Ordinal) < 0) return html;
         var text = new StringBuilder(html);

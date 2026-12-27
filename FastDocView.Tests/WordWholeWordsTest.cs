@@ -64,6 +64,7 @@ public static class WordWholeWordsTest
             ("the column's width not known", $"<p>{box}one</p>", 0, null),
             ("the second of two paragraphs in one block", $"<p>{box}{Letters(40)}</p><p>one</p>", 300, null),
         ];
+        TestReport.Check(WordWholeWords.Mark($"<p>{box}{Letters(40)}</p><p>one</p>", 300, run).EndsWith("<p data-whole-words=\"small\">one</p>"), "a paragraph after the one with the object, in the same block: marked by its own words");
         foreach ((string what, string html, double width, string? mark) in cases)
         {
             string marked = WordWholeWords.Mark(html, width, run);

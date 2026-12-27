@@ -1173,9 +1173,10 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         {
             renderer.ResetProvisional();
             (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty);
-            html.Append(WordWholeWords.Mark(blockHtml, renderer.ColumnWidthPt, _styles.DefaultParagraph.Formatting.RunFormatting));
+            html.Append(blockHtml);
         }
-        return html.ToString();
+        // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
+        return WordWholeWords.Mark(html.ToString(), renderer.ColumnWidthPt, _styles.DefaultParagraph.Formatting.RunFormatting);
     }
 
     private static bool IsStoryOf(WordDocumentHeaderFooterSet set, int id)
