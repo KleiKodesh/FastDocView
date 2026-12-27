@@ -362,7 +362,9 @@ public sealed class DocxBlockHtmlRenderer
                 DocxStyleCascade.ResolveToggles(labelMark);
             }
             if (label.IsOnBaseline && formatting.RunFormatting.HasBaselineShift) labelMark = labelMark.WithoutBaselineShift();
-            string labelCss = labelMark.ToCssInParagraph(formatting.RunFormatting) + DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            string levelCss = DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            string labelCss = labelMark.ToCssInParagraph(formatting.RunFormatting) + levelCss;
+            string labelAttributes = LabelAttributes(levelCss, labelMark.HiddenSize(formatting.RunFormatting));
             // in a paragraph without a strut (PlanRunLines) the label is part of its first line like a run: its own line-height
             if (!labelCss.Contains("line-height"))
             {
@@ -376,7 +378,7 @@ public sealed class DocxBlockHtmlRenderer
                 }
             }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
-            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy);
+            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy, attributes: labelAttributes);
         }
         if (_listLabel is not null) _listLabel = null;              // only the block's first paragraph carries it
         if (dropCapParagraph is not null)
@@ -535,7 +537,7 @@ public sealed class DocxBlockHtmlRenderer
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
         bool hasSpan = css.Length > 0;
-        string openTag = "<span style=\"" + css + "\">";
+        string openTag = "<span style=\"" + css + "\"" + (formatting.HiddenSize(paragraphBase) is { } hidden ? HiddenSizeAttribute(hidden) : "") + ">";
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
@@ -785,6 +787,18 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>The HTML id a bookmark gets; links to it use "#" + this id.</summary>
     internal static string BookmarkElementId(string bookmarkName) => "bookmark-" + Uri.EscapeDataString(bookmarkName);
+
+    private static string HiddenSizeAttribute(string size) => " data-own-size=\"" + size + "\"";
+
+    /// <summary>
+    /// What a label's look does not tell the app's page, which draws a format of the paragraph's mark at the key: how many of its declarations, the last ones, are its
+    /// level's (data-level-css; only where one of them could be taken for the mark's), and a raised mark's own size (<see cref="WordRunFormatting.HiddenSize"/>).
+    /// </summary>
+    private static string LabelAttributes(string levelCss, string? hiddenSize)
+    {
+        bool isTold = levelCss.Contains("font-weight:") || levelCss.Contains("font-style:") || levelCss.Contains("text-decoration") || levelCss.Contains("vertical-align:") || levelCss.Contains("font-size:");
+        return (isTold ? " data-level-css=\"" + levelCss.Count(c => c == ';').ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"" : "") + (hiddenSize is null ? "" : HiddenSizeAttribute(hiddenSize));
+    }
 
     private static readonly XElement JustifiedBreakReached = new(W + "tab");
 

@@ -47,6 +47,12 @@ public static class RaisedStylesTest
             TestReport.Check(html[15].Contains(Super + "<span class=\"field-page-placeholder\""), $"{file}: a page number is raised: {html[15]}");
         }
 
+        // a raised text's own size, which "smaller" hides, is told where it is not the paragraph's, for the app's page (it draws the raise taken away at the key)
+        const string up = "<w:vertAlign w:val=\"superscript\"/>", big = "<w:sz w:val=\"41\"/>";
+        List<string> sizes = DocxFidelityTest.RenderAll("raised-own-size", $"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:rPr>{big}{up}</w:rPr><w:t>b</w:t></w:r><w:r><w:rPr>{up}</w:rPr><w:t>c</w:t></w:r><w:r><w:rPr>{big}</w:rPr><w:t>d</w:t></w:r></w:p>");
+        TestReport.Check(sizes[0].Contains(Super.Replace("\">", "\" data-own-size=\"20.5\">") + "b</span>" + Super + "c</span>") && Regex.Matches(sizes[0], "data-own-size").Count == 1,
+                         "a raised run of another size than its paragraph's tells it, no other run does: " + sizes[0]);
+
         // text:span in text:span: raised once, and what is set back stands on the baseline
         string nested = Path.Combine(TestReport.OutputDirectory, "raised-styles-spans-v1.fodt");
         File.WriteAllText(nested, """

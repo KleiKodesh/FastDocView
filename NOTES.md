@@ -7697,3 +7697,16 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+
+## What a drawing tells the app's page beside its look (2026-12-27)
+
+The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Two things of a
+.docx paragraph did not stand in its HTML, so those formats waited for the service and showed a frame later:
+
+| Attribute | On | Says | Written only where |
+| --- | --- | --- | --- |
+| `data-own-size` | a raised or lowered run's span, a list's label | the size (points) it has without the raise; its CSS says `smaller` (`WordRunFormatting.HiddenSize`) | it is not the paragraph's |
+| `data-level-css` | a list's label | how many of its declarations, the last ones before `min-width`, are its level's and not the paragraph mark's (`DocxBlockHtmlRenderer.LabelAttributes`) | the level sets bold, italic, a line, a raise or a size |
+
+Only for .docx: the app edits nothing else. On samples/dor-hamelaktim-shabbat.docx (123,007 blocks) the HTML grows by 1.1 % (73.0 to 73.8 million characters: 42,404 labels, 230 runs).
+Checks: RaisedStylesTest, DocxFidelityTest (list labels); in the app, `format-drawing` (e2e-hosted) compares the page's drawings with the service's.

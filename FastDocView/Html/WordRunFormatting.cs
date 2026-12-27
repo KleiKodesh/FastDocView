@@ -267,6 +267,14 @@ public sealed class WordRunFormatting
     /// <summary>What raises or lowers this text, alone; empty for text on the baseline.</summary>
     public string BaselineShiftCss => HasBaselineShift ? ToCss(WithoutBaselineShift(), WordDecorationOutput.None) : "";
 
+    /// <summary>
+    /// The size (points) a raised or lowered text has of its own, where it is not its paragraph's: its CSS says only "smaller", so who draws the raise taken
+    /// away without asking (the app's page, at the key) has it from here. Null: nothing to tell.
+    /// </summary>
+    public string? HiddenSize(WordRunFormatting paragraphRun)
+        => (IsSuperscript || IsSubscript) && EffectiveFontSizeHalfPoints > 0 && EffectiveFontSizeHalfPoints != paragraphRun.EffectiveFontSizeHalfPoints
+           ? (EffectiveFontSizeHalfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture) : null;
+
     /// <summary>CSS for the whole formatting (used for the block's base font).</summary>
     public string ToCss() => ToCss(null);
 
