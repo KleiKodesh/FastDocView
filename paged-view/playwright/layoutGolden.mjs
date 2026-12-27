@@ -10,6 +10,7 @@
 //   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
 //                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
 //   MATCH <i> / DIFF <i> page=<k> ...       (--check)
+//   AGAIN <i> ...          (a request got no connection to the demo's own web server, Vite in this process: laid out once more; REQUEST-FAILED tells which)
 //   HOLE <i> ...           (--record: a document whose result is no result, and the run fails: an error other than a file the service does not open, a stall, an
 //                          error in the page, or another end than its warmup's; else a hole goes into the golden files unseen)
 // A page is "block,offset,blanksBefore,repeatsHeader" (its start: the pass condition) + ",y0,bodyHeight" + notes carried onto
@@ -173,13 +174,19 @@ try {
     : [...(warmup ? [{ i: 'warmup', file: warmup, isWarmup: true }] : []), ...mine]
   // a document that did not open in its time at the warmup is not waited for a second time: that is its result
   const neverOpened = new Set(), warmups = new Map()
-  for (const { i, file, isWarmup } of runs) {
+  for (const [place, { i, file, isWarmup, isAgain }] of runs.entries()) {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
     if (process.env.PAGED_GOLDEN_INIT) await page.addInitScript(process.env.PAGED_GOLDEN_INIT)
-    let pageError = false, began = Date.now()
+    let pageError = false, began = Date.now(), asked = 0, isUnanswered = false
+    page.on('request', () => { asked++ })
     page.on('pageerror', () => { pageError = true })
     // a request that got no answer (the page sees only "Failed to fetch"): which one, and the browser's reason
-    page.on('requestfailed', request => request.failure()?.errorText !== 'net::ERR_ABORTED' && console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).pathname} ${request.failure()?.errorText} at ${Date.now() - began} ms`))
+    page.on('requestfailed', async request => {
+      const why = request.failure()?.errorText, at = Date.now() - began, count = asked
+      if (why === 'net::ERR_ABORTED') return
+      if (/CONNECTION/.test(why ?? '')) isUnanswered = true
+      console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).host}${new URL(request.url()).pathname} ${why} at ${at} ms, request ${count}; the service ${await isUp() ? 'answers' : 'does not answer'}`)
+    })
     // PAGED_GOLDEN_CPU_SLOWDOWN=<n>: the page's CPU n times slower (Chromium's throttling): the layout must not depend on timing
     if (process.env.PAGED_GOLDEN_CPU_SLOWDOWN) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.PAGED_GOLDEN_CPU_SLOWDOWN) })
     let status = 'complete', starts = [], stats = null, reason = ''
@@ -243,6 +250,8 @@ try {
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
     if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
+    // no connection for one request to the demo's web server, which passes it to the service (seen twice on a Windows runner, 7 s into a long document): laid out once more
+    if (status === 'error' && isUnanswered && !isAgain) { console.log(`AGAIN ${i}${isWarmup ? ' (warmup)' : ''}`); runs.splice(place + 1, 0, { i, file, isWarmup, isAgain: true }); continue }
     const line = starts.map(formatStart).join(' ')
     if (isWarmup) { warmups.set(i, status); console.log(`WARMUP ${i} status=${status} pages=${starts.length}`); continue }
     totals.documents++
