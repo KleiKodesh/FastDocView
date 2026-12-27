@@ -140,9 +140,7 @@ internal static class DocxParagraphText
         made.Clear();
         if (!xml.StartsWith("<w:p"u8)) return false;
         int copied = 0, next = 0;      // bytes copied, the next change
-        var letters = new DocxTextDirection.Nearest(countsDigits: false);
         bool? ofStyle = null;      // the direction of the runs that say none
-        List<(int From, int Length)>? toCut = null;      // new text that may need runs of its own, by its places in the new text
         int moved = 0;
         cutter.Clear();
         int textLength = pieces.Count == 0 ? 0 : pieces[pieces.Count - 1].CharStart + pieces[pieces.Count - 1].CharCount;
@@ -169,7 +167,7 @@ internal static class DocxParagraphText
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), letters)) (toCut ??= []).Add((change.Offset + moved, change.Text.Length));
+                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters)) cutter.Places.Add((change.Offset + moved, change.Text.Length));
                 moved += change.Text.Length - (change.EndOffset - change.Offset);
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
@@ -199,7 +197,7 @@ internal static class DocxParagraphText
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));
-        return toCut is null || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes, toCut);
+        return cutter.Places.Count == 0 || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes);
     }
 
     /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1). <see cref="RunStart"/>, <see cref="IsRightToLeft"/>:
@@ -349,7 +347,11 @@ internal static class DocxParagraphText
                     else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
                     else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }
-                else if (_isInLook && _depth == 3 + _links && name.SequenceEqual("rtl"u8) && tag.Slice(0, colon + 1).SequenceEqual(_prefix)) IsRightToLeft = IsOn(whole);
+                else if (_isInLook && _depth == 3 + _links && name.SequenceEqual("rtl"u8) && tag.Slice(0, colon + 1).SequenceEqual(_prefix))
+                {
+                    if (IsRightToLeft is not null) return Part.Unknown;      // two of them: the full reader says which counts
+                    IsRightToLeft = IsOn(whole);
+                }
                 // the properties hold no text of the paragraph: gone past in one search, not tag by tag (most of a paragraph's bytes)
                 if (!isEmpty && PassedOver(tag)) continue;
                 if (!isEmpty) _depth++;

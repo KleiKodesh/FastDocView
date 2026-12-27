@@ -535,7 +535,8 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 TableRowsRead read = RowsOfRangeLocked(live, firstBlock, changes[0].Offset, changes[changes.Length - 1].EndOffset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-                string edited = ReplaceInTable(read.Table.Xml, Array.ConvertAll(changes, change => change with { Offset = change.Offset - read.TextStart, EndOffset = change.EndOffset - read.TextStart }), out int leftOut);
+                string edited = ReplaceInTable(read.Table.Xml, Array.ConvertAll(changes, change => change with { Offset = change.Offset - read.TextStart, EndOffset = change.EndOffset - read.TextStart }), out int leftOut,
+                                               read.Table.Root.RowsBefore, read.Table.Root.RowsAfter);
                 return new DocxEditOutcome(PutRowsLocked(live, firstBlock, read, edited, joinable: false), Replaced: changes.Length - leftOut) { LeftOutMatches = leftOut };
             }
             catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0) { throw exception.AtBlock(firstBlock); }
@@ -976,7 +977,7 @@ public sealed partial class DocxWindowedDocument
     private static string WithBreaks(string text) => text.Replace('\u2028', '\n');
 
     /// <summary>The changes of one paragraph, their places counted from <paramref name="start"/>: one pass, then split at the line ends put in.</summary>
-    private List<string> ReplaceInParagraph(string xml, IReadOnlyList<DocxTextChange> changes, int start = 0)
+    private List<string> ReplaceInParagraph(string xml, IReadOnlyList<DocxTextChange> changes, int start = 0, StyleDirection? ofStyle = null)
     {
         var places = new (int, int, string)[changes.Count];
         var splits = new List<int>();
@@ -990,14 +991,41 @@ public sealed partial class DocxWindowedDocument
             places[i] = (change.Offset - start, change.EndOffset - start, text);
             moved += text.Length - (change.EndOffset - change.Offset);
         }
-        string replaced = DirectedLocked(DocxParagraphEditor.ReplaceEach(xml, places), xml, places);
+        string replaced = DocxTextDirection.Replaced(DocxParagraphEditor.ReplaceEach(xml, places), xml, places, paragraph => ParagraphDirectionLocked(paragraph, ofStyle));
         return splits.Count == 0 ? [replaced] : DocxParagraphEditor.SplitAtEach(replaced, splits);
     }
 
     // ---- The directions of the runs an edit made (DocxTextDirection) ----
 
-    /// <summary>The paragraph's direction, and its style's for its runs.</summary>
-    private DocxParagraphDirection ParagraphDirectionLocked(string paragraphXml) => ParagraphDirection(paragraphXml, StyleDirectionLocked);
+    /// <summary>The direction a paragraph style (null: the default one) gives where a paragraph stands: in a table under it that of the table's style (<see cref="CellDirections"/>).</summary>
+    private delegate DocxParagraphDirection StyleDirection(string? style);
+
+    /// <summary>The paragraph's direction, and its style's for its runs (<paramref name="ofStyle"/> null: in no table).</summary>
+    private DocxParagraphDirection ParagraphDirectionLocked(string paragraphXml, StyleDirection? ofStyle = null) => ParagraphDirection(paragraphXml, ofStyle ?? StyleDirectionLocked);
+    private DocxParagraphDirection ParagraphDirectionLocked(string paragraphXml) => ParagraphDirectionLocked(paragraphXml, null);
+
+    /// <summary>
+    /// The directions the paragraph styles give in the cells of a table read: under them stands the table's style, its parts for the cell's row and column too, as Word has it
+    /// (word-digits-in-hebrew-probe.ps1, ask-table-style-*, ask-first-row-style-*; a numbering style's w:rtl and a character style's count for nothing there: ask-list-style-*, ask-character-off-style-*).
+    /// </summary>
+    private sealed class CellDirections(DocxWindowedDocument document, DocxTableText text)
+    {
+        private readonly Dictionary<DocxTableText.Table, DocxTableCellConditions?> _tables = [];
+
+        /// <summary>Null: the table's style has nothing to say of directions (nearly every one).</summary>
+        public StyleDirection? Of(DocxTableText.Paragraph paragraph)
+        {
+            DocxTableText.Table table = paragraph.Cell.Row.Table;
+            if (!_tables.TryGetValue(table, out DocxTableCellConditions? conditions))
+            {
+                if (table.PropertiesStart >= 0) conditions = new DocxTableCellConditions(text, table, document._styles);
+                _tables[table] = conditions = conditions is { StyleId: { } styleId } && document._styles.TurnsText(styleId) ? conditions : null;
+            }
+            if (conditions is null) return null;
+            DocxHtml.DocxTableConditions here = conditions.Of(paragraph.Cell);
+            return style => document._styles.ResolveParagraphStyleInTable(conditions.StyleId, style, here) is var of ? new(of.IsRightToLeft, of.RunFormatting.IsRightToLeft) : default;
+        }
+    }
 
     private DocxParagraphDirection StyleDirectionLocked(string? style) => new(_styles.ResolveParagraphStyle(style).IsRightToLeft, _styles.ResolveParagraphStyle(style).RunFormatting.IsRightToLeft);
 
@@ -1010,7 +1038,7 @@ public sealed partial class DocxWindowedDocument
         return paragraph => ParagraphDirection(paragraph, style => style is null ? ofNone : styles.TryGetValue(style, out DocxParagraphDirection direction) ? direction : ofUnknown);
     }
 
-    private static DocxParagraphDirection ParagraphDirection(string paragraphXml, Func<string?, DocxParagraphDirection> ofStyle)
+    private static DocxParagraphDirection ParagraphDirection(string paragraphXml, StyleDirection ofStyle)
     {
         if (paragraphXml.IndexOf("pPr", StringComparison.Ordinal) < 0) return ofStyle(null);
         string prefix = DocxParagraphPropertyXml.PrefixOf(paragraphXml);
@@ -1019,20 +1047,20 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The paragraphs an edit made, with the directions of the runs of the <paramref name="lines"/> put in at <paramref name="offset"/> of the first (<see cref="DocxTextDirection"/>).</summary>
-    private void DirectLinesLocked(List<string> made, int offset, IReadOnlyList<string> lines, int typedBefore = 0)
+    private void DirectLinesLocked(List<string> made, int offset, IReadOnlyList<string> lines, int typedBefore = 0, StyleDirection? ofStyle = null)
     {
         DocxDirectionCutter? cutter = null;
         for (int i = 0; i < made.Count && i < lines.Count; i++)
         {
             if (lines[i].Length == 0) continue;
-            if (i > 0 && (cutter ??= new DocxDirectionCutter(ParagraphDirectionLocked)).CutLine(made[i], lines[i]) is { } cut) { made[i] = cut; continue; }
-            made[i] = DocxTextDirection.Directed(made[i], [i == 0 ? (offset - typedBefore, typedBefore + lines[i].Length) : (0, lines[i].Length)], ParagraphDirectionLocked(made[i]), isWhole: lines.Count > 1, i == 0 ? typedBefore : 0);
+            if (i > 0 && (cutter ??= new DocxDirectionCutter(paragraph => ParagraphDirectionLocked(paragraph, ofStyle))).CutLine(made[i], lines[i]) is { } cut) { made[i] = cut; continue; }
+            made[i] = DocxTextDirection.Directed(made[i], [i == 0 ? (offset - typedBefore, typedBefore + lines[i].Length) : (0, lines[i].Length)], ParagraphDirectionLocked(made[i], ofStyle), isWhole: lines.Count > 1, i == 0 ? typedBefore : 0);
         }
     }
 
     /// <summary>The same for text typed in one paragraph.</summary>
-    private string DirectedLocked(string made, int offset, string text, int typedBefore) =>
-        text.Length == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], ParagraphDirectionLocked(made), isWhole: false, typedBefore);
+    private string DirectedLocked(string made, int offset, string text, int typedBefore, StyleDirection? ofStyle = null) =>
+        text.Length == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], ParagraphDirectionLocked(made, ofStyle), isWhole: false, typedBefore);
 
     /// <summary>Text typed on in one place, up to where the last key left the caret: a paragraph of the body (or a table's text), or of a note (its ordinal). <c>Step</c>: the undo step it left.</summary>
     internal readonly record struct TypedOn(int Block, int Note, int Paragraph, int From, int To, long Step);
@@ -1081,9 +1109,6 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The typing was made: what is typed next goes on from it while its undo step is the last.</summary>
     private void TypedLocked(bool isMade) => _typedOn = isMade && _typedOn is { } on && LastStepLocked() is { } step ? on with { Step = step } : null;
 
-    /// <summary>The same for paragraph <paramref name="old"/> after replacements (<see cref="DocxTextDirection.Replaced"/>).</summary>
-    private string DirectedLocked(string made, string old, IReadOnlyList<(int From, int To, string Text)> changes) => DocxTextDirection.Replaced(made, old, changes, ParagraphDirectionLocked);
-
     /// <summary>From the last change to the first, so the places before hold; those of one paragraph together.</summary>
     private List<string> ReplaceInParagraphs(List<string> paragraphs, ReadOnlySpan<DocxTextChange> changes, int firstBlock)
     {
@@ -1131,7 +1156,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The changes of a table, or a content control, made. <paramref name="leftOut"/>: those in a control whose text stays as it is (<see cref="DocxTableText.Paragraph.IsLocked"/>).</summary>
-    private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, out int leftOut)
+    private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, out int leftOut, int rowsBefore = 0, int rowsAfter = 0)
     {
         leftOut = 0;
         if (tableXml.Contains("sdtPr", StringComparison.Ordinal))
@@ -1151,6 +1176,8 @@ public sealed partial class DocxWindowedDocument
         for (int end = changes.Length; end > 0;)
         {
             DocxTableText table = DocxTableText.Read(tableXml);
+            (table.Root.RowsBefore, table.Root.RowsAfter) = (rowsBefore, rowsAfter);
+            var directions = new CellDirections(this, table);
             var byParagraph = new Dictionary<int, List<DocxTextChange>>();
             int at = end - 1;
             for (; at >= 0; at--)
@@ -1167,13 +1194,14 @@ public sealed partial class DocxWindowedDocument
                 tableXml = DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (xml, _, _, _) =>
                 {
                     int paragraph = index++;
-                    return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart)) : xml;
+                    return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart, directions.Of(table.Paragraphs[paragraph]))) : xml;
                 });
             }
             if (at >= 0)
             {
                 string[] lines = LinesOf(changes[at].Text);
-                tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, lines, (made, offset) => DirectLinesLocked(made, offset, lines), keepsObjects: true);
+                StyleDirection? ofStyle = directions.Of(table.Paragraphs[table.ParagraphAt(changes[at].Offset)]);
+                tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, lines, (made, offset) => DirectLinesLocked(made, offset, lines, ofStyle: ofStyle), keepsObjects: true);
             }
             end = at;
         }

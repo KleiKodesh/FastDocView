@@ -752,7 +752,7 @@ public sealed partial class DocxWindowedDocument
         {
             // (its rows from there on alone)
             TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-            startTable = RowsPart(read, ReplacedInTableLocked(read.Table.Xml, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
+            startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
@@ -1816,7 +1816,7 @@ public sealed partial class DocxWindowedDocument
         string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
         var changes = new (int, int, string)[startsAndLengths.Length / 2];
         for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
-        made = DirectedLocked(made, xml, changes);
+        made = DocxTextDirection.Replaced(made, xml, changes, ParagraphDirectionLocked);
         if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
         return made;
     }

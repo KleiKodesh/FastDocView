@@ -26,64 +26,84 @@ internal sealed class DocxDirectionCutter(Func<string, DocxParagraphDirection> d
 
     /// <summary>The pieces of the paragraph a change was made in, and by how many bytes each grew: told while it is written, for <see cref="TryCut"/>.</summary>
     public List<(int Piece, int BytesGrown)> Touched { get; } = [];
+    /// <summary>The new text that may need runs of its own, by its places in the new text: told in the same way.</summary>
+    public List<(int From, int Length)> Places { get; } = [];
+    /// <summary>The letters beside the paragraph's changes, for <see cref="DocxTextDirection.IsOfRun"/>.</summary>
+    public DocxTextDirection.Nearest Letters { get; } = new(countsDigits: false);
 
-    public void Clear() => Touched.Clear();
+    /// <summary>The next paragraph begins.</summary>
+    public void Clear()
+    {
+        Touched.Clear();
+        Places.Clear();
+        Letters.Begin();
+    }
+
+    // the paragraph being cut
+    private readonly DocxTextDirection.Cutting _cutting = new();
+    private Func<int, bool>? _isPieceRightToLeft;
+    private DocxTextDirection.RunCut? _cutPiece;
+    private DocxByteWriter _made = null!;
+    private int[] _ends = [];
+    private int _copied;
+    private bool _isDone;
+    private DocxParagraphDirection _paragraph;
 
     /// <summary>
-    /// The paragraph just written to <paramref name="made"/> with <paramref name="changes"/> of <paramref name="old"/>, its text (in <paramref name="pieces"/>): the text at <paramref name="places"/> of the new one,
+    /// The paragraph just written to <paramref name="made"/> with <paramref name="changes"/> of <paramref name="old"/>, its text (in <paramref name="pieces"/>): the text at <see cref="Places"/> of the new one,
     /// put in whole, in runs of its directions. False: a place is in a run that holds more than one text, left to the full editor.
     /// </summary>
-    public bool TryCut(DocxByteWriter made, ReadOnlySpan<char> old, DocxParagraphText.Pieces pieces, ReadOnlySpan<DocxTextChange> changes, IReadOnlyList<(int From, int Length)> places)
+    public bool TryCut(DocxByteWriter made, ReadOnlySpan<char> old, DocxParagraphText.Pieces pieces, ReadOnlySpan<DocxTextChange> changes)
     {
         _uncut.Clear();
         _uncut.Write(made.Written());
         int length = TextAfter(old, changes);
-        char[] text = _text;
         // where the pieces are now
         _pieces.Clear();
-        var ends = new int[pieces.Count];
-        for (int i = 0, next = 0, touched = 0, bytes = 0, moved = 0, run = -1, runStart = 0; i < ends.Length; i++)
+        if (_ends.Length < pieces.Count) _ends = new int[Math.Max(pieces.Count, 2 * _ends.Length)];
+        for (int i = 0, next = 0, touched = 0, bytes = 0, moved = 0, run = -1, runStart = 0; i < pieces.Count; i++)
         {
             DocxParagraphText.Piece piece = pieces[i];
             int end = piece.CharStart + piece.CharCount, start = piece.CharStart + moved, grown = 0;
             for (; next < changes.Length && changes[next].Offset < end; next++) moved += changes[next].Text.Length - (changes[next].EndOffset - changes[next].Offset);
             if (touched < Touched.Count && Touched[touched].Piece == i) grown = Touched[touched++].BytesGrown;
             if (piece.RunStart != run) (run, runStart) = (piece.RunStart, piece.RunStart + bytes);
-            ends[i] = end + moved;
-            _pieces.Add(new(piece.TagStart < 0 ? -1 : piece.TagStart + bytes, piece.TextStart + bytes, piece.TextLength + grown, start, ends[i] - start, runStart, piece.IsRightToLeft));
+            _ends[i] = end + moved;
+            _pieces.Add(new(piece.TagStart < 0 ? -1 : piece.TagStart + bytes, piece.TextStart + bytes, piece.TextLength + grown, start, _ends[i] - start, runStart, piece.IsRightToLeft));
             bytes += grown;
         }
-        DocxParagraphDirection paragraph = DirectionOf(_uncut.Written());
-        bool isDone = true;
-        int copied = 0;
+        (_made, _copied, _isDone, _paragraph) = (made, 0, true, DirectionOf(_uncut.Written()));
         made.Clear();
-        DocxTextDirection.EachCut(text.AsMemory(0, length), ends, places, paragraph.IsRightToLeft, isWhole: true, typedBefore: 0, run => _pieces[run].IsRightToLeft ?? paragraph.AreRunsRightToLeft, (run, _, cuts, isFirstOther) =>
+        _cutting.Each(_text.AsMemory(0, length), _ends, pieces.Count, Places, _paragraph.IsRightToLeft, isWhole: true, typedBefore: 0,
+                      _isPieceRightToLeft ??= piece => _pieces[piece].IsRightToLeft ?? _paragraph.AreRunsRightToLeft, _cutPiece ??= CutPiece);
+        if (_isDone) made.Write(_uncut.Written().Slice(_copied));
+        return _isDone;
+    }
+
+    private void CutPiece(int run, bool isRightToLeft, List<int> cuts, bool isFirstOther)
+    {
+        DocxParagraphText.Piece piece = _pieces[run];
+        ReadOnlySpan<byte> xml = _uncut.Written();
+        int start = piece.RunStart, textEnd = piece.TextStart + piece.TextLength;
+        if (!_isDone || piece.TagStart < 0 || LookOf(xml.Slice(start, piece.TagStart - start), _paragraph.AreRunsRightToLeft) is not { } look || !xml.Slice(textEnd).StartsWith(Close)) { _isDone = false; return; }
+        ReadOnlySpan<byte> tag = xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart);
+        bool isPreserved = tag.IndexOf("xml:space"u8) >= 0;
+        _made.Write(xml.Slice(_copied, start - _copied));
+        for (int i = 0, from = 0; i <= cuts.Count; i++)
         {
-            DocxParagraphText.Piece piece = _pieces[run];
-            ReadOnlySpan<byte> xml = _uncut.Written();
-            int start = piece.RunStart, textEnd = piece.TextStart + piece.TextLength;
-            if (!isDone || piece.TagStart < 0 || LookOf(xml.Slice(start, piece.TagStart - start), paragraph.AreRunsRightToLeft) is not { } look || !xml.Slice(textEnd).StartsWith(Close)) { isDone = false; return; }
-            ReadOnlySpan<byte> tag = xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart);
-            bool isPreserved = tag.IndexOf("xml:space"u8) >= 0;
-            made.Write(xml.Slice(copied, start - copied));
-            for (int i = 0, from = 0; i <= cuts.Count; i++)
+            int to = i < cuts.Count ? cuts[i] : piece.CharCount, first = piece.CharStart + from;
+            _made.Write(isFirstOther ^ (i & 1) != 0 ? look.Turned : look.Open);
+            if (isPreserved || !char.IsWhiteSpace(_text[first]) && !char.IsWhiteSpace(_text[piece.CharStart + to - 1])) _made.Write(tag);
+            else
             {
-                int to = i < cuts.Count ? cuts[i] : piece.CharCount, first = piece.CharStart + from;
-                made.Write(isFirstOther ^ (i & 1) != 0 ? look.Turned : look.Open);
-                if (isPreserved || !char.IsWhiteSpace(text[first]) && !char.IsWhiteSpace(text[piece.CharStart + to - 1])) made.Write(tag);
-                else
-                {
-                    made.Write(tag.Slice(0, tag.Length - 1));
-                    made.Write(" xml:space=\"preserve\">"u8);
-                }
-                made.WriteEscaped(text, first, to - from);
-                made.Write(Close);
-                from = to;
+                _made.Write(tag.Slice(0, tag.Length - 1));
+                _made.Write(" xml:space=\"preserve\">"u8);
             }
-            copied = textEnd + Close.Length;
-        });
-        if (isDone) made.Write(_uncut.Written().Slice(copied));
-        return isDone;
+            _made.WriteEscaped(_text, first, to - from);
+            _made.Write(Close);
+            from = to;
+        }
+        _copied = textEnd + Close.Length;
     }
 
     private char[] _text = new char[256];

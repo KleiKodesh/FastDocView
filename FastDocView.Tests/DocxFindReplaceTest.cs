@@ -358,7 +358,7 @@ public static class DocxFindReplaceTest
         for (int i = 0; i < 80000; i++)
         {
             string Text() => string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => Pick("a", "b", "\u05D0", "\u05D1", " ", ".", "(", ")", "1", "\U0001F600")));
-            string Look() => Pick("", "", "<w:rPr/>", "<w:rPr><w:rtl/></w:rPr>", "<w:rPr><w:b/><w:rtl w:val=\"1\"/><w:lang w:bidi=\"he-IL\"/></w:rPr>", "<w:rPr><w:rtl w:val=\"0\"/></w:rPr>", "<w:rPr><w:rtl></w:rtl></w:rPr>",
+            string Look() => Pick("", "", "<w:rPr/>", "<w:rPr><w:rtl/></w:rPr>", "<w:rPr><w:b/><w:rtl w:val=\"1\"/><w:lang w:bidi=\"he-IL\"/></w:rPr>", "<w:rPr><w:rtl w:val=\"0\"/></w:rPr>", "<w:rPr><w:rtl></w:rtl></w:rPr>", "<w:rPr><w:rtl/><w:rtl w:val=\"0\"/></w:rPr>", "<w:rPr><w:rtl w:val=\"0\"/><!-- --><w:rtl/></w:rPr>",
                 $"<w:rPr><w:b/>{Was}</w:rPr>", $"<w:rPr><w:rtl/>{Was}</w:rPr>", "<w:rPr><w:rtl/><w:rPrChange w:id=\"2\" w:author=\"a\"><w:rPr/></w:rPrChange></w:rPr>", "<w:rPr><!-- <w:rtl/> --><w:b/></w:rPr>");
             string Run() => $"<w:r{Pick("", "", " w:rsidR=\"00A1\"")}>{Look()}{Pick("", "", "", Box, "<w:tab/>", "<w:t></w:t>", "<w:commentReference w:id=\"3\"/>")}<w:t{Pick("", " xml:space=\"preserve\"")}>{Text()}</w:t>{Pick("", "", "", Box, "<w:br/>", $"<w:t>{Text()}</w:t>")}</w:r>";
             string xml = "<w:p>" + Pick("", "<w:pPr><w:rPr><w:rtl/></w:rPr></w:pPr>") + string.Concat(Enumerable.Range(0, random.Next(1, 5)).Select(_ => random.Next(12) switch

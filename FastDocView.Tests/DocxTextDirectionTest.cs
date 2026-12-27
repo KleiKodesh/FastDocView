@@ -510,7 +510,9 @@ public static class DocxTextDirectionTest
     private static void ByStyle(string folder)
     {
         const string Rtl = "<w:rPr><w:rtl/></w:rPr>", Off = "<w:rPr><w:rtl w:val=\"0\"/></w:rPr>";
-        string styles = $"<w:style w:type=\"paragraph\" w:styleId=\"P\"><w:name w:val=\"P\"/>{Rtl}</w:style><w:style w:type=\"character\" w:styleId=\"S\"><w:name w:val=\"S\"/>{Rtl}</w:style>";
+        string styles = $"<w:style w:type=\"paragraph\" w:styleId=\"P\"><w:name w:val=\"P\"/>{Rtl}</w:style><w:style w:type=\"character\" w:styleId=\"S\"><w:name w:val=\"S\"/>{Rtl}</w:style>"
+            + $"<w:style w:type=\"character\" w:styleId=\"O\"><w:name w:val=\"O\"/>{Off}</w:style><w:style w:type=\"table\" w:styleId=\"T\"><w:name w:val=\"T\"/>{Rtl}</w:style>"
+            + $"<w:style w:type=\"table\" w:styleId=\"F\"><w:name w:val=\"F\"/><w:tblStylePr w:type=\"firstRow\">{Rtl}</w:tblStylePr></w:style>";
         static string Line(string style, string look) => $"<w:p><w:pPr>{style}<w:bidi/></w:pPr><w:r>{look}<w:t>שלום ועוד</w:t></w:r></w:p>";
         static string Saved(string xml) => string.Join("|", Regex.Matches(xml, "<w:r>(.*?)</w:r>").Cast<Match>().Select(run => (run.Value.Contains("w:val=\"0\"") ? "0:" : run.Value.Contains("<w:rtl/>") ? "R:" : "-:") + Regex.Replace(run.Value, "<[^>]*>", "")));
         foreach ((string style, string look, string text, string expected) in new[]
@@ -518,6 +520,8 @@ public static class DocxTextDirectionTest
             ("<w:pStyle w:val=\"P\"/>", "", "abc ", "-:שלום |0:abc|-: ועוד"),
             ("<w:pStyle w:val=\"P\"/>", "", "של ", "-:שלום של ועוד"),
             ("<w:pStyle w:val=\"P\"/>", Off, "של ", "0:שלום |-:של |0:ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", "<w:rPr><w:rStyle w:val=\"O\"/></w:rPr>", "abc ", "-:שלום |0:abc|-: ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", "<w:rPr><w:rStyle w:val=\"O\"/></w:rPr>", "של ", "-:שלום של ועוד"),
             ("", "<w:rPr><w:rStyle w:val=\"S\"/></w:rPr>", "abc ", "-:שלום abc ועוד"),
             ("", "<w:rPr><w:rStyle w:val=\"S\"/></w:rPr>", "של ", "-:שלום |R:של |-:ועוד"),
         })
@@ -527,6 +531,22 @@ public static class DocxTextDirectionTest
                 document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, 5, 0, 5, text)]) : new DocxParagraphReplaceText(5, 0, text));
                 // (the space after Latin waits there while it is typed)
                 Is(Saved(document.BlockXmlForTest(0)), isReplaced ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text}\" {(isReplaced ? "put in whole" : "typed")} into {(look.Length == 0 ? "a run of a right-to-left paragraph style" : look)}");
+            }
+        // in a cell the table's style counts, for the cells its part is for; Word: ask-table-style-*, ask-first-row-style-*
+        static string Row(params string[] runs) => $"<w:tr><w:tc><w:p><w:pPr><w:bidi/></w:pPr>{string.Concat(runs)}</w:p></w:tc></w:tr>";
+        foreach ((string style, int row, string text, string expected) in new[]
+        {
+            ("T", 0, "abc ", "-:שלום |0:abc|-: ועוד"), ("T", 1, "abc ", "-:שלום |0:abc|-: ועוד"), ("T", 1, "של ", "-:שלום של ועוד"), ("T", 1, "של abc\nxy ", "-:שלום של |0:abc|0:xy|-: ועוד"),
+            ("F", 0, "abc ", "-:שלום |0:abc|-: ועוד"), ("F", 1, "abc ", "-:שלום abc ועוד"), ("F", 1, "של ", "-:שלום |R:של |-:ועוד"),
+        })
+            foreach (bool isReplaced in new[] { false, true })
+            {
+                string filled = Row("<w:r><w:t>שלום ועוד</w:t></w:r>"), empty = Row();
+                using DocxWindowedDocument document = Open(folder, $"<w:tbl><w:tblPr><w:tblStyle w:val=\"{style}\"/><w:tblLook w:firstRow=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"5000\"/></w:tblGrid>{(row == 0 ? filled + empty : empty + filled)}</w:tbl><w:p/>", ofStyles: styles);
+                int at = row + 5;
+                string[] lines = text.Split('\n');
+                document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, at, 0, at, text)]) : lines.Length > 1 ? new DocxParagraphReplaceRange(at, 0, at, lines) : new DocxParagraphReplaceText(at, 0, text));
+                Is(Saved(document.BlockXmlForTest(0)), isReplaced || lines.Length > 1 ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text.Replace("\n", "¶")}\" {(isReplaced ? "put in whole" : "typed")} in row {row} of a table of style {style}");
             }
     }
 
@@ -608,6 +628,7 @@ public static class DocxTextDirectionTest
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, way.Find, way.With));
                 way.Times.Add(watch.Elapsed.TotalMilliseconds);
+                if (round == 10 && Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {way.Name}: {document.LastEditStages}");
                 document.Undo();
             }
         foreach (var way in ways) Console.WriteLine($"   {way.Name}: {way.Times.Skip(2).OrderBy(ms => ms).ElementAt(4):0} ms");
@@ -654,6 +675,13 @@ public static class DocxTextDirectionTest
             Grows($"a word in each run {tag} to Hebrew", [2000, 8000, 32000], count => Bytes(string.Concat(Enumerable.Repeat($"{tag}<w:t>one two</w:t></w:r>", count)), "two", "אב"));
         foreach ((string find, string with) in new[] { (" ", "."), (".", " "), (" ", "א") })
             Grows($"\"{find}\" to \"{with}\" in a row of them", [1000, 5000, 20000, 80000], count => Bytes($"<w:r><w:t xml:space=\"preserve\">{new string(find[0], count)}</w:t></w:r>", find, with));
+        Grows("a letter in brackets that stand in each other", [5000, 20000, 80000], count =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string text = new string('(', count / 2) + "a" + new string(')', count / 2);
+            bool[]? sides = DocxTextDirection.SidesOfLine(text, true, true);
+            return sides is null || sides[count / 2] || !sides[0] ? double.NaN : watch.Elapsed.TotalMilliseconds;
+        });
         double few = Time(1000), many = Time(4000);
         TestReport.Check(many < Math.Max(40, few * 9), $"Hebrew to Latin in one paragraph: 1000 places {few:F0} ms, 4000 {many:F0} ms");
     }
