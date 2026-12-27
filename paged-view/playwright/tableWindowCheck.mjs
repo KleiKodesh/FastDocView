@@ -68,7 +68,7 @@ else if (!timed) for (const [name, make] of Object.entries(KINDS)) for (const mo
   say(problems.length === 0, `${name}, mode ${mode}: ${result.starts.length} pages${problems.map(one => `\n    ${one}`).join('')}`)
 }
 else {
-  for (const file of ['blocks.ts', 'blocks.html', 'demoViewport.ts']) fs.copyFileSync(path.join(here, 'demo', file), path.join(timed, 'demo', file))
+  for (const file of ['blocks.ts', 'blocks.html']) fs.copyFileSync(path.join(here, 'demo', file), path.join(timed, 'demo', file))
   process.env.PAGED_VIEW_DEMO_PORT = String(Number(process.env.PAGED_VIEW_DEMO_PORT ?? 5190) + 1)        // (vite.config.ts reads it)
   const other = await serve(timed), limit = 120_000
   const show = one => `${one.isComplete ? '' : 'NOT DONE in '}${one.milliseconds} ms${one.times ? ` (${one.times.join(' ')})` : ''}, ${(one.milliseconds / one.starts.length).toFixed(1)} a page, its pages in view drawn after ${one.drawnAfter}, ${one.starts.length} pages${one.error && ` (${one.error})`}`
