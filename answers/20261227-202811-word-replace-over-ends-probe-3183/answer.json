@@ -1,0 +1,14 @@
+{
+  "id": "20261227-202811-word-replace-over-ends-probe-3183",
+  "script": "scripts/word-replace-over-ends-probe.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 544.3,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52166881033",
+  "at": "2026-12-27T20:30:05Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 543.0,
+  "files": [],
+  "leftOut": []
+}
