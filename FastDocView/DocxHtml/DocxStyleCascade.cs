@@ -708,6 +708,9 @@ public sealed class DocxStyleCascade
                 // hidden behind the letters and the bevel only shades their face, so the plain letters in the run colour are the nearest CSS.
                 case "caps": formatting.Toggles.Set(layer, WordToggleProperty.Caps, IsOn(property.Attribute(W + "val"))); break;
                 case "spacing": formatting.CharacterSpacingTwips = TwipsAttribute(property, "val") ?? formatting.CharacterSpacingTwips; break;
+                // a character style's counts for nothing: Word 16 draws and saves such a run as one without it (word-digits-in-hebrew-probe.ps1, ask-character-style-drawn);
+                // LibreOffice reads none at all (DomainMapper.cxx LN_EG_RPrBase_rtl), it goes by the letters
+                case "rtl" when layer == WordStyleLayer.CharacterStyle: break;
                 case "rtl": formatting.IsRightToLeft = IsOn(property.Attribute(W + "val")); break;
                 // w:cs (§17.3.2.7): use the complex-script properties for this run's text whatever its characters (Word 16: like w:rtl, without the direction).
                 case "cs": formatting.IsComplexScript = IsOn(property.Attribute(W + "val")); break;
