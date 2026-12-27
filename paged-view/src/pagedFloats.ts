@@ -181,6 +181,36 @@ function moveOn({ block, offset }: LineBreak, passed: number): void {
   place.node.after(...ends)
 }
 
+/**
+ * Whether a letter's line does not fit above `foot`, though it stands there: a browser that cuts rows anywhere (pagedFlow.ts cutsRowsAnywhere) now and then leaves such a line at the
+ * foot of its cell, its paragraph in two pieces (Chromium 131). By the line's box, not the letter's: those of an exact line may reach over its end. Lengths of the page, no zoom.
+ */
+export function hangsOverFoot(top: number, bottom: number, parent: Element | null, foot: number): boolean {
+  if (bottom <= foot + 1) return false
+  const lineHeight = parent ? Math.min(bottom - top, parseFloat(parent.ownerDocument.defaultView!.getComputedStyle(parent).lineHeight) || Infinity) : bottom - top
+  return (top + bottom + lineHeight) / 2 > foot + 1
+}
+
+/** Sends such lines of the drawn page's last table on, as the measurer has them (pagedMeasurer splitStart begins the next page with them). */
+export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): void {
+  const { top } = container.getBoundingClientRect(), inPage = (y: number) => (y - top) / columns.perPixel
+  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
+    && [...cell.getClientRects()].some(rect => columns.of(rect) === 0 && inPage(rect.bottom) >= height - 1))
+  const found: LineBreak[] = []
+  for (const { node, start } of textOf(block)) {
+    const cell = node.parentElement!.closest<HTMLElement>('td, th')
+    if (!cell || !cells.includes(cell) || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
+    for (let i = 0; i < node.data.length; i++) {
+      const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null
+      if (!rect || columns.of(rect) !== 0 || !hangsOverFoot(inPage(rect.top), inPage(rect.bottom), node.parentElement, height)) continue
+      found.push({ block, offset: start + i })
+      cells.splice(cells.indexOf(cell), 1)                                            // (one line of a cell: what is after it goes with it)
+      break
+    }
+  }
+  for (const line of found.reverse()) moveOn(line, 1)
+}
+
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
@@ -197,9 +227,10 @@ function firstRect(element: Element): DOMRect | null {
   return null
 }
 
+/** Where the object ends: Chromium 131 cuts one higher than its column in pieces, 147 leaves it whole. One that may split (an .odt frame) goes on by itself: where it begins. */
 function placeOfFloat(float: HTMLElement, area: Area): number | null {
-  const rect = firstRect(float), side = float.ownerDocument.defaultView!.getComputedStyle(float).float
-  return rect && area.of(rect, side === 'right' || side === 'inline-end' ? 'right' : 'left')
+  const rect = float.closest('.text-box-splits') ? firstRect(float) : [...float.getClientRects()].reverse().find(piece => piece.width > 0 || piece.height > 0), side = float.ownerDocument.defaultView!.getComputedStyle(float).float
+  return rect ? area.of(rect, side === 'right' || side === 'inline-end' ? 'right' : 'left') : null
 }
 
 /** The box of a letter, null where it has none. */

@@ -6755,6 +6755,12 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   text under header rows without text has a place's name too: `repeatHeaderRows` finds its row by the text before it. Without that the header rows and all the rows
   above came again, page after page without end (`keptPagesCheck.mjs`, "table page starts"). Still so: all cells of a cut row are drawn from one place, so with other line
   heights a line at the cut can be on both pages or on none.
+  Widow control was one way there with equal lines: a cell of four lines ended after two beside one of five after three, and a line of the second stood on both pages. LibreOffice has none in a row
+  that may split (widorp.cxx `WidowsAndOrphans::WidowsAndOrphans`: "For compatibility reasons, we disable Keep/Widows/Orphans inside splittable row frames"; its exception, a table in a frame of a
+  Word file, we do not have: no floating tables), nor keep-together: `orphans` / `widows` 1 in cells, `data-keep-lines` without effect there (2026-12-27; real Word not asked). Keep-with-next in a
+  cell is as it was: LibreOffice ignores it between paragraphs (flowfrm.cxx `IsKeep`) but keeps whole rows by it (tabfrm.cxx `ShouldRowKeepWithNext`); how Chromium takes it there was not measured.
+- A line Chromium 131 leaves at the foot of its cell though it does not fit (`hangsOverFoot`) begins the next page; the page before now sends it on in its drawing too (`sendHangingLinesOn`). Some
+  drawings kept its upper half. Only in browsers that cut rows anywhere, for the last row's cells of a page that ends in a table.
 - The browser decides it too, not Windows (2026-12-26): Chromium 131, which the runners use (Playwright 1.49.1), breaks no column between two rows of a table, not even at `break-before`,
   or `break-inside: avoid`, and cuts a row's first line in two there: 11 of 17 px of it stood on the next page, the rest on none. So in Chromium 109, 121, 131 and 137 (run
   locally from npm's @sparticuz/chromium: nine kinds of row, each 150 times at 75 distances from the page's foot: 50-98 lines cut); none in 143, 147 and 159. The app sets no WebView2 version.
@@ -7616,6 +7622,8 @@ Printing: the app draws a print's pages into a container that is not shown (disp
 break passes over, objects placed on the page, vertical alignment (a centred or bottom page printed at the top). `PagedView.drawThumbnail` draws such a page beside the measurer, where every page was laid out, and puts it into the
 container when its text is in. `hiddenDrawingCheck.mjs`: the same markup and places as in a container that is shown.
 Work: a few rectangles for each floating object of the pages laid out, and in columns one or two layouts for each line moved on; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell.
+An object higher than its page (one the notes leave less of) is cut at the page's foot. Chromium 147 leaves it whole; 131 cuts it in pieces, and the piece in the next column began a page of its own, with the blocks after it
+pulled up above that page (`placeOfFloat` goes by its last piece).
 **Open (2026-12-27):** a word wider than the gap beside an object is broken between its letters (`overflow-wrap: anywhere`, WordDocumentHtmlStylesheet.cs), so a page may end inside a word: "W11" on one page, "0" on the next (floats seed 532). LibreOffice
 puts such a word below the object, whole (portxt.cxx `SwTextPortion::Format_`, case B2: `rInf.GetFly()` or a fly portion before it). No CSS value does both that and break a word longer than its line (tried in Chromium 131 and 147: `anywhere` and `break-word` cut in the gap, `normal` runs over).
 Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions, one column and two: letters, selected text, caret), breakWordsCheck.mjs `--floats`, keptPagesCheck.mjs `--only picture` (edits beside such a break,

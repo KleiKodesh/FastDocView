@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
-import { fitFloats, FLOATS, hasFloatDrawing, removeFloatDrawing } from './pagedFloats'
+import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
@@ -549,15 +549,10 @@ export class PagedMeasurer {
       }
       return low
     }
-    // A browser that cuts rows anywhere (pagedFlow.ts cutsRowsAnywhere) now and then leaves a line that does not fit at the foot of its cell all the same, its paragraph
-    // in two pieces (Chromium 131: where a row before it was cut within its padding), and moves that line when it draws the page alone: it was on neither page. It begins the
-    // next page, which gets a layout of its own (cutsTable). A line's box, not its letters: those of an exact line may reach over its end
-    const isCutLine = (rect: DOMRect, offset: number) => {
-      if (cutRow === null || !cutsRowsAnywhere(block.ownerDocument) || rect.bottom - boxTop <= bodyHeight + 1 || this.columnAt(rect, boxLeft, pitch) !== column - 1) return false
-      const element = texts.find(run => run.end > offset)?.node.parentElement
-      const lineHeight = element ? Math.min(rect.height, parseFloat(getComputedStyle(element).lineHeight) || Number.POSITIVE_INFINITY) : rect.height
-      return (rect.top + rect.bottom + lineHeight) / 2 - boxTop > bodyHeight + 1
-    }
+    // A line left at the foot of its cell though it does not fit there (hangsOverFoot) begins the next page, which gets a layout of its own (cutsTable); the page before is drawn
+    // without it (sendHangingLinesOn)
+    const isCutLine = (rect: DOMRect, offset: number) => cutRow !== null && cutsRowsAnywhere(block.ownerDocument) && this.columnAt(rect, boxLeft, pitch) === column - 1
+      && hangsOverFoot(rect.top - boxTop, rect.bottom - boxTop, texts.find(run => run.end > offset)?.node.parentElement ?? null, bodyHeight)
     let hasCutLine = false
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null

@@ -127,6 +127,10 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).
+   With widow control a cell of four lines ended after two beside one of five after three: the next page has one top for all cells, and one cell's line was on both */
+.paged-block :is(td, th) { orphans: 1; widows: 1; }
+.paged-block :is(td, th) [data-keep-lines] { break-inside: auto; }
 /* a drawing or text box in a line of its own goes to the next page whole while it fits there, as a picture does: Chromium 143 on cut it, and what stood below the cut
    was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit: .odt loext:may-break-between-pages) */
 .paged-block :is(.word-shape, .text-box):not(.text-box-splits) { break-inside: avoid; }
