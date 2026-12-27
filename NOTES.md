@@ -7601,6 +7601,9 @@ which was then drawn on both pages. LibreOffice keeps it on its anchor's page: i
 - what is kept with that line goes along by the browser's own keep rules. Once the kept paragraphs begin their page they stay and the line goes alone, as LibreOffice's do from there on (flowfrm.cxx
   `SwFlowFrame::IsKeepFwdMoveAllowed`); its exception for a page-high object that nothing wraps (`IsNextContentFullPage`) is not followed.
 Work: a few rectangles for each floating object of the pages laid out; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell or inside columns.
+**Open (2026-12-27):** among page and column breaks the rule is not whole: `breakWordsCheck.mjs --floats` (in page-checks) finds words on no page or on two. `fitFloats` asks where the text AFTER the object stands; with a
+break between them that is already the next page, so the object seems to stand right. LibreOffice asks for the anchor's own place: an object belongs to the page of its anchor
+(anchoredobject.cxx `SwAnchoredObject::FindAnchorCharFrame`), and a line wraps only around objects of its own page (txtfly.cxx `SwTextFly::InitAnchoredObjList`, the page's `GetSortedObjs`). Not built, not tested.
 Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions: letters, selected text, caret), keptPagesCheck.mjs `--only picture` (edits beside such a break,
 up to four objects at a paragraph, objects higher than the page). An Enter above such a page lays out 31-36 blocks, of 1,000 paragraphs and of 50,000.
 Shapes are whole on the next page where Chromium 143 on cut them: tdf135035.odt 2 pages (LibreOffice 2), tdf81345.docx 7 (6 before; LibreOffice 5), tdf133437.rtf 24 (22 before; LibreOffice 3): the last two were and are far from it.

@@ -183,7 +183,8 @@ try {
     // a request that got no answer (the page sees only "Failed to fetch"): which one, and the browser's reason
     page.on('requestfailed', async request => {
       const why = request.failure()?.errorText, at = Date.now() - began, count = asked
-      if (why === 'net::ERR_ABORTED') return
+      // (an embedded font's address, fdv-font:, is the host's to resolve: the app does, the demo does not)
+      if (why === 'net::ERR_ABORTED' || !request.url().startsWith('http')) return
       if (/CONNECTION/.test(why ?? '')) isUnanswered = true
       console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).host}${new URL(request.url()).pathname} ${why} at ${at} ms, request ${count}; the service ${await isUp() ? 'answers' : 'does not answer'}`)
     })

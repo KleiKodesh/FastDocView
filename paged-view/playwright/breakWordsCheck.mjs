@@ -1,9 +1,10 @@
 // Every word on exactly one page, whatever stands around a page or column break: documents of random paragraphs (words, blanks,
 // tabs, nikud, pictures, footnotes, line breaks, one to three breaks, indents to both sides, columns, A4 and Letter), each laid
 // out at the normal pass size and at one page per pass.
-//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n> | --seeds <n,n,...>] [--keep <folder>] [--css-zoom <n>] [--scale <n>]
-// A failure is made smaller first: the fewest paragraphs of the document that still lose a word, printed as what they hold.
+//   node playwright/breakWordsCheck.mjs [--tree <repository>] [--documents <n>] [--seed <n> | --seeds <n,n,...>] [--keep <folder>] [--css-zoom <n>] [--scale <n>] [--floats] [--whole]
+// A failure is made smaller first (not with --whole): the fewest paragraphs of the document that still lose a word, printed as what they hold.
 // Before the random ones, the documents that once lost a word or stand for a case of their own (KNOWN).
+// --floats: documents of long paragraphs with floating pictures and text boxes that text wraps around (pagedFloats.ts), among breaks, columns, kept headings and other margins.
 // --css-zoom: the zoom of the window around the view; --scale: the screen's.
 // --tree: the repository whose DevServer and paged view are run. The same seed always makes the same documents.
 import { chromium } from 'playwright'
@@ -57,6 +58,31 @@ function randomDocument(seed) {
   return { isA4: random() < 0.6, columns, paragraphs }
 }
 
+/** A document of paragraphs with floating objects, about four pages: { ..., margin }. An object: `{float:<width>:<height>:<down>:<left|right>[:<its word>]}` (px at 96 dpi), at its place in the text. */
+function floatDocument(seed) {
+  let state = seed * 2654435761 >>> 0
+  const random = () => { state ^= state << 13; state >>>= 0; state ^= state >>> 17; state ^= state << 5; state >>>= 0; return state / 4294967296 }
+  const pick = list => list[Math.floor(random() * list.length)]
+  let word = 0
+  const next = () => `W${String(++word).padStart(3, '0')}`
+  const columns = random() < 0.25 ? 2 : 1
+  const paragraphs = Array.from({ length: 14 }, () => {
+    const isHeading = random() < 0.2, items = [], words = isHeading ? 2 : pick([2, 15, 40, 40, 80])
+    const object = () => `{float:${pick([60, 120, 200])}:${pick([40, 120, 260, 420, 600])}:${pick([0, 0, 0, 20, 90])}:${pick(['left', 'right'])}${random() < 0.5 ? `:${next()}` : ''}}`
+    const places = new Set(random() < 0.45 ? [0, ...(random() < 0.4 ? [Math.floor(random() * words)] : [])] : [])
+    const breakAt = random() < 0.15 ? Math.floor(random() * words) : -1
+    for (let i = 0; i < words; i++) {
+      if (places.has(i)) items.push(object())
+      if (i === breakAt) items.push(random() < 0.75 ? '{page}' : '{column}')
+      items.push(`${next()} ${pick(['', 'dolor ', 'lorem ipsum '])}`)
+      if (random() < 0.01) items.push('{note}')
+    }
+    return { items, indent: 0, first: pick([0, 0, 400]), isRtl: random() < 0.3, jc: pick(['', '', 'both']), before: pick([0, 0, 240, 800]), after: pick([0, 160]), isKept: isHeading }
+  })
+  paragraphs.push({ items: [next()], indent: 0, first: 0, isRtl: false, jc: '' })
+  return { isA4: random() < 0.6, columns, margin: pick([1440, 1440, 720, 2200]), paragraphs }
+}
+
 const of = (...lines) => ({ isA4: true, columns: 1, paragraphs: lines.map(line => ({ indent: 0, first: 0, isRtl: false, jc: '', ...(Array.isArray(line) ? { items: line } : line) })) })
 /** A table as wide as the paper and more, hanging into both margins. */
 const wideTable = (first, last) => `<w:tbl><w:tblPr><w:tblW w:w="11600" w:type="dxa"/><w:tblInd w:w="-1300" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="5800"/><w:gridCol w:w="5800"/></w:tblGrid><w:tr>${[first, last].map(word => `<w:tc><w:tcPr><w:tcW w:w="5800" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr></w:tbl>`
@@ -84,26 +110,38 @@ const KNOWN = {
 }
 
 const wordsOf = one => [...one.paragraphs.flatMap(p => p.items).join(' ').matchAll(/W\d{3}/g)].map(match => match[0])
-const told = one => `${one.isA4 ? 'A4' : 'Letter'}${one.columns > 1 ? ', 2 columns' : ''}` + one.paragraphs.map(p => `\n       ${p.indent ? `indent ${p.indent} ` : ''}${p.first ? `first ${p.first} ` : ''}${p.isRtl ? 'rtl ' : ''}${p.jc} "${p.items.join('').replace(/( word)+/g, ' (words)')}"`).join('')
+const told = one => `${one.isA4 ? 'A4' : 'Letter'}${one.margin && one.margin !== 1440 ? `, margins ${one.margin}` : ''}${one.columns > 1 ? ', 2 columns' : ''}` + one.paragraphs.map(p => `\n       ${p.indent ? `indent ${p.indent} ` : ''}${p.first ? `first ${p.first} ` : ''}${p.isRtl ? 'rtl ' : ''}${p.before ? `before ${p.before} ` : ''}${p.after ? `after ${p.after} ` : ''}${p.isKept ? 'kept ' : ''}${p.jc} "${p.items.join('').replace(/( word)+/g, ' (words)')}"`).join('')
 
 const DRAWING = '<w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="571500" cy="571500"/><wp:docPr id="1" name="Picture"/>'
   + '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
   + '<pic:nvPicPr><pic:cNvPr id="1" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
   + '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="571500" cy="571500"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==', 'base64')
+/** A floating object that the text wraps around: a picture, or a text box with a word. */
+function float(width, height, down, side, word) {
+  const size = `cx="${width * 9525}" cy="${height * 9525}"`, box = `<a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`
+  const picture = 'http://schemas.openxmlformats.org/drawingml/2006/picture', shape = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape'
+  return '<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>'
+    + `<wp:positionH relativeFrom="column"><wp:align>${side}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${down * 9525}</wp:posOffset></wp:positionV><wp:extent ${size}/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="9" name="Object"/>`
+    + `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${word ? shape : picture}">`
+    + (word ? `<wps:wsp xmlns:wps="${shape}"><wps:cNvSpPr txBox="1"/><wps:spPr>${box}</wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>`
+      : `<pic:pic xmlns:pic="${picture}"><pic:nvPicPr><pic:cNvPr id="1" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>${box}</pic:spPr></pic:pic>`)
+    + '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+}
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 const NAMES = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 
 function docxParts(one) {
   let notes = 0
+  const { margin = 1440 } = one
   const run = inner => `<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="28"/></w:rPr>${inner}</w:r>`
   const item = text => text === '{page}' || text === '{column}' ? run(`<w:br w:type="${text.slice(1, -1)}"/>`) : text === '{tab}' ? run('<w:tab/>') : text === '{line}' ? run('<w:br/>')
-    : text === '{picture}' ? run(DRAWING) : text === '{note}' ? run(`<w:footnoteReference w:id="${++notes}"/>`) : run(`<w:t xml:space="preserve">${text}</w:t>`)
+    : text.startsWith('{float:') ? float(...text.slice(7, -1).split(':')) : text === '{picture}' ? run(DRAWING) : text === '{note}' ? run(`<w:footnoteReference w:id="${++notes}"/>`) : run(`<w:t xml:space="preserve">${text}</w:t>`)
   const joined = items => { const out = []; for (const text of items) if (!text.startsWith('{') && out.length > 0 && !out.at(-1).startsWith('{')) out[out.length - 1] += text; else out.push(text); return out }
-  const paragraph = p => p.raw ?? `<w:p><w:pPr>${p.isRtl ? '<w:bidi/>' : ''}<w:spacing w:before="0" w:after="0"/>${p.indent || p.first ? `<w:ind w:left="${p.indent}"${p.first < 0 ? ` w:hanging="${-p.first}"` : ` w:firstLine="${p.first}"`}/>` : ''}${p.jc ? `<w:jc w:val="${p.jc}"/>` : ''}</w:pPr>${p.inside ?? ''}${joined(p.inside ? p.items.slice(1) : p.items).map(item).join('')}</w:p>`
+  const paragraph = p => p.raw ?? `<w:p><w:pPr>${p.isRtl ? '<w:bidi/>' : ''}${p.isKept ? '<w:keepNext/>' : ''}<w:spacing w:before="${p.before ?? 0}" w:after="${p.after ?? 0}"/>${p.indent || p.first ? `<w:ind w:left="${p.indent}"${p.first < 0 ? ` w:hanging="${-p.first}"` : ` w:firstLine="${p.first}"`}/>` : ''}${p.jc ? `<w:jc w:val="${p.jc}"/>` : ''}</w:pPr>${p.inside ?? ''}${joined(p.inside ? p.items.slice(1) : p.items).map(item).join('')}</w:p>`
   const body = one.paragraphs.map(paragraph).join('')
   const size = one.isA4 ? 'w:w="11906" w:h="16838"' : 'w:w="12240" w:h="15840"'
-  const document = `${HEAD}<w:document ${NAMES}><w:body>${body}<w:sectPr><w:pgSz ${size}/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>${one.columns > 1 ? '<w:cols w:num="2" w:space="720"/>' : ''}</w:sectPr></w:body></w:document>`
+  const document = `${HEAD}<w:document ${NAMES}><w:body>${body}<w:sectPr><w:pgSz ${size}/><w:pgMar w:top="${margin}" w:right="${margin}" w:bottom="${margin}" w:left="${margin}" w:header="720" w:footer="720" w:gutter="0"/>${one.columns > 1 ? '<w:cols w:num="2" w:space="720"/>' : ''}</w:sectPr></w:body></w:document>`
   const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.', relation = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
   const note = (id, inner, kind = '') => `<w:footnote${kind} w:id="${id}"><w:p>${inner}</w:p></w:footnote>`
   return {
@@ -193,21 +231,22 @@ async function lost(one, perPass, name) {
 const OPEN = { win32: {}, linux: {} }[process.platform] ?? {}
 let failures = 0
 try {
-  for (const [name, one] of Object.entries(KNOWN)) for (const perPass of [0, 1]) {
+  if (!argv.includes('--floats')) for (const [name, one] of Object.entries(KNOWN)) for (const perPass of [0, 1]) {
     const problem = await lost(one, perPass, name.replace(/\W+/g, '-'))
     if (problem) { failures++; console.log(`FAIL ${name}${perPass ? ', a page a pass' : ''}: ${problem}`) }
   }
   for (const seed of seeds) {
     for (const perPass of [0, 1]) {
-      let one = randomDocument(seed), problem = await lost(one, perPass, `seed-${seed}`)
+      let one = argv.includes('--floats') ? floatDocument(seed) : randomDocument(seed), problem = await lost(one, perPass, `seed-${seed}`)
       if (!problem) { if (OPEN[seed]) console.log(`seed ${seed} passes now: off the list of open ones`); continue }
       if (OPEN[seed] === problem.split('\n')[0]) { console.log(`open: seed ${seed}${perPass ? ', a page a pass' : ''}: ${OPEN[seed]}`); continue }
       failures++
       console.log(`seed ${seed}${perPass ? ', a page a pass' : ''}, whole: ${problem.split('\n')[0]}`)
+      if (argv.includes('--whole')) continue
       // smaller while it still fails: without a paragraph, then without an item
       const smaller = async cut => { const now = await lost(cut, perPass, `seed-${seed}-small`); if (!now) return false; one = cut; problem = now; return true }
       for (let i = one.paragraphs.length - 1; i >= 0; i--) if (one.paragraphs.length > 1) await smaller({ ...one, paragraphs: one.paragraphs.filter((_, k) => k !== i) })
-      for (let i = 0; i < one.paragraphs.length; i++) for (let k = one.paragraphs[i].items.length - 1; k >= 0 && one.paragraphs[i].items.length < 40; k--)
+      for (let i = 0; i < one.paragraphs.length; i++) for (let k = one.paragraphs[i].items.length - 1; k >= 0 && one.paragraphs[i].items.length < 90; k--)
         await smaller({ ...one, paragraphs: one.paragraphs.map((p, at) => at === i ? { ...p, items: p.items.filter((_, j) => j !== k) } : p) })
       for (let i = 0; i < one.paragraphs.length; i++) for (const plain of [{ indent: 0 }, { first: 0 }, { isRtl: false }, { jc: '' }])
         await smaller({ ...one, paragraphs: one.paragraphs.map((p, at) => at === i ? { ...p, ...plain } : p) })
