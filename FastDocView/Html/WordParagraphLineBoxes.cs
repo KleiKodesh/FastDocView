@@ -20,12 +20,11 @@ namespace FastDocView.Html;
 internal sealed class WordParagraphLineBoxes
 {
     // At: a span's style content start (End -1) or a bare text range's start; Points: the run's own size, 0 = the paragraph's
-    private readonly List<(int At, int End, double FaceEm, double Points, string? Face)> _runs = new();
+    private readonly List<(int At, int End, double FaceEm, double Points, string? Face, string Css)> _runs = new();
     private readonly List<int> _trailingSpaceStyles = new();
     private readonly List<int> _spaceStyles = new();                // every white-space span's style content start
     private readonly List<(int At, int Length)> _inserted = new();
     private readonly WordRunFormatting? _paragraphRun, _mark;
-    private bool _hasText;                                          // a shown run was noted, also one that adds no line
     private readonly Func<WordRunFormatting>? _markOf;
 
     /// <param name="paragraphRun">The paragraph's own run formatting (its tag's font and size); null: given to <see cref="ApplyRuns"/>.</param>
@@ -42,17 +41,40 @@ internal sealed class WordParagraphLineBoxes
 
     /// <summary>
     /// A shown run of text: written as a span whose style attribute's content starts at <paramref name="styleAt"/>, or bare text
-    /// from <paramref name="textStart"/> to <paramref name="textEnd"/> (pass styleAt -1). A run with a line-height of its own
-    /// (super / subscript: 0) adds no line.
+    /// from <paramref name="textStart"/> to <paramref name="textEnd"/> (pass styleAt -1). Raised text is a run as any other: the span
+    /// that is the run (<see cref="WordRunFormatting.SpanCss"/>), or its range.
     /// </summary>
-    public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd, bool hasOwnLineHeight)
+    public void Note(WordRunFormatting run, int styleAt, int textStart, int textEnd)
     {
         _trailingSpaceStyles.Clear();
-        _hasText = true;
-        if (hasOwnLineHeight) return;
-        double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName);
-        _runs.Add(styleAt >= 0 ? (styleAt, -1, faceEm, PointsOf(run), run.EffectiveFontName) : (textStart, textEnd, faceEm, PointsOf(run), run.EffectiveFontName));
+        _lineHasText = true;
+        AddRun(run, styleAt, textStart, textEnd, "");
     }
+
+    private void AddRun(WordRunFormatting run, int styleAt, int textStart, int textEnd, string css) =>
+        _runs.Add((styleAt >= 0 ? styleAt : textStart, styleAt >= 0 ? -1 : textEnd, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName), PointsOf(run), run.EffectiveFontName, css));
+
+    /// <summary>
+    /// A line break of <paramref name="run"/> written outside any span, from <paramref name="start"/> to <paramref name="end"/>; <paramref name="css"/>: the run's size and face where they are not
+    /// the paragraph's. It takes the line it stands in, and has its run's height only where it ends a blank one (LibreOffice sw/source/core/text/porrst.cxx SwBreakPortion::Format: the
+    /// height of the line so far).
+    /// </summary>
+    public void NoteBreak(WordRunFormatting run, int start, int end, string css)
+    {
+        if (!_lineHasText) AddRun(run, -1, start, end, css);
+        _lineHasText = false;
+    }
+
+    /// <summary>A page or column break: a new line begins; <paramref name="hasPicture"/>: a picture stands in the line.</summary>
+    public void NoteLine(bool hasPicture) => _lineHasText = hasPicture;
+
+    /// <summary>Whether what a run writes is a note's mark and nothing else: raised, it takes the line it stands in, whatever its own font (Word's PDF of hon-yosef.doc keeps its 14.7 pt lines).</summary>
+    public static bool IsNoteMarkOnly(string shown) => shown.Contains("class=\"note-") && string.IsNullOrWhiteSpace(NoteMarksAndTags.Replace(shown, ""));
+
+    private static readonly System.Text.RegularExpressions.Regex NoteMarksAndTags =
+        new("<sup class=\"note-[^>]*>.*?</sup>|<span class=\"note-[^>]*>.*?</span>|<[^>]*>", System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private bool _lineHasText;                                      // text stands in the line under way
 
     /// <summary>
     /// A list label written by <see cref="WordListLabelHtml.Append"/> from <paramref name="labelStart"/>: Word's first line holds
@@ -69,7 +91,7 @@ internal sealed class WordParagraphLineBoxes
         if (hasStyle && html.ToString(at + 8, Math.Max(0, html.ToString(at + 8, html.Length - at - 8).IndexOf('"'))).Contains("line-height")) return;
         double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(label.EffectiveFontName);
         // End -2: no style attribute yet, one is written at At
-        _runs.Add(hasStyle ? (at + 8, -1, faceEm, PointsOf(label), label.EffectiveFontName) : (at, -2, faceEm, PointsOf(label), label.EffectiveFontName));
+        _runs.Add(hasStyle ? (at + 8, -1, faceEm, PointsOf(label), label.EffectiveFontName, "") : (at, -2, faceEm, PointsOf(label), label.EffectiveFontName, ""));
     }
 
     /// <summary>
@@ -77,16 +99,16 @@ internal sealed class WordParagraphLineBoxes
     /// adds no line: Word's PDF of hon-yosef.doc page 13, a paragraph of 13 pt David ending in a 16 pt space, keeps its last line
     /// 14.8 pt like the others.
     /// </summary>
-    public void NoteSpace(int styleAt, bool hasOwnLineHeight)
+    public void NoteSpace(int styleAt)
     {
-        if (styleAt >= 0 && !hasOwnLineHeight) { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
+        if (styleAt >= 0) { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
     }
 
     /// <summary>Forgets what was noted (a paragraph's runs moved elsewhere, e.g. into a drop-cap span).</summary>
     public void Clear()
     {
         _runs.Clear();
-        _hasText = false;
+        _lineHasText = false;
         _trailingSpaceStyles.Clear();
         _spaceStyles.Clear();
         _inserted.Clear();
@@ -122,8 +144,6 @@ internal sealed class WordParagraphLineBoxes
         IsExactWithRunsZero = false;
         WordRunFormatting baseRun = paragraphRun ?? _paragraphRun ?? formatting.RunFormatting;
         double baseFaceEm = WordParagraphFormatting.SingleLineHeightEmOf(baseRun.EffectiveFontName);
-        bool isRaised = baseRun.IsSuperscript || baseRun.IsSubscript;
-        if (_runs.Count == 0 && isRaised && _hasText) return baseFaceEm;         // text raised by the style: the paragraph's own line, not the mark's
         if (_runs.Count == 0)
         {
             // an empty paragraph is its mark's line: the mark's face at the mark's size, over the paragraph's size (Word: hon-yosef.doc's
@@ -155,16 +175,14 @@ internal sealed class WordParagraphLineBoxes
             return largestFaceEm;
         }
         if (isUniform || !formatting.HasAutoLineHeight) return largestFaceEm;
-        // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
-        if (isRaised) return Math.Max(baseFaceEm, largestFaceEm);
         double multiple = formatting.AutoLineMultiple;
         for (int i = _runs.Count - 1; i >= 0; i--)
         {
-            (int at, int end, double faceEm, _, _) = _runs[i];
+            (int at, int end, double faceEm, _, _, string css) = _runs[i];
             string lineHeight = "line-height:" + (multiple * faceEm).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";";
             if (end == -2) Insert(runs, at, " style=\"" + lineHeight + "\"");
             else if (end < 0) Insert(runs, at, lineHeight);
-            else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + "\">"); }
+            else { Insert(runs, end, "</span>"); Insert(runs, at, "<span style=\"" + lineHeight + css + "\">"); }
         }
         return 0;
     }

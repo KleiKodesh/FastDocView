@@ -6364,7 +6364,7 @@ apache-poi/parentinvguid.doc lost 42 letters and their footnote. .rtf was right,
 
 | | LibreOffice (file:function) | Ours | Difference and reason |
 |---|---|---|---|
-| Height of a superscript's line | swfont.cxx `SwSubFont::CalcEscHeight`, `CalcEscAscent`: an automatic escapement has the unshrunk font's; its PDF: 13.8 pt between lines, as unraised text of 12 pt | the element keeps its real size and line (`WordRunFormatting.WithoutBaselineShift`), the runs are raised (`ToCssInParagraph`) | None. Beside runs of another face or size the paragraph keeps its strut (`PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns`): a line of raised runs alone has nothing else to be high by |
+| Height of a superscript's line | swfont.cxx `SwSubFont::CalcEscHeight`, `CalcEscAscent`: an automatic escapement has the unshrunk font's; its PDF: 13.8 pt between lines, as unraised text of 12 pt | the element keeps its real size and line (`WordRunFormatting.WithoutBaselineShift`), the runs are raised (`SpanCss`, below) | None. Beside runs of another face or size the paragraph keeps its strut (`PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns`): a line of raised runs alone has nothing else to be high by |
 | ... of text raised by points | the same functions: an escapement of its own makes the line higher (a run's w:position, a .doc) | higher by the points | 0.9 pt for +6 pt on 12 pt text, and a .docx style: below |
 | Exact line spacing | itrform2.cxx `SwTextFormatter::CalcRealHeight`, `SvxLineSpaceRule::Fix`: the line's height is set, whatever is raised | the element's exact line, the runs `line-height:0` | None |
 | The list number | txtfld.cxx `SwTextFormatter::NewNumberPortion`: its font is built from the paragraph's, the level's own character format over it (`SetDiffFnt`) | raised too, unless the level sets the baseline (`DocxListLabel.IsOnBaseline`) | None |
@@ -6372,6 +6372,38 @@ apache-poi/parentinvguid.doc lost 42 letters and their footnote. .rtf was right,
 | A run set back to the baseline | `LN_EG_RPrBase_vertAlign`: escapement 0, size 100 % | no span; its size is the paragraph's (it was the shrunk one). In .odt each piece of text is raised by itself, never the text:span around it (`OpenRaised`) | None |
 | `w:position` in w:docDefaults | DomainMapper.cxx `LN_EG_RPrBase_position`: left out, "MS Word seems to ignore this in docDefaults" | left out | None |
 | `w:position` above 0 in a .docx style | the same case of the importer: it gives the position up for an automatic superscript, 58 % of the size ("DON'T FIXME ... tricky"), so its lines stay 13.8 pt apart; below 0 by its points (`processDeferredCharacterProperties`), as a run's and a .doc's | by its points, not shrunk, as a run's own w:position, .rtf and .doc | An approximation of the importer, not a rule of its layout. +6 pt on 12 pt text, from line to line: ours 19.8 pt, for a run too; LibreOffice 20.7 for a run (`CalcEscHeight` takes the 50 % of the font's line, 13.8, not of its size); Word 17.25 for a style (word-layout-probe.ps1, "raised") |
+
+**A raised run is two spans (2026-12-27; .docx, .doc, .rtf, .odt).** The outer one is the run as it would stand unraised, its size and face, all that decides its line; the inner one raises and shrinks what stands
+in it and carries the rest of its look (`WordRunFormatting.SpanCss`). That is LibreOffice's own rule: an automatic escapement has the unshrunk font's ascent and height (swfont.cxx `SwSubFont::CalcEscAscent`,
+`CalcEscHeight`) and is drawn at 58 % of its font (`DFLT_ESC_PROP`; .odt names its own percentage). So a raised run's line, its blank lines, tabs and trailing spaces go by the rules for any run, with none of
+their own (`WordParagraphLineBoxes`, `PlanRunLines`). Before, a raised run had `line-height:0` alone: a line of raised text only, where each run has its own line, had no height and was drawn over the one before it, and
+the text was drawn at 1/1.2 of the paragraph's size, whatever its run's.
+
+| Points between lines | LibreOffice's PDF | Ours (.docx, .doc and .rtf alike) |
+|---|---|---|
+| 16 pt raised under a mark of 12 pt; 12 pt of another face; 8 pt all raised | 18.4; 13.8; 9.2 | 18.4; 13.8; 9.2 |
+| A raised word in lines of 8 pt | 9.2 | 9.2 |
+| A blank line in 16 pt raised text, with the line after it | 36.8 | 36.8 |
+| Size of raised text of 12 and 20 pt; of a note's number there | 7.0 and 11.6; the same | 7.0 and 11.6; the same |
+| Its raise, 12 and 20 pt; lowered text, 12 pt | 4.7 and 7.85; 1.1 | 4.75 (a note's number 4.45) and 7.4; 3.15 (Chromium: a third of the size and 1 px up, a fifth and 1 px down) |
+
+- `w:position` is another thing: it raises by its points at the full size, in one span, and makes the line higher (the table above). A run with both is shrunk by the one and raised by the other's points, as before; LibreOffice draws it at the full size, 20.7 pt between lines of 12 pt (Word: not checked).
+- A run that holds only a note's number has no raised span: the number raises itself (`.note-reference`, `.note-mark`: 58 %, -0.64em) and adds no line where its font is larger than the text's (Word's PDF of hon-yosef.doc
+  keeps its 14.7 pt lines; Word with a number larger than its text: not checked). One of about 32 pt and more in
+  text of 12 pt does move it (60 pt: 23.5 pt, not 13.8); LibreOffice 24.2 moves it further, from 20 pt on (tdf172169_intraLinespacing.odt). A number beside text in one raised run is raised with it.
+- White space in a run of its own is raised with the words beside it, and sets no line; one larger than the paragraph's text has the raising span alone (`SpaceCss`: the unraised run's box would stand over the line's top; an exact line grew). An initial that
+  fills its frame (a drop cap) is not raised. A raised run that draws nothing (a field's characters) leaves no span, its link's neither.
+- A line break takes the line it stands in and is as high as its own run only where it ends a blank one (LibreOffice porrst.cxx `SwBreakPortion::Format`): so in .rtf, for every break of a paragraph without a strut
+  (`WordParagraphLineBoxes.NoteBreak`). In .docx and .doc a break of a larger run beside smaller text still makes the line higher, raised or not (8 pt text, 12 pt break: 13.8 pt, LibreOffice 9.2).
+- The mark line after a break (`pagedFlow.ts markLine`) takes the span that is the run's line, not the raised one in it. LibreOffice gives that line the paragraph mark's size: not done.
+- An .rtf note starts from the document's defaults, not from the text its mark stands in (LibreOffice rtfdocumentimpl.cxx `RTFDocumentImpl::resolveSubstream`: a parser of its own).
+- In .odt a raised text:span is written unraised and each piece of text in it raised by itself (`OpenRaised`), as in a raised paragraph: a span in it that is lowered, larger or on the baseline is so.
+- .rtf: a note's number and a blank line's break take the Hebrew size (\afs) in a right-to-left paragraph, the Latin one in a left-to-right one, as LibreOffice's PDFs. Not done: a number in a left-to-right
+  paragraph right before Hebrew text takes the Hebrew size there.
+- Known: lowered text stands 2 pt too low; raised Hebrew in an .rtf saved by LibreOffice is drawn unraised, as before; "at least" line spacing does not take a larger run's line, raised or not
+  (16 pt under a mark of 12 pt, at least 10 pt: 15.3 pt, LibreOffice 18.4).
+- Pages, 324 files of test-data with raised text or notes: 15 have pages that begin elsewhere, 2 another number of them: tdf127316_autoEscapement2.odt 4, now 2 (LibreOffice 2), hon-yosef-libreoffice.docx 187, now 188
+  (LibreOffice 236). tdf104354_firstParaInSection.docx stays at 6 (LibreOffice 1) for another reason: its style's 75 pt over an inherited automatic spacing, which LibreOffice keeps.
 
 Checks: `--raised-styles` (three formats, spans in spans; a letter typed there writes no property). Over the 5,442 files of test-data the HTML of 75,489 blocks and notes: 127 changed, all of paragraphs like these.
 

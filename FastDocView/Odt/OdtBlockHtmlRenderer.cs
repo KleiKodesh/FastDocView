@@ -549,8 +549,8 @@ public sealed partial class OdtBlockHtmlRenderer
     }
 
     /// <summary>
-    /// A piece of text in a paragraph whose style raises or lowers it: the span that does (the paragraph's element cannot,
-    /// <see cref="WordRunFormatting.WithoutBaselineShift"/>). In such a paragraph each piece is raised by itself and the text:span around
+    /// A piece of text where the paragraph's style or a text:span raises or lowers it: the span that does (the paragraph's element cannot,
+    /// <see cref="WordRunFormatting.WithoutBaselineShift"/>). There each piece is raised by itself and the text:span around
     /// it never, so that one inside another is raised once, and one set back to the baseline stands on it. The lines under and through the text
     /// go with the piece, to stand at its own height (LibreOffice's PDF: right under raised text). False, and nothing written, elsewhere.
     /// </summary>
@@ -601,9 +601,12 @@ public sealed partial class OdtBlockHtmlRenderer
                         WordRunFormatting run = spanStyle is null ? current
                             : ReferenceEquals(current, paragraphBase) ? _styles.ResolveSpan(paragraphStyle, current, spanStyle)
                             : _styles.ApplySpan(current, spanStyle);                // nested span: over its parent span, not cached
-                        string css = !paragraphBase.HasBaselineShift ? run.ToCss(current) : ReferenceEquals(run, current) ? "" : run.WithoutBaselineShift().ToCss(current.WithoutBaselineShift(), WordDecorationOutput.None);
+                        // (a raised one is written unraised, and in it each piece of text raised by itself: OpenRaised)
+                        WordRunFormatting pieceBase = run.HasBaselineShift && !paragraphBase.HasBaselineShift ? run.Clone() : paragraphBase;
+                        string css = !pieceBase.HasBaselineShift ? run.ToCss(current) : ReferenceEquals(run, current) ? "" : run.WithoutBaselineShift().ToCss(current.WithoutBaselineShift(), WordDecorationOutput.None);
+                        if (css.Length > 0 && run.HasBaselineShift && AddsNoLine(element)) css = "line-height:0;" + css;
                         if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
-                        RenderInline(element, html, paragraphStyle, paragraphBase, run, hasLabel);
+                        RenderInline(element, html, paragraphStyle, pieceBase, run, hasLabel);
                         if (css.Length > 0) html.Append("</span>");
                         continue;
                     }
@@ -1026,6 +1029,10 @@ public sealed partial class OdtBlockHtmlRenderer
 
     private static string Css(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
+
+    /// <summary>A raised text:span of nothing but a note's number (it raises itself), white space and places.</summary>
+    private static bool AddsNoLine(XElement span) => span.Nodes().All(node => node is not (XElement or XText) || node is XText text && string.IsNullOrWhiteSpace(text.Value)
+        || node is XElement { Name.LocalName: "note" or "s" or "bookmark" or "bookmark-start" or "bookmark-end" or "reference-mark" or "reference-mark-start" or "reference-mark-end" });
 
     private void AppendNote(XElement note, StringBuilder html)
     {

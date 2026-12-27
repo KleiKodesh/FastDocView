@@ -1278,12 +1278,14 @@ function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
 
 /**
  * The line of a paragraph mark after a break: a zero-width character in the paragraph's last run's style (its font and own
- * line-height - a paragraph without a strut gives a bare line no height).
+ * line-height - a paragraph without a strut gives a bare line no height). The span that is the run's line: a raised, underlined or scaled piece stands inside it.
  */
 function markLine(root: Element): HTMLElement {
   const line = document.createElement('span')
   const runs = [...root.querySelectorAll('span[style]')].filter(run => !run.matches('.page-break, .column-break') && run.textContent?.trim())
-  const last = runs[runs.length - 1]
+  let last = runs[runs.length - 1]
+  for (let around = last; around && around !== root; around = around.parentElement ?? undefined)
+    if (around.matches('span[style*="line-height"]') && !/^0(?!\.)/.test((around as HTMLElement).style.lineHeight)) { last = around; break }
   if (last) line.setAttribute('style', last.getAttribute('style')!)
   line.className = 'paged-mark-line'
   line.textContent = '\u200B'

@@ -810,6 +810,7 @@ public sealed class OdtStyleCascade
         string first = value.Split(' ')[0];
         run.IsSuperscript = first == "super" || (Percent(first) is { } up && up > 0);
         run.IsSubscript = first == "sub" || (Percent(first) is { } down && down < 0);
+        run.RaisedPercent = value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) is { Length: > 1 } parts && Percent(parts[1]) is { } percent and > 0 and <= 100 ? (int)Math.Round((double)percent) : WordRunFormatting.AutomaticRaisedPercent;
     }
 
     /// <summary>

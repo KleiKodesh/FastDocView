@@ -1040,18 +1040,27 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var visible = new StringBuilder(text.Length);
         string? eastAsianFont = WordEastAsianText.SwitchCss(formatting);
         int eastAsianSpanEnd = -1;
-        string css = formatting.ToCssInParagraph(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        // the run's span, and the one in it that raises its text
+        (string runCss, string raisedCss) = formatting.SpanCss(paragraphBase.WithoutBaselineShift());
+        string placeCss = WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        if (raisedCss.Length > 0) raisedCss += placeCss; else runCss += placeCss;
         void Flush()
         {
             if (visible.Length == 0) return;
             string shown = visible.ToString();
+            string css = runCss, raised = raisedCss;
+            bool isMark = raised.Length > 0 && WordParagraphLineBoxes.IsNoteMarkOnly(shown);
+            if (isMark) (css, raised) = (formatting.UnraisedCss(paragraphBase.WithoutBaselineShift()).Run + placeCss, "");
+            else if (raised.Length > 0 && string.IsNullOrWhiteSpace(shown)) { (css, raised) = formatting.SpaceCss(paragraphBase.WithoutBaselineShift()); raised += placeCss; }
             bool isLine = !formatting.IsHidden && !string.IsNullOrWhiteSpace(shown);
             int styleAt = -1;
-            if (css.Length > 0) { html.Append("<span style=\""); styleAt = html.Length; html.Append(css).Append("\">"); }
+            if (css.Length > 0) { html.Append("<span style=\"").Append(isMark ? "line-height:0;" : ""); styleAt = html.Length; html.Append(css).Append("\">"); }
             int textStart = html.Length;
+            if (raised.Length > 0) html.Append("<span style=\"").Append(raised).Append("\">");
             WordHtmlText.AppendScaled(html, WordHtmlText.WithWordScriptShaping(shown), formatting.CharacterScalePercent);
-            if (isLine) _lineBoxes?.Note(formatting, styleAt, textStart, html.Length, css.Contains("line-height"));
-            else if (!formatting.IsHidden) _lineBoxes?.NoteSpace(styleAt, css.Contains("line-height"));
+            if (raised.Length > 0) html.Append("</span>");
+            if (isLine && !isMark) _lineBoxes?.Note(formatting, styleAt, textStart, html.Length);
+            else if (!formatting.IsHidden && !isMark) _lineBoxes?.NoteSpace(styleAt);
             if (css.Length > 0) html.Append("</span>");
             visible.Clear();
             eastAsianSpanEnd = -1;
@@ -1075,7 +1084,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     // the text after an ADVANCE \u / \d: a new span from here on
                     Flush();
                     _baselineShift += step.Output.BaselineShiftPt;
-                    css = formatting.ToCssInParagraph(paragraphBase) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+                    (runCss, raisedCss) = formatting.SpanCss(paragraphBase.WithoutBaselineShift());
+                    placeCss = WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+                    if (raisedCss.Length > 0) raisedCss += placeCss; else runCss += placeCss;
                 }
                 if (step.Output.Text is not null || step.Output.Html is not null)
                 {
@@ -1090,7 +1101,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                         if (raise.Length > 0) html.Append("<span style=\"").Append(raise).Append("\">");
                         html.Append(WithNoteMarks(markup, step.OutputNoteCps));
                         if (raise.Length > 0) html.Append("</span>");
-                        if (!formatting.IsHidden) _lineBoxes?.Note(formatting, -1, outputStart, html.Length, css.Contains("line-height"));
+                        if (!formatting.IsHidden) _lineBoxes?.Note(formatting, -1, outputStart, html.Length);
                     }
                     else visible.Append(WordHtmlText.Encode(step.Output.Text!));
                     if (step.OutputLink is not null) { Flush(); html.Append("</a>"); }
