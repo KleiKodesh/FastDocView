@@ -130,7 +130,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>While a batch is searched, how often it is asked whether the step is to end without it.</summary>
     private const int LookMilliseconds = 20;
     /// <summary>How long a search goes on for a next step that does not come.</summary>
-    private const int HeldMilliseconds = 5000;
+    private const int HeldMilliseconds = 2000;
 
     /// <summary>What a find step is asked: <paramref name="What"/> to look for, in the text as it is now (<paramref name="Text"/>, <paramref name="Version"/>), from where to where.</summary>
     private readonly record struct AskedFind(string What, object Text, long Version, int EndBlock, int EndOffset, int Block, int Offset);
