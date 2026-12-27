@@ -1,0 +1,79 @@
+seed 161, whole: on no page: W410 W411 W412 W413 W414 W415 W416 W417 W418 W419 W420 W421 W422 W423 W424 W425 W426 W427 W428
+FAIL seed 161: on no page: W410
+       pages: ||W330 W331 W332 W333 W334 W33 .. 345 W346 W347 W348 W349 W351
+       A4, margins 720
+        "{column}"
+       after 160 kept  "{float:200:260:90:left}{page}"
+       first 400 after 160  "W330 W331 W332 dolor W333 lorem ipsum W334 W335 W336 lorem ipsum W337 lorem ipsum W338 dolor W339 W340 W341 lorem ipsum W342 lorem ipsum W343 dolor W344 lorem ipsum W345 W346 dolor W347 W348 lorem ipsum W349 dolor W351 lorem ipsum "
+       before 240 kept  "{float:60:600:0:left:W410}"
+seed 171, whole: on more than one page: W088
+FAIL seed 171: on more than one page: W088
+       pages: W088 W089|W088
+       A4, margins 720
+       after 160  "{float:120:260:20:right:W088}W089 lorem ipsum {column}"
+seed 171, a page a pass, whole: on more than one page: W088
+FAIL seed 171, a page a pass: on more than one page: W088
+       pages: W088 W089|W088
+       A4, margins 720
+       after 160  "{float:120:260:20:right:W088}W089 lorem ipsum {column}"
+seed 172, whole: on no page: W133 W175 W176 W177 W178 W179 W180 W181 W182 W183 W184 W185 W186 W187 W188 W189 W190 W191 W192 W193 W194 W195 W196 W197 W198 W199 W200 W201 W202 W203 W204 W205 W206 W207 W208 W209 W210 W211 W212 W213 W214 W215 W216 W217 W218 W219 W220 W221 W222 W223 W224 W225 W226 W227 W228 W229 W230 W231 W232 W233 W234 W235 W236 W237 W238 W239 W240 W241 W242 W243
+FAIL seed 172: on no page: W170 W171 W172 W173 W174
+       pages: W130 W131|W156 W133 W134 W135 W136 W13 .. 164 W165 W166 W167 W168 W169
+       Letter, margins 2200
+       before 800  ""
+       before 240 kept  "{float:200:420:0:right:W130}W131 lorem ipsum {page}"
+       after 160  "{float:200:420:20:left:W133}W134 lorem ipsum W135 lorem ipsum W136 W137 lorem ipsum W138 dolor W139 dolor W140 W141 W142 lorem ipsum W143 lorem ipsum W144 dolor W145 lorem ipsum W146 W147 lorem ipsum W148 dolor W149 W150 lorem ipsum W151 lorem ipsum W152 lorem ipsum W153 lorem ipsum W154 dolor W155 lorem ipsum {float:120:120:0:right:W156}W157 dolor W158 lorem ipsum W159 dolor W160 W161 W162 lorem ipsum W163 W164 W165 dolor W166 dolor W167 W168 W169 dolor W170 W171 W172 W173 W174 dolor "
+seed 172, a page a pass, whole: on no page: W133 W175 W176 W177 W178 W179 W180 W181 W182 W183 W184 W185 W186 W187 W188 W189 W190 W191 W192 W193 W194 W195 W196 W197 W198 W199 W200 W201 W202 W203 W204 W205 W206 W207 W208 W209 W210 W211 W212 W213 W214 W215 W216 W217 W218 W219 W220 W221 W222 W223 W224 W225 W226 W227 W228 W229 W230 W231 W232 W233 W234 W235 W236 W237 W238 W239 W240 W241 W242 W243
+FAIL seed 172, a page a pass: on no page: W170 W171 W172 W173 W174
+       pages: W130 W131|W156 W133 W134 W135 W136 W13 .. 164 W165 W166 W167 W168 W169
+       Letter, margins 2200
+       after 160 kept  ""
+       before 240 kept  "{float:200:420:0:right:W130}W131 lorem ipsum {page}"
+       after 160  "{float:200:420:20:left:W133}W134 lorem ipsum W135 lorem ipsum W136 W137 lorem ipsum W138 dolor W139 dolor W140 W141 W142 lorem ipsum W143 lorem ipsum W144 dolor W145 lorem ipsum W146 W147 lorem ipsum W148 dolor W149 W150 lorem ipsum W151 lorem ipsum W152 lorem ipsum W153 lorem ipsum W154 dolor W155 lorem ipsum {float:120:120:0:right:W156}W157 dolor W158 lorem ipsum W159 dolor W160 W161 W162 lorem ipsum W163 W164 W165 dolor W166 dolor W167 W168 W169 dolor W170 W171 W172 W173 W174 dolor "
+seed 174, whole: on no page: W343 W344 W345
+FAIL seed 174: on no page: W343
+       pages: |
+       Letter
+        "{float:60:600:90:right}{column}"
+       before 800 after 160  "{float:120:260:0:left}"
+       before 800 after 160  "{float:200:40:20:left:W343}"
+seed 174, a page a pass, whole: on no page: W343 W344 W345
+FAIL seed 174, a page a pass: on no page: W343
+       pages: W288|
+       Letter
+       before 240 kept  ""
+       before 800 after 160  ""
+        "{float:60:600:90:right}W288 {column}"
+       before 800 after 160  "{float:120:260:0:left}"
+       before 800 after 160  "{float:200:40:20:left:W343}"
+seed 176, whole: on no page: W039
+FAIL seed 176: on no page: W039
+       pages: |W024 W025 W026 W027 W028 W029 W030 W031 W033
+       Letter, margins 2200
+       before 800 kept  "{float:200:120:0:right}{page}"
+       after 160  "W024 lorem ipsum W025 lorem ipsum W026 lorem ipsum W027 W028 W029 lorem ipsum W030 dolor W031 lorem ipsum W033 dolor "
+       before 240 after 160  "{float:120:600:0:right:W039}"
+seed 176, a page a pass, whole: on no page: W039
+FAIL seed 176, a page a pass: on no page: W039
+       pages: |W024 W025 W026 W027 W028 W029 W030 W031 W033
+       Letter, margins 2200
+       before 800 kept  "{float:200:120:0:right}{page}"
+       after 160  "W024 lorem ipsum W025 lorem ipsum W026 lorem ipsum W027 W028 W029 lorem ipsum W030 dolor W031 lorem ipsum W033 dolor "
+       before 240 after 160  "{float:120:600:0:right:W039}"
+seed 177, whole: on more than one page: W545
+FAIL seed 177: on more than one page: W527
+       pages: W281 W319 W321 W322 W323 W32 .. 395 W396 W397 W398 W399 W527|W546 W527
+       A4, margins 2200, 2 columns
+       before 800 after 160  "W281 lorem ipsum W319 dolor "
+        "W321 W322 dolor W323 lorem ipsum W324 W325 dolor W326 dolor W327 lorem ipsum W328 dolor W329 W330 dolor W331 dolor W332 lorem ipsum W333 W334 W335 dolor W336 W337 W338 lorem ipsum W339 W340 W341 lorem ipsum W342 dolor W343 dolor W344 W345 W346 lorem ipsum W347 dolor W348 lorem ipsum W349 dolor W350 dolor W351 lorem ipsum W352 dolor W353 lorem ipsum W354 W355 lorem ipsum W356 W357 lorem ipsum W358 dolor W359 W360 lorem ipsum W361 W362 W363 dolor W364 lorem ipsum W365 W366 lorem ipsum W367 lorem ipsum W368 lorem ipsum W369 dolor W370 lorem ipsum W371 lorem ipsum W372 lorem ipsum W373 dolor W374 lorem ipsum W375 W376 lorem ipsum W377 dolor W378 dolor W379 lorem ipsum W380 W381 dolor W382 W383 W384 lorem ipsum W385 dolor W386 lorem ipsum W387 lorem ipsum W388 dolor W389 lorem ipsum W390 lorem ipsum W391 dolor W393 dolor W394 lorem ipsum W395 dolor W396 dolor W397 lorem ipsum W398 lorem ipsum W399 dolor "
+       before 240 after 160  ""
+       after 160  "W527 {float:200:600:0:right:W546}"
+seed 177, a page a pass, whole: on more than one page: W545
+FAIL seed 177, a page a pass: on more than one page: W527
+       pages: W281 W319 W321 W322 W323 W32 .. 395 W396 W397 W398 W399 W527|W546 W527
+       A4, margins 2200, 2 columns
+       before 800 after 160  "W281 lorem ipsum W319 dolor "
+        "W321 W322 dolor W323 lorem ipsum W324 W325 dolor W326 dolor W327 lorem ipsum W328 dolor W329 W330 dolor W331 dolor W332 lorem ipsum W333 W334 W335 dolor W336 W337 W338 lorem ipsum W339 W340 W341 lorem ipsum W342 dolor W343 dolor W344 W345 W346 lorem ipsum W347 dolor W348 lorem ipsum W349 dolor W350 dolor W351 lorem ipsum W352 dolor W353 lorem ipsum W354 W355 lorem ipsum W356 W357 lorem ipsum W358 dolor W359 W360 lorem ipsum W361 W362 W363 dolor W364 lorem ipsum W365 W366 lorem ipsum W367 lorem ipsum W368 lorem ipsum W369 dolor W370 lorem ipsum W371 lorem ipsum W372 lorem ipsum W373 dolor W374 lorem ipsum W375 W376 lorem ipsum W377 dolor W378 dolor W379 lorem ipsum W380 W381 dolor W382 W383 W384 lorem ipsum W385 dolor W386 lorem ipsum W387 lorem ipsum W388 dolor W389 lorem ipsum W390 lorem ipsum W391 dolor W393 dolor W394 lorem ipsum W395 dolor W396 dolor W397 lorem ipsum W398 lorem ipsum W399 dolor "
+       before 240 after 160  ""
+       after 160  "W527 {float:200:600:0:right:W546}"
+11 layouts of 21 documents FAILED
