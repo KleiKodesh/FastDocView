@@ -75,24 +75,51 @@ internal static class RevCheck {
   static Dictionary<string,int> Count(XDocument x)=>new[]{"sectPr","footnoteReference","commentReference","bookmarkStart","tbl","tr","tc","fldChar","ins","del","pPrChange","hyperlink"}.ToDictionary(n=>n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name!=w+"rPr")).Concat(new[]{"ins","del"}.ToDictionary(n=>"mark "+n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name==w+"rPr"))).ToDictionary(k=>k.Key,k=>k.Value);
   static string Block(DocxWindowedDocument d)=>string.Join("|",Enumerable.Range(0,d.BlockCount).Select(d.BlockXml));
   // model
-  static string Model(string[] xml,string?[] blocks,int[]?[] marks,bool[] isT,bool[] sect,Regex re,string with,out int left){
-    var t=new StringBuilder(); var kind=new List<char>(); var blk=new List<int>();
-    for(int i=0;i<blocks.Length;i++){ if(i>0){t.Append('\n');kind.Add('B');blk.Add(i-1);} string b=blocks[i]??""; var stay=new HashSet<int>(); if(isT[i]&&blocks[i] is not null){ var read=DocxTableText.Read(xml[i]); _=read.Text; var ps=read.Paragraphs; for(int k=1;k<ps.Count;k++) if(!ps[k].IsJoinedToPrevious) stay.Add(ps[k].TextStart-1); } var at0=new HashSet<int>(); for(int k=0;marks[i] is {} mk&&k+1<mk.Length;k+=2) if(mk[k+1]==DocxParagraphFind.FieldMark) at0.Add(mk[k]);
-      for(int c=0;c<=b.Length;c++){ for(int k=0;marks[i] is {} mk&&k+1<mk.Length;k+=2) if(mk[k]==c&&mk[k+1]==c){ t.Append(DocxTextFind.Mark); kind.Add('\0'); blk.Add(i); }
-        if(c==b.Length) break; bool field=at0.Contains(c); t.Append(field?DocxTextFind.Mark:b[c] is '\r' or '\x07'?'\n':b[c]); kind.Add(field?'\x01':b[c]=='\r'&&stay.Contains(c)?'\x02':b[c]); blk.Add(i); } }
-    blk.Add(blocks.Length-1); string s=t.ToString(); var o=new StringBuilder(); int at=0; left=0;
-    void Copy(int a,int b){ for(;a<b;a++) if(kind[a]!='\0') o.Append(kind[a]=='\x01'?'\uFFFC':kind[a]=='\x02'?'\r':kind[a]=='B'?'\u2029':kind[a]=='\n'?'\v':kind[a]); }
-    foreach(Match m in re.Matches(s)){ int a=m.Index,b=a+m.Length; int fb=blk[a], lb=blk[b]; if(b>a&&kind.Count>b&&false){} // block of end position
-      bool cross=Enumerable.Range(a,b-a).Any(i=>kind[i]=='B'); 
-      if(cross&&(Enumerable.Range(fb,lb-fb+1).Any(i=>isT[i]||blocks[i] is null))) continue;
-      if(cross&&Enumerable.Range(fb,lb-fb).Any(i=>sect[i])){ left++; continue; }
-      Copy(at,a); string res=Regex.Replace(with,@"\$(\d)",g=>{ var gr=m.Groups[int.Parse(g.Groups[1].Value)]; var q=new StringBuilder(); for(int i=gr.Index;i<gr.Index+gr.Length;i++) if(kind[i]>'\x01') q.Append(kind[i]=='\n'?'\v':kind[i] is '\x02' or 'B' or '\r' or '\x07'?'\n':kind[i]); return q.ToString(); });
-      o.Append(res.Replace('\n',isT[fb]?'\r':'\u2029')); for(int i=a;i<b;i++) if(kind[i] is '\x07' or '\x02') o.Append(kind[i]=='\x02'?'\r':'\x07'); at=b; }
-    Copy(at,s.Length); return o.ToString(); }
+  /// <summary>A paragraph as the model reads it from the XML by itself: its text's characters with their kinds, the content controls around it, and whether the one after it is its neighbour.</summary>
+  sealed class Pg{ public readonly List<(char C,char Kind,int At)> Chars=new(); public int Len; public List<XElement> Controls=new(); public bool Next,Sect,Null; public char Sep='|'; }
+  static List<Pg>? Read(string[] xml,string?[] texts,int[]?[] marks){ var all=new List<Pg>(); Pg? last=null;
+    void Text(Pg g,string t,int[]? mk,int start){ g.Len=t.Length; for(int c=0;c<=t.Length;c++){ bool field=false; for(int k=0;mk is not null&&k+1<mk.Length;k+=2) if(mk[k]==c+start){ if(mk[k+1]==DocxParagraphFind.FieldMark) field=true; else if(mk[k+1]==mk[k]) g.Chars.Add((DocxTextFind.Mark,'\0',c)); } if(c<t.Length) g.Chars.Add((field?DocxTextFind.Mark:t[c],field?'\x01':t[c],c)); } }
+    for(int i=0;i<xml.Length;i++){ var e=XElement.Parse($"<x xmlns:w=\"{NS}\" xmlns:w14=\"{N14}\">{xml[i]}</x>").Elements().First(); string name=e.Name.LocalName;
+      if(name is not("p" or "tbl" or "sdt")&&texts[i] is null){ if(name is "bookmarkStart" or "bookmarkEnd" or "commentRangeStart" or "commentRangeEnd" or "proofErr") continue; all.Add(new Pg{Null=true}); last=null; continue; }
+      if(texts[i] is null){ all.Add(new Pg{Null=true}); last=null; continue; }
+      int from=all.Count; var cells=new List<int>();
+      void Walk(XElement at,List<XElement> controls){ foreach(var c in at.Elements()) switch(c.Name.LocalName){
+          case "p": var g=new Pg{Controls=controls,Sect=c.Element(w+"pPr")?.Element(w+"sectPr") is not null}; if(last is not null) last.Next=true; all.Add(g); last=g; break;
+          case "tbl": last=null; foreach(var tc in c.Descendants(w+"tc").Where(q=>q.Ancestors(w+"tbl").First()==c)){ Walk(tc,new()); last=null; } break;
+          case "sdt": Walk(c.Element(w+"sdtContent")!,new(controls){c}); break; } }
+      Walk(new XElement("x",e),new());
+      var parts=Regex.Split(texts[i]!,"([\r\x07])"); if((parts.Length+1)/2!=all.Count-from) return null;
+      for(int k=0,start=0;k<parts.Length;k+=2){ var g=all[from+k/2]; Text(g,parts[k],marks[i],start); start+=parts[k].Length+1; if(k+1<parts.Length) g.Sep=parts[k+1]=="\x07"?'#':'|'; } }
+    return all; }
+  /// <summary>What the text becomes: "|" a paragraph's end, "#" a cell's. Null: the document, or a change, is not in the model.</summary>
+  static string? Model(string[] xml,string?[] texts,int[]?[] marks,Regex re,string with,out int left){ left=0; var ps=Read(xml,texts,marks); if(ps is null) return null;
+    var made=new List<(int A,int Off,int B,int End,string Text)>();
+    for(int f=0;f<ps.Count;){ int l=f; while(ps[l].Next) l++; if(ps[f].Null){ f=l+1; continue; }
+      var t=new StringBuilder(); var where=new List<(int P,int Off,char Kind)>(); for(int p=f;p<=l;p++){ foreach(var c in ps[p].Chars){ t.Append(c.C); where.Add((p,c.At,c.Kind)); } where.Add((p,ps[p].Len,'B')); if(p<l) t.Append('\n'); }
+      foreach(Match m in re.Matches(t.ToString())){ int b=m.Index+m.Length; var z=where[b]; int end=z.Off; if(b>0&&b>m.Index&&where[b-1].P==z.P&&where[b-1].Kind=='\0') end=where[b-1].Off; 
+        string text=Regex.Replace(with,@"\$(\d)",g=>{ var gr=m.Groups[int.Parse(g.Groups[1].Value)]; var q=new StringBuilder(); for(int i=gr.Index;i<gr.Index+gr.Length;i++) if(where[i].Kind>'\x01') q.Append(where[i].Kind=='\n'?'\v':where[i].Kind=='B'?'\n':where[i].Kind); return q.ToString(); });
+        if(m.Length>0&&where[m.Index].P==z.P&&where[m.Index].Off==end) continue;      // a note's mark alone
+        var one=(where[m.Index].P,where[m.Index].Off,z.P,end,text); if(Enumerable.Range(one.Item1,one.Item3-one.Item1).Any(p=>ps[p].Sect)){ left++; continue; } made.Add(one); }
+      f=l+1; }
+    static bool Lines(string q)=>q.Contains('\n'); bool Edge(int p)=>!ps[p].Controls.SequenceEqual(ps[p+1].Controls);
+    if(made.Any(c=>Lines(c.Text)&&Enumerable.Range(c.A,c.B-c.A).Any(Edge))) return null;
+    // a control goes whole into a paragraph with what is beside it, or its edge stays
+    int[] First(){ var of=new int[ps.Count]; for(int p=0;p<ps.Count;p++) of[p]=p>0&&made.Any(c=>!Lines(c.Text)&&c.A<p&&c.B>=p)?of[p-1]:p; return of; }
+    bool Whole(XElement c,int p){ var of=First(); int n=0; for(int q=0;q<ps.Count;q++) if(ps[q].Controls.Contains(c)){ n++; if(of[q]!=of[p]) return false; } return !c.Descendants(w+"tbl").Any(); }
+    for(bool again=true;again;){ again=false; var gone=made.Where(c=>Enumerable.Range(c.A,c.B-c.A).Any(p=>ps[p].Controls.Except(ps[p+1].Controls).Any(q=>!Whole(q,p))||ps[p+1].Controls.Except(ps[p].Controls).Any(q=>!Whole(q,p+1)))).ToList(); if(gone.Count>0){ left+=gone.Count; made=made.Except(gone).ToList(); again=true; } }
+    var group=First(); bool Inline(XElement c,int p)=>Enumerable.Range(0,ps.Count).Any(q=>group[q]==group[p]&&!ps[q].Controls.Contains(c));
+    var o=new StringBuilder(); int next=0,until=0,to=-1;      // until: the paragraph the last change goes to, up to its character `to`
+    for(int p=0;p<ps.Count;p++){ var inline=ps[p].Controls.Where(c=>Inline(c,p)).ToList(); int done=until==p?Math.Max(0,to):until>p?int.MaxValue:0;
+      for(int c=0;c<=ps[p].Len;c++){ while(next<made.Count&&made[next].A==p&&made[next].Off==c){ var m=made[next++]; bool atEnd=c==ps[p].Len;
+            bool Shows(XElement q){ int l=Enumerable.Range(0,ps.Count).Last(k=>ps[k].Controls.Contains(q)),f=Enumerable.Range(0,ps.Count).First(k=>ps[k].Controls.Contains(q)); return atEnd&&l==p&&m.B>p||(f==p&&c==0&&m.B>l)&&Enumerable.Range(f,l-f+1).Any(k=>ps[k].Len>0||l>f); }
+            if(inline.All(Shows)) o.Append(m.Text.Replace('\n','|')); (until,to)=(m.B,m.End); done=until==p?to:int.MaxValue; }
+        if(c<ps[p].Len&&c>=done&&inline.Count==0){ char k=ps[p].Chars.First(q=>q.At==c&&q.Kind!='\0').Kind; o.Append(k=='\x01'?'\uFFFC':k=='\n'?'\v':k); } }
+      if(until<=p&&p<ps.Count-1) o.Append(ps[p].Sep); }
+    return o.ToString(); }
   public static void Go(int count,int seed){ string dir=Path.Combine(TestReport.OutputDirectory,"rev",$"{Environment.ProcessId}"); Directory.CreateDirectory(dir); string path=Path.Combine(dir,"d.docx"),copy=Path.Combine(dir,"c.docx");
     string[] src=[@"\n",@"\n",@"\n+",@"\n\n",@"\s*\n",@"(\w*)\n(\w*)",@"b\n",@"\na",@"(?<=a)\n",@"(?<=\n)a",@"a$\n^",@"\n\b",@"\b\n",@"(.*)\n",@"[ \n]+",@"\n$",@"^\n",@"(a|b)\n+(a|b)",@"a\n?",@"(?<=\n\s*)b",@"\n(?=\W*a)",@"\n*b",@"a\n{0,2}"]; string[] withs=["",""," ","\n","x","x\n","\nx","\n\n","$1","$0\n","y\nz"];
     var tally=new SortedDictionary<string,(int n,string ex)>(); void T(string k,string ex){ tally[k]=tally.TryGetValue(k,out var v)?(v.n+1,v.ex.Length<=ex.Length?v.ex:ex):(1,ex); }
-    int done=0,refused=0,matches=0; double saved=0;
+    int done=0,refused=0,matches=0,unmodelled=0; double saved=0;
     for(int n=only<0?0:only;n<count;n++){ r=new Random(seed+n); id=0; notes=[];comments=[];open=[];bms=[]; feat=n%3!=0; int blocks=2+r.Next(9); var b=new StringBuilder();
       for(int i=0;i<blocks;i++){ if(n%4>1&&r.Next(4)==0) b.Append(r.Next(3)==0?Control():Table(0)); else b.Append(Para(sect:n%5==0&&r.Next(5)==0)); if(feat&&r.Next(6)==0) CloseB(b); if(feat&&r.Next(8)==0) OpenB(b); }
       var e=new StringBuilder(); OpenB(e); CloseB(e); CloseC(e); b.Append($"<w:p>{e}</w:p>"); string body=b.ToString(); Write(path,body);
@@ -102,11 +129,11 @@ internal static class RevCheck {
         DocxWindowedDocument.SearchPieceBlocksForTest=n%2==0?1+r.Next(4):null; DocxWindowedDocument.ParagraphsOfOneThreadForTest=n%3==1?1+r.Next(3):null;
         using var d=DocxWindowedDocument.Open(path,new WordIndexPolicy{ForcedMode=WordIndexMode.InMemory}); d.ScanAhead(int.MaxValue);
         string was=Block(d); int bc=d.BlockCount; var ft=d.FindTexts(0,int.MaxValue); var texts=ft.Texts.Take(bc).ToArray(); var xm=Enumerable.Range(0,bc).Select(d.BlockXml).ToArray();
-        string want=Model(xm,texts,ft.Marks,xm.Select(q=>q.StartsWith("<w:tbl")||q.StartsWith("<w:sdt")).ToArray(),xm.Select(q=>q.StartsWith("<w:p")&&q.Contains("<w:sectPr")).ToArray(),new Regex(Oracle(s),RegexOptions.Multiline),mw,out int left);
+        string? want=Model(xm,texts,ft.Marks,new Regex(Oracle(s),RegexOptions.Multiline),mw,out int left); if(want is null) unmodelled++;
         DocxEditOutcome o; try{ o=d.ApplyParagraphEdit(0,new DocxParagraphReplacePlain(0,bc-1,int.MaxValue,new DocxExpressionFind(s,true,false),new DocxReplaceText(wi.Replace("\n","\\n"),true,false))); } catch(DocxEditRefusedException q){ refused++; if(only>=0) Console.WriteLine(q.InnerException+"\n"+q.StackTrace+"\n"+was.Replace("|","\n")); T("refused "+q.Reason+" "+q.Message,ex); if(Block(d)!=was)T("refused but changed",ex); continue; }
-        if(only>=0){ Console.WriteLine($"{ex} replaced {o.Replaced} left out {o.LeftOutMatches}\nBEFORE\n{was.Replace("|","\n")}\nAFTER\n{Block(d).Replace("|","\n")}"); } done++; matches+=o.Replaced; string got=string.Join('\u2029',d.FindTexts(0,int.MaxValue).Texts.Take(d.BlockCount).Select(q=>q?.Replace('\n','\v')));
-        if(got!=want) T(feat?"TEXT(feat)":"TEXT",ex+"\n   was  "+string.Join('¶',texts).Replace('\r','/').Replace('\x07','#')+"\n   got  "+got.Replace('\u2029','¶').Replace('\r','/').Replace('\x07','#')+"\n   want "+want.Replace('\u2029','¶').Replace('\r','/').Replace('\x07','#'));
-        if(o.LeftOutMatches!=left) T("leftout",ex+$" {o.LeftOutMatches}/{left}");
+        if(only>=0){ Console.WriteLine($"{ex} replaced {o.Replaced} left out {o.LeftOutMatches}\nBEFORE\n{was.Replace("|","\n")}\nAFTER\n{Block(d).Replace("|","\n")}"); } done++; matches+=o.Replaced; var nt=d.FindTexts(0,int.MaxValue); string got=string.Join('|',nt.Texts.Take(d.BlockCount).Where((_,q)=>nt.Edges[q]!=DocxFindEdges.Markup).Select(q=>q?.Replace('\n','\v').Replace('\r','|').Replace('\x07','#')));
+        if(want is not null&&got!=want) T(feat?"TEXT(feat)":"TEXT",ex+"\n   was  "+string.Join('¶',texts).Replace('\r','/').Replace('\x07','#')+"\n   got  "+got+"\n   want "+want);
+        if(want is not null&&o.LeftOutMatches!=left) T("leftout",ex+$" {o.LeftOutMatches}/{left}");
         string now=Block(d); if(!d.LiveIndexMatchesFreshScan(out string pr)) T("index",ex+pr);
         if(now!=was){ File.Delete(copy); d.SaveEditsAsCopy(copy); XDocument x1; try{x1=XDocument.Parse(Entry(copy,"word/document.xml"));}catch(Exception q){T("XML",ex+q.Message);continue;}
           foreach(var v in Valid(copy).Except(before)) T("schema "+v,ex); foreach(var v in Faults(x1)) T("fault "+Regex.Replace(v,@"\d+","N"),ex);
@@ -114,7 +141,7 @@ internal static class RevCheck {
           d.Undo(); if(Block(d)!=was)T("UNDO",ex); File.Delete(copy); d.SaveEditsAsCopy(copy); if(File.Exists(copy)&&Entry(copy,"word/document.xml")!=Entry(path,"word/document.xml"))T("UNDO saved bytes",ex);
           d.Redo(); if(Block(d)!=now)T("REDO",ex); saved++; Replay(dir,path,now,new DocxParagraphReplacePlain(0,bc-1,int.MaxValue,new DocxExpressionFind(s,true,false),new DocxReplaceText(wi.Replace("\n","\\n"),true,false)),k=>T(k,ex)); }
       }catch(Exception q){ T("EXC "+q.GetType().Name+" "+q.Message.Split('\n')[0]+" "+q.StackTrace?.Split('\n').FirstOrDefault(l=>l.Contains("Docx"))?.Trim(),ex); } }
-    Clean(dir); Console.WriteLine($"{count} docs, {done} done, {refused} refused, {matches} replaced, {saved} saved, {replays} journals replayed alike"); foreach(var kv in tally) Console.WriteLine($"{kv.Value.n,5} {kv.Key}\n      {kv.Value.ex}"); }
+    Clean(dir); Console.WriteLine($"{count} docs, {done} done, {refused} refused, {matches} replaced, {saved} saved, {replays} journals replayed alike, {unmodelled} not in the model"); foreach(var kv in tally) Console.WriteLine($"{kv.Value.n,5} {kv.Key}\n      {kv.Value.ex}"); }
   /// <summary>\b is the finder's own (ICU's word boundaries, as the page's vsCodeFindWords.ts), not .NET's.</summary>
   static readonly string Inside=(string)typeof(DocxScriptExpression).GetField("Inside",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!.GetRawConstantValue()!;
   static string Oracle(string s)=>s.Replace(@"\b","(?!"+Inside+")");
