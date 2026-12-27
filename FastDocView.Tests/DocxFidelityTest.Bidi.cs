@@ -31,6 +31,13 @@ public static partial class DocxFidelityTest
             "ltr paragraph: an rtl run after a text box with an rtl paragraph is still an rtl embedding");
         List<string> plain = RenderAll("run-direction-ltr", $"<w:p><w:r><w:t xml:space=\"preserve\">(abc) {"\u05D0\u05D1"}:</w:t></w:r></w:p>");
         TestReport.Check(!plain[0].Contains("unicode-bidi"), "ltr paragraph: a run without w:rtl is not embedded");
+        // a style's w:rtl: a paragraph style's counts, a character style's does not, on or off (Word 16, asked: scripts/word-digits-in-hebrew-probe.ps1)
+        const string word = "<w:t>abc 12</w:t></w:r></w:p>";
+        List<string> styled = RenderAll("run-direction-styles",
+            $"<w:p><w:r><w:rPr><w:rStyle w:val=\"C\"/></w:rPr>{word}<w:p><w:r>{word}<w:p><w:pPr><w:pStyle w:val=\"P\"/></w:pPr><w:r><w:rPr><w:rStyle w:val=\"O\"/></w:rPr>{word}<w:p><w:pPr><w:pStyle w:val=\"P\"/></w:pPr><w:r>{word}",
+            "<w:style w:type=\"character\" w:styleId=\"C\"><w:name w:val=\"C\"/><w:rPr><w:rtl/></w:rPr></w:style><w:style w:type=\"character\" w:styleId=\"O\"><w:name w:val=\"O\"/><w:rPr><w:rtl w:val=\"0\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"P\"><w:name w:val=\"P\"/><w:rPr><w:rtl/></w:rPr></w:style>");
+        TestReport.Check(styled[0] == styled[1] && styled[2] == styled[3] && styled[2].Contains("direction:rtl"), "a character style's w:rtl counts for nothing, a paragraph style's does: " + string.Join(" / ", styled));
     }
 
     /// <summary>RTF: \rtlch "the character data following this control word will be treated as a right-to-left run" (RTF 1.5 spec).</summary>
