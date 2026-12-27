@@ -6505,7 +6505,7 @@ the text was drawn at 1/1.2 of the paragraph's size, whatever its run's.
 - In .odt a raised text:span is written unraised and each piece of text in it raised by itself (`OpenRaised`), as in a raised paragraph: a span in it that is lowered, larger or on the baseline is so.
 - .rtf: a note's number and a blank line's break take the Hebrew size (\afs) in a right-to-left paragraph, the Latin one in a left-to-right one, as LibreOffice's PDFs. Not done: a number in a left-to-right
   paragraph right before Hebrew text takes the Hebrew size there.
-- Known: lowered text stands 2 pt too low; raised Hebrew in an .rtf saved by LibreOffice is drawn unraised, as before; "at least" line spacing does not take a larger run's line, raised or not
+- Known: lowered text stands 2 pt too low; LibreOffice leaves \super out of a raised Hebrew run it saves as .rtf, so the file says it is not raised; "at least" line spacing does not take a larger run's line, raised or not
   (16 pt under a mark of 12 pt, at least 10 pt: 15.3 pt, LibreOffice 18.4).
 - Pages, 324 files of test-data with raised text or notes: 15 have pages that begin elsewhere, 2 another number of them: tdf127316_autoEscapement2.odt 4, now 2 (LibreOffice 2), hon-yosef-libreoffice.docx 187, now 188
   (LibreOffice 236). tdf104354_firstParaInSection.docx stays at 6 (LibreOffice 1) for another reason: its style's 75 pt over an inherited automatic spacing, which LibreOffice keeps.
