@@ -180,8 +180,8 @@ public sealed class DocxExpressionFind : DocxTextFind
     {
         for (int left = Reach!.Value.Ahead + 1; from < end;)
             if (runs.At(from).End is var after and > 0) from = Math.Min(after, end);
-            else if (IsGrown(blockAt(from))) runs.Add(from);
-            else { from++; if (--left == 0) return from; }
+            else if (blockAt(from) is var block && IsGrown(block)) runs.Add(from);
+            else { from++; if (--left == 0 || block.IsApart || block.HasCellEnd) return from; }
         return end;
     }
 
@@ -191,17 +191,18 @@ public sealed class DocxExpressionFind : DocxTextFind
         if (Reach!.Value.Behind == 0) return from;      // the line end before it is known without them
         for (int left = Reach!.Value.Behind + 1; from > start;)
             if (runs.At(from - 1) is { End: > 0 } run) from = Math.Max(run.First, start);
-            else if (IsGrown(blockAt(from - 1))) runs.Add(from - 1);
-            else { from--; if (--left == 0) return from; }
+            else if (blockAt(from - 1) is var block && IsGrown(block)) runs.Add(from - 1);
+            else { from--; if (--left == 0 || block.EndsApart || block.HasCellEnd) return from; }
         return start;
     }
 
     private bool IsGrown(DocxFindBlock block)
     {
-        if (_growing is null) return false;
-        if (string.IsNullOrEmpty(block.Text)) return true;
+        if (block.IsMarkup) return true;
+        if (_growing is null || block.IsApart || block.EndsApart || block.HasCellEnd) return false;
+        if (block.Text!.Length == 0) return true;
         DocxSearchedText? searched = DocxSearchedText.Of(block.Text.AsSpan(), block.Marks, !NamesSoftHyphen);
-        return _growing.IsMatch((searched is null ? block.Text : searched.Characters.ToString()).Replace('\r', '\n').Replace('\x07', '\n'));
+        return _growing.IsMatch((searched is null ? block.Text : searched.Characters.ToString()).Replace(DocxTableText.ParagraphMark, '\n'));
     }
 
     internal bool DropsHyphens => !NamesSoftHyphen;
@@ -251,39 +252,47 @@ public sealed class DocxExpressionFind : DocxTextFind
     {
         var found = new List<DocxJoinedMatch>();
         end = -1;
-        string text = joined.Text;
         bool hasPairs = joined.HasPairs;
         ConcurrentBag<Searcher> free = hasPairs ? _freeForPairs : _free;
         if (!free.TryTake(out Searcher? searcher)) searcher = hasPairs ? new Searcher(_pairsExpression, _pairsLandmark, _longLooks) : new Searcher(_expression, _landmark, _longLooks);
         searcher.BeginLine();
         try
         {
-            int lastStart = -1, lastLength = 0;
-            bool isOver = isGoingOn && joined.IsEnd && at == text.Length;
-            while (!isOver && at <= until && found.Count < limit)
+            // each of its texts by itself: a match sees nothing of the ones beside it
+            for (int first = at; first <= until && found.Count < limit;)
             {
-                Match match = searcher.Next(text, at, stop);
-                if (!match.Success || match.Index > until) break;
-                int start = match.Index, length = match.Length;
-                at = start + length;
-                if (length == 0 && hasPairs && start > 0 && start < text.Length && char.IsSurrogatePair(text[start - 1], text[start])) { at = start + 1; continue; }
-                if (start == lastStart && length == lastLength)
+                (int from, int to) = joined.StretchAt(first, out bool isEnd);
+                string text = to - from == joined.Text.Length ? joined.Text : joined.Text.Substring(from, to - from);
+                int lastStart = -1, lastLength = 0;
+                bool isOver = isGoingOn && isEnd && first == to;
+                isGoingOn = false;
+                at = first - from;
+                first = to + 1;
+                while (!isOver && at <= until - from && at <= text.Length && found.Count < limit)
                 {
-                    at += start + 1 < text.Length && char.IsSurrogatePair(text[start], text[start + 1]) ? 2 : 1;
-                    continue;
+                    Match match = searcher.Next(text, at, stop);
+                    if (!match.Success || match.Index > until - from) break;
+                    int start = match.Index, length = match.Length;
+                    at = start + length;
+                    if (length == 0 && hasPairs && start > 0 && start < text.Length && char.IsSurrogatePair(text[start - 1], text[start])) { at = start + 1; continue; }
+                    if (start == lastStart && length == lastLength)
+                    {
+                        at += start + 1 < text.Length && char.IsSurrogatePair(text[start], text[start + 1]) ? 2 : 1;
+                        continue;
+                    }
+                    (lastStart, lastLength, end) = (start, length, from + at);
+                    isOver = isEnd && at == text.Length;
+                    if ((_wholeWord && !IsWholeWord(text.AsSpan(), start, at, 0, text.Length)) || joined.RangeOf(from + start, length) is not { } range) continue;
+                    if (range.Block == range.EndBlock && range.Offset == range.EndOffset && found.Count > 0 && found[found.Count - 1] is var before
+                        && (before.Block, before.Offset, before.EndBlock, before.EndOffset) == (range.Block, range.Offset, range.EndBlock, range.EndOffset)) continue;
+                    if (replace is { Fixed: null })
+                    {
+                        var groups = new string?[match.Groups.Count];
+                        for (int i = 0; i < groups.Length; i++) groups[i] = match.Groups[i].Success ? joined.PartOf(from + match.Groups[i].Index, match.Groups[i].Length) : null;
+                        range = range with { Text = replace.For(groups) };
+                    }
+                    found.Add(range);
                 }
-                (lastStart, lastLength, end) = (start, length, at);
-                isOver = joined.IsEnd && at == text.Length;
-                if ((_wholeWord && !IsWholeWord(text.AsSpan(), start, at, 0, text.Length)) || joined.RangeOf(start, length) is not { } range) continue;
-                if (range.Block == range.EndBlock && range.Offset == range.EndOffset && found.Count > 0 && found[found.Count - 1] is var before
-                    && (before.Block, before.Offset, before.EndBlock, before.EndOffset) == (range.Block, range.Offset, range.EndBlock, range.EndOffset)) continue;
-                if (replace is { Fixed: null })
-                {
-                    var groups = new string?[match.Groups.Count];
-                    for (int i = 0; i < groups.Length; i++) groups[i] = match.Groups[i].Success ? joined.PartOf(match.Groups[i].Index, match.Groups[i].Length) : null;
-                    range = range with { Text = replace.For(groups) };
-                }
-                found.Add(range);
             }
         }
         finally { searcher.EndLine(); }

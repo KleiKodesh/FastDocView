@@ -7,8 +7,9 @@ namespace FastDocView.Docx;
 /// VS Code's own matching, on JavaScript's regular expressions). <see cref="Texts"/>: each block's text as the edit offsets
 /// count it (<see cref="DocxWindowedDocument.ParagraphText"/>: a paragraph's, or a table's cells'), null for a block without
 /// text to edit. <see cref="Marks"/>: the spans of its note marks (<see cref="DocxParagraphFind.MarkPlaces"/>), null for none.
+/// <see cref="Edges"/>: which paragraphs' ends a match may go over (<see cref="DocxFindEdges"/>).
 /// </summary>
-public sealed record DocxFindTexts(string?[] Texts, int[]?[] Marks, int NextBlock, bool ReachedEnd);
+public sealed record DocxFindTexts(string?[] Texts, int[]?[] Marks, DocxFindEdges[] Edges, int NextBlock, bool ReachedEnd);
 
 /// <summary>[<paramref name="Offset"/> of <paramref name="Block"/>, <paramref name="EndOffset"/> of <paramref name="EndBlock"/>) becomes <paramref name="Text"/>; each '\n' in it starts a new paragraph.</summary>
 public readonly record struct DocxTextChange(int Block, int Offset, int EndBlock, int EndOffset, string Text);
@@ -42,6 +43,7 @@ public sealed partial class DocxWindowedDocument
     {
         var texts = new List<string?>();
         var marks = new List<int[]?>();
+        var edges = new List<DocxFindEdges>();
         int from = Math.Max(0, fromBlock), end, next = from;
         long characters = 0;
         bool reachedEnd;
@@ -50,24 +52,25 @@ public sealed partial class DocxWindowedDocument
         {
             int count = ReadFindBatch(next, end, fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
             if (count == 0) break;
-            var read = new (string? Text, int[]? Marks)[count];      // a block the reader passed over stays null
+            var read = new DocxFindBlock[count];      // a block the reader passed over stays null
             int first = next;
             Parallel.For(0, kinds.Length, i =>
             {
-                (string? Text, int[]? Marks) found = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                if (containing is null || found.Text is null || found.Text.IndexOf(containing, StringComparison.OrdinalIgnoreCase) >= 0
-                    || found.Text.IndexOf('\u00AD') >= 0) read[blocks[i].blockIndex - first] = found;
+                DocxFindBlock found = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
+                bool isHeld = containing is null || found.Text is null || found.Text.IndexOf(containing, StringComparison.OrdinalIgnoreCase) >= 0 || found.Text.IndexOf('\u00AD') >= 0;
+                read[blocks[i].blockIndex - first] = isHeld ? found : new DocxFindBlock(null, null, found.Edges);
             });
-            foreach ((string? text, int[]? places) in read)
+            foreach ((string? text, int[]? places, DocxFindEdges edge) in read)
             {
                 texts.Add(text);
                 marks.Add(places);
+                edges.Add(edge);
                 next++;
                 if ((characters += text?.Length ?? 0) >= FindTextsCharacters) break;
             }
         }
         lock (_readLock) reachedEnd = next >= BlockCount;
-        return new DocxFindTexts(texts.ToArray(), marks.ToArray(), reachedEnd ? -1 : next, reachedEnd);
+        return new DocxFindTexts(texts.ToArray(), marks.ToArray(), edges.ToArray(), reachedEnd ? -1 : next, reachedEnd);
     }
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
@@ -464,7 +467,7 @@ public sealed partial class DocxWindowedDocument
             }
             else
             {
-                (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
+                (string? text, int[]? marks, _) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 if (text is not null) found[i] = find!.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel);
             }
             if (slot is null || found[i] is not { Count: > 0 } matches) return;
@@ -629,7 +632,6 @@ public sealed partial class DocxWindowedDocument
             (int Block, int Offset) Moved((int Block, int Offset) from) =>
                 from.Block == old.Block ? (now.Block, now.Offset + from.Offset - old.Offset) : (from.Block + now.Block - old.Block, from.Offset);
             bool isInside = false;
-            string? table = null;
             foreach (DocxTextChange change in changes)
             {
                 int order = (change.Block, change.Offset).CompareTo(place);
@@ -646,48 +648,58 @@ public sealed partial class DocxWindowedDocument
                 }
                 // a line end put in a table's cell makes no new block
                 bool isParagraph = _blocks.BlockKindOf(change.Block) == WordDocumentBlockKind.Paragraph;
-                now = lines == 0 || !isParagraph ? (now.Block, now.Offset + change.Text.Length) : (now.Block + lines, change.Text.Length - last);
+                // but at a content control's end it is that block's end (ReplaceOverBlocks)
+                now = lines == 0 || (!isParagraph && change.EndBlock == change.Block) ? (now.Block, now.Offset + change.Text.Length) : (now.Block + (isParagraph ? lines : 1), change.Text.Length - last);
                 old = (change.EndBlock, change.EndOffset);
                 if (isInside = place.CompareTo(old) < 0) break;
-                // over a table's cells: they stay, their ends after the new text (ReplaceInTable)
-                if (isParagraph || change.Block != place.Block || change.EndOffset == change.Offset) continue;
-                table ??= FindTextOf(_blocks.BlockKindOf(change.Block), BlockXml(change.Block)).Text ?? "";
-                for (int at = change.Offset; at < Math.Min(change.EndOffset, table.Length); at++) if (table[at] == DocxTableText.CellMark) now.Offset++;
             }
             (kept[i], kept[i + 1]) = isInside ? now : Moved(place);
         }
         return kept;
     }
 
-    private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
+    private static DocxFindBlock FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
     {
-        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl)) return (null, null);
+        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl)) return new(null, null, IsMarkupBlock(bytes.AsSpan(start, length)) ? DocxFindEdges.Markup : DocxFindEdges.None);
         try
         {
-            if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain)) return (plain, null);
+            if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain)) return new(plain, null, DocxFindEdges.Paragraph);
             return FindTextOf(kind, Encoding.UTF8.GetString(bytes, start, length));
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced
-        catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return (null, null); }
+        catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return default; }
     }
 
-    private static (string? Text, int[]? Marks) FindTextOf(WordDocumentBlockKind kind, string xml)
+    /// <summary>A block that is markup without content (<see cref="DocxTableText.IsEmptyMarkup"/>): the paragraphs on its two sides are neighbours.</summary>
+    private static bool IsMarkupBlock(ReadOnlySpan<byte> block)
+    {
+        int end = block.IndexOfAny(" />"u8);
+        if (end < 2 || block[0] != '<') return false;
+        int colon = block.Slice(0, end).IndexOf((byte)':');
+#if NETFRAMEWORK
+        return DocxTableText.IsEmptyMarkup(Encoding.UTF8.GetString(block.Slice(Math.Max(0, colon) + 1, end - Math.Max(0, colon) - 1).ToArray()));
+#else
+        return DocxTableText.IsEmptyMarkup(Encoding.UTF8.GetString(block.Slice(Math.Max(0, colon) + 1, end - Math.Max(0, colon) - 1)));
+#endif
+    }
+
+    private static DocxFindBlock FindTextOf(WordDocumentBlockKind kind, string xml)
     {
         try
         {
             if (kind == WordDocumentBlockKind.Paragraph)
-                return (DocxParagraphEditor.Text(xml), DocxParagraphFind.MarkPlaces(xml) is { Length: > 0 } places ? places : null);
+                return new(DocxParagraphEditor.Text(xml), DocxParagraphFind.MarkPlaces(xml) is { Length: > 0 } places ? places : null, DocxFindEdges.Paragraph);
             DocxTableText table = DocxTableText.Read(xml);
-            if (table.Paragraphs.Count == 0) return (null, null);
+            if (table.Paragraphs.Count == 0) return default;
             string text = table.Text;
             var marks = new List<int>();
             if (xml.Contains("noteReference", StringComparison.Ordinal) || DocxNoteFields.MayHold(xml))
                 foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
                     foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(place == DocxParagraphFind.FieldMark ? place : paragraph.TextStart + place);
-            return (text, marks.Count > 0 ? marks.ToArray() : null);
+            return new(text, marks.Count > 0 ? marks.ToArray() : null, table.Edges);
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced
-        catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return (null, null); }
+        catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return default; }
     }
 
     /// <summary>
@@ -834,7 +846,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (inside.Text.Length == 0) return here.AsSpan(0, here.Length - 1).ToArray();
             // (a text put in at a link's end goes outside the link: DocxLinks.OutsideAt)
-            if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
+            if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || DocxParagraphText.MayHoldUnplaced(bytes) || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
             inside = inside with { Offset = text.Length - 1, Text = text[text.Length - 1] + inside.Text };
             isPutIn = true;
         }
@@ -1042,9 +1054,9 @@ public sealed partial class DocxWindowedDocument
             }
             var heldBytes = new List<byte[]> { bytes };
             List<string> made;
-            if (IsTableBlock(bytes) || IsContentControlBlock(bytes))
+            if (IsTableBlock(bytes) || (IsContentControlBlock(bytes) && here[here.Length - 1].EndBlock == block))
             {
-                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table or a content control into the text after it is not replaced.", block: block);
+                if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.", block: block);
                 try
                 {
                     var leftOut = new List<DocxTextChange>();
@@ -1074,15 +1086,17 @@ public sealed partial class DocxWindowedDocument
                 if (Find is not null && !MayMatchAgain)
                 {
                     // its notes, fields and cells as they are now, which the worker's new text did not have
-                    (string? text, int[]? marks) = FindTextOf(IsTableBlock(now) ? WordDocumentBlockKind.Table : IsContentControlBlock(now) ? WordDocumentBlockKind.ContentControl : WordDocumentBlockKind.Paragraph, made[i]);
+                    (string? text, int[]? marks, _) = FindTextOf(IsTableBlock(now) ? WordDocumentBlockKind.Table : IsContentControlBlock(now) ? WordDocumentBlockKind.ContentControl : WordDocumentBlockKind.Paragraph, made[i]);
                     if (text is not null) WaitFor(BlockSearch.Again(Find, text, marks, Again, Stop), Stop);
                 }
             }
         }
 
         /// <summary>Paragraphs replaced together, changes over their ends in them: read here, made on any thread.</summary>
-        private sealed class Paragraphs(int block, DocxTextChange[] here, Func<string, DocxParagraphDirection> directionOf)
+        private sealed class Paragraphs(DocxWindowedDocument document, int block, DocxTextChange[] here, Func<string, DocxParagraphDirection> directionOf)
         {
+            /// <summary>A content control is among them: made on the thread that holds the document, whose styles that reads.</summary>
+            public bool HasControl;
             public readonly int Block = block;
             public readonly List<byte[]> Held = [];
             public readonly List<DocxTextChange> LeftOut = [];
@@ -1095,6 +1109,7 @@ public sealed partial class DocxWindowedDocument
             {
                 // a match over the end of a paragraph that ends a section: left, as in Word, where that end is the break and no ^p finds it (asked 2026-12-27: Replace All of ^p, ^13)
                 var made = new List<DocxTextChange>(here.Length);
+                if (HasControl) { Made = document.ReplaceOverBlocks(Held, here, Block, LeftOut); return; }
                 foreach (DocxTextChange change in here)
                     if (Enumerable.Range(change.Block - Block, change.EndBlock - change.Block).Any(i => SectionBreakOf(Held[i]) is not null)) LeftOut.Add(change); else made.Add(change);
                 try { Made = ReplaceInParagraphs(Held, made.ToArray(), Block, directionOf); }
@@ -1117,12 +1132,13 @@ public sealed partial class DocxWindowedDocument
 
         private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[][]? found = null)
         {
-            var read = new Paragraphs(block, here, DirectionOf);
+            var read = new Paragraphs(document, block, here, DirectionOf);
             for (int next = block; next <= lastBlock; next++)
             {
                 byte[]? told = found?[next - block];
                 byte[] bytes = told is not null && _tree.BlockEndOffset(next) - _tree.BlockStartOffset(next) == told.Length ? told : (next == block ? first : null) ?? BytesOf(next);
-                if (!IsParagraphBlock(bytes)) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.", block: next);
+                if (IsContentControlBlock(bytes)) read.HasControl = true;
+                else if (!IsParagraphBlock(bytes) && !(next > block && IsMarkupBlock(bytes))) throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.", block: next);
                 read.Held.Add(bytes);
             }
             return read;
@@ -1140,7 +1156,8 @@ public sealed partial class DocxWindowedDocument
             MakeAhead(block, bytes);
             Paragraphs taken = _making.Dequeue();
             _makingBytes -= taken.Size;
-            WaitFor(taken.Making!, Stop);
+            if (taken.HasControl) taken.Make();
+            else WaitFor(taken.Making!, Stop);
             return taken;
         }
 
@@ -1158,7 +1175,8 @@ public sealed partial class DocxWindowedDocument
                 try { read = Read(first, last, changes, first == block ? bytes : null, found); }
                 catch (DocxEditRefusedException) when (first != block) { break; }      // told when its turn comes
                 _expected.Dequeue();
-                LeaveBehind(read.Making = DocxSearchThreads.Run(read.Make));
+                if (read.HasControl) read.Making = Task.CompletedTask;      // when its turn comes (Take)
+                else LeaveBehind(read.Making = DocxSearchThreads.Run(read.Make));
                 _making.Enqueue(read);
                 _makingBytes += read.Size = read.Held.Sum(held => (long)held.Length);
             }
@@ -1329,6 +1347,17 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The changes of one paragraph, their places counted from <paramref name="start"/>: one pass, then split at the line ends put in.</summary>
     private static List<string> ReplaceInParagraph(string xml, IReadOnlyList<DocxTextChange> changes, int start, Func<string, DocxParagraphDirection> directionOf)
     {
+        if (changes[changes.Count - 1] is { Text.Length: > 0 } end && end.EndOffset == end.Offset && DocxParagraphEditor.RunAtEnd(xml, "") is not null && end.Offset - start == DocxParagraphEditor.Text(xml).Length)
+        {
+            List<string> made = changes.Count == 1 ? [xml] : ReplaceInParagraph(xml, changes.Take(changes.Count - 1).ToArray(), start, directionOf);
+            string own = made[made.Count - 1];
+            string[] lines = LinesOf(end.Text);
+            made[made.Count - 1] = Directed(WithTextAtEnd(own, lines, out List<string> more), DocxParagraphEditor.Text(own).Length, lines[0].Length);
+            for (int line = 1; line < lines.Length; line++) made.Add(Directed(more[line - 1], 0, lines[line].Length));
+            return made;
+
+            string Directed(string paragraph, int from, int length) => length == 0 ? paragraph : DocxTextDirection.Directed(paragraph, [(from, length)], directionOf(paragraph), isWhole: true);
+        }
         var places = new (int, int, string)[changes.Count];
         var splits = new List<int>();
         int moved = -start;      // how far the text put in before has moved the next change
@@ -1343,6 +1372,29 @@ public sealed partial class DocxWindowedDocument
         }
         string replaced = DocxTextDirection.Replaced(DocxParagraphEditor.ReplaceEach(xml, places), xml, places, directionOf);
         return splits.Count == 0 ? [replaced] : DocxParagraphEditor.SplitAtEach(replaced, splits);
+    }
+
+    /// <summary>
+    /// The paragraph with new text at its very end, behind what stands there without a place in the text (<see cref="DocxParagraphEditor.RunAtEnd"/>), as in Word (word-replace-over-ends-probe.ps1,
+    /// 2026-12-27); <paramref name="more"/>: the paragraphs of the lines after the first.
+    /// </summary>
+    private static string WithTextAtEnd(string xml, string[] lines, out List<string> more)
+    {
+        more = [];
+        string first = xml;
+        if (lines.Length > 1)
+        {
+            // like it, as an Enter there makes them: split off behind one character, which stays in the first and goes with it
+            var places = new List<int> { 1 };
+            for (int line = 1; line < lines.Length - 1; line++) places.Add(places[places.Count - 1] + lines[line].Length);
+            more = DocxParagraphEditor.SplitAtEach(DocxParagraphEditor.WithContent(xml, _ => DocxParagraphEditor.RunAtEnd(xml, "x" + string.Concat(lines.Skip(1)))!), places);
+            // (the last one has the end that was there, with its tracked mark)
+            first = more[0];
+            more.RemoveAt(0);
+        }
+        string all = "";
+        DocxParagraphEditor.WithContent(xml, content => all = content);
+        return DocxParagraphEditor.WithContent(first, _ => all + DocxParagraphEditor.RunAtEnd(xml, lines[0]));
     }
 
     // ---- The directions of the runs an edit made (DocxTextDirection) ----
@@ -1496,6 +1548,8 @@ public sealed partial class DocxWindowedDocument
             bool goesOver = GoesOver(i);
             if (starts[i] != -2 && goesOver && !IsEnded(i) && QuickPart(paragraphs[i], own[i]!, Math.Max(0, starts[i])) is { } quick) { parts[i] = [quick]; return; }
             string xml = Encoding.UTF8.GetString(paragraphs[i]);
+            // the end of a bookmark or a comment's range between two of them: in the paragraph made, where their end was; between them as it is when that stays
+            if (IsMarkupBlock(paragraphs[i])) { parts[i] = [new(xml, 0, [], IsContent: starts[i] == -2)]; return; }
             if (starts[i] == -2) { parts[i] = [new(DocxTakenOutParagraphs.WhatStays(xml, keepsObjects: true), 0, [], IsContent: true)]; return; }
             if (own[i] is null && starts[i] < 0) { parts[i] = [new(xml, 0, [])]; return; }
             if (starts[i] >= 0 && SectionBreakOf(xml) is { } sectionBreak) (sectionBreaks[i], xml) = (sectionBreak, DocxParagraphPropertyXml.SetChild(xml, "sectPr", null));
@@ -1504,7 +1558,13 @@ public sealed partial class DocxWindowedDocument
             var made = new List<(int From, int Length)>();
             var splits = new List<int>();
             // one without a run, its end become text: that goes before what comes after it (below)
-            if (own[i] is { } here && (length > 0 || IsEnded(i) || !goesOver || DocxRunEditor.HasRuns(xml)))
+            // new text at the end or where that was, and something without a place in the text before it (a note's mark, an insertion, a control in the text): behind that, as in Word
+            string[]? atEnd = own[i] is { } begun && begun[begun.Count - 1] is { Text.Length: > 0 } over && over.Offset == length && DocxParagraphEditor.RunAtEnd(xml, "") is not null ? LinesOf(over.Text) : null;
+            List<string>? endPieces = null;
+            // (a line end put in last is the paragraph's own)
+            if (atEnd is { Length: > 1 } && goesOver && atEnd[atEnd.Length - 1].Length == 0) atEnd = atEnd.Take(atEnd.Length - 1).ToArray();
+            if (atEnd is not null) xml = WithTextAtEnd(xml, atEnd, out endPieces);
+            if (own[i] is { } here && (length > 0 || IsEnded(i) || !goesOver || atEnd is not null || DocxRunEditor.HasRuns(xml)))
             {
                 var places = new List<(int From, int To, string Text)>(here.Count);
                 foreach (DocxTextChange change in here)
@@ -1514,14 +1574,15 @@ public sealed partial class DocxWindowedDocument
                     for (int line = 0, end = at; line < lines.Length - 1; line++) splits.Add(end += lines[line].Length);
                     string text = lines.Length == 1 ? lines[0] : string.Concat(lines);
                     if (to == change.Offset && text.Length == 0) continue;
-                    places.Add((change.Offset, to, text));
+                    if (atEnd is null || change.Offset < length) places.Add((change.Offset, to, text));
                     if (text.Length > 0) made.Add((at - start, text.Length));
                     now += text.Length - (to - change.Offset);
                 }
                 if (places.Count > 0) xml = DocxParagraphEditor.ReplaceEach(xml, places);
             }
-            if (goesOver) xml = DocxParagraphEditor.TrimmedForJoin(xml, now, now, now, isFirst: true);
-            if (starts[i] >= 0) xml = DocxParagraphEditor.TrimmedForJoin(xml, 0, start, now, isFirst: false);
+            int ownLength = now - (atEnd is null ? 0 : atEnd.Skip(1).Sum(line => line.Length));
+            if (goesOver) xml = DocxParagraphEditor.TrimmedForJoin(xml, ownLength, ownLength, ownLength, isFirst: true);
+            if (starts[i] >= 0) xml = DocxParagraphEditor.TrimmedForJoin(xml, 0, start, ownLength, isFirst: false);
             now -= start;
             // nothing after the last line end: the next paragraph is as it is
             bool isEndedHere = goesOver && splits.Count > 0 && splits[splits.Count - 1] - start == now && IsEnded(i);
@@ -1529,7 +1590,9 @@ public sealed partial class DocxWindowedDocument
             if (splits.Count == 0) parts[i] = [new(xml, now, made.ToArray(), WasEmpty: wasEmpty)];
             else
             {
-                List<string> pieces = DocxParagraphEditor.SplitAtEach(xml, splits.ConvertAll(split => split - start));
+                int inText = atEnd is null ? splits.Count : splits.Count - (atEnd.Length - 1);
+                List<string> pieces = DocxParagraphEditor.SplitAtEach(xml, splits.GetRange(0, inText).ConvertAll(split => split - start));
+                if (endPieces is not null) pieces.AddRange(endPieces.Take(splits.Count - inText));
                 parts[i] = new(pieces.Count + 1);
                 for (int k = 0, from = 0; k < pieces.Count; k++)
                 {
@@ -1564,7 +1627,7 @@ public sealed partial class DocxWindowedDocument
                 if (part.Xml is null) continue;
                 bool isAfterEnd = k > 0 && k == parts[i].Count - 1 && IsEnded(i);
                 joined.Add(isAfterEnd ? part with { Xml = DocxParagraphEditor.JoinedContent(part.Xml), IsContent = true } : part);
-                if (part is { Length: 0, IsContent: false } && k == 0 && GoesOver(i) && !IsEnded(i) && !DocxRunEditor.HasRuns(Encoding.UTF8.GetString(paragraphs[i])))
+                if (part is { Length: 0, IsContent: false } && part.New.Length == 0 && k == 0 && GoesOver(i) && !IsEnded(i) && !DocxRunEditor.HasRuns(Encoding.UTF8.GetString(paragraphs[i])))
                 {
                     if (before.Length == 0) beforeAt = joined.Count - 1;
                     before.Append(WithBreaks(own[i]![0].Text));
@@ -1596,7 +1659,9 @@ public sealed partial class DocxWindowedDocument
             // nothing is left of any: the first one's, or of the last one whose end becomes the text
             bool isOfNone = holds < 0;
             if (isOfNone) holds = joined.Exists(part => part.WasEmpty) ? joined.FindLastIndex(joined.Count - 2, part => !part.IsContent) : first;
-            return DocxParagraphEditor.JoinContents(joined[first].Xml, joined.Skip(first + 1).Select(part => part.IsContent ? part.Xml : DocxParagraphEditor.JoinedContent(part.Xml)), joined[holds].Xml, string.Concat(joined.Take(first).Select(part => part.Xml)), isOfNone);
+            string made = DocxParagraphEditor.JoinContents(joined[first].Xml, joined.Skip(first + 1).Select(part => part.IsContent ? part.Xml : DocxParagraphEditor.JoinedContent(part.Xml)), joined[holds].Xml, string.Concat(joined.Take(first).Select(part => part.Xml)), isOfNone);
+            // its end is the last one's
+            return joined[joined.Count - 1].IsContent ? made : DocxParagraphEditor.WithMarkOf(made, joined[joined.Count - 1].Xml);
         }
         void End()
         {
@@ -1633,6 +1698,7 @@ public sealed partial class DocxWindowedDocument
         ReadOnlySpan<byte> bytes = paragraph;
         // what goes without a text of its own (DocxParagraphEditor.TrimmedForJoin), and the end of a section
         if (bytes.IndexOf("eference"u8) >= 0 || bytes.IndexOf("hyperlink"u8) >= 0 || bytes.IndexOf("fld"u8) >= 0 || bytes.IndexOf("sectPr"u8) >= 0) return null;
+        if (DocxParagraphText.MayHoldUnplaced(bytes)) return null;
         PartReader reader = PartReader.Own;
         reader.Pieces.Clear();
         if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, reader.Pieces) || length <= 0) return null;
@@ -1667,41 +1733,26 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The changes of a table, or a content control, made: it is read once and written once, so the cost goes by its size, not by its size for every change. The paragraphs of one cell that changes run over
-    /// are made as the body's are (<see cref="ReplaceInParagraphs"/>). <paramref name="leftOut"/> takes the changes in a control whose text stays as it is
-    /// (<see cref="DocxTableText.Paragraph.IsLocked"/>), and those over the end of a section, as in the body (<c>Paragraphs.Make</c>).
+    /// are made as the body's are (<see cref="ReplaceInParagraphs"/>), those of the content controls among them too (<see cref="ReplaceOverControls"/>). <paramref name="leftOut"/> takes the changes that
+    /// cannot be made (<see cref="CellChanges"/>).
     /// </summary>
-    private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0)
+    private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0) =>
+        ReplaceInTable(DocxTableText.Read(tableXml), changes, leftOut, rowsBefore, rowsAfter);
+
+    private string ReplaceInTable(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0)
     {
-        DocxTableText table = DocxTableText.Read(tableXml);
+        string tableXml = table.Xml;
         (table.Root.RowsBefore, table.Root.RowsAfter) = (rowsBefore, rowsAfter);
-        bool maySkip = tableXml.Contains("sdtPr", StringComparison.Ordinal), mayEndSection = tableXml.Contains("sectPr", StringComparison.Ordinal);
         var directions = new CellDirections(this, table);
         var replacements = new List<(int start, int end, string xml)>();
         // the changes, by paragraph, of the paragraphs from groupFirst to groupLast: one, or those of a cell that changes join
         var group = new List<DocxTextChange>();
         int groupFirst = 0, groupLast = -1;
-        foreach (DocxTextChange change in changes)
+        foreach (DocxTextChange own in CellChanges.Of(table, changes, leftOut))
         {
-            int first = table.ParagraphAt(change.Offset), last = table.ParagraphAt(change.EndOffset);
-            bool isLeftOut = false;
-            for (int i = first; i <= last && !isLeftOut; i++)
-                isLeftOut = (maySkip && table.Paragraphs[i].IsLocked) || (mayEndSection && i < last && SectionBreakOf(table.XmlOf(table.Paragraphs[i])) is not null);
-            if (isLeftOut) { leftOut.Add(change); continue; }
-            // from one cell to another the cells stay: each has its own part of the change, the first one the new text
-            for (int from = first; from <= last;)
-            {
-                int to = from;
-                while (to < last && table.Paragraphs[to + 1].IsJoinedToPrevious && ReferenceEquals(table.Paragraphs[to + 1].Cell, table.Paragraphs[from].Cell)) to++;
-                DocxTableText.Paragraph start = table.Paragraphs[from], end = table.Paragraphs[to];
-                var own = new DocxTextChange(from, from == first ? change.Offset - start.TextStart : 0, to, to == last ? change.EndOffset - end.TextStart : end.TextLength, from == first ? change.Text : "");
-                if (to > from || own.EndOffset > own.Offset || own.Text.Length > 0)
-                {
-                    if (from > groupLast) { MakeGroup(); groupFirst = from; }
-                    groupLast = to;
-                    group.Add(own);
-                }
-                from = to + 1;
-            }
+            if (own.Block > groupLast) { MakeGroup(); groupFirst = own.Block; }
+            groupLast = own.EndBlock;
+            group.Add(own);
         }
         MakeGroup();
         return DocxTableEditor.Splice(tableXml, replacements);
@@ -1712,24 +1763,268 @@ public sealed partial class DocxWindowedDocument
             DocxTableText.Paragraph first = table.Paragraphs[groupFirst];
             StyleDirection? ofStyle = directions.Of(first);
             Func<string, DocxParagraphDirection> directionOf = made => ParagraphDirectionLocked(made, ofStyle);
-            if (groupLast == groupFirst) Put(first, first, string.Concat(ReplaceInParagraph(table.XmlOf(first), group, 0, directionOf)));
+            if (groupLast == groupFirst) replacements.Add((first.Start, first.End, string.Concat(ReplaceInParagraph(table.XmlOf(first), group, 0, directionOf))));
             else
             {
+                // the paragraphs that go together, and the content controls that go with them whole: each of these is one of them
+                DocxTableText.Control? around = first.Control;
+                while (around is not null && around.LastParagraph < groupLast) around = around.Parent;
+                var parts = new List<(int Start, int End, int First, int Last, bool IsControl)>();
+                for (int i = groupFirst; i <= groupLast; i = parts[parts.Count - 1].Last + 1)
+                {
+                    DocxTableText.Control? inner = table.Paragraphs[i].Control;
+                    while (inner is not null && !ReferenceEquals(inner, around) && !ReferenceEquals(inner.Parent, around)) inner = inner.Parent;
+                    parts.Add(inner is null || ReferenceEquals(inner, around) ? (table.Paragraphs[i].Start, table.Paragraphs[i].End, i, i, false) : (inner.Start, inner.End, inner.FirstParagraph, inner.LastParagraph, true));
+                }
+                List<DocxTextChange> made = group;
+                var held = new List<string>(parts.Count);
+                if (!parts.Exists(part => part.IsControl)) held.AddRange(parts.Select(part => table.XmlOf(table.Paragraphs[part.First])));
+                else made = ReplaceOverControls(table, parts, group, held);
                 // what lies between two of them (the ends of bookmarks and the like) goes where their end was, inside the paragraph made: LibreOffice's bookmarks are places in the text, which a join
                 // moves with it (sw/source/core/txtnode/ndtxt.cxx SwTextNode::JoinNext, ContentIdxStore::Restore)
-                var held = new List<byte[]>(groupLast - groupFirst + 1);
-                for (int i = groupFirst; i <= groupLast; i++)
+                for (int i = 0; i < parts.Count - 1; i++)
                 {
-                    string xml = table.XmlOf(table.Paragraphs[i]);
-                    int gap = table.Paragraphs[i].End, length = i < groupLast ? table.Paragraphs[i + 1].Start - gap : 0;
-                    if (length > 0 && tableXml.AsSpan(gap, length).IndexOf('<') >= 0) xml = DocxParagraphEditor.JoinContents(xml, [tableXml.Substring(gap, length)], xml);
-                    held.Add(Encoding.UTF8.GetBytes(xml));
+                    int gap = parts[i].End, length = parts[i + 1].Start - gap;
+                    if (length > 0 && tableXml.AsSpan(gap, length).IndexOf('<') >= 0) held[i] = DocxParagraphEditor.JoinContents(held[i], [tableXml.Substring(gap, length)], held[i]);
                 }
-                Put(first, table.Paragraphs[groupLast], string.Concat(ReplaceInParagraphs(held, group.ToArray(), groupFirst, directionOf)));
+                int at = parts[0].IsControl || parts.Exists(part => part.IsControl) ? 0 : groupFirst;
+                replacements.Add((parts[0].Start, parts[parts.Count - 1].End, string.Concat(ReplaceInParagraphs(held.ConvertAll(Encoding.UTF8.GetBytes), made.ToArray(), at, directionOf))));
             }
             group.Clear();
         }
-        void Put(DocxTableText.Paragraph first, DocxTableText.Paragraph last, string xml) => replacements.Add((first.Start, last.End, xml));
+    }
+
+    /// <summary>Blocks of the body that changes run over, a content control among them: as the paragraphs of one that would hold them all (<see cref="ReplaceInTable(string, ReadOnlySpan{DocxTextChange}, List{DocxTextChange}, int, int)"/>).</summary>
+    private List<string> ReplaceOverBlocks(List<byte[]> blocks, DocxTextChange[] changes, int firstBlock, List<DocxTextChange> leftOut)
+    {
+        const string Open = "<w:sdt><w:sdtContent>", Close = "</w:sdtContent></w:sdt>";
+        int count = blocks.Count;
+        DocxTextChange end = changes[changes.Length - 1];
+        // only empty paragraphs go, and their own ends, behind a line end that stays
+        if (end.EndBlock == firstBlock + count && end.Text is "\n" or "\r" && end.Block < firstBlock + count - 1 && end.Offset == LengthOf(end.Block)
+            && blocks.Skip(end.Block - firstBlock + 1).All(block => LeavesNothing(block) || IsMarkupBlock(block)))
+        {
+            List<byte[]> gone = blocks.GetRange(end.Block - firstBlock + 1, firstBlock + count - 1 - end.Block);
+            DocxTextChange[] others = changes.AsSpan(0, changes.Length - 1).ToArray();
+            List<byte[]> stay = blocks.GetRange(0, end.Block - firstBlock + 1);
+            List<string> made = others.Length == 0 ? stay.ConvertAll(Encoding.UTF8.GetString) : ReplaceOverBlocks(stay, others, firstBlock, leftOut);
+            made.AddRange(gone.Where(block => IsMarkupBlock(block)).Select(Encoding.UTF8.GetString));
+            return made;
+        }
+        var xml = new StringBuilder(Open);
+        var starts = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            starts[i] = xml.Length;
+            xml.Append(Encoding.UTF8.GetString(blocks[i]));
+        }
+        DocxTableText table = DocxTableText.Read(xml.Append(Close).ToString(), takesAnyParagraph: true);
+        int length = table.Text.Length;
+        var texts = new int[count];      // where each one's text begins
+        for (int i = 0, paragraph = 0; i < count; i++)
+        {
+            while (paragraph < table.Paragraphs.Count && table.Paragraphs[paragraph].Start < starts[i]) paragraph++;
+            texts[i] = paragraph < table.Paragraphs.Count ? table.Paragraphs[paragraph].TextStart : length;
+        }
+        var own = new DocxTextChange[changes.Length];
+        for (int i = 0; i < own.Length; i++)
+        {
+            DocxTextChange change = changes[i];
+            // the last one's text ends with the line end that is there (LastChangedBlock)
+            bool isEnd = change.EndBlock == firstBlock + count;
+            string text = !isEnd ? change.Text : change.Text.Substring(0, change.Text.Length - (change.Text.EndsWith("\r\n", StringComparison.Ordinal) ? 2 : 1));
+            own[i] = new DocxTextChange(0, texts[change.Block - firstBlock] + change.Offset, 0, isEnd ? length : texts[change.EndBlock - firstBlock] + change.EndOffset, text);
+        }
+        var left = new List<DocxTextChange>();
+        string whole = ReplaceInTable(table, own, left);
+        foreach (DocxTextChange change in left) leftOut.Add(changes[Array.IndexOf(own, change)]);
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(whole);
+        List<int> children = DocxEditXmlTags.ChildrenOf(tags, 1);
+        return [.. children.Select((child, i) => whole.Substring(tags[child].Start, (i + 1 < children.Count ? tags[children[i + 1]].Start : whole.Length - Close.Length) - tags[child].Start))];
+
+        int LengthOf(int block) => FindTextOf(IsParagraphBlock(blocks[block - firstBlock]) ? WordDocumentBlockKind.Paragraph : WordDocumentBlockKind.ContentControl, blocks[block - firstBlock], 0, blocks[block - firstBlock].Length).Text?.Length ?? -1;
+    }
+
+    /// <summary>
+    /// The content controls among paragraphs that become one made ones in its text, their own changes made, each a paragraph in <paramref name="held"/>: that is what a control of whole paragraphs is in
+    /// LibreOffice (sw/source/writerfilter/dmapper/DomainMapper.cxx, createPlainTextControl), and what Word makes of it (word-replace-over-ends-probe.ps1 -ControlsOnly, 2026-12-27: "a control in a control, both ends").
+    /// </summary>
+    /// <remarks>New text stands where the match begins: in the control when that is in its text, behind it when the match begins with its end (Word: the same). A control whose whole text goes in a change
+    /// that goes on outside it goes with that text.</remarks>
+    /// <returns>The changes by those parts, the ones over a control's edge up to it.</returns>
+    private List<DocxTextChange> ReplaceOverControls(DocxTableText table, List<(int Start, int End, int First, int Last, bool IsControl)> parts, List<DocxTextChange> changes, List<string> held)
+    {
+        var made = new List<DocxTextChange>();
+        var lengths = new int[parts.Count];
+        var isGone = new bool[parts.Count];
+        for (int k = 0; k < parts.Count; k++)
+        {
+            (int start, int end, int first, int last, bool isControl) = parts[k];
+            if (!isControl) { held.Add(table.XmlOf(table.Paragraphs[first])); continue; }
+            int from = table.Paragraphs[first].TextStart, to = table.Paragraphs[last].TextEnd;
+            var inside = new List<DocxTextChange>();
+            foreach (DocxTextChange change in changes)
+            {
+                if (change.EndBlock < first || change.Block > last) continue;
+                bool isFrom = change.Block < first, isOn = change.EndBlock > last;
+                int own = isFrom ? 0 : table.Paragraphs[change.Block].TextStart + change.Offset - from, ownEnd = isOn ? to - from : table.Paragraphs[change.EndBlock].TextStart + change.EndOffset - from;
+                bool isWhole = own == 0 && ownEnd == to - from && !table.Paragraphs[first].IsLocked && (isFrom && isOn || (isFrom || isOn) && ownEnd > own);
+                isGone[k] |= isWhole;
+                string text = isFrom || isWhole || (isOn && own == to - from) ? "" : isOn ? UpToLineEnd(change.Text) : change.Text;
+                if (ownEnd > own || text.Length > 0) inside.Add(new DocxTextChange(0, own, 0, ownEnd, text));
+            }
+            var left = new List<DocxTextChange>();
+            string xml = InText(ReplaceInTable(DocxTableText.Read(table.Xml.Substring(start, end - start), takesAnyParagraph: true), inside.ToArray(), left), isGone[k]);
+            if (left.Count > 0) throw new DocxEditRefusedException("A content control's paragraphs are not joined.");
+            held.Add(xml);
+            lengths[k] = DocxParagraphEditor.Text(xml).Length;
+        }
+        foreach (DocxTextChange change in changes)
+        {
+            int k = parts.FindIndex(part => part.Last >= change.Block), end = parts.FindIndex(k, part => part.Last >= change.EndBlock);
+            if (k == end && parts[k].IsControl) continue;      // made in it
+            // what goes, and comes, in a control is made there: here the change is at its edge
+            bool isInside = parts[k].IsControl && !isGone[k] && (change.Block < parts[k].Last || change.Offset < table.Paragraphs[parts[k].Last].TextLength);
+            made.Add(new DocxTextChange(k, parts[k].IsControl ? lengths[k] : change.Offset, end, parts[end].IsControl ? 0 : change.EndOffset, isInside ? change.Text.Substring(UpToLineEnd(change.Text).Length) : change.Text));
+        }
+        return made;
+
+        // a control in the text ends before a line end put in
+        static string UpToLineEnd(string text) => text.IndexOfAny(['\n', '\r']) is >= 0 and int at ? text.Substring(0, at) : text;
+    }
+
+    /// <summary>A content control of one paragraph, or of one such control, as that paragraph with the control in its text (<paramref name="isGone"/>: without the control, nor those in it).</summary>
+    private static string InText(string control, bool isGone)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(control);
+        int content = DocxEditXmlTags.ChildrenOf(tags, 0).Find(child => tags[child].LocalName == "sdtContent"), block = -1;
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, content))
+            if (tags[child].LocalName is "p" or "sdt") block = block < 0 ? child : throw new DocxEditRefusedException("A content control of several paragraphs is not one in the text.");
+        if (block < 0) throw new DocxEditRefusedException("A content control without a paragraph is not one in the text.");
+        (int start, int end) = (tags[block].Start, tags[DocxEditXmlTags.CloseOf(tags, block)].End);
+        string paragraph = control.Substring(start, end - start);
+        if (tags[block].LocalName == "sdt") paragraph = InText(paragraph, isGone);
+        if (isGone) return paragraph;
+        return DocxParagraphEditor.WithContent(paragraph, inside => control.Substring(0, start) + inside + control.Substring(end));
+    }
+
+    /// <summary>
+    /// The changes of a table, or a content control, by its paragraphs (their number, and the offsets in them). Not made, and told: those in a control whose text stays as it is
+    /// (<see cref="DocxTableText.Paragraph.IsLocked"/>), those over the end of a section, as in the body (<c>Paragraphs.Make</c>), those over the end of a paragraph that is no other's neighbour
+    /// (<see cref="DocxFindEdges"/>), and those that join a paragraph with a part of a content control: a file holds a control around whole paragraphs, or in one, and Word leaves the end there too
+    /// (word-replace-over-ends-probe.ps1 -ControlsOnly, 2026-12-27: "two in a control, joined before").
+    /// </summary>
+    private static class CellChanges
+    {
+        private readonly record struct Own(int Block, int Offset, int EndBlock, int EndOffset, string Text, int Of);
+
+        public static List<DocxTextChange> Of(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut)
+        {
+            List<DocxTableText.Paragraph> paragraphs = table.Paragraphs;
+            bool maySkip = table.Xml.Contains("sdtPr", StringComparison.Ordinal), mayEndSection = table.Xml.Contains("sectPr", StringComparison.Ordinal);
+            var isLeft = new bool[changes.Length];
+            var made = new List<Own>(changes.Length);
+            bool goesOver = false;
+            for (int k = 0; k < changes.Length; k++)
+            {
+                DocxTextChange change = changes[k];
+                int first = table.ParagraphAt(change.Offset), last = table.ParagraphAt(change.EndOffset);
+                for (int i = first; i <= last && !isLeft[k]; i++)
+                    isLeft[k] = (maySkip && paragraphs[i].IsLocked && Touches(paragraphs, change, i, first, last)) || (i > first && !paragraphs[i].IsNextToPrevious) || (mayEndSection && i < last && SectionBreakOf(table.XmlOf(paragraphs[i])) is not null);
+                if (isLeft[k]) continue;
+                goesOver |= last > first && maySkip;
+                made.Add(new Own(first, change.Offset - paragraphs[first].TextStart, last, change.EndOffset - paragraphs[last].TextStart, change.Text, k));
+            }
+            if (goesOver)
+            {
+                made = made.SelectMany(own => Cut(table, own, isLeft)).ToList();
+                while (LeaveAtEdges(table, made, isLeft)) { }
+                made.RemoveAll(own => isLeft[own.Of]);
+            }
+            for (int k = 0; k < changes.Length; k++) if (isLeft[k]) leftOut.Add(changes[k]);
+            return made.ConvertAll(own => new DocxTextChange(own.Block, own.Offset, own.EndBlock, own.EndOffset, own.Text));
+        }
+
+        /// <summary>The change is in the text of a paragraph that stays as it is, not only at its control's edge: the control goes with it as it is, and Word joins there too ("a locked control").</summary>
+        private static bool Touches(List<DocxTableText.Paragraph> paragraphs, DocxTextChange change, int i, int first, int last)
+        {
+            DocxTableText.Paragraph paragraph = paragraphs[i];
+            int from = i == first ? change.Offset : paragraph.TextStart, to = i == last ? change.EndOffset : paragraph.TextEnd;
+            if (to > from || (i < last && ReferenceEquals(LockOf(paragraph), LockOf(paragraphs[i + 1])))) return true;
+            return i == first && change.Text.Length > 0 && (last == first || from < paragraph.TextEnd);
+        }
+
+        private static DocxTableText.Control? LockOf(DocxTableText.Paragraph paragraph)
+        {
+            DocxTableText.Control? locked = null;
+            for (DocxTableText.Control? control = paragraph.Control; control is not null; control = control.Parent) if (control.IsLocked) locked = control;
+            return locked;
+        }
+
+        private static bool IsEdge(DocxTableText table, int end) => !ReferenceEquals(table.Paragraphs[end].Control, table.Paragraphs[end + 1].Control);
+
+        /// <summary>A change over a control's edge with a line end in its text joins nothing there: each side has its own part of it.</summary>
+        private static IEnumerable<Own> Cut(DocxTableText table, Own own, bool[] isLeft)
+        {
+            int line = own.Text.LastIndexOfAny(['\n', '\r']);
+            if (line < 0 || !Enumerable.Range(own.Block, own.EndBlock - own.Block).Any(end => IsEdge(table, end))) return [own];
+            string before = own.Text.Substring(0, line > 0 && own.Text[line] == '\n' && own.Text[line - 1] == '\r' ? line - 1 : line), after = own.Text.Substring(line + 1);
+            int length = table.Paragraphs[own.Block].TextLength;
+            Own first = own with { EndBlock = own.Block, EndOffset = length, Text = before }, last = own with { Block = own.EndBlock, Offset = 0, Text = after };
+            if (own.EndBlock == own.Block + 1) return new[] { first, last }.Where(part => part.EndOffset > part.Offset || part.Text.Length > 0);
+            // paragraphs between them go: into the one of the two that no edge parts them from
+            if (!Enumerable.Range(own.Block, own.EndBlock - 1 - own.Block).Any(end => IsEdge(table, end)))
+                return new[] { first with { EndBlock = own.EndBlock - 1, EndOffset = table.Paragraphs[own.EndBlock - 1].TextLength }, last }.Where(part => part.EndBlock > part.Block || part.EndOffset > part.Offset || part.Text.Length > 0);
+            if (!Enumerable.Range(own.Block + 1, own.EndBlock - 1 - own.Block).Any(end => IsEdge(table, end)))
+                return new[] { first, last with { Block = own.Block + 1 } }.Where(part => part.EndBlock > part.Block || part.EndOffset > part.Offset || part.Text.Length > 0);
+            isLeft[own.Of] = true;
+            return [];
+        }
+
+        /// <summary>The changes that would join a part of a content control with what is outside it; true: there were some, and others may now do so.</summary>
+        private static bool LeaveAtEdges(DocxTableText table, List<Own> made, bool[] isLeft)
+        {
+            bool isAny = false;
+            for (int k = 0; k < made.Count;)
+            {
+                int from = k, first = made[k].Block, last = first;
+                // the paragraphs that become one: a line end in the new text parts them
+                for (; k < made.Count && (k == from || made[k].Block <= last); k++)
+                    if (!isLeft[made[k].Of] && made[k].EndBlock > last)
+                    {
+                        if (made[k].Text.IndexOfAny(['\n', '\r']) < 0) last = made[k].EndBlock;
+                        else { k++; break; }
+                    }
+                if (last == first) continue;
+                for (int i = from; i < k; i++)
+                {
+                    if (isLeft[made[i].Of]) continue;
+                    for (int end = made[i].Block; end < made[i].EndBlock && !isLeft[made[i].Of]; end++)
+                        if (IsEdge(table, end) && (IsParted(table.Paragraphs[end], table.Paragraphs[end + 1]) || IsParted(table.Paragraphs[end + 1], table.Paragraphs[end]))) isLeft[made[i].Of] = isAny = true;
+                }
+
+                // a control around the one paragraph and not the other goes whole into the paragraph made, or not at all
+                bool IsParted(DocxTableText.Paragraph inside, DocxTableText.Paragraph outside)
+                {
+                    for (DocxTableText.Control? control = inside.Control; control is not null && !Holds(control, outside); control = control.Parent)
+                        if (control.HasOthers || control.FirstParagraph < first || control.LastParagraph > last || IsPartedInside(control)) return true;
+                    return false;
+                }
+                // a line end put in in it
+                bool IsPartedInside(DocxTableText.Control control)
+                {
+                    for (int i = from; i < k; i++)
+                        if (!isLeft[made[i].Of] && made[i].Block >= control.FirstParagraph && made[i].EndBlock <= control.LastParagraph && made[i].Text.IndexOfAny(['\n', '\r']) >= 0) return true;
+                    return false;
+                }
+                static bool Holds(DocxTableText.Control control, DocxTableText.Paragraph paragraph)
+                {
+                    for (DocxTableText.Control? around = paragraph.Control; around is not null; around = around.Parent) if (ReferenceEquals(around, control)) return true;
+                    return false;
+                }
+            }
+            return isAny;
+        }
     }
 }
 

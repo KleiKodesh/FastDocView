@@ -31,6 +31,8 @@ public sealed partial class DocxWindowedDocument
         public List<DocxJoinedMatch> Matches = [];
         /// <summary>Where the last match ended; null: none was found.</summary>
         public (int Block, int Offset)? Ended;
+        /// <summary>It begins with an empty paragraph that nothing goes on after: a match that ended there leaves nothing to find in it (<see cref="GoesInto"/>).</summary>
+        public bool EndsAtStart;
         public int First => Slots[0].First;
         public int Last => Slots[Slots.Length - 1].Last;
     }
@@ -85,11 +87,10 @@ public sealed partial class DocxWindowedDocument
                     // most paragraphs, as FindPlain reads them
                     if (isParagraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length))
                     {
-                        if (length >= 0) read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), null, false);
+                        if (length >= 0) read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), null, DocxFindEdges.Paragraph);
                         continue;
                     }
-                    (string? text, int[]? marks) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                    read[blocks[i].blockIndex - first] = new DocxFindBlock(text, marks, !isParagraph);
+                    read[blocks[i].blockIndex - first] = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 }
             }
             finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
@@ -181,6 +182,7 @@ public sealed partial class DocxWindowedDocument
             int before = find.MarginBefore(block => BlockAt(block, stop), group.First, group.First == _live[0].First && _kept.Length > 0 ? _keptFirst : range.Block, _grown);
             var blocks = new DocxFindBlock[after - before];
             for (int i = 0; i < blocks.Length; i++) blocks[i] = BlockAt(before + i, stop);
+            group.EndsAtStart = DocxJoinedText.EndsAtStart(blocks, group.First - before, after == range.End);
             group.Search = Searched(group, blocks, before, find, range, from, isGoingOn, with, limit, replaces: run is not null, _workers.Token);
         }
 
@@ -335,7 +337,7 @@ public sealed partial class DocxWindowedDocument
                     while (Task.WaitAny([search.Oldest.Search], LookMilliseconds) < 0)
                         if (IsOver(Math.Max(milliseconds, BatchMilliseconds))) return Hold();
                     search.Oldest.Search.GetAwaiter().GetResult();
-                    if (held.From is not null || held.Ended is not { } place || !GoesInto(place, search.Oldest, range)) break;
+                    if (held.From is not null || held.Ended is not { } place || !GoesInto(place, search.Oldest)) break;
                     held.From = place;      // searched again, from there
                     search.StartAgain(place, default);
                 }
@@ -361,8 +363,8 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A match ended inside the batches, or where the text ends: what was found from the batch's start does not hold.</summary>
-    private static bool GoesInto((int Block, int Offset) ended, JoinedGroup group, DocxExpressionFind.JoinedRange range) =>
-        ended.Block > group.First || (ended.Block == group.First && (ended.Offset > 0 || group.First == range.End - 1));
+    private static bool GoesInto((int Block, int Offset) ended, JoinedGroup group) =>
+        ended.Block > group.First || (ended.Block == group.First && (ended.Offset > 0 || group.EndsAtStart));
 
     /// <summary>Replace All of an expression with a line end in it: found, replaced and built in one pass, as <see cref="FindAndReplaceLocked"/>.</summary>
     private DocxEditOutcome ReplaceJoinedLocked(DocxLiveBody live, DocxExpressionFind find, int firstBlock, DocxParagraphReplacePlain edit)
@@ -415,7 +417,7 @@ public sealed partial class DocxWindowedDocument
             while (!search.IsAtEnd && search.Start(readsAhead: true, null, false, edit.Stop))
             {
                 WaitFor(search.Oldest.Search, edit.Stop);
-                if (ended is { } place && GoesInto(place, search.Oldest, range))
+                if (ended is { } place && GoesInto(place, search.Oldest))
                 {
                     search.StartAgain(place, edit.Stop);
                     WaitFor(search.Oldest.Search, edit.Stop);

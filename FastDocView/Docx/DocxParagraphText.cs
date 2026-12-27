@@ -132,6 +132,10 @@ internal static class DocxParagraphText
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
 
+    /// <summary>The paragraph may hold what stands in its text without a place there (a note's mark, a tracked insertion or deletion, a content control): new text at the text's end goes behind it (DocxParagraphEditor.RunAtEnd).</summary>
+    public static bool MayHoldUnplaced(ReadOnlySpan<byte> xml) =>
+        xml.IndexOf("noteReference"u8) >= 0 || xml.IndexOf(":ins "u8) >= 0 || xml.IndexOf(":del "u8) >= 0 || xml.IndexOf(":move"u8) >= 0 || xml.IndexOf(":sdt"u8) >= 0;
+
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
     /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
     /// <param name="isLastPutIn">The last change is a text put in after the one character it takes, which is the paragraph's own: only what follows it is new text.</param>

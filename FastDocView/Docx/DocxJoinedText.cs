@@ -2,8 +2,32 @@ using System.Text;
 
 namespace FastDocView.Docx;
 
-/// <summary>A block as a find reads it: its text as the edit offsets count it (null: none to edit), its marks (<see cref="DocxParagraphFind.MarkPlaces"/>), and whether it is one of cells or of a content control.</summary>
-internal readonly record struct DocxFindBlock(string? Text, int[]? Marks, bool IsTable);
+/// <summary>
+/// What stands at a block's ends, for a match over the end of a paragraph (the page: vsCodeFindPlaces.ts). LibreOffice finds that end only where the next paragraph is the node after it
+/// (sw/source/core/crsr/findtxt.cxx DoSearch), so not a cell's, nor one before a table; Word neither (word-replace-over-ends-probe.ps1, 2026-12-27).
+/// </summary>
+[Flags]
+public enum DocxFindEdges : byte
+{
+    None = 0,
+    /// <summary>It begins, or ends, with a paragraph: one beside it is that one's neighbour.</summary>
+    Start = 1, End = 2, Paragraph = Start | End,
+    /// <summary>Only markup without content between two blocks (the end of a bookmark or a comment's range): what stands on its two sides are neighbours.</summary>
+    Markup = 4,
+    /// <summary>Its text holds the ends of paragraphs and cells (<see cref="DocxTableText.ParagraphMark"/>, <see cref="DocxTableText.CellMark"/>).</summary>
+    Marks = 8,
+}
+
+/// <summary>A block as a find reads it: its text as the edit offsets count it (null: none to edit), its marks (<see cref="DocxParagraphFind.MarkPlaces"/>), and what stands at its ends.</summary>
+internal readonly record struct DocxFindBlock(string? Text, int[]? Marks, DocxFindEdges Edges)
+{
+    public bool IsMarkup => Edges == DocxFindEdges.Markup;
+    /// <summary>No match goes from the paragraph before it into it; nor over a cell's end in it.</summary>
+    public bool IsApart => !IsMarkup && (Text is null || (Edges & DocxFindEdges.Start) == 0);
+    public bool HasCellEnd => (Edges & DocxFindEdges.Marks) != 0 && Text is not null && Text.IndexOf(DocxTableText.CellMark) >= 0;
+    /// <summary>No match goes from it into the paragraph after it.</summary>
+    public bool EndsApart => !IsMarkup && (Text is null || (Edges & DocxFindEdges.End) == 0);
+}
 
 /// <summary>A match over joined paragraphs, or in one of them; <paramref name="Text"/>: what it becomes, when that is made from the match.</summary>
 internal readonly record struct DocxJoinedMatch(int Block, int Offset, int EndBlock, int EndOffset, string? Text);
@@ -82,6 +106,7 @@ internal sealed class DocxSearchedText
 /// <summary>
 /// Some paragraphs' searched texts joined with line ends, for an expression with a line end in it: a part of what VS Code matches on, the whole range's lines joined
 /// (textModelSearch.ts _doFindMatchesMultiline). Wide enough by <see cref="DocxScriptExpression.LineReach"/>, a match that begins in its middle is the whole text's.
+/// It is one of several texts where paragraphs are no neighbours (<see cref="DocxFindEdges"/>), each searched by itself (<see cref="StretchAt"/>).
 /// </summary>
 /// <param name="hasBefore">There is text before it that is not in it, but for the line end between.</param>
 /// <param name="isEnd">The range's text ends where it ends.</param>
@@ -97,6 +122,8 @@ internal sealed class DocxJoinedText
     public string Text { get; }
     public bool IsEnd { get; }
     public bool HasPairs { get; }
+    /// <summary>Where one of its texts ends and the next begins after one character.</summary>
+    private readonly List<int> _cuts = [];
 
     public DocxJoinedText(IReadOnlyList<DocxFindBlock> blocks, int firstBlock, bool dropsHyphens, bool hasBefore, bool isEnd, int from = 0, int to = int.MaxValue)
     {
@@ -108,26 +135,60 @@ internal sealed class DocxJoinedText
         for (int i = 0; i < blocks.Count; i++) length += (_searched[i] = DocxSearchedText.Of(blocks[i].Text.AsSpan(), blocks[i].Marks, dropsHyphens))?.Length ?? blocks[i].Text?.Length ?? 0;
         var text = new char[length];
         length = 0;
+        bool hasText = hasBefore, goesOn = hasBefore;
+        int markup = 0;      // the blocks before this one that are only markup: they stand where the next text begins
         for (int i = 0; i < blocks.Count; i++)
         {
-            if (i > 0 || hasBefore) text[length++] = '\n';
-            _starts[i] = length;
+            if (blocks[i].IsMarkup) { markup++; continue; }
+            if (hasText)
+            {
+                if (!goesOn || blocks[i].IsApart) _cuts.Add(length);
+                text[length++] = '\n';
+            }
+            (hasText, goesOn) = (true, !blocks[i].EndsApart);
+            for (; markup >= 0; markup--) _starts[i - markup] = length;
+            markup = 0;
             DocxSearchedText? searched = _searched[i];
             ReadOnlySpan<char> own = blocks[i].Text.AsSpan();
             int start = i > 0 ? 0 : InSearched(0, from), end = i < blocks.Count - 1 || to == int.MaxValue ? searched?.Length ?? own.Length : searched?.EndIn(to) ?? Math.Min(to, own.Length);
             _from[i] = start;
             Span<char> part = text.AsSpan(length, Math.Max(0, end - start));
             (searched is null ? own : searched.Characters).Slice(start, part.Length).CopyTo(part);
+            if ((blocks[i].Edges & DocxFindEdges.Marks) != 0)
+                for (int k = 0; k < part.Length; k++)
+                {
+                    if (part[k] == DocxTableText.CellMark) _cuts.Add(length + k);
+                    if (part[k] is DocxTableText.ParagraphMark or DocxTableText.CellMark) part[k] = '\n';
+                }
             length += part.Length;
-            if (blocks[i].IsTable)
-                for (int k = 0; k < part.Length; k++) if (part[k] is '\r' or '\x07') part[k] = '\n';
         }
+        for (; markup > 0; markup--) _starts[blocks.Count - markup] = length + 1;
         Text = new string(text, 0, length);
 #if NETFRAMEWORK
         foreach (char c in Text) if (char.IsSurrogate(c)) { HasPairs = true; break; }
 #else
         HasPairs = Text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
 #endif
+    }
+
+    /// <summary>The text of its own that holds a place, from its start to its end; <paramref name="isEnd"/>: nothing of the range's text goes on after it.</summary>
+    public (int Start, int End) StretchAt(int index, out bool isEnd)
+    {
+        int cut = _cuts.BinarySearch(index);
+        if (cut < 0) cut = ~cut;
+        isEnd = cut < _cuts.Count || IsEnd;
+        return (cut > 0 ? _cuts[cut - 1] + 1 : 0, cut < _cuts.Count ? _cuts[cut] : Text.Length);
+    }
+
+    /// <summary>The first of the blocks begins with an empty paragraph that nothing goes on after.</summary>
+    public static bool EndsAtStart(IReadOnlyList<DocxFindBlock> blocks, int index, bool isRangeEnd)
+    {
+        if (blocks[index].IsMarkup) return false;
+        if (blocks[index].Text is not { } text) return true;
+        if (text.Length > 0) return text[0] == DocxTableText.CellMark && blocks[index].HasCellEnd;
+        if (blocks[index].EndsApart) return true;
+        for (index++; index < blocks.Count && blocks[index].IsMarkup;) index++;
+        return index < blocks.Count ? blocks[index].IsApart : isRangeEnd;
     }
 
     private int InSearched(int index, int place)
@@ -149,8 +210,13 @@ internal sealed class DocxJoinedText
 
     private int BlockAt(int index)
     {
-        int found = Array.BinarySearch(_starts, index);
-        return found >= 0 ? found : Math.Max(0, ~found - 1);
+        int low = 0, high = _starts.Length - 1;      // the last one that begins there: markup stands where the block after it does
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (_starts[middle] <= index) low = middle; else high = middle - 1;
+        }
+        return low;
     }
 
     /// <summary>The place in its block where a match ends: after its last character there, not past a mark or a hyphen behind that.</summary>
@@ -164,8 +230,8 @@ internal sealed class DocxJoinedText
     private int PlaceOf(int block, int searched) => _searched[block]?.PlaceOf(searched) ?? searched;
 
     /// <summary>
-    /// The places of a match; null: one no replace can make, paragraphs joined with a table, a content control or what is no text, a part of a custom mark, a note's mark
-    /// alone (vsCodeFindPlaces.ts JoinedBlocks.rangeOf). It is passed over, the search goes on after it.
+    /// The places of a match; null: one no replace can make, in what is no text, over a part of a custom mark, a note's mark alone (vsCodeFindPlaces.ts JoinedBlocks.rangeOf).
+    /// It is passed over, the search goes on after it.
     /// </summary>
     public DocxJoinedMatch? RangeOf(int start, int length)
     {
@@ -173,7 +239,8 @@ internal sealed class DocxJoinedText
         int startIn = start - _starts[first] + _from[first], endIn = start + length - _starts[last] + _from[last];
         for (int i = first; i <= last; i++)
         {
-            if (_blocks[i].Text is null || (first != last && _blocks[i].IsTable)) return null;
+            if (_blocks[i].IsMarkup) continue;
+            if (_blocks[i].Text is null) return null;
             int[]? custom = _searched[i] is { } searched ? searched.Custom : _blocks[i].Marks;
             int from = i == first ? startIn : -1, to = i == last ? endIn : int.MaxValue / 2;
             if (custom is not null && DocxParagraphFind.SpansMark(custom, from, to - from)) return null;

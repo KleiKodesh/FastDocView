@@ -3,7 +3,8 @@
 #   scripts/ask-word.sh scripts/word-replace-over-ends-probe.ps1
 # Each case on a new copy of a document made here. Printed: what Execute answered, the text (\r a paragraph's end, \a a cell's or a row's), whether one undo brings
 # the text back, and for the documents without a table the paragraphs Word saves.
-param([switch]$BodiesOnly)      # without the tables' cases
+param([switch]$BodiesOnly,      # without the tables' cases
+      [switch]$ControlsOnly)    # only what stands beside a content control of whole paragraphs, and a blank paragraph before a table
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 . "$PSScriptRoot/word-probe-paragraphs.ps1"
@@ -120,6 +121,36 @@ function Show-Case([string]$name, [string]$body, $asked, [bool]$isTable) {
   }
 }
 
+if ($ControlsOnly) {
+  function Locked([string]$content) { "<w:sdt><w:sdtPr><w:id w:val=`"78`"/><w:lock w:val=`"sdtContentLocked`"/></w:sdtPr><w:sdtContent>$content</w:sdtContent></w:sdt>" }
+  function Other([string]$content) { "<w:sdt><w:sdtPr><w:id w:val=`"79`"/></w:sdtPr><w:sdtContent>$content</w:sdtContent></w:sdt>" }
+  $one = P (T 'one'); $two = P (T 'two') '<w:ind w:left="400"/>'; $four = P (T 'four') '<w:ind w:left="800"/>'
+  $cell = { param($content) Table (Row ((Cell $content) + (Cell (P (T 'x'))))) }
+  $asks = [ordered]@{
+    'two in a control, joined before'      = @(($one + (Control ($two + $three)) + $four), 'e^p', 'X')
+    'two in a control, joined after'       = @(($one + (Control ($two + $four)) + $three), 'r^p', 'X')
+    'two in a control, all joined'         = @(($one + (Control ($two + $three)) + $four), '^p', ' ')
+    'two in a control, joined inside'      = @(($one + (Control ($two + $four)) + $three), 'o^p', 'X')
+    'a control of its own beside another'  = @(($one + (Control $two) + (Other $four) + $three), 'o^p', 'X')
+    'a control in a control'               = @(($one + (Control ((Other $two) + $four)) + $three), 'e^p', 'X')
+    'a control in a control, both ends'    = @(($one + (Control (Other $two)) + $three), '^p', ' ')
+    'a locked control'                     = @(($one + (Locked $two) + $three), '^p', ' ')
+    'a control with a table at its start'  = @(($one + (Control ((& $cell (P (T 'in'))) + $two)) + $three), '^p', ' ')
+    'a control in a cell'                  = @(((& $cell ($one + (Control $two) + $three)) + $four), '^p', ' ')
+    'a control in a cell, in the middle'   = @(((& $cell ($one + (Control ($two + $four)) + $three)) + $four), 'e^p', 'X')
+    'a line end put in before a control'   = @(($one + (Control $two) + $three), 'e^p', 'e^px^p')
+    'a line end put in after a control'    = @(($one + (Control $two) + $three), 'o^p', 'o^px^p')
+    'a blank paragraph before a table'     = @(($one + (P '') + (& $cell $two) + $three), '^p', ' ')
+    'the last letters before a control go' = @(($one + (Control $two) + $three), 'one^p', '')
+    'all of a control goes with its end'   = @(($one + (Control $two) + $three), 'two^p', '')
+    'a blank paragraph in a control'       = @(($one + (Control (P '')) + $three), '^p', ' ')
+    'two blank ones, wildcards'            = @(($one + (P '') + (P '') + (& $cell $two) + $three), '^13{1,}', ' ', $true)
+  }
+  foreach ($name in $asks.Keys) { $ask = $asks[$name]; Show-Case $name $ask[0] @($ask[1], $ask[2], [bool]$ask[3]) $false }
+  Remove-Item (Join-Path $folder 'asked.docx'), (Join-Path $folder 'saved.docx') -ErrorAction SilentlyContinue
+  Complete-WordCases
+  return
+}
 foreach ($kind in $(if ($BodiesOnly) { @() } else { $tables.Keys })) {
   $body = (P (T 'before')) + $tables[$kind] + (P (T 'after')) + (P (T 'end'))
   foreach ($asked in $(if ($kind -eq 'plain') { $usual + $more } else { $usual })) { Show-Case "$kind table" $body $asked $true }

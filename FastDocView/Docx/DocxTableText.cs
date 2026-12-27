@@ -53,7 +53,21 @@ internal sealed class DocxTableText
         /// <summary>w:hMerge (17.4.22), the older way to merge across, as <see cref="VerticalMerge"/>. Such cells are drawn, and taken as text, one by one.</summary>
         public string HorizontalMerge = "";
         public bool IsDeleted;
+        /// <summary>While it is read: the last of <see cref="Paragraphs"/>, when only markup and the ends of content controls followed it here; -1: none.</summary>
+        internal int LastRead = -1;
         public bool IsDrawn => Row.Table.IsDrawn && !Row.IsDeleted && !IsDeleted && VerticalMerge != "continue";
+    }
+
+    /// <summary>A content control of whole blocks, in a cell or in another control (<see cref="Parent"/>), or the block itself.</summary>
+    internal sealed class Control(Control? parent, int start, int firstParagraph)
+    {
+        public readonly Control? Parent = parent;
+        public readonly int Start = start, FirstParagraph = firstParagraph;
+        public int End, LastParagraph = -1;
+        /// <summary>It holds more than paragraphs: they are not one paragraph, whatever becomes of them.</summary>
+        public bool HasOthers;
+        /// <summary>Its text stays as it is (<see cref="KeepsItsText"/>).</summary>
+        public bool IsLocked;
     }
 
     /// <param name="IsJoinedToPrevious">The paragraph before it in the same cell is its neighbour (nothing but markup without content between).</param>
@@ -64,6 +78,10 @@ internal sealed class DocxTableText
         public readonly bool IsJoinedToPrevious = isJoinedToPrevious;
         /// <summary>In a content control whose text a replace leaves as it is (<see cref="KeepsItsText"/>).</summary>
         public bool IsLocked;
+        /// <summary>The one before it is the paragraph it would be joined to: nothing between them but markup, and the ends of content controls (<see cref="DocxFindEdges"/>).</summary>
+        public bool IsNextToPrevious;
+        /// <summary>The innermost content control around it in its cell.</summary>
+        public Control? Control;
         public int TextStart, TextLength;
         public int TextEnd => TextStart + TextLength;
         public string Text = "";
@@ -84,6 +102,14 @@ internal sealed class DocxTableText
 
     /// <summary>The block's text (see the class); each paragraph's as <see cref="DocxParagraphEditor.Text"/>.</summary>
     public string Text => _text ??= MakeText();
+    /// <summary>What stands at the block's ends: a content control's first and last paragraphs are neighbours of those around it (LibreOffice makes the control one in the text of each of its paragraphs,
+    /// sw/source/writerfilter/dmapper/DomainMapper.cxx lcl_utext, createPlainTextControl at each paragraph's end); a table's cells are not.</summary>
+    public DocxFindEdges Edges => DocxFindEdges.Marks | (Paragraphs.Count == 0 || !_isControl ? 0
+        : (IsOwn(Paragraphs[0]) && Tables.TrueForAll(table => table.Start > Paragraphs[0].Start) ? DocxFindEdges.Start : 0)
+          | (Paragraphs[Paragraphs.Count - 1] is var last && IsOwn(last) && Tables.TrueForAll(table => table.Start < last.Start) ? DocxFindEdges.End : 0));
+    /// <summary>In the content control that is the block, not in a cell.</summary>
+    private bool IsOwn(Paragraph paragraph) => ReferenceEquals(paragraph.Cell.Row.Table, Root);
+    private bool _isControl;
     public string XmlOf(Paragraph paragraph) => Xml.Substring(paragraph.Start, paragraph.End - paragraph.Start);
 
     private string MakeText()
@@ -129,6 +155,7 @@ internal sealed class DocxTableText
         public bool PreviousIsParagraph, HasContent;
         /// <summary>In, or itself, a content control that <see cref="KeepsItsText"/>.</summary>
         public bool IsLocked;
+        public Control? Control;
     }
 
     /// <summary>Markup that draws nothing and may stand between two paragraphs (bookmarks, comment ranges, proofing marks, permissions, move ranges).</summary>
@@ -158,7 +185,8 @@ internal sealed class DocxTableText
     }
 
     /// <summary>The table block, or block-level content control, read. <see cref="DocxEditRefusedException"/>: another block, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
-    public static DocxTableText Read(string xml, bool keepsCodes = false)
+    /// <param name="takesAnyParagraph">Also a paragraph drawn with the next one: the block is made of the body's own paragraphs, whose texts are read alone.</param>
+    public static DocxTableText Read(string xml, bool keepsCodes = false, bool takesAnyParagraph = false)
     {
         CharactersReadForTest += xml.Length;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
@@ -168,7 +196,8 @@ internal sealed class DocxTableText
         var model = new DocxTableText(xml, prefix, root, keepsCodes);
         var stack = new Stack<Frame>();
         bool isControl = tags[0].LocalName == "sdt";
-        stack.Push(isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)) } : new Frame(Element.Table, tags[0].Name) { Table = root });
+        stack.Push(isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)), Control = new Control(null, tags[0].Start, 0) } : new Frame(Element.Table, tags[0].Name) { Table = root });
+        model._isControl = isControl;
         if (isControl) root.End = xml.Length;
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }
         for (int i = 1; i < tags.Count && stack.Count > 0; i++)
@@ -234,8 +263,10 @@ internal sealed class DocxTableText
                         int close = isEmpty ? i : DocxEditXmlTags.CloseOf(tags, i);
                         if (holder.IsDrawn)
                         {
-                            ThrowIfDrawnWithNext(tags, i, close);
-                            model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph) { IsLocked = top.IsLocked });
+                            if (!takesAnyParagraph) ThrowIfDrawnWithNext(tags, i, close);
+                            bool isNext = holder.LastRead >= 0 && holder.LastRead == model.Paragraphs.Count - 1;
+                            model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph) { IsLocked = top.IsLocked, IsNextToPrevious = isNext, Control = top.Control });
+                            holder.LastRead = model.Paragraphs.Count - 1;
                         }
                         top.PreviousIsParagraph = top.HasContent = true;
                         i = close;
@@ -247,15 +278,16 @@ internal sealed class DocxTableText
                         nested.LastParagraph = nested.FirstParagraph - 1;
                         top.PreviousIsParagraph = false;
                         top.HasContent = true;
+                        Other(holder, top.Control);
                         if (holder.IsDrawn) model.Tables.Add(nested);
                         child = new Frame(Element.Table, tag.Name) { Table = nested };
                     }
-                    else if (name == "sdt") { top.PreviousIsParagraph = false; top.HasContent = true; child = new Frame(Element.ContentControl, tag.Name) { Cell = holder }; }
-                    else if (!IsEmptyMarkup(name)) top.PreviousIsParagraph = false;
+                    else if (name == "sdt") { top.PreviousIsParagraph = false; top.HasContent = true; child = new Frame(Element.ContentControl, tag.Name) { Cell = holder, Control = new Control(top.Control, tag.Start, model.Paragraphs.Count) }; }
+                    else if (!IsEmptyMarkup(name)) { top.PreviousIsParagraph = false; Other(holder, top.Control); }
                     break;
                 case Element.ContentControl:
-                    if (name == "sdtContent") child = new Frame(Element.Blocks, tag.Name) { Cell = top.Cell };
-                    else if (name == "sdtPr") top.IsLocked |= KeepsItsText(xml, tags, i);      // before w:sdtContent (CT_SdtBlock)
+                    if (name == "sdtContent") child = new Frame(Element.Blocks, tag.Name) { Cell = top.Cell, Control = top.Control };
+                    else if (name == "sdtPr") top.IsLocked |= top.Control!.IsLocked = KeepsItsText(xml, tags, i);      // before w:sdtContent (CT_SdtBlock)
                     break;
             }
             if (child is not null) child.IsLocked = top.IsLocked;
@@ -264,6 +296,12 @@ internal sealed class DocxTableText
             else i = DocxEditXmlTags.CloseOf(tags, i);
         }
         return model;
+    }
+
+    private static void Other(Cell holder, Control? around)
+    {
+        holder.LastRead = -1;
+        for (Control? control = around; control is not null; control = control.Parent) control.HasOthers = true;
     }
 
     /// <summary>The drawn tables nested in the block, in document order (the outer one, <see cref="Root"/>, not listed).</summary>
@@ -280,6 +318,7 @@ internal sealed class DocxTableText
             case Element.RowProperties: frame.Row!.PropertiesEnd = tag.End; break;
             case Element.Cell: frame.Cell!.End = tag.End; break;
             case Element.CellProperties: frame.Cell!.PropertiesEnd = tag.End; break;
+            case Element.ContentControl: (frame.Control!.End, frame.Control.LastParagraph) = (tag.End, model.Paragraphs.Count - 1); break;
         }
     }
 

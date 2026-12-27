@@ -570,7 +570,7 @@ public static class DocxRunEditor
            : $"<{prefix}t>{DocxEditXmlText.Escape(text)}</{prefix}t>";
 
     /// <summary>New run content for <paramref name="text"/>: text elements, w:tab for '\t', w:br for '\n'.</summary>
-    private static string Pieces(string prefix, string text)
+    internal static string Pieces(string prefix, string text)
     {
         var builder = new StringBuilder();
         int start = 0;

@@ -93,6 +93,7 @@ internal static class DocxExpressionFindTest
         Directory.CreateDirectory(folder);
         RunSectionBreakChecks(folder);
         RunParagraphEndChecks(folder);
+        RunOverEndsChecks(folder);
         RunInsideBlockChecks(folder);
         RunJoinedPartChecks(folder);
     }
@@ -145,9 +146,7 @@ internal static class DocxExpressionFindTest
                 int start = starts[change.Block] + change.Offset, end = starts[change.EndBlock] + change.EndOffset;
                 if (start > place || (start == place && end > start)) break;
                 if (place < end) return moved + start - place + change.Text.Length;
-                // over a table's cells: they stay, empty
-                int cells = change.EndBlock == change.Block ? blocks[change.Block].Text!.Skip(change.Offset).Take(end - start).Count(character => character == '\x07') : 0;
-                moved += change.Text.Length - (end - start) + cells;
+                moved += change.Text.Length - (end - start);
             }
             return moved;
         }).ToArray();
@@ -274,7 +273,7 @@ internal static class DocxExpressionFindTest
             var find = new DocxExpressionFind(source, true, false);
             document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
             long read = DocxTableText.CharactersReadForTest;
-            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(1, 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
             read = DocxTableText.CharactersReadForTest - read;
             (string text, string xml) = (document.FindTexts(1, 1).Texts[0] ?? "", document.BlockXml(1));
             if (xml != before) document.Undo();
@@ -296,7 +295,7 @@ internal static class DocxExpressionFindTest
         var section = Made(Control(Paragraph("ab") + Paragraph("cd", properties: Section) + Paragraph("ef")), @"\n", " ");
         TestReport.Check(section.Text == "ab cd/ef" && section.Outcome is { Replaced: 1, LeftOutMatches: 1 } && section.Xml.Contains("sectPr"), $"a section that ends in a content control: {section.Text}, {section.Outcome.Replaced} replaced, {section.Outcome.LeftOutMatches} left out");
         var cells = Made(Table($"<w:tr>{Cell(Paragraph("a") + Paragraph("b"))}{Cell(Paragraph("c") + Paragraph("d"))}</w:tr>"), @"b\nc\n", "X");
-        TestReport.Check(cells.Text.TrimEnd('#') == "a/X#d", $"from one cell into the paragraphs of the next: {cells.Text}");
+        TestReport.Check(cells.Text.TrimEnd('#') == "a/b#c/d" && cells.Outcome is { Replaced: 0, LeftOutMatches: 0 }, $"from one cell to the next no match goes: {cells.Text}");
         foreach (bool isTable in new[] { false, true })
         {
             string Sized(int count) => isTable ? Table(string.Concat(Enumerable.Range(0, count).Select(i => $"<w:tr>{Cell(Paragraph("ab") + Paragraph("cd"))}</w:tr>"))) : Control(string.Concat(Enumerable.Range(0, count).Select(i => Paragraph("abcd"))));
@@ -311,6 +310,182 @@ internal static class DocxExpressionFindTest
         body.ScanAhead(int.MaxValue);
         int replaced = body.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind(@"(.*)\n", true, false), new DocxReplaceText("", true, false))).Replaced;
         TestReport.Check(replaced == 2 && body.FindTexts(0, 1).Texts[0] == "ef", $"a paragraph that is a field alone, matched whole: {replaced} replaced, {body.FindTexts(0, 1).Texts[0]}");
+    }
+
+    /// <summary>
+    /// What stands at or over a paragraph's end when it is replaced: the documents, and the answers beside ours, are real Word's (word-replace-over-ends-probe.ps1, 2026-12-27; its bodies, and -ControlsOnly).
+    /// Written short: a paragraph {its indent, or its mark's change}, [a control], bookmarks &lt;name name&gt;, comments (c c), i/d a tracked insertion or deletion, F a field's part, N a note.
+    /// No answer beside ours: the same, but that Word gives a joined paragraph the last one's properties, and that its ^p finds the document's last end too.
+    /// </summary>
+    private static void RunOverEndsChecks(string folder)
+    {
+        string path = Path.Combine(folder, "over-ends.docx");
+        static string R(string text) => $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+        static string P(string content, string properties = "") => $"<w:p>{(properties.Length > 0 ? $"<w:pPr>{properties}</w:pPr>" : "")}{content}</w:p>";
+        static string Indent(int left) => $"<w:ind w:left=\"{left}\"/>";
+        static string Control(string content, int id = 77, string more = "") => $"<w:sdt><w:sdtPr><w:id w:val=\"{id}\"/>{more}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+        static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+        static string Table(params string[] cells) => $"<w:tbl><w:tblPr/><w:tblGrid>{string.Concat(cells.Select(_ => "<w:gridCol w:w=\"4000\"/>"))}</w:tblGrid><w:tr>{string.Concat(cells.Select(Cell))}</w:tr></w:tbl>";
+        const string By = "w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"", Start = "<w:bookmarkStart w:id=\"9\" w:name=\"m\"/>", End = "<w:bookmarkEnd w:id=\"9\"/>", Note = "<w:r><w:footnoteReference w:id=\"1\"/></w:r>",
+            CommentStart = "<w:commentRangeStart w:id=\"0\"/>", CommentEnd = "<w:commentRangeEnd w:id=\"0\"/>", Comment = "<w:r><w:commentReference w:id=\"0\"/></w:r>",
+            Field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> QUOTE \"a\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", FieldEnd = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        string Marked(string kind) => $"<w:rPr><w:{kind} w:id=\"51\" {By}/></w:rPr>";
+        string one = P(R("one"), Indent(200)), two = P(R("two"), Indent(400)), three = P(R("three")), four = P(R("four"), Indent(800));
+        var cases = new List<(string Name, string Body, string Source, string With, string Expected, string Counts, string? InWord)>
+        {
+            ("nothing", one + two + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "{400}X|three"),
+            ("nothing", one + two + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            ("a note at the first one's end", P(R("one") + Note) + two + three, @"one\ntwo", "X", "oneN|{400}two|three", "0/0/0", null),
+            ("a note at the first one's end", P(R("one") + Note) + two + three, @"\n", " ", "oneN two three", "2/2/0", null),
+            ("a note at the second one's start", one + P(Note + R("two")) + three, @"one\ntwo", "X", "{200}one|Ntwo|three", "0/0/0", null),
+            ("a note at the second one's start", one + P(Note + R("two")) + three, @"\n", " ", "{200}one Ntwo three", "2/2/0", null),
+            ("a bookmark over both", P(Start + R("one")) + P(R("two") + End) + three, @"one\ntwo", "X", "<X>|three", "1/1/0", "X|three"),
+            ("a bookmark over both", P(Start + R("one")) + P(R("two") + End) + three, @"\n", " ", "<one two >three", "2/2/0", null),
+            ("a bookmark from inside to inside", P(R("o") + Start + R("ne")) + P(R("t") + End + R("wo")) + three, @"one\ntwo", "X", "X<>|three", "1/1/0", "X|three"),
+            ("a bookmark from inside to inside", P(R("o") + Start + R("ne")) + P(R("t") + End + R("wo")) + three, @"\n", " ", "o<ne t>wo three", "2/2/0", null),
+            ("a bookmark at the first one's end", P(R("one") + Start + End) + two + three, @"one\ntwo", "X", "X<>|three", "1/1/0", "X|three"),
+            ("a bookmark at the first one's end", P(R("one") + Start + End) + two + three, @"\n", " ", "one <>two three", "2/2/0", null),
+            ("a bookmark's end between the paragraphs", P(Start + R("one"), Indent(200)) + End + two + three, @"one\ntwo", "X", "{200}<X>|three", "1/1/0", "X|three"),
+            ("a bookmark's end between the paragraphs", P(Start + R("one"), Indent(200)) + End + two + three, @"\n", " ", "{200}<one >two three", "2/2/0", null),
+            ("a comment over both", P(CommentStart + R("one")) + P(R("two") + CommentEnd + Comment) + three, @"one\ntwo", "X", "(cXc)C|three", "1/1/0", "X(cc)C|three"),
+            ("a comment over both", P(CommentStart + R("one")) + P(R("two") + CommentEnd + Comment) + three, @"\n", " ", "(cone two c)Cthree", "2/2/0", "(cone twoc)C three "),
+            ("a comment's end between the paragraphs", P(CommentStart + R("one")) + CommentEnd + P(Comment + R("two")) + three, @"one\ntwo", "X", "(cXc)C|three", "1/1/0", "as it was"),
+            ("a comment's end between the paragraphs", P(CommentStart + R("one")) + CommentEnd + P(Comment + R("two")) + three, @"\n", " ", "(cone c)Ctwo three", "2/2/0", null),
+            ("a field over both", P(Field + R("one")) + P(R("two") + FieldEnd) + three, @"one\ntwo", "X", "FFone|twoF|three", "0/0/0", "FFXF|three"),
+            ("a field over both", P(Field + R("one")) + P(R("two") + FieldEnd) + three, @"\n", " ", "FFone|twoF|three", "0/0/0", "FFone twoF three "),
+            ("a link at the first one's end", P(R("o") + "<w:hyperlink w:anchor=\"n\">" + R("ne") + "</w:hyperlink>") + two + three, @"one\ntwo", "X", "X|three", "1/1/0", "as it was"),
+            ("a link at the first one's end", P(R("o") + "<w:hyperlink w:anchor=\"n\">" + R("ne") + "</w:hyperlink>") + two + three, @"\n", " ", "o_ne_ two three", "2/2/0", null),
+            ("a link at the second one's start", one + P("<w:hyperlink w:anchor=\"n\">" + R("tw") + "</w:hyperlink>" + R("o")) + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "as it was"),
+            ("a link at the second one's start", one + P("<w:hyperlink w:anchor=\"n\">" + R("tw") + "</w:hyperlink>" + R("o")) + three, @"\n", " ", "{200}one _tw_o three", "2/2/0", null),
+            ("the first mark inserted", P(R("one"), Marked("ins")) + two + three, @"one\ntwo", "X", "X|three", "1/1/0", null),
+            ("the first mark inserted", P(R("one"), Marked("ins")) + two + three, @"\n", " ", "one two three", "2/2/0", null),
+            ("the second mark inserted", one + P(R("two"), Marked("ins")) + three, @"one\ntwo", "X", "{200}{i}X|three", "1/1/0", null),
+            ("the second mark inserted", one + P(R("two"), Marked("ins")) + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            ("the first mark deleted", P(R("one"), Marked("del")) + two + three, @"one\ntwo", "X", "X|three", "1/1/0", null),
+            ("the first mark deleted", P(R("one"), Marked("del")) + two + three, @"\n", " ", "one two three", "2/2/0", null),
+            ("the second mark deleted", one + P(R("two"), Marked("del")) + three, @"one\ntwo", "X", "{200}{d}X|three", "1/1/0", null),
+            ("the second mark deleted", one + P(R("two"), Marked("del")) + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            ("the first one's end inserted", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>") + two + three, @"one\ntwo", "X", "oi(ne)|{400}two|three", "0/0/0", "X|three"),
+            ("the first one's end inserted", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>") + two + three, @"\n", " ", "oi(ne) two three", "2/2/0", null),
+            ("the second one's start deleted", one + P($"<w:del w:id=\"53\" {By}><w:r><w:delText>gone</w:delText></w:r></w:del>" + R("two")) + three, @"one\ntwo", "X", "{200}Xd(gone)|three", "1/1/0", "as it was"),
+            ("the second one's start deleted", one + P($"<w:del w:id=\"53\" {By}><w:r><w:delText>gone</w:delText></w:r></w:del>" + R("two")) + three, @"\n", " ", "{200}one d(gone)two three", "2/2/0", null),
+            ("properties changed, the first", P(R("one"), Indent(200) + $"<w:pPrChange w:id=\"54\" {By}><w:pPr/></w:pPrChange>") + two + three, @"one\ntwo", "X", "{200}{was}X|three", "1/1/0", "{400}X|three"),
+            ("properties changed, the first", P(R("one"), Indent(200) + $"<w:pPrChange w:id=\"54\" {By}><w:pPr/></w:pPrChange>") + two + three, @"\n", " ", "{200}{was}one two three", "2/2/0", "one two three "),
+            ("properties changed, the second", one + P(R("two"), Indent(400) + $"<w:pPrChange w:id=\"54\" {By}><w:pPr/></w:pPrChange>") + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "{400}{was}X|three"),
+            ("properties changed, the second", one + P(R("two"), Indent(400) + $"<w:pPrChange w:id=\"54\" {By}><w:pPr/></w:pPrChange>") + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            ("list numbers, the first", P(R("one"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") + two + three, @"one\ntwo", "X", "{list}X|three", "1/1/0", "X|three"),
+            ("list numbers, the first", P(R("one"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") + two + three, @"\n", " ", "{list}one two three", "2/2/0", "one two three "),
+            ("list numbers, the second", one + P(R("two"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "{list}X|three"),
+            ("list numbers, the second", one + P(R("two"), "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>") + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            ("a control round the first", Control(one) + two + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "as it was"),
+            ("a control round the first", Control(one) + two + three, @"\n", " ", "{200}[one] two three", "2/2/0", null),
+            ("a control round the second", one + Control(two) + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "as it was"),
+            ("a control round the second", one + Control(two) + three, @"\n", " ", "{200}one [two] three", "2/2/0", null),
+            ("a control round both", Control(one + two) + three, @"one\ntwo", "X", "[{200}X]|three", "1/1/0", null),
+            ("a control round both", Control(one + two) + three, @"\n", " ", "{200}[one two] three", "2/2/0", null),
+            ("a control in the text at the first one's end", P(R("o") + Control(R("ne"))) + two + three, @"one\ntwo", "X", "o[ne]|{400}two|three", "0/0/0", null),
+            ("a control in the text at the first one's end", P(R("o") + Control(R("ne"))) + two + three, @"\n", " ", "o[ne] two three", "2/2/0", null),
+            ("nothing in the first but a bookmark", P(Start + End) + two + three, @"one\ntwo", "X", "<>|{400}two|three", "0/0/0", null),
+            ("nothing in the first but a bookmark", P(Start + End) + two + three, @"\n", " ", "{400}<> two three", "2/2/0", null),
+            ("nothing in the second but a bookmark", one + P(Start + End) + three, @"one\ntwo", "X", "{200}one|<>|three", "0/0/0", null),
+            ("nothing in the second but a bookmark", one + P(Start + End) + three, @"\n", " ", "{200}one <> three", "2/2/0", null),
+            ("two in a control, joined before", one + Control(two + three) + four, @"e\n", "X", "{200}one|[{400}two|three]|{800}four", "2/0/2", "{400}onX|[{400}two|three]|{800}four"),
+            ("two in a control, joined after", one + Control(two + four) + three, @"r\n", "X", "{200}one|[{400}two|{800}four]|three", "1/0/1", "as it was"),
+            ("two in a control, all joined", one + Control(two + three) + four, @"\n", " ", "{200}one [two three] four", "3/3/0", "{400}one                  |[{400}two|three]|{800}four"),
+            ("two in a control, joined inside", one + Control(two + four) + three, @"o\n", "X", "{200}one|[{400}twXfour]|three", "1/1/0", "one|[{800}twXfour]|three"),
+            ("a control of its own beside another", one + Control(two) + Control(four, 79) + three, @"o\n", "X", "{200}one|{400}[twX][four]|three", "1/1/0", "as it was"),
+            ("a control of its own beside another", one + Control(two) + Control(four, 79) + three, @"\n", " ", "{200}one [two] [four] three", "3/3/0", null),
+            ("a control in a control", one + Control(Control(two, 79) + four) + three, @"e\n", "X", "{200}one|[[{400}two]|{800}four]|three", "1/0/1", "{400}onX|[[{400}two]|{800}four]|three"),
+            ("a control in a control", one + Control(Control(two, 79) + four) + three, @"\n", " ", "{200}one [[two] four] three", "3/3/0", null),
+            ("a control in a control, both ends", one + Control(Control(two, 79)) + three, @"\n", " ", "{200}one [[two]] three", "2/2/0", null),
+            ("a locked control", one + Control(two, 78, "<w:lock w:val=\"sdtContentLocked\"/>") + three, @"\n", " ", "{200}one [two] three", "2/2/0", null),
+            ("a control with a table at its start", one + Control(Table(P(R("in")), P(R("x"))) + two) + three, @"\n", " ", "{200}one|[#in#x|{400}two]|three", "1/0/1", "one|[#in#x|two]| three"),
+            ("a control in a cell", Table(one + Control(two) + three, P(R("x"))) + four, @"\n", " ", "#{200}one [two] three#x|{800}four", "2/2/0", "#one [two] three#x|{800}four "),
+            ("a control in a cell, in the middle", Table(one + Control(two + four) + three, P(R("x"))) + four, @"e\n", "X", "#{200}one|[{400}two|{800}four]|three#x|{800}four", "1/0/1", "#{400}onX|[{400}two|{800}four]|three#x|{800}four"),
+            ("an empty control", one + Control(P("")) + three, @"\n", " ", "{200}one [] three", "2/2/0", null),
+            ("an empty control", one + Control(P("")) + three, @"\n+", " ", "{200}one three", "1/1/0", null),
+            ("an empty control", one + Control(P("")) + three, @"\n{2}", "", "{200}onethree", "1/1/0", null),
+            ("a new end before a control", one + Control(two) + three, @"e\n", @"e\nx\n", "{200}one|{200}x|[{400}two]|three", "1/1/0", null),
+            ("a new end before a control", one + Control(two) + three, @"one\n", "", "{400}[two]|three", "1/1/0", null),
+            ("a new end before a control", one + Control(two) + three, @"\n", @"\n", "{200}one|[{400}two]|three", "2/2/0", null),
+            ("a control matched whole", one + Control(two + four) + three, @"one\ntwo\nfour\nthree", "X", "{200}X", "1/1/0", null),
+            ("a control matched whole", one + Control(two + four) + three, @"two\nfour", "X", "{200}one|[{400}X]|three", "1/1/0", null),
+            ("a control matched whole", one + Control(two + four) + three, @"two\nfour\n", "", "{200}one|three", "1/1/0", null),
+            ("a table after", one + two + Table(P(R("in")) + P(R("b")), P(R("x"))) + three, @"\n", " ", "{200}one two#in b#x|three", "2/2/0", null),
+            ("a table after", one + two + Table(P(R("in")) + P(R("b")), P(R("x"))) + three, @"o\n", "X", "{200}one|{400}two#in|b#x|three", "0/0/0", null),
+            // not asked of Word
+            ("a text put in at the end, an insertion before it", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>") + two + three, "$", "x", "oi(ne)x|{400}twox|threex", "3/3/0", null),
+            ("a text put in at the end, an insertion before it", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>") + two + three, @"\n", @"x\n", "oi(ne)x|{400}twox|three", "2/2/0", null),
+            ("a text put in at the end, an insertion before it", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>") + two + three, @"\n", @"x\nyy\nz", "oi(ne)x|yy|{400}ztwox|{400}yy|zthree", "2/2/0", null),
+            ("a text put in at the end, a control before it", P(R("a") + Control(R("b"))) + two, @"a\n|\n", "x", "x[b]two", "1/1/0", null),
+            ("a text put in at an inserted end", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>", Marked("ins")) + two, "$", @"x\ny", "oi(ne)x|{i}y|{400}twox|{400}y", "2/2/0", null),
+            ("a line end put in over a control's end", Control(one + P("")) + P(R(" ")) + two, @"\s*\n", @"x\n", "{200}[onex]|{400}two", "1/1/0", null),
+            ("a line end put in in a control and at its end", Control(P(R("a c"))) + two, @"\s|\n", @"x\n", "[ax|cx]|{400}two", "2/2/0", null),
+            ("a line end put in in a control and over its end", Control(P(R("a c"))) + two, @" |\nt", @"x\ny", "[ax|ycx]|{400}ywo", "2/2/0", null),
+            ("a line end put in in a control and over its end", Control(one + two) + three, @"\nt|o\nt", @"x\ny", "[{200}onex|{400}ywx]|yhree", "2/2/0", null),
+            ("a line break in a control replaced by a paragraph's end, its end joined", Control(P("<w:r><w:t>a</w:t><w:br/><w:t>b</w:t></w:r>") + P("")) + P(R(" ")) + two, @"\s*\n", @"x\n", "[ax|b|]| |{400}two", "2/1/1", null),
+            ("a bookmark's end behind a section's", P(Start + R("one"), Indent(200) + "<w:sectPr/>") + End + two + three, @"\n", " ", "{200}<one>|{400}two three", "2/1/1", null),
+            ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n", " ", "{200}one #in#x|three", "1/1/0", "one #{400}two#x|three "),
+            ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n+", " ", "{200}one #in#x|three", "1/1/0", null),
+            ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n{2}", " ", "{200}one|#in#x|three", "0/0/0", null),
+        };
+        foreach ((string name, string body, string source, string with, string expected, string counts, string? inWord) in cases)
+        {
+            DocxFindReplaceTest.WritePackage(path, body);
+            foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "over-ends-index") });
+                document.ScanAhead(int.MaxValue);
+                string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+                string before = All();
+                var find = new DocxExpressionFind(source, true, false);
+                int found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places.Length / 2;
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
+                string after = All(), now = Brief(after), got = $"{found}/{outcome.Replaced}/{outcome.LeftOutMatches}";
+                bool isIndexed = document.LiveIndexMatchesFreshScan(out string problem);
+                if (after != before) document.Undo();
+                bool isUndone = All() == before;
+                if (after != before) document.Redo();
+                TestReport.Check(now == expected && got == counts && isIndexed && isUndone && All() == after,
+                    $"{name}, /{source}/ to '{with}': {now} {got}{(now == expected && got == counts ? "" : $", not {expected} {counts}")}{(isIndexed ? "" : $", index: {problem}")}{(isUndone ? "" : ", undone otherwise")}{(inWord is null ? "" : $" (in Word {inWord})")}");
+            }
+        }
+
+        static string Brief(string xml)
+        {
+            var brief = new System.Text.StringBuilder();
+            foreach (System.Xml.Linq.XElement block in System.Xml.Linq.XElement.Parse($"<b xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">{xml}</b>").Elements()) Add(block);
+            return brief.ToString();
+            void Add(System.Xml.Linq.XElement element)
+            {
+                string? Value(string name) => element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName == name)?.Value;
+                void All() { foreach (System.Xml.Linq.XElement child in element.Elements()) Add(child); }
+                switch (element.Name.LocalName)
+                {
+                    case "p": if (brief.Length > 0 && brief[brief.Length - 1] is not ('[' or '#')) brief.Append('|'); All(); break;
+                    case "ind": brief.Append('{').Append(Value("left")).Append('}'); break;
+                    case "numPr": brief.Append("{list}"); break;
+                    case "pPrChange": brief.Append("{was}"); break;
+                    case "ins" or "del":
+                        string kind = element.Name.LocalName.Substring(0, 1);
+                        if (element.HasElements) { brief.Append(kind).Append('('); All(); brief.Append(')'); } else brief.Append('{').Append(kind).Append('}');
+                        break;
+                    case "t" or "delText": brief.Append(element.Value); break;
+                    case "bookmarkStart": brief.Append('<'); break;
+                    case "bookmarkEnd": brief.Append('>'); break;
+                    case "commentRangeStart": brief.Append("(c"); break;
+                    case "commentRangeEnd": brief.Append("c)"); break;
+                    case "commentReference": brief.Append('C'); break;
+                    case "footnoteReference": brief.Append('N'); break;
+                    case "fldChar": brief.Append('F'); break;
+                    case "hyperlink": brief.Append('_'); All(); brief.Append('_'); break;
+                    case "sdt": if (element.Parent!.Name.LocalName is "b" or "sdtContent" or "tc" && brief.Length > 0 && brief[brief.Length - 1] is not ('[' or '#')) brief.Append('|'); brief.Append('['); All(); brief.Append(']'); break;
+                    case "tc": brief.Append('#'); All(); break;
+                    case "instrText" or "sectPr" or "sdtPr" or "tcPr" or "tblPr" or "tblGrid": break;
+                    default: All(); break;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -415,7 +590,7 @@ internal static class DocxExpressionFindTest
                     {
                         if (listed.BlockCount is < 3 or > 3000) continue;
                         DocxFindTexts texts = listed.FindTexts(0, int.MaxValue);
-                        blocks = texts.Texts.Select((text, i) => new DocxFindBlock(text, texts.Marks[i], !listed.BlockXml(i).StartsWith("<w:p", StringComparison.Ordinal))).ToArray();
+                        blocks = texts.Texts.Select((text, i) => new DocxFindBlock(text, texts.Marks[i], texts.Edges[i])).ToArray();
                         int start = random.Next(3) == 0 ? random.Next(blocks.Length) : 0, end = random.Next(3) == 0 ? random.Next(start, blocks.Length) : blocks.Length - 1;
                         range = new(start, start == 0 ? 0 : random.Next(1 + (blocks[start].Text?.Length ?? 0)), end + 1, random.Next(2) == 0 ? int.MaxValue : random.Next(1 + (blocks[end].Text?.Length ?? 0)));
                         if (start == end && range.EndOffset < range.Offset) range = range with { EndOffset = int.MaxValue };
@@ -526,6 +701,12 @@ internal static class DocxExpressionFindTest
     private static void RunJoinedChecks([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
         static string Read(string text) => System.Text.Json.JsonSerializer.Deserialize<string>(text)!;
+        static DocxFindBlock BlockOf(System.Text.Json.JsonElement block)
+        {
+            if (block.ValueKind == System.Text.Json.JsonValueKind.Object) return new(block.GetProperty("text").GetString(), null, (DocxFindEdges)block.GetProperty("edges").GetInt32());
+            string? text = block.GetString();
+            return new(text, null, text is null ? DocxFindEdges.None : text.IndexOfAny(['\r', '\x07']) >= 0 ? DocxFindEdges.Marks : DocxFindEdges.Paragraph);
+        }
         int rows = 0, left = 0;
         var wrong = new List<string>();
         var with = new DocxReplaceText("[$&|$1]", true, false);
@@ -535,7 +716,7 @@ internal static class DocxExpressionFindTest
         {
             if (row.StartsWith("#", StringComparison.Ordinal)) continue;
             string[] fields = row.Split('\t');
-            DocxFindBlock[] blocks = System.Text.Json.JsonSerializer.Deserialize<string?[]>(fields[2])!.Select(text => new DocxFindBlock(text, null, text?.IndexOfAny(['\r', '\x07']) >= 0)).ToArray();
+            DocxFindBlock[] blocks = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement[]>(fields[2])!.Select(BlockOf).ToArray();
             rows++;
             DocxExpressionFind find;
             try { find = new DocxExpressionFind(Read(fields[0]), !fields[1].Contains('i'), fields[1].Contains('w')); }
@@ -543,7 +724,7 @@ internal static class DocxExpressionFindTest
             string got = Told(All(find, blocks, new(0, 0, blocks.Length, int.MaxValue)), with);
             if (got != fields[3]) wrong.Add($"{row} | {got}");
         }
-        TestReport.Check(rows > 1500 && left < rows / 2 && wrong.Count == 0, $"over joined paragraphs, the page's engine and this one: {rows} cases, {left} left to the page, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(4))}");
+        TestReport.Check(rows > 3000 && left < rows / 2 && wrong.Count == 0, $"over joined paragraphs, the page's engine and this one: {rows} cases, {left} left to the page, {wrong.Count} otherwise: {string.Join("; ", wrong.Take(4))}");
 
         var random = new Random(20261227);
         string[] items = [@"\n", @"\n", @"\n+", @"\n*", @"\s*", @"\s+", @"\W+", @"\n{2}", @"\s{1,3}", @"[\n ]+", @"[^\w]*", "a", "b", ".", ".*", @"\w+", "^", "$", @"\b", "[^a]", "(a)?", "(b|\\n)", "-", @"(?<=\n)", @"(?<=\n\s*)", @"(?<!a\n)", @"(?=\n+a)", @"(?!\s*b)", @"(?:a|\s+)", @"[^\S]", " "];
@@ -563,10 +744,21 @@ internal static class DocxExpressionFindTest
             var list = new List<DocxFindBlock>();
             while (list.Count < 12)
             {
-                if (random.Next(12) == 0) { list.Add(new(random.Next(2) == 0 ? null : "a\u0007b", null, true)); continue; }
+                if (random.Next(10) == 0)
+                {
+                    // a block without a text, a table, a bookmark's end alone, content controls: of paragraphs, and with a table at either end
+                    string[] cells = ["a\u0007b", "\u0007", "a\r\u0007b", "\r\r\u0007\r"], paragraphs = ["a", "", "a\rb", "\r", "\r\r"];
+                    list.Add(random.Next(6) switch
+                    {
+                        0 => new(null, null, DocxFindEdges.None), 1 => new(cells[random.Next(4)], null, DocxFindEdges.Marks), 2 or 3 => new(null, null, DocxFindEdges.Markup),
+                        4 => new(paragraphs[random.Next(5)], null, DocxFindEdges.Marks | DocxFindEdges.Paragraph),
+                        _ => new(cells[random.Next(4)], null, DocxFindEdges.Marks | (random.Next(2) == 0 ? DocxFindEdges.Start : DocxFindEdges.End)),
+                    });
+                    continue;
+                }
                 bool isRun = random.Next(8) == 0;
                 string run = random.Next(3) == 0 ? " " : "", text = Text();
-                for (int i = isRun ? random.Next(2, 60) : 1; i > 0; i--) list.Add(new(isRun ? run : text, null, false));
+                for (int i = isRun ? random.Next(2, 60) : 1; i > 0; i--) list.Add(new(isRun ? run : text, null, DocxFindEdges.Paragraph));
                 if (isRun) longRuns++;
             }
             DocxFindBlock[] blocks = [.. list];

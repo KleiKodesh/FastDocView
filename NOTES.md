@@ -7370,7 +7370,7 @@ The same inside one block, a table's cells or a content control (`ReplaceInTable
 match over a paragraph's end read and wrote the whole block: `\n` to a space over 2,000 paragraphs in one content control 22-29 s, now 0.03-0.15 s; over a table of 500 rows of two cells of two paragraphs
 10-12 s, of 2,000 rows now 0.07-0.46 s (cloud machine, 4 processors, find and edit). What lies between two joined paragraphs (`w:bookmarkStart`, `w:commentRangeEnd` ...) goes inside the paragraph made, where
 the end was, as LibreOffice's bookmarks, places in the text, move with a join (ndtxt.cxx `SwTextNode::JoinNext`): put behind the paragraph, as before, a bookmark could end before it began. A match over the
-end of a section in a content control is left and counted, as in the body. The end of a paragraph beside a content control or a table in its cell stays: the text of a match over it is made, the paragraphs are not joined.
+end of a section in a content control is left and counted, as in the body. What a cell's end, a table and a content control do to a match: the next section.
 While paragraphs are being made, the batches after them are searched and their own begun (16 batches at most wait, 32 MB of paragraphs in the making), so sections that are one paragraph each no longer wait
 for one another; white space put at a text's end adds `xml:space` in the bytes, and a paragraph's properties are read without the rest of it. The sample book (123,007 blocks), `\n` to ` abc `: 4.7 s before, 3.0 s
 now (cloud machine, 4 processors, find and edit, nothing drawn; the timing run, `--replace-expression-time`, tells undo and redo too: 0.6 s and 0.5 s).
@@ -7378,6 +7378,44 @@ Not as fast: an edit that adds or removes paragraphs in a document with many lis
 92 MB XML and 123,000 paragraphs.
 
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
+
+### What a match over paragraphs' ends meets: cells, tables, markup, content controls (2026-12-27)
+
+A block's text says at each of its two ends what stands there (`DocxFindEdges`: the end of a paragraph, markup alone, how many texts), and the batches joined are cut by it (`DocxJoinedText`; the page: vsCodeFindPlaces.ts
+`JoinedBlocks`): each stretch between two cuts is a text of its own, with its own `^`, `$` and lookarounds. The same cases run through both (find-joined-cases.txt).
+
+| What stands there | LibreOffice | Word (asked) | Ours |
+| --- | --- | --- | --- |
+| A cell's end; the end of the paragraph right before a table | no match: `$` alone is a paragraph's end only when the next node in the body is the next index (findtxt.cxx `DoSearch`) | no `^p` finds it | no match (was: matched, and a table's cells left) |
+| A bookmark's or a comment range's end between two paragraphs | a place in the text, no node: nothing stands between them | joins, `one^ptwo` over the bookmark's and `^p` over both | joins; the markup goes into the paragraph made, where the end was. `one\ntwo` over the comment range's end is found too: Word does not find it |
+| A block content control beside the end | comes in as a control in the text, one a paragraph (DomainMapper.cxx `createPlainTextControl`), so the paragraphs join as any do | `^p`: joins, the control one in the text; `one^ptwo` is not found over its edge | joins the same way, and `one\ntwo` is found (VS Code's rule: the text is what is searched). Its whole text matched together with what is outside: it goes with the text |
+| A control of several paragraphs, not all of which become one | joins (a control a paragraph) | the text goes, the end stays | the file has no control around a paragraph and a half: left as it is and counted as left, as a section's end is |
+| A control that keeps its text (`w:lock`), at its edge | - | joins at `^p` | joins at `\n`; only a change of its text is left |
+
+What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (into the next paragraph only when the match takes the first from its start and not the last to its end), `sw_JoinText`, and ndtxt.cxx
+`SwTextNode::JoinNext`, where `ContentIdxStore` moves the bookmarks. Word was asked by scripts/word-replace-over-ends-probe.ps1; its answers, with ours beside them where they differ, are the cases of
+`DocxExpressionFindTest.RunOverEndsChecks` (both kinds of index, undo and redo).
+
+| | LibreOffice | Word | Ours |
+| --- | --- | --- | --- |
+| Properties (indent, style), list | the first one's; the next one's when nothing is left of the first | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it. As Delete at a paragraph's end |
+| `w:pPrChange` | with the properties | with the properties | with the properties, so the first one's where Word has the second one's |
+| The paragraph's end inserted, deleted, moved in tracked changes | the redline lies over the end itself (DomainMapper_Impl.cxx `CheckParaMarkerRedline`), and goes with it | the last one's | the last one's (`DocxParagraphEditor.WithMarkOf`) (was: the first one's) |
+| Bookmark in the match | places in the text: DocumentContentOperationsManager.cxx `ReplaceRangeImpl` takes no bookmark out, a join moves them (`ContentIdxStore`) | goes when all of it is in the match; `^p` leaves it where it was | LibreOffice's: stays, around the new text or beside it |
+| Comment over the match | an anchor and a mark, in the text | stays; for X: `X` before the range's start | stays, around the new text: X stands where the match began, in the range |
+| Field over both | - | replaced | not found, not counted: a block that a field over paragraphs goes through has no text here (as all of the search) |
+| Link in the match | an attribute of the text | `one^ptwo` over its edge is not found; `^p` joins and the link stays | found and replaced, as with no line end in the match: the text is what is searched; `\n` the same as Word |
+| Note, control in the text, at the first one's end | a character in the text: no match over it | no match over it; new text for `^p` stands behind it | the same (`RunAtEnd`; was: before it). Also where the new text is put in at `$`, or begins with a line's text |
+| Tracked insertion at the first one's end | text as any | found | its text is not in the text searched (as all of the search): `one\ntwo` is not found; `\n` as Word |
+| Tracked deletion at the second one's start | - | not found over it | found: what is deleted is no text here |
+
+A match over two paragraphs' texts is VS Code's, not LibreOffice's (its search ends with the paragraph): that is why the last rows go by what the text here is, and not by it.
+
+A line end in the new text parts what is joined: a control ends before it (`ReplaceOverControls` `UpToLineEnd`), and the paragraph's own end, with its tracked mark, is the last one's.
+
+A random check (branch wip/replace-review, RevCheck.cs, not to be landed) makes documents of paragraphs, tables, controls, notes, fields, links, tracked changes, bookmarks and comments, replaces, and compares the text with a model
+that reads the XML by itself; the index with a fresh scan; undo, redo and the journal with the document; the file with the schema: 15,000 documents, 69,659 matches replaced, no difference. 2,370 of them (a line end put in
+at a control's edge) are not in the model: of these only the rest was checked.
 
 ### Threads of a search (2026-12-27)
 
