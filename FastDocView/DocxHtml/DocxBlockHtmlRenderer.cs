@@ -194,11 +194,10 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     /// <summary>
-    /// Whether the paragraph above (-1) or below (1) is of the same style. LibreOffice does: flowfrm.cxx <c>lcl_IdenticalStyles</c> compares the two
-    /// paragraph styles ("Default Paragraph Style" when none is named); a table beside it has none. A content control is no paragraph there, so the one
-    /// at its edge is compared.
+    /// The paragraph above (-1) or below (1) that contextual spacing goes by, null when none or a table stands there. LibreOffice does: flowfrm.cxx
+    /// <c>lcl_IdenticalStyles</c> compares two text frames; a content control is none there, so the paragraph at its edge is taken.
     /// </summary>
-    private bool IsSameStyleBeside(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours, int direction)
+    private WordParagraphFormatting? ParagraphBeside(DocxBlockNeighbours neighbours, int direction)
     {
         XElement? beside = neighbours.Beside?.Invoke(direction);
         while (beside is not null && beside.Name == W + "sdt")
@@ -206,8 +205,9 @@ public sealed class DocxBlockHtmlRenderer
             List<XElement> inside = beside.Element(W + "sdtContent")?.Elements().ToList() ?? [];
             beside = BlockBeside(inside, direction < 0 ? inside.Count : -1, direction, null);
         }
-        if (beside is null || beside.Name != W + "p") return false;
-        return _styles.StyleKeyOf((string?)beside.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val")) == formatting.StyleKey;
+        if (beside is null || beside.Name != W + "p") return null;
+        XElement? pPr = beside.Element(W + "pPr");
+        return _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions);
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
@@ -326,10 +326,7 @@ public sealed class DocxBlockHtmlRenderer
             formatting.IsBorderJoinedBelow = BorderGroupKeyOf(neighbours.Next) == borderGroup;
         }
         if (formatting.IsContextualSpacing)
-        {
-            formatting.IsSameStyleAbove = IsSameStyleBeside(formatting, neighbours, -1);
-            formatting.IsSameStyleBelow = IsSameStyleBeside(formatting, neighbours, 1);
-        }
+            formatting.ResolveContextualSpacing(ParagraphBeside(neighbours, -1), ParagraphBeside(neighbours, 1), !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);

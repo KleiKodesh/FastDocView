@@ -47,12 +47,42 @@ public static class ContextualSpacingTest
                 if (isBinary && (name.StartsWith("auto") || name.StartsWith("box"))) continue;
                 cases++;
                 string expected = adds && name.StartsWith("auto") ? spaces.Replace("14", "5") : spaces;
+                // spaces added up, the setting on the second alone: LibreOffice keeps its space before (CalcUpperSpace's FIXME; Word does not)
+                if (adds && name.EndsWith("second") && name != "bystyleoffsecond" && !name.StartsWith("other")) expected = expected.Replace("B 0", name == "autosecond" ? "B 5" : "B 14");
                 string drawn = string.Join(", ", expected.Split(", ").Select(one => one[0] + " " + SpacesOf(html, name + one[0])));
                 if (drawn != expected) wrong.Add($"{name}: {drawn}, not {expected}");
             }
             TestReport.Check(wrong.Count == 0, $"{file}: {cases} cases {string.Join("; ", wrong)}");
+            if (!isBinary) CompareWithWord(samples, file, html, adds);
             TestReport.Check(!Regex.IsMatch(html, @"margin-(top|bottom):(-|calc)"), $"{file}: no space is taken back");
         }
+    }
+
+    /// <summary>
+    /// The space between a case's first two paragraphs against the one real Word leaves (contextual-spacing-word.txt), but for the differences where layout goes by
+    /// LibreOffice (NOTES.md "Contextual spacing"); one of those that is none any more fails too.
+    /// </summary>
+    private static void CompareWithWord(string samples, string file, string html, bool adds)
+    {
+        // the first alone: Word takes its space after off the second's space before; the second alone, spaces added up: Word drops its space before; a continuous
+        // section break: Word reaches over it. Spaces added up: automatic spacing is other numbers in Word, with or without the setting (not of this rule)
+        string[] different = adds ? ["samesmallsecond", "samelargesecond", "listsecond", "boxsecond", "cellsecond", "cellnone", "autofirst", "autosecond", "autonone", "sectioncontinuousboth"]
+                                  : ["samesmallfirst", "samelargefirst", "bystyleoffsecond", "autofirst", "boxfirst", "cellfirst", "sectioncontinuousboth"];
+        Dictionary<string, (int Page, double Top)> word = File.ReadLines(Path.Combine(samples, "contextual-spacing-word.txt")).Select(line => line.Split(' ')).Where(line => line[0] == file)
+            .ToDictionary(line => line[1], line => (int.Parse(line[2], CultureInfo.InvariantCulture), double.Parse(line[3], CultureInfo.InvariantCulture)));
+        var wrong = new List<string>();
+        int compared = 0;
+        foreach (string name in Expected.Select(one => one.Case).Append("autonone"))
+        {
+            if (name is "empty" || word[name + "A"].Page != word[name + "B"].Page) continue;           // a paragraph between the two, or a page's end
+            double Side(string letter, int side) => double.Parse(SpacesOf(html, name + letter).Split(' ')[side], CultureInfo.InvariantCulture);
+            double after = Side("A", 1), before = Side("B", 0), inWord = word[name + "B"].Top - word[name + "A"].Top - 20;          // every line is 20 points high
+            // a box's padding adds to the space; in a cell the larger counts in every document
+            double ours = adds && !name.StartsWith("cell") ? after + before : Math.Max(after, before);
+            compared++;
+            if (Math.Abs(ours - inWord) < 1.3 == different.Contains(name)) wrong.Add($"{name}: {ours}, Word {inWord}");
+        }
+        TestReport.Check(compared > 30 && wrong.Count == 0, $"{file}: {compared} spaces against real Word's, {different.Length} known to differ {string.Join("; ", wrong)}");
     }
 
     /// <summary>The space above and below the paragraph with this word: its margins, or the padding where a box joins it to its neighbour.</summary>

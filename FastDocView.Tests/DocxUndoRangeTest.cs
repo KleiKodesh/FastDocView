@@ -375,7 +375,7 @@ public static class DocxUndoRangeTest
     }
 
     /// <summary>Paragraphs with lists, footnotes, headings, counted fields, tables and three sections among them, by a pattern of ten.</summary>
-    /// <param name="contextual">Many with contextual spacing and unlike spaces, in three styles or none named, with bookmarks and content controls between them.</param>
+    /// <param name="contextual">Many with contextual spacing and unlike spaces, in three styles or none named, with bookmarks and content controls between them, in a document that adds two spaces up.</param>
     private static string WriteDocument(string name, int paragraphs, bool contextual = false)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
@@ -389,7 +389,8 @@ public static class DocxUndoRangeTest
             writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + text);
         }
         const string types = "application/vnd.openxmlformats-officedocument.wordprocessingml.", relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-        string[] parts = ["styles", "numbering", "footnotes", "endnotes"];
+        string[] parts = contextual ? ["styles", "numbering", "footnotes", "endnotes", "settings"] : ["styles", "numbering", "footnotes", "endnotes"];
+        if (contextual) Entry("word/settings.xml", $"<w:settings {W}><w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat></w:settings>");
         Entry("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
               + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}document.main+xml\"/>" + string.Concat(parts.Select(part => $"<Override PartName=\"/word/{part}.xml\" ContentType=\"{types}{part}+xml\"/>")) + "</Types>");
         Entry("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relations}officeDocument\" Target=\"word/document.xml\"/></Relationships>");
@@ -399,7 +400,7 @@ public static class DocxUndoRangeTest
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
         static string Contextual(int i)
         {
-            string Spaced(int at) => $"<w:p><w:pPr>{(at % 4) switch { 0 => "", 1 => "<w:pStyle w:val=\"Normal\"/>", _ => "<w:pStyle w:val=\"ListParagraph\"/>" }}<w:spacing w:before=\"{at % 5 * 40}\" w:after=\"{at % 3 * 100}\"/><w:contextualSpacing/></w:pPr><w:r><w:t>paragraph {at} of the text</w:t></w:r></w:p>";
+            string Spaced(int at) => $"<w:p><w:pPr>{(at % 4) switch { 0 => "", 1 => "<w:pStyle w:val=\"Normal\"/>", _ => "<w:pStyle w:val=\"ListParagraph\"/>" }}<w:spacing w:before=\"{at % 5 * 40}\" w:after=\"{at % 3 * 100}\"/>{(at % 7 < 5 ? "<w:contextualSpacing/>" : "<w:contextualSpacing w:val=\"0\"/>")}</w:pPr><w:r><w:t>paragraph {at} of the text</w:t></w:r></w:p>";
             string bookmark = i % 3 == 0 ? $"<w:bookmarkStart w:id=\"{5000 + i}\" w:name=\"b{i}\"/><w:bookmarkEnd w:id=\"{5000 + i}\"/>" : "";
             return bookmark + (i % 5 == 4 ? $"<w:sdt><w:sdtPr/><w:sdtContent>{Spaced(i)}{bookmark.Replace("50", "60").Replace("\"b", "\"c")}{Spaced(i / 2)}</w:sdtContent></w:sdt>" : Spaced(i / 3));
         }

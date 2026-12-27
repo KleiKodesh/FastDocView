@@ -58,6 +58,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// <summary>Dop fAutoHyphen: the document hyphenates automatically (LibreOffice ww8scan.cxx WW8Dop byte 5 bit 0x10; ww8par2.cxx sets it on the base style).</summary>
     public bool IsAutoHyphenation { get; set; }
 
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get; set; }
+
     /// <summary>Whether the paragraph [cpStart, cpEnd) is a drop-cap frame (sprmPDcs fdct 1 or 2, LibreOffice ww8par6.cxx IsDropCap).</summary>
     public bool IsDropCapFrame(int cpStart, int cpEnd) => ResolveParagraph(cpStart, cpEnd).formatting.DropCapLines > 0;
     /// <summary>Bookmarks: each one's start renders as an empty &lt;span class="bookmark" id&gt; (the target of in-document links).</summary>
@@ -393,20 +396,14 @@ public sealed class DocBinaryParagraphHtmlRenderer
         return html.ToString();
     }
 
-    /// <summary>Whether the paragraph beside it is of the same style (LibreOffice flowfrm.cxx <c>lcl_IdenticalStyles</c>).</summary>
-    private bool IsSameStyle(WordParagraphFormatting formatting, (int start, int end)? beside)
-        => beside is { } other && ResolveParagraph(other.start, other.end).formatting.StyleKey == formatting.StyleKey;
-
     private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, string? listLabel = null,
                                  (int cpStart, int cpEnd)? dropCapParagraph = null)
     {
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         if (formatting.IsContextualSpacing)
-        {
-            formatting.IsSameStyleAbove = IsSameStyle(formatting, above);
-            formatting.IsSameStyleBelow = IsSameStyle(formatting, below);
-        }
+            formatting.ResolveContextualSpacing(above is { } upper ? ResolveParagraph(upper.start, upper.end).formatting : null,
+                                                below is { } lower ? ResolveParagraph(lower.start, lower.end).formatting : null, UsesLargerParagraphSpacing);
         formatting.DefaultTabStopTwips = DefaultTabStopTwips;
         int headingLevel = _styles.HeadingLevelOf(styleIndex);
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";

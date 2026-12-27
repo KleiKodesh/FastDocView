@@ -135,8 +135,22 @@ public sealed class WordParagraphFormatting
     /// </summary>
     public bool AreTabStopsRelativeToIndent;
     public string? StyleKey;                // what "same style" means for contextual spacing
-    /// <summary>Resolved by the renderer, for a paragraph with contextual spacing: the paragraph above / below it is of its style (and of its section).</summary>
-    public bool IsSameStyleAbove, IsSameStyleBelow;
+    /// <summary>Resolved by the renderer, for a paragraph with contextual spacing (<see cref="ResolveContextualSpacing"/>): its space before / after counts for nothing.</summary>
+    public bool DropsSpaceBefore, DropsSpaceAfter;
+
+    /// <summary>
+    /// Contextual spacing: a paragraph with the setting has no space of its own on a side where a paragraph of its style stands; what the other one has there
+    /// is that one's to drop, and nothing is taken back. LibreOffice does the same: flowfrm.cxx <c>SwFlowFrame::CalcUpperSpace</c>, frmtool.cxx
+    /// <c>GetSpacingValuesOfFrame</c>. Where the document adds two spaces up (PARA_SPACE_MAX there) the space before goes only when the paragraph above has the
+    /// setting too (<c>CalcUpperSpace</c>: "FIXME: apply bHalfContextualSpacing"; Word drops it: NOTES.md).
+    /// </summary>
+    /// <param name="above">The paragraph right above, <paramref name="below"/> the one below; null: none it stands beside.</param>
+    /// <param name="usesLargerSpacing"><see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>.</param>
+    public void ResolveContextualSpacing(WordParagraphFormatting? above, WordParagraphFormatting? below, bool usesLargerSpacing)
+    {
+        DropsSpaceBefore = IsContextualSpacing && above is not null && above.StyleKey == StyleKey && (usesLargerSpacing || above.IsContextualSpacing);
+        DropsSpaceAfter = IsContextualSpacing && below is not null && below.StyleKey == StyleKey;
+    }
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;
     public string? BorderBetweenCss;        // w:pBdr/w:between: drawn between paragraphs of one border group
@@ -188,16 +202,10 @@ public sealed class WordParagraphFormatting
         return clone;
     }
 
-    /// <summary>
-    /// The style. Contextual spacing: a paragraph with the setting has no space of its own on a side where a paragraph of its style stands; what the
-    /// other one has there is that one's to drop, and nothing is taken back. LibreOffice does the same: flowfrm.cxx <c>SwFlowFrame::CalcUpperSpace</c>
-    /// (the setting on this one alone: its space before counts for nothing; on the one before alone: that one's space after), frmtool.cxx
-    /// <c>GetSpacingValuesOfFrame</c>.
-    /// </summary>
     public string ToCss()
     {
         var css = new StringBuilder();
-        int spaceBefore = IsContextualSpacing && IsSameStyleAbove ? 0 : SpaceBeforeTwips, spaceAfter = IsContextualSpacing && IsSameStyleBelow ? 0 : SpaceAfterTwips;
+        int spaceBefore = DropsSpaceBefore ? 0 : SpaceBeforeTwips, spaceAfter = DropsSpaceAfter ? 0 : SpaceAfterTwips;
         if (Alignment is { } alignment)
             css.Append("text-align:").Append(alignment switch
             {

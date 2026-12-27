@@ -307,7 +307,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.FloatingPictures = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock);
         HeaderDrawings = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock, isHeader: true);
         HasMirrorMargins = DocBinarySectionTable.IsMirrorMargins(_tableStream, FileInformationBlock.DocumentProperties);
-        UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
+        _renderer.UsesLargerParagraphSpacing = UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
         _headerStories = DocBinaryHeaderStories.Read(_tableStream, FileInformationBlock);     // Plcfhdd: a few CPs per section, and the Dop's first word
 
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);

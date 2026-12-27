@@ -414,17 +414,17 @@ public sealed partial class DocxWindowedDocument
         WordDocumentBlockKind kind = scanned.BlockKinds[block];
         if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.ContentControl)) return ("block:" + kind, false);
         string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
-        if (kind == WordDocumentBlockKind.ContentControl) return ("block:" + EdgeStylesOf(xml), false);
+        if (kind == WordDocumentBlockKind.ContentControl) return ("block:" + EdgeFactsOf(xml), false);
         string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
         (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
         return ("p:" + style + facts, drawsInNext);
     }
 
     /// <summary>
-    /// The styles of a content control's first and last paragraph, which contextual spacing compares with the paragraph beside it (<see cref="DocxHtml.DocxBlockHtmlRenderer"/>);
-    /// a table at an edge has none there.
+    /// The styles of a content control's first and last paragraph and what the paragraph beside each draws by, the contextual spacing setting among it
+    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at an edge has none there.
     /// </summary>
-    private static string EdgeStylesOf(string contentControl)
+    private string EdgeFactsOf(string contentControl)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(contentControl);
         string first = "", last = "";
@@ -432,7 +432,8 @@ public sealed partial class DocxWindowedDocument
         {
             if (tags[i].Kind == DocxEditXmlTagKind.Close || tags[i].LocalName is not ("p" or "tbl")) continue;
             int end = tags[i].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.CloseOf(tags, i) : i;
-            last = tags[i].LocalName == "tbl" ? "table" : "p:" + DocxParagraphStyles.StyleIdOf(contentControl.Substring(tags[i].Start, tags[end].End - tags[i].Start));
+            string block = contentControl.Substring(tags[i].Start, tags[end].End - tags[i].Start);
+            last = tags[i].LocalName == "tbl" ? "table" : "p:" + DocxParagraphStyles.StyleIdOf(block) + BesideFactsOf(block, DocxParagraphStyles.StyleIdOf(block)).Facts;
             if (first.Length == 0) first = last;
             i = end;
         }
