@@ -7621,6 +7621,7 @@ A page with a note that found no next page among the first blocks is laid out ov
 Printing: the app draws a print's pages into a container that is not shown (display:none until the print), where nothing has a size, and a page is finished by reading where things stand: this rule, the columns a page
 break passes over, objects placed on the page, vertical alignment (a centred or bottom page printed at the top). `PagedView.drawThumbnail` draws such a page beside the measurer, where every page was laid out, and puts it into the
 container when its text is in. `hiddenDrawingCheck.mjs`: the same markup and places as in a container that is shown.
+A drawing on request is finished when the page numbers of its references are in too: they come when the source has told where the bookmarks are, and a short document could be printed before that ("#" in a contents list).
 Work: a few rectangles for each floating object of the pages laid out, and in columns one or two layouts for each line moved on; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell.
 An object higher than its page (one the notes leave less of) is cut at the page's foot. Chromium 147 leaves it whole; 131 cuts it in pieces, and the piece in the next column began a page of its own, with the blocks after it
 pulled up above that page (`placeOfFloat` goes by its last piece).

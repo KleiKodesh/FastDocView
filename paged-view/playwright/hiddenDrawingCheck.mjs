@@ -1,6 +1,6 @@
 // A page drawn into a container that is not shown, as a print's pages are (display:none until the print), is the page drawn into one that is: the same markup, and every letter and
 // object at the same place once the container is shown. For documents whose pages are finished by reading where things stand: floating objects, columns, objects placed on the page,
-// vertical alignment, notes, repeated table headers.
+// vertical alignment, notes, repeated table headers. And its references have their page numbers.
 //   node playwright/hiddenDrawingCheck.mjs [file or folder of .docx ...]        (PAGED_CHROMIUM: another browser)
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
@@ -21,14 +21,18 @@ const server = spawn(path.join(tree, 'FastDocView.DevServer/bin/Release/net10.0/
 const vite = await createServer({ configFile: path.join(tree, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
 /** Every page drawn into a container of its own, hidden or not while it is drawn: its markup, and where its letters and objects stand when it is shown. */
 const draw = async isHidden => {
-  const view = window.__pagedViewTest.view(), root = document.createElement('div'), width = 794, pages = []
+  const view = window.__pagedViewTest.view(), find = view.source.findBookmark, root = document.createElement('div'), width = 794, pages = []
   root.style.cssText = `position:absolute;left:0;top:0;z-index:99;background:#fff;display:${isHidden ? 'none' : 'block'}`
   document.body.append(root)
+  // where a bookmark is, asked anew and answered late: a page is drawn when its references' numbers are in
+  view.bookmarks.clear()
+  if (find) view.source.findBookmark = async name => { await new Promise(done => setTimeout(done, 100)); return find.call(view.source, name) }
   for (let page = 1; page <= view.pageInfo().total; page++) {
     const sheet = document.createElement('div')
     root.append(sheet)
     if (!await view.drawThumbnail(page, sheet, width)) pages.push(null)
   }
+  if (find) view.source.findBookmark = find
   root.style.display = 'block'
   const range = document.createRange()
   for (const sheet of root.children) {
@@ -39,7 +43,7 @@ const draw = async isHidden => {
       if (box.width > 0) places.push([node.data.slice(i, i + 12), box.left - left, box.top - top])
     }
     for (const object of sheet.querySelectorAll('img, svg, table, .text-box, .word-shape')) { const box = object.getBoundingClientRect(); places.push([object.tagName, box.left - left, box.top - top, box.height]) }
-    pages.push({ html: sheet.innerHTML, places })
+    pages.push({ html: sheet.innerHTML, places, unnumbered: sheet.querySelectorAll('.field-page-placeholder[data-bookmark]:not(.paged-field)').length })
   }
   root.remove()
   return pages
@@ -61,6 +65,7 @@ try {
       if (at >= 0) faults.push(`page ${n + 1}: ${JSON.stringify(one.places[at])} is at ${JSON.stringify(hidden[n].places[at])}`)
       else if (one.html !== hidden[n].html) faults.push(`page ${n + 1}: another markup`)
     }
+    for (const [n, one] of hidden.entries()) if (one?.unnumbered) faults.push(`page ${n + 1}: ${one.unnumbered} references without a page number`)
     pagesSeen += shown.length
     if (faults.length > 0) { failed++; console.log(`FAIL ${path.relative(tree, file)}: ${faults.length} of ${shown.length} pages; ${faults.slice(0, 2).join('; ')}`) }
     await page.close()

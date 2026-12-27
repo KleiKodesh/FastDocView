@@ -2209,7 +2209,7 @@ export class PagedView {
 
   /**
    * Draws page `page` (1-based) into `container`, `width` CSS px wide: the page's own drawing, scaled by a transform (nothing
-   * is laid out again). Resolves true once its text is in; false when the page is not laid out yet. The container is
+   * is laid out again). Resolves true once its text and page numbers are in; false when the page is not laid out yet. The container is
    * emptied first. The page's text comes from the bounded block cache (a window is fetched where missing).
    * A container that is not shown (a print's pages, display:none until the print) has no layout, and a page is finished by reading where things stand (floating objects, columns, objects
    * placed on the page, vertical alignment): it is drawn beside the measurer, where every page was laid out, and goes into the container when its text is in.
@@ -2239,7 +2239,11 @@ export class PagedView {
     let element: HTMLElement & { filled?: Promise<void> }
     if (isBlank) { element = this.mountBlank(entry); place(element) }
     else element = this.buildPage(entry, () => !this.isDisposed && frame.isConnected, () => {}, true, place)
-    try { await element.filled } catch { return false }                             // logged where it failed
+    try {
+      await element.filled
+      // the page numbers of its references too (fillFields writes them when the source has told where their bookmarks are): a print is not drawn again
+      await Promise.all([...element.querySelectorAll<HTMLElement>('.field-page-placeholder[data-bookmark]')].map(field => this.bookmarks.get(field.dataset.bookmark!)))
+    } catch { return false }                                                        // logged where it failed
     finally { if (stage) { frame.appendChild(element); stage.remove() } }
     return !element.classList.contains('paged-page-loading')
   }
