@@ -7375,7 +7375,12 @@ Nothing is taken back, there are no negative margins.
 | in one border box | the space is inside the box | the box's padding follows the same rule |
 | a change redraws | wsfrm.cxx `SwContentFrame::UpdateAttr_`: both neighbours | `BesideReach`: the block above and below, past bookmarks; a content control by its edge paragraphs (`EdgeFactsOf`) |
 
-The work of an edit: at most the block above and the one below, whatever the document's length.
+The work of an edit: at most the block above and the one below, whatever the document's length, and of a content control only its edge paragraph's properties, read from that edge
+inwards (`DocxContentControlEdge`). Allocated by drawing the paragraph above a control of 10 / 10,000 paragraphs: 32 / 34 KB (the whole control read: 48 KB / 11.9 MB); typing there 756 / 756 KB.
+The neighbours' styles are compared by name; the paragraph above is resolved only where spaces are added up and the style is the same.
+
+While a first open's index is built, a block that goes by one not read yet (the last known block; a paragraph at a section's end, as how the next section starts stands at that one's end) is
+told provisional (`WordDocumentBlockHtml.IsProvisional`), as .doc does, and drawn again when the index is complete.
 
 Measured with test-data/paged-spacing/contextual-spacing-v1.docx and -add-v1.docx (the same with doNotUseHTMLParagraphAutoSpacing, which adds two spaces up; 66 cases each):
 real Word 16.0.17932 (ask 20261227-202815, scripts/word-contextual-spacing-probe.ps1), LibreOffice 24.2.7's PDF, and our Pages view and continuous view in Chromium.
@@ -7405,5 +7410,6 @@ finds none any more in these documents. Both versions were measured with the new
 Seen beside it, not of this rule: where spaces are added up, two paragraphs in a cell still stand the larger of the two apart (Word and LibreOffice add them there too), automatic
 spacing is 0 and 8 points in Word where LibreOffice and we have 5, and a page that begins without a break keeps its first paragraph's space before in our Pages view (none in Word and LibreOffice).
 
-Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
+Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
+the cost beside a control of 10 and of 10,000 paragraphs), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
 it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).

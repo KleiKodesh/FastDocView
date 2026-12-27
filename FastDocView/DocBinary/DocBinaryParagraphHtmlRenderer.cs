@@ -101,8 +101,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     public (WordParagraphFormatting formatting, int styleIndex) ResolveParagraph(int cpStart, int cpEnd)
     {
         DocBinaryFormattedDiskPages.PropertyRun? run = ParagraphRunOf(cpStart, cpEnd);
-        int styleIndex = 0;
-        if (run is { GrpprlLength: >= 2 } papx) styleIndex = BitConverter.ToUInt16(papx.Page, papx.GrpprlStart);
+        int styleIndex = StyleIndexOf(run);
         WordParagraphFormatting style = _styles.ResolveParagraphStyle(styleIndex);
         WordParagraphFormatting formatting = style.Clone();
         (byte[] grpprl, int start, int length)? direct = run is { GrpprlLength: > 2 } directRun
@@ -126,6 +125,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
         }
         return (formatting, styleIndex);
     }
+
+    private static int StyleIndexOf(DocBinaryFormattedDiskPages.PropertyRun? run) => run is { GrpprlLength: >= 2 } papx ? BitConverter.ToUInt16(papx.Page, papx.GrpprlStart) : 0;
+
+    private int StyleIndexOf((int start, int end) paragraph) => StyleIndexOf(ParagraphRunOf(paragraph.start, paragraph.end));
 
     /// <summary>The Prm grpprl of the piece holding the paragraph mark, or null (the common case).</summary>
     private byte[]? PrmGrpprlOfParagraph(int cpStart, int cpEnd) => _pieces.PieceOf(Math.Max(cpStart, cpEnd - 1)).PrmGrpprl;
@@ -402,8 +405,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         if (formatting.IsContextualSpacing)
-            formatting.ResolveContextualSpacing(above is { } upper ? ResolveParagraph(upper.start, upper.end).formatting : null,
-                                                below is { } lower ? ResolveParagraph(lower.start, lower.end).formatting : null, UsesLargerParagraphSpacing);
+            formatting.ResolveContextualSpacing(above is { } upper && StyleIndexOf(upper) == styleIndex, below is { } lower && StyleIndexOf(lower) == styleIndex, UsesLargerParagraphSpacing,
+                                                () => ResolveParagraph(above!.Value.start, above.Value.end).formatting.IsContextualSpacing);
         formatting.DefaultTabStopTwips = DefaultTabStopTwips;
         int headingLevel = _styles.HeadingLevelOf(styleIndex);
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";

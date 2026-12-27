@@ -197,7 +197,7 @@ public sealed class DocxBlockHtmlRenderer
     /// The paragraph above (-1) or below (1) that contextual spacing goes by, null when none or a table stands there. LibreOffice does: flowfrm.cxx
     /// <c>lcl_IdenticalStyles</c> compares two text frames; a content control is none there, so the paragraph at its edge is taken.
     /// </summary>
-    private WordParagraphFormatting? ParagraphBeside(DocxBlockNeighbours neighbours, int direction)
+    private static XElement? ParagraphBeside(DocxBlockNeighbours neighbours, int direction)
     {
         XElement? beside = neighbours.Beside?.Invoke(direction);
         while (beside is not null && beside.Name == W + "sdt")
@@ -205,9 +205,16 @@ public sealed class DocxBlockHtmlRenderer
             List<XElement> inside = beside.Element(W + "sdtContent")?.Elements().ToList() ?? [];
             beside = BlockBeside(inside, direction < 0 ? inside.Count : -1, direction, null);
         }
-        if (beside is null || beside.Name != W + "p") return null;
-        XElement? pPr = beside.Element(W + "pPr");
-        return _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions);
+        return beside?.Name == W + "p" ? beside : null;
+    }
+
+    private void ResolveContextualSpacing(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
+    {
+        XElement? above = ParagraphBeside(neighbours, -1), below = ParagraphBeside(neighbours, 1);
+        static string? StyleIdOf(XElement paragraph) => (string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val");
+        bool IsSameStyle(XElement? beside) => beside is not null && _styles.StyleKeyOf(StyleIdOf(beside)) == formatting.StyleKey;
+        formatting.ResolveContextualSpacing(IsSameStyle(above), IsSameStyle(below), !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing,
+                                            () => _styles.ResolveParagraph(StyleIdOf(above!), above!.Element(W + "pPr"), _tableStyleId, _tableConditions).IsContextualSpacing);
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
@@ -326,7 +333,7 @@ public sealed class DocxBlockHtmlRenderer
             formatting.IsBorderJoinedBelow = BorderGroupKeyOf(neighbours.Next) == borderGroup;
         }
         if (formatting.IsContextualSpacing)
-            formatting.ResolveContextualSpacing(ParagraphBeside(neighbours, -1), ParagraphBeside(neighbours, 1), !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
+            ResolveContextualSpacing(formatting, neighbours);
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);

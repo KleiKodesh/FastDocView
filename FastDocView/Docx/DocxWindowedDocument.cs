@@ -410,17 +410,26 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
             return element is not null && element.Name == DocxStyleCascade.W + "p" ? element : null;
         }
-        // the block drawn above or below: a bookmark between the two draws nothing
+        // While the index is built: the block drawn goes by what is not read yet (the block after it, or how the section after it starts, which stands at that one's end).
+        // It is told provisional, so the host draws it again once the index is complete.
+        bool awaitsNext = false;
+        IReadOnlyList<WordDocumentSection>? sections = null;                                    // (a list made anew by each call while the index is built)
+        IReadOnlyList<int>? knownSectionEnds = _builder?.KnownSectionLastBlocks;
+        // the paragraph drawn above or below that contextual spacing goes by: a bookmark between the two draws nothing, a content control's edge paragraph alone is read
         XElement? BlockBeside(int blockIndex, int direction)
         {
             for (blockIndex += direction; blockIndex >= 0 && blockIndex < _blocks.BlockCount; blockIndex += direction)
             {
-                if (WordDocumentPageSetup.StartsOnSamePage(Sections, direction < 0 ? blockIndex + 1 : blockIndex)) return null;
+                int lower = direction < 0 ? blockIndex + 1 : blockIndex;
+                awaitsNext |= knownSectionEnds is { Count: > 0 } ends && ends[ends.Count - 1] == lower - 1;
+                if (WordDocumentPageSetup.StartsOnSamePage(sections ??= Sections, lower)) return null;
                 if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) continue;
+                if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.ContentControl) return _blockReader.ReadEdgeParagraph(blockIndex, ofLast: direction < 0);
                 if (elements.TryGetValue(blockIndex, out XElement? element) || _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return element;
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
                 return element;
             }
+            awaitsNext |= _builder is not null && direction > 0;
             return null;
         }
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
@@ -435,6 +444,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             if (_renderer.FieldContext is { } fieldContext) (fieldContext.UsedIncompleteIndex, fieldContext.HasCounted) = (false, false);
             _usedUnknownNoteSection = false;
             _readsOtherBlocks = false;
+            awaitsNext = _builder is not null && blockIndex == _blocks.BlockCount - 1;         // borders joined below, as .doc
             DrawAtBlockLocked(blockIndex);
             string html;
             _drawingBlock = blockIndex;
@@ -443,7 +453,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             finally { _drawingBlock = -1; }
             bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection)
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection || awaitsNext)
             {
                 ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
                 ListLevels = label?.CountedLevels ?? 0,

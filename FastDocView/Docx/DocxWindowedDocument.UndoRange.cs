@@ -413,31 +413,23 @@ public sealed partial class DocxWindowedDocument
         long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
         WordDocumentBlockKind kind = scanned.BlockKinds[block];
         if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.ContentControl)) return ("block:" + kind, false);
+        if (kind == WordDocumentBlockKind.ContentControl) return ($"block:{EdgeFactsOf(run, start, end, ofLast: false)}/{EdgeFactsOf(run, start, end, ofLast: true)}", false);
         string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
-        if (kind == WordDocumentBlockKind.ContentControl) return ("block:" + EdgeFactsOf(xml), false);
         string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
         (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
         return ("p:" + style + facts, drawsInNext);
     }
 
     /// <summary>
-    /// The styles of a content control's first and last paragraph and what the paragraph beside each draws by, the contextual spacing setting among it
-    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at an edge has none there.
+    /// The style of a content control's first or last paragraph and what the paragraph beside it draws by, the contextual spacing setting among it
+    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at that edge has none. The rest of the control is not read.
     /// </summary>
-    private string EdgeFactsOf(string contentControl)
+    private string EdgeFactsOf(DocxPieceRun run, long start, long end, bool ofLast)
     {
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(contentControl);
-        string first = "", last = "";
-        for (int i = 0; i < tags.Count; i++)
-        {
-            if (tags[i].Kind == DocxEditXmlTagKind.Close || tags[i].LocalName is not ("p" or "tbl")) continue;
-            int end = tags[i].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.CloseOf(tags, i) : i;
-            string block = contentControl.Substring(tags[i].Start, tags[end].End - tags[i].Start);
-            last = tags[i].LocalName == "tbl" ? "table" : "p:" + DocxParagraphStyles.StyleIdOf(block) + BesideFactsOf(block, DocxParagraphStyles.StyleIdOf(block)).Facts;
-            if (first.Length == 0) first = last;
-            i = end;
-        }
-        return first + "/" + last;
+        if (DocxContentControlEdge.Read((from, count) => run.Read(start + from, count), end - start, ofLast) is not { } edge) return "none";
+        string paragraph = System.Text.Encoding.UTF8.GetString(edge);
+        string? style = DocxParagraphStyles.StyleIdOf(paragraph);
+        return "p:" + style + BesideFactsOf(paragraph, style).Facts;
     }
 
     /// <summary>

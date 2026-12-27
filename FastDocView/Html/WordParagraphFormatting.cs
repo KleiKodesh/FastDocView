@@ -144,12 +144,13 @@ public sealed class WordParagraphFormatting
     /// <c>GetSpacingValuesOfFrame</c>. Where the document adds two spaces up (PARA_SPACE_MAX there) the space before goes only when the paragraph above has the
     /// setting too (<c>CalcUpperSpace</c>: "FIXME: apply bHalfContextualSpacing"; Word drops it: NOTES.md).
     /// </summary>
-    /// <param name="above">The paragraph right above, <paramref name="below"/> the one below; null: none it stands beside.</param>
+    /// <param name="isSameStyleAbove">A paragraph of this one's style stands right above, <paramref name="isSameStyleBelow"/> right below.</param>
+    /// <param name="isAboveContextual">Whether that one above has the setting too; asked only where spaces are added up.</param>
     /// <param name="usesLargerSpacing"><see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>.</param>
-    public void ResolveContextualSpacing(WordParagraphFormatting? above, WordParagraphFormatting? below, bool usesLargerSpacing)
+    public void ResolveContextualSpacing(bool isSameStyleAbove, bool isSameStyleBelow, bool usesLargerSpacing, Func<bool> isAboveContextual)
     {
-        DropsSpaceBefore = IsContextualSpacing && above is not null && above.StyleKey == StyleKey && (usesLargerSpacing || above.IsContextualSpacing);
-        DropsSpaceAfter = IsContextualSpacing && below is not null && below.StyleKey == StyleKey;
+        DropsSpaceBefore = isSameStyleAbove && (usesLargerSpacing || isAboveContextual());
+        DropsSpaceAfter = isSameStyleBelow;
     }
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;
