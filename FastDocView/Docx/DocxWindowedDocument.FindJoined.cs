@@ -9,7 +9,7 @@ namespace FastDocView.Docx;
 public sealed partial class DocxWindowedDocument
 {
     /// <summary>One batch: its bytes and buffers as in Replace All (<see cref="ReplaceSlot"/>), the texts of its blocks, and what was found.</summary>
-    private sealed class JoinedSlot : ReplaceSlot
+    private sealed class JoinedSlot(DocxDirectionCutter? cutter) : ReplaceSlot(cutter!)
     {
         /// <summary>Its blocks' texts, by their number from <see cref="ReplaceSlot.First"/> on; a block the reader passed over has none.</summary>
         public DocxFindBlock[] Read = [];
@@ -20,7 +20,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Goes through the batches of a range in order.</summary>
-    private sealed class JoinedSearch(DocxWindowedDocument document, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, DocxReplaceText? with, bool makes, int limit)
+    private sealed class JoinedSearch(DocxWindowedDocument document, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, DocxReplaceText? with, ReplaceRun? run, int limit)
     {
         private readonly List<JoinedSlot> _live = [];
         private readonly Stack<JoinedSlot> _free = new();
@@ -83,13 +83,13 @@ public sealed partial class DocxWindowedDocument
         private bool ReadNext()
         {
             if (_next >= range.End) return false;
-            JoinedSlot slot = _free.Count > 0 ? _free.Pop() : new JoinedSlot();
+            JoinedSlot slot = _free.Count > 0 ? _free.Pop() : new JoinedSlot(run is null ? null : new DocxDirectionCutter(run.DirectionOf));
             slot.First = _next;
             slot.Search = null;
             slot.Blocks = null;
             // a Replace All holds the document until it is made; a find step reads under the lock of each read (as FindPlain)
             slot.Length = 0;
-            slot.Count = makes ? document.ReadRawBatch(_next, range.End, slot) : document.ReadFindBatch(_next, range.End, fromIndex: false, out slot.Bytes, out slot.Blocks, out slot.Kinds);
+            slot.Count = run is not null ? document.ReadRawBatch(_next, range.End, slot) : document.ReadFindBatch(_next, range.End, fromIndex: false, out slot.Bytes, out slot.Blocks, out slot.Kinds);
             if (slot.Count == 0) { _free.Push(slot); return false; }
             if (slot.Length < 0) document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
             _next += slot.Count;
@@ -155,7 +155,7 @@ public sealed partial class DocxWindowedDocument
             slot.Search = DocxSearchThreads.Run(() =>
             {
                 slot.Matches = find.MatchesIn(block => blocks[block - before], range, slot.First, slot.Last, from, isGoingOn, with, limit, cancel, out slot.Ended);
-                if (makes) Make(slot, cancel);
+                if (run is not null) Make(slot, cancel);
             });
         }
 
@@ -255,7 +255,7 @@ public sealed partial class DocxWindowedDocument
         bool isHeld = false;
         if (held is null)
         {
-            held = new HeldJoined(new JoinedSearch(this, find, range, with, makes: false, limit), limit) { IsGoingOn = start.IsGoingOn };
+            held = new HeldJoined(new JoinedSearch(this, find, range, with, null, limit), limit) { IsGoingOn = start.IsGoingOn };
             // from the start of a block the search goes by whole batches
             if (start.IsGoingOn || (fromBlock, fromOffset) != (range.Block, range.Offset) && (fromOffset > 0 || fromBlock == range.Block)) held.From = (fromBlock, fromOffset);
             if (start.IsGoingOn) held.Ended = held.From;
@@ -317,7 +317,7 @@ public sealed partial class DocxWindowedDocument
         var run = new ReplaceRun(this, live) { MayMatchAgain = true, Stop = edit.Stop };
         var range = new DocxExpressionFind.JoinedRange(firstBlock, edit.Offset, edit.EndBlock + 1, edit.EndOffset);
         var changes = new List<DocxTextChange>();
-        var search = new JoinedSearch(this, find, range, edit.With, makes: true, int.MaxValue);
+        var search = new JoinedSearch(this, find, range, edit.With, run, int.MaxValue);
         // a match over a paragraph's end, with the ones that begin where it goes: one replacement, made once the first block after them is reached
         (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? pending = null;
         void Flush(int block)

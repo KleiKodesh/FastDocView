@@ -83,6 +83,7 @@ internal static class DocxExpressionFindTest
         RunFieldChecks(Path.Combine(folder, "fields.docx"), Path.Combine(folder, "fields-journals"), Refusal);
         RunCorpusChecks(folder);
         RunJoinedDocumentChecks(folder);
+        RunSectionBreakChecks(folder);
     }
 
     /// <summary>
@@ -111,6 +112,56 @@ internal static class DocxExpressionFindTest
                 document.Undo();
             }
             Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All ms: {string.Join(" ", times)}");
+        }
+    }
+
+    /// <summary>
+    /// A Replace All over section breaks, as real Word answered (2026-12-27, Find.Execute of ^p, ^p^p, ^13, two^p over a next page break in a text's paragraph and alone in its own; widths 400 and 612):
+    /// the break always stays. One difference: Word puts the new text before the last paragraph's own mark too, which is no line end here (as in VS Code).
+    /// </summary>
+    private static void RunSectionBreakChecks(string folder)
+    {
+        const string Break = "<w:sectPr><w:pgSz w:w=\"8000\" w:h=\"12000\"/></w:sectPr>";
+        string path = Path.Combine(folder, "section-break.docx"), journals = Path.Combine(folder, "section-break-journals");
+        foreach ((bool isAlone, string source, string with, string expected, int replaced, int left) in new[]
+        {
+            // "§": the paragraph ends the first section
+            (false, @"\n", " ", "one two§| three four five", 4, 1), (false, @"\n\n", @"\n", "one|two§||three|four|five", 0, 1), (false, @"two\n", "X", "one|two§||three|four|five", 0, 1),
+            (true, @"\n", " ", "one two §|three four five", 4, 1), (true, @"\n\n", @"\n", "one|two|§|three|four|five", 0, 1), (true, @"two\n", "X", "one|X§|three|four|five", 1, 0),
+            // not asked of Word: several paragraphs of the new text, the break at the last one's end
+            (true, @"two\n", @"X\nY", "one|X|Y§|three|four|five", 1, 0),
+        })
+        {
+            string Paragraph(string text, bool ends) => $"<w:p>{(ends ? $"<w:pPr>{Break}</w:pPr>" : "")}{(text.Length > 0 ? $"<w:r><w:t>{text}</w:t></w:r>" : "")}</w:p>";
+            DocxFindReplaceTest.WritePackage(path, Paragraph("one", false) + Paragraph("two", !isAlone) + Paragraph("", isAlone) + Paragraph("three", false) + Paragraph("four", false) + Paragraph("five", false));
+            foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+            {
+                if (Directory.Exists(journals)) Directory.Delete(journals, true);
+                var policy = new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "section-break-index") };
+                static string Texts(DocxWindowedDocument of) => string.Join("|", of.FindTexts(0, 99).Texts.Select((text, i) => text + (of.BlockXml(i).Contains("<w:pgSz w:w=\"8000\"") ? "§" : ""))).TrimEnd('|');
+                string before, now, undone, problem;
+                DocxEditOutcome outcome;
+                int found;
+                bool isIndexRight;
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    document.AttachJournal(journals);
+                    var find = new DocxExpressionFind(source, true, false);
+                    before = Texts(document);
+                    found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 100, int.MaxValue).Places.Length / 2;
+                    outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
+                    now = Texts(document);
+                    isIndexRight = document.LiveIndexMatchesFreshScan(out problem);
+                    if (now != before) { document.Undo(); undone = Texts(document); document.Redo(); } else undone = before;
+                    isIndexRight &= document.LiveIndexMatchesFreshScan(out string after);
+                    problem += after;
+                }
+                string replayed;
+                using (DocxWindowedDocument again = DocxWindowedDocument.Open(path, policy)) { again.ScanAhead(int.MaxValue); again.AttachJournal(journals); replayed = Texts(again); }
+                TestReport.Check(now == expected && outcome.Replaced == replaced && outcome.LeftOutMatches == left && found == replaced + left && undone == before && replayed == now && isIndexRight,
+                    $"a section break {(isAlone ? "in its own paragraph" : "after a text")}, /{source}/ to '{with}', {mode}: {now} ({found} found, {outcome.Replaced} replaced, {outcome.LeftOutMatches} left), undone {undone == before}, replayed {replayed == now}{(isIndexRight ? "" : $", index: {problem}")}");
+            }
         }
     }
 
