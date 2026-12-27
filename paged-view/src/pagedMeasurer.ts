@@ -102,10 +102,16 @@ export class PagedMeasurer {
   private readonly fontsCame = () => { this.fontsLoaded++ }
   /** The faces a text may show now: one is used from the moment it is loaded, `loadingdone` is told a task later. */
   private facesLoaded(): string {
-    let loaded = 0
-    this.box.ownerDocument.fonts.forEach(face => { if (face.status === 'loaded') loaded++ })
-    return `${this.fontsLoaded}/${loaded}`
+    if (this.faces === undefined) {
+      let loaded = 0
+      this.box.ownerDocument.fonts.forEach(face => { if (face.status === 'loaded') loaded++ })
+      this.faces = `${this.fontsLoaded}/${loaded}`
+      queueMicrotask(() => { this.faces = undefined })
+    }
+    return this.faces
   }
+  /** What facesLoaded found, for the script that runs now: a face's status changes in a task of its own, never while script runs. */
+  private faces: string | undefined
 
   /** The browser's layout units in a CSS pixel here: 1/64 of a device pixel (Chromium LayoutUnit), the zooms included. */
   unitsPerPixel(): number {
