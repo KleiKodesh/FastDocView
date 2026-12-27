@@ -1504,6 +1504,9 @@ export class PagedView {
       if (firstBox && !isTextLater && !isOnPage(firstBox)) report("the page's first character is not on it", start.block, start.offset)
       if (!next || !isTextOffset(next.offset)) continue            // a place without text: nothing to check
       const block = blockOf(next.block), nextBox = block && characterAt(block, next.offset, 1)
+      // (in a browser that breaks no column between rows, that row stands here unseen: pagedFlow.ts FIRST_LINES_WHOLE_CSS)
+      const nextRow = block?.querySelector('.paged-own-page')
+      if (nextRow && this.document.defaultView!.getComputedStyle(nextRow).visibility === 'hidden') continue
       if (nextBox && isOnPage(nextBox)) report("the next page's first character is shown on this page", next.block, next.offset)
       // the text right before the next page's start (inside a table it can be another cell's)
       const isInside = next.offset > 0

@@ -689,7 +689,7 @@ try {
             // what is seen of the line: a cut block is laid out whole and clipped behind the header rows repeated above it (.paged-cut-rest)
             let top = Math.max(at.top, box.top), bottom = Math.min(at.bottom, box.bottom)
             for (let parent = node.parentElement; parent !== body; parent = parent.parentElement) if (getComputedStyle(parent).overflowY !== 'visible') { const clip = [...parent.getClientRects()].find(piece => at.left >= piece.left - 1 && at.left < piece.right) ?? box; top = Math.max(top, clip.top); bottom = Math.min(bottom, clip.bottom) }
-            if (bottom - top <= 1) continue
+            if (bottom - top <= 1 || getComputedStyle(node.parentElement).visibility === 'hidden') continue
             seen.set(node.data, [...seen.get(node.data) ?? [], row + 1])
             if (bottom - top < at.height - 1) cut.push(`${node.data} on ${row + 1}: ${Math.round(bottom - top)} of ${at.height} px`)
           }

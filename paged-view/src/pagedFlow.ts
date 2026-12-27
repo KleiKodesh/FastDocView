@@ -217,9 +217,11 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
 /**
  * Added to PAGED_FLOW_CSS where the browser cuts a table's rows anywhere (cutsRowsAnywhere): a place in every cell where it may break, before the
  * first line. The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ * Nor does it break before the row that begins the next page (endPageAt): what fits of that row, and of those after it, is not shown on this one.
  */
 const FIRST_LINES_WHOLE_CSS = `
 .paged-block td::before, .paged-block th::before { content: ''; display: block; height: 0; }
+.paged-own-page, .paged-own-page ~ tr { visibility: hidden; }
 `
 
 let areRowsCutAnywhere: boolean | undefined                  // of the browser: the same in every window
@@ -227,7 +229,7 @@ let areRowsCutAnywhere: boolean | undefined                  // of the browser: 
  * Whether the browser breaks no column between two rows of a table, `break-before` or not, and cuts a row's first line in two there: one part of its
  * letters is on the next page, the other on none. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
  */
-function cutsRowsAnywhere(document: Document): boolean {
+export function cutsRowsAnywhere(document: Document): boolean {
   if (areRowsCutAnywhere !== undefined) return areRowsCutAnywhere
   const probe = document.createElement('div'), cell = '<td style="padding:0;border:0;font:16px/20px Arial">a</td>'
   probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:strict;width:100px;height:30px;column-width:100px;column-gap:0;column-fill:auto'
