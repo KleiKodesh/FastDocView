@@ -810,7 +810,7 @@ public static class DocxFindReplaceTest
     /// </summary>
     private static void RunPlainFindChecks()
     {
-        static int[] Starts(string text, string query, bool matchCase, bool wholeWord) => new DocxPlainFind(query, matchCase, wholeWord).StartsIn(text, null, 0, int.MaxValue)?.ToArray() ?? [];
+        static int[] Starts(string text, string query, bool matchCase, bool wholeWord) => new DocxPlainFind(query, matchCase, wholeWord).StartsIn(text.AsSpan(), null, 0, int.MaxValue)?.ToArray() ?? [];
         TestReport.Check(Starts("Kk\u212Aks", "k", false, false).SequenceEqual([0, 1, 2, 3]) && Starts("sS\u017F", "S", false, false).Length == 3 && Starts("Kk", "k", true, false).SequenceEqual([1]), "the letter case aside as a JavaScript expression reads it");
         TestReport.Check(Starts("aaaa", "aa", true, false).SequenceEqual([0, 2]) && Starts("ab cab ab", "ab", true, true).SequenceEqual([0, 7]) && Starts("ab\u0007ab", "ab", true, true).Length == 2, "none overlapping; whole words, a cell's end parts them");
         TestReport.Check(!DocxPlainFind.Reads("\u00E9", false) && DocxPlainFind.Reads("\u00E9", true) && !DocxPlainFind.Reads("\U0001F600", true) && !DocxPlainFind.Reads("a\nb", true) && DocxPlainFind.Reads("\u05D0 b", false), "what is left to the page");
@@ -964,7 +964,7 @@ public static class DocxFindReplaceTest
                     if (texts.Texts.FirstOrDefault(text => text is { Length: > 4 } && DocxPlainFind.Reads(text.Substring(1, 2), false)) is not { } sample) continue;
                     query = sample.Substring(1, 2);
                     var find = new DocxPlainFind(query, files % 2 == 0, files % 4 == 1);
-                    places = texts.Texts.SelectMany((text, block) => (text is null ? null : find.StartsIn(text, texts.Marks[block], 0, int.MaxValue))?.SelectMany(start => new[] { block, start }) ?? []).ToArray();
+                    places = texts.Texts.SelectMany((text, block) => (text is null ? null : find.StartsIn(text.AsSpan(), texts.Marks[block], 0, int.MaxValue))?.SelectMany(start => new[] { block, start }) ?? []).ToArray();
                     if (places.Length == 0) continue;
                     var stepped = new List<int>();
                     for (int from = 0; from >= 0;)

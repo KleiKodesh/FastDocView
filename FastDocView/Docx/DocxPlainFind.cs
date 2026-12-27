@@ -61,9 +61,6 @@ public sealed class DocxPlainFind : DocxTextFind
         asked == found || (IsAsciiLetter(asked) && ((asked ^ found) == 0x20 || (found == 'K' && (asked | 0x20) == 'k') || (found == 'ſ' && (asked | 0x20) == 's')));
 
     /// <summary>The starts of the matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, none overlapping; a match across a note's mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>). Null: none.</summary>
-    public List<int>? StartsIn(string text, int[]? marks, int from, int to) => StartsIn(text.AsSpan(), marks, from, to);
-
-    /// <inheritdoc cref="StartsIn(string, int[], int, int)"/>
     internal List<int>? StartsIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines = false)
     {
         List<int>? starts = null;
