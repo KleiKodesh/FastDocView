@@ -979,7 +979,9 @@ public sealed partial class OdtBlockHtmlRenderer
         var box = new StringBuilder();
         WordPictureHtml.OpenTextBox(box, layout,
                                     new WordTextBoxStyle(Padding(frame, "left"), Padding(frame, "top"), Padding(frame, "right"), Padding(frame, "bottom"),
-                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows));
+                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows),
+                                    // a frame that goes on on the next page (a floating table's): the paged view cuts it, no other (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed)
+                                    (string?)frame.Attribute(LibreOfficeNs + "may-break-between-pages") is "true" ? "text-box text-box-splits" : "text-box");
         // draw:textarea-vertical-align (Writer frames: TextVerticalAdjust, sdpropls.cxx:149): the box a flex column
         string? vertical = GraphicProperty(frame, OdtStyleCascade.Draw + "textarea-vertical-align");
         bool painted = GraphicProperty(frame, OdtStyleCascade.Draw + "fill") is "gradient" or "hatch" or "bitmap";
