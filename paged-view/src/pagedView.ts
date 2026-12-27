@@ -6,7 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -2108,8 +2108,15 @@ export class PagedView {
         for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
       }
       endPagesInColumns(body)
-      const cut = page.endsAtNext && next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
+      // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
+      // than that stayed on this page
+      const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
+      const cut = page.endsAtNext || (next?.offset === 0 && following?.previousElementSibling && following.parentElement !== body) ? following : null
       this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset }, next !== null && next.offset > 0 ? next.block : null)
+      if (page.start.y0 > 0 && !page.start.repeatsHeader) {
+        const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
+        if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)
+      }
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)

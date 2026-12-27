@@ -107,6 +107,12 @@ const KNOWN = {
   'right to left, a word that cannot break, wider than the paper': of({ items: ['W001 ', '{page}', `W002${'\u05D0'.repeat(300)} W003`], isRtl: true }, ['W004', '{page}', 'W005']),
   'off the paper': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -3000 }, ['W004']), off: ['W002', 'W003'] },
   'more than a paper off': { ...of(['W001', '{page}'], { items: ['W002', '{page}', 'W003'], indent: -20000 }, ['W004']), off: ['W002', 'W003'] },
+  // floating objects in two columns, at the foot of a column and of a page (pagedFloats.ts fitFloats, lift)
+  'objects: headings kept with a text the drawn page does not hold': floatDocument(7005),
+  'objects: the kept heading before a line sent on goes back a column': floatDocument(20162),
+  'objects: two high ones under kept headings, one after the other': floatDocument(30302),
+  'objects: two in one line, wider than the column': { isA4: false, columns: 2, margin: 2200, paragraphs: [{ items: ['W249 dolor '], before: 240, after: 0, isKept: true }, { items: ['{float:200:420:90:left:W251}', '{float:120:420:90:right:W253}'], before: 240, after: 160, isKept: true }, { items: [], before: 800, after: 160 }]
+    .map(paragraph => ({ indent: 0, first: 0, isRtl: false, jc: '', ...paragraph })) },
 }
 
 const wordsOf = one => [...one.paragraphs.flatMap(p => p.items).join(' ').matchAll(/W\d{3}/g)].map(match => match[0])

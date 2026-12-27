@@ -62,6 +62,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       && !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
   })
   const top = floats.length > 0 ? container.getBoundingClientRect().top : 0, bottom = top + height * columns.perPixel
+  const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), place = placeOfFloat(float, area)
     if (place === null || place === 0) continue
@@ -83,9 +84,12 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     const passed = isAbove ? 1 : area.count - at
     const first = isAbove ? firstOfNext(block, line.offset, anchor, area, at, columns.perPixel) : { block, offset: line.offset }
     moveOn(first, passed)
-    if (at + passed >= area.count) return 0
+    // where it came to, not what was counted: a heading kept with it that stood in this column stands at the end of the one before again, and it begins this one
+    const now = areaOf(container, block, height, columns).of(anchorRect(float, block) ?? anchor)
+    if (now >= area.count) return 0
     endPagesInColumns(container)                                                      // the breaks after it stand elsewhere now, as after a lift
-    if (areaOf(container, block, height, columns).of(anchorRect(float, block) ?? anchor) > at) i--      // (its object may not fit there either)
+    // (its object may not fit there either; it begins its column now, so it is lifted there or goes to the next page: once more at the most in each column)
+    if (now > at || !again.has(float)) { again.add(float); i-- }
   }
   return null
 }
@@ -211,9 +215,28 @@ export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, h
   for (const line of found.reverse()) moveOn(line, 1)
 }
 
+/** An object in a line of its own that no page holds under its line. */
+const TOO_LOW = 'paged-object-too-low'
+/**
+ * Marks the objects in a line of their own whose offset below it and height together are more than the page's: the next column does not hold them either, so they stay where they are and
+ * go on there, instead of moving whole (pagedFlow.ts break-inside). LibreOffice keeps such an object on its anchor's page and lifts it only where the text does not run through it
+ * (anchoredobjectposition.cxx ImplAdjustVertRelPos, anchoredobject.cxx IsDraggingOffPageAllowed). By the file's lengths alone, so that the measurer and the page agree.
+ * `pagePoints`: the page's height.
+ */
+export function markObjectsTooLow(block: HTMLElement, html: string, pagePoints: number): void {
+  if (!Number.isFinite(pagePoints) || !html.includes('display:block;margin:')) return
+  const points = (value: string) => /^[\d.]+pt$/.test(value) ? parseFloat(value) : NaN
+  for (const object of block.querySelectorAll<HTMLElement>(':is(.word-shape, .text-box)[style*="display:block;margin:"][style*="margin-top:"]')) {
+    // (one higher than the page by itself is cut there, as before; NaN: a height the browser finds)
+    const height = points(object.style.height)
+    if (height <= pagePoints && points(object.style.marginTop) + height > pagePoints) object.classList.add(TOO_LOW)
+  }
+}
+
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
+  for (const object of copy.querySelectorAll(`.${TOO_LOW}`)) object.classList.remove(TOO_LOW)
   for (const float of copy.querySelectorAll(`[${OWN_STYLE}]`)) { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 }
 
@@ -353,27 +376,31 @@ const outerHeight = (float: HTMLElement, perPixel: number) => [...float.getClien
 
 /** The object moved up until it ends at the page's foot, not above its column's top; one higher than the column is cut at its foot. */
 function lift(float: HTMLElement, area: Area, at: number, perPixel: number): void {
-  const { top, height } = area
-  const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0
+  const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
+  const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
-  const { width } = float.getClientRects()[0]!, own = float.getAttribute('style') ?? ''
-  let tall = outerHeight(float, perPixel)
+  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
   float.setAttribute(OWN_STYLE, own)
-  // the line it stands at: as wide, without height or space above
-  Object.assign(float.style, { boxSizing: 'border-box', width: `${width / perPixel}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' })
-  const line = (float.getBoundingClientRect().top - top) / perPixel
-  if (tall > height) {
-    tall = height
-    Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${height}px`, marginBottom: '0' })
-  } else {
+  /** Placed by the line it stands at, with `sides`: its margins at the sides. */
+  const place = (sides: Partial<CSSStyleDeclaration>) => {
+    // the line: as wide, without height or space above
     float.setAttribute('style', own)
+    Object.assign(float.style, { boxSizing: 'border-box', width: `${wide}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' }, sides)
+    const line = (float.getBoundingClientRect().top - area.top) / perPixel, isCut = tall > area.height, shown = Math.min(tall, area.height)
+    if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${area.height}px`, marginBottom: '0' })
+    else { float.setAttribute('style', own); Object.assign(float.style, sides) }
+    // (up to a layout unit, 1/64 px, more: never a hair too low)
+    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
+    // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
+    Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(isCut ? 0 : below) + down}px` } : { marginTop: `${down}px` })
   }
-  // (up to a layout unit, 1/64 px, more: never a hair too low)
-  const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + tall - height) * 64 + 1) / 64))
-  // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
-  Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(parseFloat(style.marginBottom) || 0) + down}px` } : { marginTop: `${down}px` })
+  place({})
   if (placeOfFloat(float, area) === at) return
-  // no width left beside the page's other objects: over the one at its side, not on a page of its own (LibreOffice: tocntntanchoredobjectposition.cxx CalcOverlap returns where overlap is allowed, the default)
-  const side = style.float === 'right' || style.float === 'inline-end' ? 'marginRight' : 'marginLeft'
-  float.style[side] = `${-width / perPixel - (parseFloat(side === 'marginLeft' ? style.marginRight : style.marginLeft) || 0)}px`
+  // no width left beside the page's other objects: at its own side of the column over what stands there, not on a page of its own (LibreOffice: tocntntanchoredobjectposition.cxx
+  // CalcOverlap returns where overlap is allowed, the default). Without a width for the others it stands at its line, and its place is found from there
+  place(isRight ? { marginLeft: `${-wide - right}px` } : { marginRight: `${-wide - left}px` })
+  const box = [...float.closest('p, h1, h2, h3, h4, h5, h6, .paged-block')!.getClientRects()].find(rect => area.of(rect) === at), now = firstRect(float)
+  if (!box || !now) return
+  const across = (isRight ? box.right - right * perPixel - now.right : box.left + left * perPixel - now.left) / perPixel
+  if (Math.abs(across) > 0.5) Object.assign(float.style, { position: 'relative', left: `${across}px` })
 }

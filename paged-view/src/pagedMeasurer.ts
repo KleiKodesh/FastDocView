@@ -3,7 +3,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, spanningCells, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -874,18 +874,6 @@ export function headerRowCount(row: HTMLTableRowElement): number {
   let count = 0
   while (count < rows.length && rows[count]!.hasAttribute('data-header-row')) count++
   return rows.indexOf(row) >= count ? count : 0
-}
-
-/** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
-export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] {
-  // a row span stays inside its own row group (thead / tbody / tfoot; rowspan 0: to the group's end)
-  const section = row.parentElement as HTMLTableSectionElement | null
-  if (!section || !('rows' in section)) return []
-  const rows = [...section.rows]
-  const index = rows.indexOf(row)
-  const cells: HTMLTableCellElement[] = []
-  for (let r = 0; r < index; r++) for (const cell of rows[r]!.cells) if (cell.rowSpan === 0 || r + cell.rowSpan > index) cells.push(cell)
-  return cells
 }
 
 /** Inline elements that hold only text (no replaced content, no line break): their lines stack evenly when styled alike. */

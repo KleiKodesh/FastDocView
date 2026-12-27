@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { FLOATS, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -133,10 +133,14 @@ export const PAGED_FLOW_CSS = `
 .paged-block :is(td, th) [data-keep-lines] { break-inside: auto; }
 /* a drawing or text box in a line of its own goes to the next page whole while it fits there, as a picture does: Chromium 143 on cut it, and what stood below the cut
    was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit: .odt loext:may-break-between-pages) */
-.paged-block :is(.word-shape, .text-box):not(.text-box-splits) { break-inside: avoid; }
+.paged-block :is(.word-shape, .text-box):not(.text-box-splits, .paged-object-too-low) { break-inside: avoid; }
 /* nor in columns (the same function: no split in multi-column sections) */
-.paged-columns .text-box { break-inside: avoid; }
+.paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
+.paged-block tr.paged-row-above { position: relative; top: -99999px; }
+.paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
+.paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
 .paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
@@ -306,6 +310,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild
     if (root) {
       if (root.hasAttribute('data-keep-next')) block.classList.add('paged-keep-next')
@@ -516,6 +521,43 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
 }
 
+/** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
+export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] {
+  // a row span stays inside its own row group (thead / tbody / tfoot; rowspan 0: to the group's end)
+  const section = row.parentElement as HTMLTableSectionElement | null
+  if (!section || !('rows' in section)) return []
+  const rows = [...section.rows]
+  const index = rows.indexOf(row)
+  const cells: HTMLTableCellElement[] = []
+  for (let r = 0; r < index; r++) for (const cell of rows[r]!.cells) if (cell.rowSpan === 0 || r + cell.rowSpan > index) cells.push(cell)
+  return cells
+}
+
+/**
+ * A drawn page that begins with a whole row of a table: nothing of the row is cut at the text's top, as nothing of a page's first paragraph is (.paged-page-body-open): a drawing turned
+ * in it reaches into the margin. LibreOffice: the rows from there on are a table frame of their own on that page (tabfrm.cxx SwTabFrame::Split), and a drawing is cut at
+ * the page's edge (vdraw.cxx SwViewShellImp::PaintLayer). The rows above, shown on the page before, stand in this flow over the text's top: those that reach the paper are moved off it. `paperTop`: the paper's edge on the screen.
+ * A page that begins inside a row or a cell running on is cut there, and one whose table has a frame or a ground of its own.
+ */
+export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: number, perPixel: number): void {
+  const table = block.firstElementChild
+  if (table?.tagName !== 'TABLE') return
+  for (const marked of [...table.querySelectorAll('.paged-row-above')]) marked.classList.remove('paged-row-above', 'paged-row-above-last')
+  const rows = (table as HTMLTableElement).rows, top = body.getBoundingClientRect().top, rectOf = (i: number) => rows[i]!.getBoundingClientRect()
+  // (only what the pages before showed stands above the text's top)
+  let first = 0
+  for (let end = rows.length; first < end;) { const middle = (first + end) >> 1; if (rectOf(middle).bottom <= top + 0.5 * perPixel) first = middle + 1; else end = middle }
+  if (first === 0 || first === rows.length || rectOf(first).top < top - perPixel || spanningCells(rows[first]!).length > 0) return
+  const style = table.ownerDocument.defaultView!.getComputedStyle(table)
+  if ([style.borderLeftStyle, style.borderTopStyle, style.borderRightStyle].some(one => one !== 'none')) return
+  if (style.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor)) return
+  const above: HTMLTableRowElement[] = []
+  for (let i = first - 1; i >= 0 && rectOf(i).bottom > paperTop - perPixel; i--) above.push(rows[i]!)
+  for (const row of above) row.classList.add('paged-row-above')
+  above[0]?.classList.add('paged-row-above-last')
+  body.classList.add('paged-page-body-open')
+}
+
 /**
  * A page that starts inside a table row cut by the page before (or inside a merged cell running on): the table's header
  * rows are drawn on top, as LibreOffice repeats them over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470), and the
@@ -582,7 +624,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
