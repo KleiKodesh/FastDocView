@@ -5981,6 +5981,11 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
     about 47 s, the page answering nothing meanwhile. The harness now bounds every call into the page and starts a new
     browser after a page that does not answer.
 
+  - deep-table-cell.docx again (2026-12-27): the block's HTML with the document's stylesheet, set in an empty page, crashes the tab ("Target crashed") in Chromium 131 (after 19 s) and 147, so no view
+    of it can open, the flow view neither. Cut to its first tables: 500 nested ones take 67 ms in both; 1,000 take 250 ms in 131 and crash 147 at once. LibreOffice converts the file in 6.8 s.
+    Design, not built: the table renderers stop at a depth (100, far under both) and write the content of deeper tables as paragraphs of that cell: every letter there and at the same offset, the deeper
+    borders not. Not looked at: whether LibreOffice or Word has a limit of its own and what they draw past it; that comes first.
+
 ## Paged view: a break before the page's start inside its block (2026-12-13; PAGED_LAYOUT_VERSION 24)
 
 - Cause: a page can start inside a paragraph after a page / column break of that paragraph (y0 pulls the part above up).
