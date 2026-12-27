@@ -159,7 +159,7 @@ internal static class WordWholeWords
         return style < 0 ? "" : tag.Substring(style + 8, tag.IndexOf('"', style + 8) - style - 8);
     }
 
-    /// <summary>What the paragraph's own indents and distances take from its narrowest line, points.</summary>
+    /// <summary>What the paragraph's own indents and distances take from its narrowest line, points; <paramref name="isKnown"/> false: something this does not know.</summary>
     private static double Taken(string style, ref bool isKnown)
     {
         double taken = 0;
@@ -175,10 +175,14 @@ internal static class WordWholeWords
             }
             else if (property == "padding" && declaration.Substring(colon + 1).Split(' ') is { Length: > 1 } sides)
             {
-                if (!Points(sides[1], 0, out double points)) isKnown = false;
-                else taken += 2 * points;
+                if (!Points(sides[1], 0, out double right) | !Points(sides[sides.Length > 3 ? 3 : 1], 0, out double left)) isKnown = false;
+                else taken += right + left;
             }
             else if (property is "border-left" or "border-right") taken += 6;       // Word's widest line is 6 pt
+            // a side of the lines this does not judge ("margin", "margin-left", "border", one "padding" for all): only what is above and below them is known to take nothing
+            else if (property.StartsWith("margin", StringComparison.Ordinal) || property.StartsWith("padding", StringComparison.Ordinal) || property.StartsWith("border", StringComparison.Ordinal))
+                isKnown &= property.EndsWith("-top", StringComparison.Ordinal) || property.EndsWith("-bottom", StringComparison.Ordinal);
+            else if (property is "max-width" or "inline-size" or "max-inline-size" or "left" or "right" or "zoom") isKnown = false;
         }
         return taken;
     }

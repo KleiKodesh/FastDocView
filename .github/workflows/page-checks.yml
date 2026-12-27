@@ -94,6 +94,10 @@ jobs:
         run: dotnet build FastDocView.DevServer -c Release -nologo -v q
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
+      # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)
+      - name: Words beside an object
+        if: ${{ !cancelled() }}
+        run: cd paged-view && node playwright/wholeWordsCheck.mjs --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       - name: The same documents at the other commit
         if: ${{ !cancelled() && inputs.float_base }}
         run: |
