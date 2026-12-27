@@ -48,12 +48,52 @@ public static class RelativeSizeFidelityTest
         File.WriteAllText(other, rtf, latin);
         Check(other, ".rtf with another box: the percent counts", 0.1, [(244.8, 130.05)]);
 
+        CheckWhileIndexing();
+
         // LibreOffice's PDF: 278.2 x 208.6 pt (svg:width 14.019 cm = 397.4 pt is all the text's width)
         Check(Path.Combine(TestReport.DataDirectory, "libreoffice", "sw", "qa", "extras", "layout", "data", "tdf148897.odt"), ".odt, style:rel-width 70 % and rel-height scale", 0.1, [(278.2, 208.6)]);
         string odt = Path.Combine(TestReport.DataDirectory, "libreoffice", "sw", "qa");
         Check(Path.Combine(odt, "extras", "odfexport", "data", "relh-page-tdf80282.odt"), ".odt, all of the page (loext:rel-width-rel, rel-height-rel)", 0.5, [(297.2, 419.4)]);
         // LibreOffice's PDF: between 2.5 and 3.5 px an inch of the picture's 64 px, and its last save: as high as the page
         Check(Path.Combine(odt, "core", "layout", "data", "keepwithnext-fullheight.fodt"), ".fodt, a picture no higher than its page", 0.1, [(1662.4, 1635.1)]);
+    }
+
+    /// <summary>
+    /// The first open of a long document: the page setup of its section comes at its end, which the index has not reached. The saved size until then and the block fetched again, never the size on
+    /// another page (dml-rectangle-relsize.docx on A3 with 60,000 paragraphs after it was drawn on US Letter, and stayed so).
+    /// </summary>
+    private static void CheckWhileIndexing()
+    {
+        string source = Path.Combine(TestReport.DataDirectory, (Export + "dml-rectangle-relsize.docx").Replace('/', Path.DirectorySeparatorChar)), path = Path.Combine(TestReport.OutputDirectory, "relative-size-long-v1.docx");
+        string cache = Path.Combine(TestReport.OutputDirectory, "relative-size-index");
+        if (Directory.Exists(cache)) Directory.Delete(cache, true);
+        File.Copy(source, path, true);
+        using (var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry("word/document.xml")!;
+            string xml;
+            using (var reader = new StreamReader(entry.Open())) xml = reader.ReadToEnd();
+            entry.Delete();
+            int last = xml.LastIndexOf("<w:sectPr", StringComparison.Ordinal);
+            xml = xml.Substring(0, last) + string.Concat(Enumerable.Range(0, 60000).Select(i => $"<w:p><w:r><w:t>line {i}</w:t></w:r></w:p>")) + Regex.Replace(xml.Substring(last), "<w:pgSz[^>]*>", "<w:pgSz w:w=\"16838\" w:h=\"23811\"/>");
+            // saved at a width that is a percent of no page: 200 pt
+            xml = Regex.Replace(Regex.Replace(xml, @"(<wp:extent cx="")\d+", "${1}2540000"), @"(mso-width-percent[^""]*?;width:|;width:)[\d.]+pt", "${1}200pt");
+            using var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+            writer.Write(xml);
+        }
+        using var document = (Docx.DocxWindowedDocument)WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = cache, ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true });
+        double[] Widths(IEnumerable<WordDocumentBlockHtml> blocks) => Regex.Matches(string.Concat(blocks.Select(block => block.Html)), @"class=""(?:text-box|word-shape)[^>]*?width:([\d.]+)pt").Select(m => double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
+        IReadOnlyList<WordDocumentBlockHtml> early = document.RenderBlocks(0, 5);
+        bool wasIndexing = !document.IsIndexComplete;
+        double[] saved = Widths(early);
+        bool isFetchedAgain = early.Where(block => Widths([block]).Length > 0).All(block => block.IsProvisional) && early.Any(block => !block.IsProvisional);
+        document.ScanAhead(int.MaxValue);
+        IReadOnlyList<WordDocumentBlockHtml> final = document.RenderBlocks(0, 5);
+        double[] drawn = Widths(final);
+        TestReport.Check(wasIndexing && isFetchedAgain && saved.Length > 0 && drawn.Length == saved.Length && !drawn.SequenceEqual(saved) && !final.Any(block => block.IsProvisional),
+                         $"a long document's first open: the saved size and provisional ({string.Join(", ", saved)} pt), then of its own page ({string.Join(", ", drawn)} pt)");
+        TestReport.Check(drawn.Any(width => Math.Abs(width - 311.5) < 0.2), "... 37 % of the A3 page: 311.5 pt");
+        TestReport.Check(saved.All(width => Math.Abs(width - 200) < 0.2), "... and until then the 200 pt saved, not 37 % of a US Letter page (226.4)");
     }
 
     private static void Check(string path, string what, double tolerance, (double Width, double Height)[] sizes)
