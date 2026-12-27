@@ -1,0 +1,36 @@
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  '^p' -> ' ' wildcards=False: True | sections 2 widths 400,612 | one two\f |  three four five \r
+  first paragraph's space after: 8; undo: True
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  '^p^p' -> '^p' wildcards=False: False | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  '^13' -> ' ' wildcards=True: True | sections 2 widths 400,612 | one two\f |  three four five \r
+  first paragraph's space after: 8; undo: True
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  'two^p' -> 'X' wildcards=False: False | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  '^b' -> ' ' wildcards=False: True | sections 1 widths 612 | one\r | two \r | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=False before | sections 2 widths 400,612 | one\r | two\f | \r | three\r | four\r | five\r
+  'two^b' -> 'X' wildcards=False: True | sections 1 widths 612 | one\r | X\r | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  '^p' -> ' ' wildcards=False: True | sections 2 widths 400,612 | one two \f | three four five \r
+  first paragraph's space after: 8; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  '^p^p' -> '^p' wildcards=False: False | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  '^13' -> ' ' wildcards=True: True | sections 2 widths 400,612 | one two \f | three four five \r
+  first paragraph's space after: 8; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  'two^p' -> 'X' wildcards=False: True | sections 2 widths 400,612 | one\r | X\f | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  '^b' -> ' ' wildcards=False: True | sections 1 widths 612 | one\r | two\r |  three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True
+alone=True before | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  'two^b' -> 'X' wildcards=False: False | sections 2 widths 400,612 | one\r | two\r | \f | three\r | four\r | five\r
+  first paragraph's space after: 33; undo: True

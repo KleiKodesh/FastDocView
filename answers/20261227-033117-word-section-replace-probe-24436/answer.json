@@ -1,0 +1,14 @@
+{
+  "id": "20261227-033117-word-section-replace-probe-24436",
+  "script": "scripts/word-section-replace-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 7.8,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52050466420",
+  "at": "2026-12-27T03:31:23Z",
+  "args": [],
+  "commit": "70c5c5c82764a19c74410ad487baa49eea16fde9",
+  "scriptSeconds": 6.5,
+  "files": [],
+  "leftOut": []
+}
