@@ -7543,6 +7543,8 @@ was: 2ef6e723 takes 67 for the same replacement where the file has the three run
 - .odt, in a table cell or a text box: LibreOffice takes the percent of that (CalcRel: the anchor's upper), which the renderer does not know: the saved length stays. It is LibreOffice's own last size, so only a file made by hand differs.
 - .docx: a section's page setup comes at its end. While the index has not reached it (a long document's first open) the saved size is drawn and the block is provisional, so the host fetches it again; the side of an
   object placed by its offset the same (`DocxWindowedDocument._isSectionUnknown`). .rtf, .doc and .odt know it where the section begins.
+- .odt in a section of columns: the percent of the width is of the column (`ColumnPageBoxAt`). Difference: LibreOffice's percent of the height is of the column's height, known only once the page is laid out; ours is of the text's height on the page.
+- .odt frames that may break between pages do not where LibreOffice's do not (fly.cxx `SwFlyFrame::IsFlySplitAllowed`): in columns, at the foot of the page's text. In a header, footer or note nothing is broken by pages here.
 - Drawn otherwise since then: 71 of the 1,581 files in test-data that hold such a size (before / after HTML of both builds compared); most by 1 to 2 pt, where the size saved was of another page much more.
 - Tests: `--relative-size` (Word's answers, LibreOffice's PDFs).
 

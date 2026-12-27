@@ -692,7 +692,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.CurrentBlockIndex = blockIndex;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
-            _renderer.PageBox = WordDocumentPageSetup.PageBoxAt(Sections, blockIndex);
+            _renderer.PageBox = WordDocumentPageSetup.ColumnPageBoxAt(Sections, blockIndex);
             _renderer.RootOpenTag ??= _blocks.RootOpenTag;
             _renderer.Pictures ??= ReadPicture;
             _renderer.Charts ??= ReadChart;

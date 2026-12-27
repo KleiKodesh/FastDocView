@@ -980,8 +980,10 @@ public sealed partial class OdtBlockHtmlRenderer
         WordPictureHtml.OpenTextBox(box, layout,
                                     new WordTextBoxStyle(Padding(frame, "left"), Padding(frame, "top"), Padding(frame, "right"), Padding(frame, "bottom"),
                                                          borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows),
-                                    // a frame that goes on on the next page (a floating table's): the paged view cuts it, no other (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed)
-                                    (string?)frame.Attribute(LibreOfficeNs + "may-break-between-pages") is "true" ? "text-box text-box-splits" : "text-box");
+                                    // a frame that goes on on the next page (a floating table's): the paged view cuts it, no other, and none that stands at the foot of the text
+                                    // (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed; nor one in columns: pagedFlow.ts)
+                                    (string?)frame.Attribute(LibreOfficeNs + "may-break-between-pages") is "true"
+                                        && !(GraphicProperty(frame, OdtStyleCascade.Style + "vertical-pos") == "bottom" && GraphicProperty(frame, OdtStyleCascade.Style + "vertical-rel") == "page-content") ? "text-box text-box-splits" : "text-box");
         // draw:textarea-vertical-align (Writer frames: TextVerticalAdjust, sdpropls.cxx:149): the box a flex column
         string? vertical = GraphicProperty(frame, OdtStyleCascade.Draw + "textarea-vertical-align");
         bool painted = GraphicProperty(frame, OdtStyleCascade.Draw + "fill") is "gradient" or "hatch" or "bitmap";
