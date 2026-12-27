@@ -7778,7 +7778,7 @@ stays as before. A paragraph on two pages is drawn on each from the same HTML, s
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
 - `data-whole-words="small"`: the words fit 160 pt too. The flow view, whose column narrows with its window, uses only these; the Pages view uses both. The 160 pt are our own choice, from no
-  source: a narrower column shows what the last of the open differences says.
+  source: what a narrower column shows is the last of the open differences.
 - Headings never had `anywhere`: they stand whole below an object already, and a word longer than the line runs over, as before.
 - The mark is made at each drawing, so undo, a join or a split never leaves an old one in what the service draws. What the page draws itself until then (a letter typed, a join) keeps the mark it had.
 
@@ -7786,7 +7786,8 @@ Open differences:
 - A word longer than the whole line beside an object is still cut in the gap. Word starts it below the object, on a full line, and cuts it at that line's end; no CSS value does both.
 - Gaps under 18 pt hold text here and in LibreOffice 24.2.7; Word puts none in a gap of 17 pt or less and does in one of 19.
 - An object in the middle of the line has text on one side only here; in Word on both.
-- In the flow view a word of a "small" paragraph runs over a pane narrower than itself (a pane of 250 px at 400 % zoom, for a word of 66 pt); `anywhere` cut it.
+- In the flow view a column narrower than 160 pt breaks the words again, as before the rule: a host's part. The app does it with a container query on the text element
+  (FastDocViewBlock.vue; its width is read inside its CSS zoom, so in the document's points); a host without it lets such a word run over its column. LibreOffice was not asked: it has no such view.
 
 Measured in Chromium 131 and 147, the same lines in both: of 78 cases with an object at a side and words that fit the line, 66 as in Word (44 before); the 12 others are letters in gaps under 18 pt.
 In the test files 382 of 385 paragraphs of text beside an object are marked; the three others hold words of 29, 48 and 223 letters. The mark is one pass over the HTML of a block that holds an object: 100 paragraphs of 2,000 letters, an object
