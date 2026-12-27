@@ -11,6 +11,9 @@ public abstract class DocxTextFind
     /// <summary>A numbered note's mark, or a field that is one character, in the searched text: no character a document can hold.</summary>
     private protected const char Mark = '\u0001';
 
+    /// <summary>What is looked for and how: two with the same key find the same.</summary>
+    internal abstract string Key { get; }
+
     /// <summary>The length of every match (but one with soft hyphens in it); -1: each has its own.</summary>
     internal abstract int Length { get; }
 
@@ -149,10 +152,12 @@ public sealed class DocxExpressionFind : DocxTextFind
         }
         catch (Exception exception) when (exception is NotSupportedException or ArgumentException) { throw new DocxEditRefusedException(exception.Message, DocxEditRefusal.FindNotRead); }
         _wholeWord = wholeWord;
+        Key = $"expression {matchCase} {wholeWord} {source}\n{_expression}";      // (as translated: the properties are in it)
         _matchesEmptyParagraph = source is "^" or "$" or "^$" or "$^";
         NamesSoftHyphen = source.IndexOf('\u00AD') >= 0 || Regex.IsMatch(source, @"\\(xAD|u00AD|u\{0*AD\})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);      // vsCodeFind.ts parseSearch
     }
 
+    internal override string Key { get; }
     internal override int Length => -1;
     private protected override bool NamesSoftHyphen { get; }
 
