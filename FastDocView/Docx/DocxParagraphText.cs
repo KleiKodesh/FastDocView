@@ -134,7 +134,8 @@ internal static class DocxParagraphText
 
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
     /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
-    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter? cutter, DocxByteWriter made, out int textDelta)
+    /// <param name="isLastPutIn">The last change is a text put in after the one character it takes, which is the paragraph's own: only what follows it is new text.</param>
+    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter? cutter, DocxByteWriter made, out int textDelta, bool isLastPutIn = false)
     {
         textDelta = 0;
         made.Clear();
@@ -167,7 +168,9 @@ internal static class DocxParagraphText
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (cutter is not null && !DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters)) cutter.Places.Add((change.Offset + moved, change.Text.Length));
+                int own = isLastPutIn && next == changes.Length - 1 ? 1 : 0;
+                if (cutter is not null && !DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset + own, change.EndOffset, change.Text.Substring(own), piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters))
+                    cutter.Places.Add((change.Offset + own + moved, change.Text.Length - own));
                 moved += change.Text.Length - (change.EndOffset - change.Offset);
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);

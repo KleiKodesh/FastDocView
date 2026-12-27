@@ -82,6 +82,7 @@ for (int i = 0; i < args.Length; i++)
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions
+        case "--replace-line-ends": DocxExpressionFindTest.RunLineEndChecks(); skipSynthetic = true; break;   // the part of that over paragraphs' ends (seconds)
         case "--field-counters": DocxFieldCountersTest.Run(); skipSynthetic = true; break;   // counted fields (SEQ, AUTONUM, LISTNUM) through edits (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--built-in-styles": DocxBuiltInStylesTest.Run(); skipSynthetic = true; break;   // Word's built-in styles made with their first use

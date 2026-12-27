@@ -792,7 +792,7 @@ public sealed partial class DocxWindowedDocument
     {
         ulong hash = VerifiesTreeBounds ? HashOf(before) : 0;
         ReadOnlySpan<char> text = isRead ? slot.Chars.AsSpan(0, slot.Pieces.TextLength) : default;
-        if (!isRead || InsideParagraph(block, here, text, before) is not { } inside || !DocxParagraphText.TryReplaceEach(before, slot.Chars, slot.Pieces, inside, slot.Cutter, slot.Writer, out int textDelta)) return new ReplacedBlock(here, before.Length, hash, before.ToArray());
+        if (!isRead || InsideParagraph(block, here, text, before, out bool isPutIn) is not { } inside || !DocxParagraphText.TryReplaceEach(before, slot.Chars, slot.Pieces, inside, slot.Cutter, slot.Writer, out int textDelta, isPutIn)) return new ReplacedBlock(here, before.Length, hash, before.ToArray());
         ReadOnlySpan<byte> after = slot.Writer.Written();
         // what the build needs of the old bytes, found here: it does not read them again (VS Code findModel._regularReplaceAll
         // finds and replaces in one synchronous call on the one buffer); the hash only for the checks that verify it
@@ -822,8 +822,10 @@ public sealed partial class DocxWindowedDocument
     /// The change at a paragraph's end that puts one line end in, the last paragraph as it is (<see cref="LastChangedBlock"/>), as a change inside it: its last character taken along for a text put after it.
     /// Null: it needs more than its text changed.
     /// </summary>
-    private static DocxTextChange[]? InsideParagraph(int block, DocxTextChange[] here, ReadOnlySpan<char> text, ReadOnlySpan<byte> bytes)
+    /// <param name="isPutIn">That last character was taken along: it is not new text.</param>
+    private static DocxTextChange[]? InsideParagraph(int block, DocxTextChange[] here, ReadOnlySpan<char> text, ReadOnlySpan<byte> bytes, out bool isPutIn)
     {
+        isPutIn = false;
         DocxTextChange end = here[here.Length - 1];
         if (end.EndBlock == block) return here;
         if (LastChangedBlock(end) == end.EndBlock || end.Text.IndexOfAny(['\n', '\r']) != end.Text.Length - 1 || bytes.IndexOf("sectPr"u8) >= 0) return null;
@@ -834,6 +836,7 @@ public sealed partial class DocxWindowedDocument
             // (a text put in at a link's end goes outside the link: DocxLinks.OutsideAt)
             if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
             inside = inside with { Offset = text.Length - 1, Text = text[text.Length - 1] + inside.Text };
+            isPutIn = true;
         }
         return [.. here.AsSpan(0, here.Length - 1), inside];
     }

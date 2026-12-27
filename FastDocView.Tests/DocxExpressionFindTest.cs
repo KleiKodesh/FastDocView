@@ -83,6 +83,14 @@ internal static class DocxExpressionFindTest
         RunFieldChecks(Path.Combine(folder, "fields.docx"), Path.Combine(folder, "fields-journals"), Refusal);
         RunCorpusChecks(folder);
         RunJoinedDocumentChecks(folder);
+        RunLineEndChecks(folder);
+    }
+
+    /// <summary>--replace-line-ends: Replace All over paragraphs' ends on small documents only (seconds); a part of <see cref="Run"/>.</summary>
+    public static void RunLineEndChecks(string? folder = null)
+    {
+        folder ??= Path.Combine(TestReport.OutputDirectory, "replace-line-ends");
+        Directory.CreateDirectory(folder);
         RunSectionBreakChecks(folder);
         RunParagraphEndChecks(folder);
         RunInsideBlockChecks(folder);
@@ -219,6 +227,28 @@ internal static class DocxExpressionFindTest
             }
             TestReport.Check(isSame, $"/{source}/ to '{with}': one document whatever the batches' size, and undone as before");
             TestReport.Check(isKept, $"/{source}/ to '{with}': white space at a text's end is kept in the file");
+        }
+        // a text put in at a paragraph's end leaves the paragraph's own last letter in its run, by a Replace All and by its journal, in one pass and block by block
+        const string Own = "\u05d2 \u05d3";
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Repeat($"<w:p><w:r><w:t xml:space=\"preserve\">{Own}</w:t></w:r></w:p>", 4)));
+        int usual = DocxWindowedDocument.ManyChanges;
+        foreach (string with in new[] { "x", "\u05d4", " ", "1" })
+        {
+            var made = new List<string>();
+            foreach (int many in new[] { 0, 1, int.MaxValue })
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                document.ScanAhead(int.MaxValue);
+                try
+                {
+                    if (many > 0) DocxWindowedDocument.ManyChanges = many;
+                    document.ApplyParagraphEdit(0, many == 0 ? new DocxParagraphReplacePlain(0, 3, int.MaxValue, new DocxExpressionFind(@"\n", true, false), new DocxReplaceText(with + "\\n", true, false))
+                                                             : new DocxParagraphReplaceEach(3, [.. Enumerable.Range(0, 3).Select(i => new DocxTextChange(i, Own.Length, i + 1, 0, with + "\n"))]));
+                }
+                finally { DocxWindowedDocument.ManyChanges = usual; }
+                made.Add(string.Concat(Enumerable.Range(0, 4).Select(document.BlockXml)));
+            }
+            TestReport.Check(made.Distinct().Count() == 1 && System.Text.RegularExpressions.Regex.Matches(made[0], ">" + Own).Count == 4, $"'{with}' put in at a paragraph's end: its own letters stay in their run, however it is made");
         }
     }
 
