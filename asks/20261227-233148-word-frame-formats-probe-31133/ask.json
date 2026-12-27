@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-frame-formats-probe.ps1",
+ "args": [],
+ "limit": 30.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
