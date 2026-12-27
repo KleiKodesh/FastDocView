@@ -9,9 +9,9 @@ import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 3   // 3: how high a page is drawn where that is not its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 4   // 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
@@ -108,13 +108,13 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
       const bodyHeight = pages.bodyHeightAt(i)
       const notes = pages.notesAt(i)
       const flags = startFlags(start)
-        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) !== 0 ? HAS_LAST_LINE_GAP : 0)
+        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) > 0 ? HAS_LAST_LINE_GAP : 0) | (pages.endsAtNextAt(i) ? ENDS_AT_NEXT : 0)
       out.varint(geometryIndex.get(geometry.key)!)
       out.byte(flags)
       writeStart(out, start, previousBlock, flags)
       previousBlock = start.block
       if (flags & HAS_OWN_BODY_HEIGHT) out.pixels(bodyHeight)
-      if (flags & HAS_LAST_LINE_GAP) out.pixels(bodyHeight + pages.lastLineGapAt(i))
+      if (flags & HAS_LAST_LINE_GAP) out.pixels(pages.lastLineGapAt(i))
       if (flags & HAS_NOTES) {
         out.varint(notes.length)
         for (const note of notes) {
@@ -156,7 +156,7 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
       const start = readStart(input, previousBlock, flags)
       previousBlock = start.block
       const bodyHeight = flags & HAS_OWN_BODY_HEIGHT ? input.pixels() : geometry.bodyHeight
-      const lastLineGap = flags & HAS_LAST_LINE_GAP ? input.pixels() - bodyHeight : 0
+      const lastLineGap = flags & HAS_LAST_LINE_GAP ? input.pixels() : 0
       const notes: PagedPageNote[] = []
       if (flags & HAS_NOTES) {
         for (let k = input.varint(); k > 0; k--) {
@@ -167,7 +167,7 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
           notes.push(note)
         }
       }
-      pages.push(start, geometry, bodyHeight, notes, lastLineGap)
+      pages.push(start, geometry, bodyHeight, notes, lastLineGap, (flags & ENDS_AT_NEXT) !== 0)
     }
     let next: PageStart | null = null
     if (input.byte() === 1) { const flags = input.byte(); next = readStart(input, 0, flags) }

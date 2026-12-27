@@ -7,6 +7,7 @@ import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
+import { breakLine, fitFloats, hasFloatDrawing, holdsFloats, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -133,7 +134,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 47   // 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), objects sized in percent (WordRelativeSize), a floating object and its text stay on one page (keepFloatsWithText), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere, withTableCut); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 47   // 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), objects sized in percent (WordRelativeSize), a floating object and its text stay on one page (pagedFloats.ts), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere, withTableCut); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -1811,14 +1812,14 @@ export class PagedView {
     // with its other header (its blocks stand where they still fit: pagesDrawnAgain)
     const section = this.layout.sections[this.entrySection(entry)]
     const side = section?.hasMirrorMargins || section?.hasEvenAndOddHeaders ? `:${this.strip.numberAt(entry) % 2}` : ''
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}`
   }
 
-  /** The block a drawn page ends before (pageContent drawnEnd), -1 where it ends inside one. */
-  private readonly drawnTo = new WeakMap<HTMLElement, number>()
-  private endsBefore(entry: number): number {
+  /** The block a drawn page ends before (pageContent drawnEnd), -1 where it ends inside one by its height, the place where it ends there before a floating object's line. */
+  private readonly drawnTo = new WeakMap<HTMLElement, number | string>()
+  private endsBefore(entry: number): number | string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndexAt(entry), next = pageIndex + 1 < pages.length ? pages.startAt(pageIndex + 1) : this.strip.run(entry)?.next
-    return next?.offset === 0 ? next.block : -1
+    return next?.offset === 0 ? next.block : next && pages.endsAtNextAt(pageIndex) ? `${next.block}:${next.offset}` : -1
   }
 
   /**
@@ -2100,6 +2101,9 @@ export class PagedView {
         for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
       }
       endPagesInColumns(body)
+      const cut = page.endsAtNext && next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"]`) : null
+      if (cut) cut.classList.add('paged-ends-inside')
+      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset })
       this.fillFields(element, number, isExact, sectionIndex)
       // after the host's decoration and the fields: they can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
@@ -2107,7 +2111,7 @@ export class PagedView {
       this.placeOnPage(element, body, geometry)
       if (!isThumbnail) {
         // not to be kept: a block the page changed inside (moved down, an object taken out of it, its notes numbered by the page)
-        const isOwn = ({ element }: DrawnBlock) => !element.querySelector('template.paged-object-kept') && !(section.pageFootnotes && element.querySelector('.note-reference'))
+        const isOwn = ({ element }: DrawnBlock) => !element.querySelector('template.paged-object-kept') && !hasFloatDrawing(element) && !(section.pageFootnotes && element.querySelector('.note-reference'))
         const kept = blocks.filter(block => stood.has(block)).length
         this.blocksDrawn.kept += kept
         this.blocksDrawn.made += items.length - kept
@@ -2135,10 +2139,22 @@ export class PagedView {
     return result
   }
 
+  /** The page's floating objects as the measurer left them, and the line it ends before where one of them does not fit (pagedFloats.ts). */
+  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null): void {
+    if (!end && !holdsFloats(body)) return
+    const { left, right, height: drawn } = body.getBoundingClientRect(), perPixel = drawn / height
+    if (!(perPixel > 0)) return
+    const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
+    // (the next column is two pages off: what hangs out to either side is still this one's)
+    const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
+    if (end) breakLine(body, end, height, columns)
+    fitFloats(body, height, columns)
+  }
+
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
   private pageContent(entry: number) {
     const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndexAt(entry)
-    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), endsAtNext: run.pages.endsAtNextAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
     // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
     const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
     const count = this.layout.blockCount

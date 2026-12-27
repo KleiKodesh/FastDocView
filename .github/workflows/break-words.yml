@@ -51,6 +51,10 @@ jobs:
         if: ${{ !cancelled() && matrix.run.breaks }}
         shell: bash
         run: cd paged-view && node playwright/pageEdgesCheck.mjs
+      - name: A page that ends before a picture's line - letters, copy and caret as before
+        if: ${{ !cancelled() && matrix.run.breaks }}
+        shell: bash
+        run: cd paged-view && node playwright/breakLineCheck.mjs
       - name: A page's drawing typed into lays out as the file's
         if: ${{ matrix.run.breaks }}
         shell: bash

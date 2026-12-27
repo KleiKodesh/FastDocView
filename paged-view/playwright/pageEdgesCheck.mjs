@@ -19,6 +19,13 @@ const FILES = [
   ['libreoffice/sw/qa/extras/layout/data/tdf138039.odt', 'a page-high floating picture in an empty paragraph'],
   ['libreoffice/sw/qa/core/data/ooxml/pass/fdo78904_fileHang.docx', 'a row cut by the page under repeated header rows'],
   ['apache-tika/testWORD_2006ml.doc', 'a cover with floating boxes at its foot, among objects placed on the page'],
+  ['libreoffice/sw/qa/extras/ooxmlexport/data/tdf133065.odt', 'a justified paragraph cut before the line whose object does not fit'],
+  ['libreoffice/sw/qa/core/doc/data/at-char-image-copy.odt', 'a picture far below its line, which Chromium moves on though it fits'],
+  ['paged-float/kept-heading-tall-float.docx', 'a kept heading that fills the page with the next paragraph\'s tall picture'],
+  ['paged-float/kept-chain-float.docx', 'kept paragraphs above the line whose picture does not fit'],
+  ['paged-float/tall-float-under-space.docx', 'a picture nearly as high as the page under its paragraph\'s space before: lifted'],
+  ['paged-float/several-floats.docx', 'pictures of several paragraphs on a page, one of which does not fit'],
+  ['paged-float/tall-floats-after-headings.docx', 'tall pictures of paragraphs after headings'],
   ['apache-poi/parentinvguid.doc', 'headings kept with the next page\'s text'],
   ['paged-real/hon-yosef.doc', 'a raised note mark on a page\'s first line', [545, 600]],
 ]

@@ -7588,11 +7588,21 @@ Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 giv
 
 Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
 object's rest, stand there in our flow. So letters far taller than their exact line (forcepoint75-1.rtf 143 letters, forcepoint93-1.rtf 60; LibreOffice's own picture has the same letters over one another) are cut at both edges.
-Named difference from LibreOffice, a floating object that does not fit under its text: Chromium puts it on the next page alone and leaves the text beside it, which was then drawn on both pages. LibreOffice moves the
-object up until it ends at the page's foot and wraps the lines above around it (anchoredobjectposition.cxx `SwAnchoredObjectPosition::ImplAdjustVertRelPos`); CSS lifts no float over the lines before it. As there, the
-object and its text stay on one page, but the next one: its paragraph goes along (with what is kept with it), and a paragraph that began its page or an earlier one is cut at the lines beside the object
-(pagedMeasurer.ts `keepFloatsWithText`); the page before ends higher up. Not covered: a float in a table cell or inside columns. One line beside the object can still be on both pages where the paragraph's lines break
-elsewhere once the object stands lower (at-char-image-copy.odt, 34 letters).
+A floating object that does not fit under its text (paged-view/src/pagedFloats.ts, one rule run over the measured flow and over every drawn page). Chromium puts it on the next page alone and leaves the text beside it,
+which was then drawn on both pages. LibreOffice keeps it on its anchor's page: it lifts it until it ends at the page's foot, never above the page's top (anchoredobjectposition.cxx
+`SwAnchoredObjectPosition::ImplAdjustVertRelPos`), and wraps the lines above around it. Here:
+- nothing shown above the object's line on the page (its paragraph's space before, an empty paragraph): lifted as there. One higher than the page is cut at the page's foot. Chromium 147 also
+  moves an object on that fits, when a large margin above it puts it far below its line (at-char-image-copy.odt): it is placed there by an offset instead, the same room kept free;
+- **named difference:** with lines above it CSS cannot lift it (they would lie under it, not wrap), so the page ends before the object's line and the line goes to the next page with it. That line breaks in the flow itself
+  (`breakLine`: at its beginning an element without width or text, too high for the room left, tied to its first letter by a generated word joiner), in the measurer and in the drawn page alike, so a letter cannot be on both pages or on none. The line before it ended there
+  already: justified as before, no word cut, no offset moved; the element is taken out of what is copied or stored (`removePageDrawing`);
+- shown on a page before, whole or cut at its foot: nothing of it on the next one (Chromium 131 gave the rest of a high one a page more, with the text again);
+- no width left beside the page's other objects: over the one at its side, as LibreOffice lets objects lie over one another (tocntntanchoredobjectposition.cxx `CalcOverlap`);
+- what is kept with that line goes along by the browser's own keep rules. Once the kept paragraphs begin their page they stay and the line goes alone, as LibreOffice's do from there on (flowfrm.cxx
+  `SwFlowFrame::IsKeepFwdMoveAllowed`); its exception for a page-high object that nothing wraps (`IsNextContentFullPage`) is not followed.
+Work: a few rectangles for each floating object of the pages laid out; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell or inside columns.
+Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions: letters, selected text, caret), keptPagesCheck.mjs `--only picture` (edits beside such a break,
+up to four objects at a paragraph, objects higher than the page). An Enter above such a page lays out 31-36 blocks, of 1,000 paragraphs and of 50,000.
 Shapes are whole on the next page where Chromium 143 on cut them: tdf135035.odt 2 pages (LibreOffice 2), tdf81345.docx 7 (6 before; LibreOffice 5), tdf133437.rtf 24 (22 before; LibreOffice 3): the last two were and are far from it.
 
 Named difference from LibreOffice, a line's end after a hyphen, a maqaf, U+2010 or an en dash between Hebrew letters: Chromium 147 breaks there, 131 and LibreOffice (i18npool line.txt:302-305, LB 21a,

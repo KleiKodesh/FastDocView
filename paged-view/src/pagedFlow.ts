@@ -1,4 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
+import { removeFloatDrawing } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -88,7 +89,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block hr.section-break { display: none; }
 /* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
 .paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
-.paged-block [data-page-break-before], .paged-new-page, .paged-break-before, .paged-float-moves { break-before: column; }
+.paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
 .paged-block [data-page-break-before]::before { display: none; }
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
@@ -118,7 +119,17 @@ export const PAGED_FLOW_CSS = `
 /* a drawing or text box in a line of its own goes to the next page whole while it fits there, as a picture does: Chromium 143 on cut it, and what stood below the cut
    was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit: .odt loext:may-break-between-pages) */
 .paged-block :is(.word-shape, .text-box):not(.text-box-splits) { break-inside: avoid; }
+/* nor in columns (the same function: no split in multi-column sections) */
+.paged-columns .text-box { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
+.paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
+.paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
+/* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
+.paged-line-moves::after { content: '\\2060'; }
+/* after a hyphen no line ends before the element by itself: a place for it */
+.paged-line-moves-mark::before { content: '\\200B'; white-space: normal; }
+.paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1; widows: 1; break-inside: auto; break-after: auto; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
 .paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
@@ -534,6 +545,7 @@ function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: s
 export function removePageDrawing(copy: Element): void {
   for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
   for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
+  removeFloatDrawing(copy)
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)

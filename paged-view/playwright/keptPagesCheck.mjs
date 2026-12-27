@@ -116,6 +116,8 @@ try {
     const htmlOf = block => block.html ?? (block.table
       ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial;${block.isTall ? 'vertical-align:top' : ''}">cell ${i}</td><td style="border:1px solid;${block.isTall ? 'height:40px' : ''}">b</td></tr>`).join('')}</table>`
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`)
+    /** A paragraph with a tall floating picture `words` words into it: the page ends before that line when it does not fit (pagedFloats.ts). */
+    window.beforePicture = (words, height = 700, after = 120) => `<p style="margin:0 0 8px;font:16px/20px Arial;text-align:justify">${'lorem ipsum '.repeat(words)}<span class="word-picture" style="float:right;width:200px;height:${height}px;break-inside:avoid;margin:0 0 0 12px"></span>${'dolor sit '.repeat(after)}</p>`
     window.openText = async (blocks, sections, options = {}) => {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
       const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: block.noteHtml ?? `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}),
@@ -241,12 +243,13 @@ try {
   }
   // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
   // (a table, a footnote and a section of two columns on the page: the blocks of the columns are all laid out, their balance is one)
-  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a table', 50], ['a footnote', 120], ['two columns', 150]]) {
+  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150]]) {
     const costs = []
     for (const count of [1000, 50000]) costs.push(await page.evaluate(async ([count, kind]) => {
       // (a pass's pages are fitted to the time the last one took: fixed here, the counts are the edit's alone)
       const blocks = Array.from({ length: count }, () => ({ words: 3 }))
       if (kind === 'a table') blocks[12] = { table: 8 }
+      if (kind === 'a page that ends before a picture\'s line') blocks[12] = { html: beforePicture(40) }
       if (kind === 'a footnote') blocks[12] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note: 2 }
       const columns = { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 12 }
       const doc = await openText(blocks, kind === 'two columns' ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
@@ -321,6 +324,93 @@ try {
       page.dispose()
     }
     return wrong.length === 0 ? null : wrong`)
+  // a page that ends before the line of a picture that does not fit: the break is moved, taken away and made again with the text; every letter of its paragraph on one page
+  await check('edits beside a page that ends before a picture\'s line', `
+    const page = await openText(Array.from({ length: 300 }, (_, i) => i === 12 ? { html: beforePicture(40) } : { words: 3 }), [plainSection]), wrong = [], cuts = []
+    const step = async (name, run, at) => {
+      if (run) await run()
+      await settled(page.view); await page.viewport.showRow(0, 0); await new Promise(resolve => setTimeout(resolve, 60)); await settled(page.view)
+      const seen = new Map(), text = page.blocks[at].html.replace(/<[^>]*>/g, '')
+      let cut = 0
+      for (const element of page.viewport.box.querySelectorAll('.paged-page:not([data-retiring])')) {
+        const body = element.querySelector('.paged-page-body').getBoundingClientRect(), block = element.querySelector('.paged-block[data-block="' + at + '"]')
+        cut += element.querySelectorAll('.paged-line-moves').length
+        if (!block) continue
+        const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), range = document.createRange()
+        for (let place = 0, node = walker.nextNode(); node; place += node.data.length, node = walker.nextNode()) for (let i = 0; i < node.data.length; i++) {
+          range.setStart(node, i); range.setEnd(node, i + 1)
+          const box = range.getBoundingClientRect(), y = (box.top + box.bottom) / 2
+          if (box.width > 0 && box.left < body.right && box.left > body.left - 1 && y > body.top && y < body.bottom) seen.set(place + i, (seen.get(place + i) ?? 0) + 1)
+        }
+      }
+      const lost = [...text].findIndex((letter, i) => letter !== ' ' && seen.get(i) !== 1)
+      if (lost >= 0) wrong.push([name, 'letter ' + lost + ' shown ' + (seen.get(lost) ?? 0) + ' times'])
+      cuts.push(name + ' ' + cut)
+      if (/taken away/.test(name) === cut > 0) wrong.push([name, cut + ' breaks'])
+    }
+    await step('opened', null, 12)
+    await step('a letter in the paragraph', () => page.edit(12, 12, [{ html: beforePicture(41) }], page.viewport.box.querySelector('.paged-page')), 12)
+    await step('lines before the picture', () => page.edit(12, 12, [{ html: beforePicture(70) }]), 12)
+    await step('an Enter just above', () => page.edit(11, 11, [{ words: 2 }, { words: 1 }]), 13)
+    await step('an Enter in it, before the picture', () => page.edit(13, 13, [{ words: 30 }, { html: beforePicture(40) }]), 14)
+    await step('an Enter at the picture\\'s line: taken away, the page ends between the two', () => page.edit(14, 14, [{ words: 38 }, { html: beforePicture(2) }]), 15)
+    await step('a smaller picture: taken away', () => page.edit(15, 15, [{ html: beforePicture(2, 40) }]), 15)
+    await step('the tall one again', () => page.edit(15, 15, [{ html: beforePicture(20) }]), 15)
+    await step('all above deleted: taken away', () => page.edit(0, 14, []), 0)
+    await step('and put back', () => page.edit(0, 0, [...Array.from({ length: 12 }, () => ({ words: 3 })), { html: beforePicture(40) }]), 12)
+    const end = await compare(page)
+    return wrong.length === 0 && end === null ? null : { wrong, cuts, end }`)
+  // several pictures at one paragraph, and pictures higher than the page: the layout ends, every letter on one page, every picture shown
+  await check('several pictures at a paragraph, pictures higher than the page', `
+    const wrong = []
+    const picture = (height, side) => '<span class="word-picture" style="float:' + side + ';width:150px;height:' + height + 'px;break-inside:avoid;margin:0 0 0 12px;background:red"></span>'
+    for (let seed = 1; seed <= 60; seed++) {
+      const next = random(seed), count = 1 + seed % 4, before = Math.floor(next() * 14), html = []
+      html.push('<p style="margin:0 0 8px;font:16px/20px Arial;text-align:justify">')
+      for (let i = 0; i < count; i++) html.push('lorem ipsum '.repeat(Math.floor(next() * 70)), picture(seed % 3 === 0 ? 940 + Math.floor(next() * 900) : 200 + Math.floor(next() * 720), next() < 0.5 ? 'left' : 'right'))
+      html.push('dolor sit '.repeat(100), '</p>')
+      const page = await openText([...Array.from({ length: before }, () => ({ words: 9 })), { html: html.join('') }, ...Array.from({ length: 30 }, () => ({ words: 9 }))], [plainSection])
+      const starts = await settled(page.view), letters = new Map(), seen = new Set()
+      for (let row = 0; row < Math.min(12, page.view.rowCount); row++) {
+        await page.viewport.showRow(row, 0); await new Promise(resolve => setTimeout(resolve, 40)); await settled(page.view)
+        for (const element of page.viewport.box.querySelectorAll('.paged-page:not([data-retiring])')) {
+          const own = element.dataset.page ?? element.getAttribute('aria-label') ?? String(Math.round(element.getBoundingClientRect().top - page.viewport.box.getBoundingClientRect().top + page.viewport.box.scrollTop))
+          if (seen.has(own)) continue
+          seen.add(own)
+          const body = element.querySelector('.paged-page-body').getBoundingClientRect(), block = element.querySelector('.paged-block[data-block="' + before + '"]')
+          if (!block) continue
+          const isIn = box => box.width > 0 && box.left < body.right && box.right > body.left && (box.top + box.bottom) / 2 > body.top && (box.top + box.bottom) / 2 < body.bottom
+          ;[...block.querySelectorAll('.word-picture')].forEach((one, i) => { const box = one.getBoundingClientRect(); if (box.left < body.right && box.right > body.left && box.top < body.bottom - 1 && box.bottom > body.top + 1) letters.set('picture ' + i, (letters.get('picture ' + i) ?? 0) + 1) })
+          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), range = document.createRange()
+          for (let place = 0, node = walker.nextNode(); node; place += node.data.length, node = walker.nextNode()) for (let i = 0; i < node.data.length; i++) if (/[a-z]/.test(node.data[i])) {
+            range.setStart(node, i); range.setEnd(node, i + 1)
+            if (isIn(range.getBoundingClientRect())) letters.set(place + i, (letters.get(place + i) ?? 0) + 1)
+          }
+        }
+      }
+      const text = page.blocks[before].html.replace(/<[^>]*>/g, '')
+      const lost = [...text].flatMap((letter, i) => /[a-z]/.test(letter) && letters.get(i) !== 1 ? [i + ': ' + (letters.get(i) ?? 0)] : [])
+      const unseen = Array.from({ length: count }, (_, i) => 'picture ' + i).filter(one => !letters.has(one))
+      if (lost.length > 0 || unseen.length > 0) wrong.push({ seed, count, lost: lost.length, first: lost.slice(0, 3), unseen, starts: starts.slice(0, 6) })
+      page.dispose()
+    }
+    return wrong.length === 0 ? null : wrong`)
+  // random edits among pictures of all heights: the pages of a fresh layout
+  await check('random edits among floating pictures', `
+    for (let seed = 1; seed <= 4; seed++) {
+      const next = random(seed), some = () => next() < 0.15 ? { html: beforePicture(Math.floor(next() * 60), 40 + Math.floor(next() * 860), Math.floor(next() * 150)) } : { words: Math.floor(next() * next() * 60) }
+      const page = await openText(Array.from({ length: 160 }, some), [plainSection]), undone = []
+      await settled(page.view)
+      for (let k = 0; k < 25; k++) {
+        if (undone.length > 0 && next() < 0.2) { undone.push(await undone.pop()()); continue }
+        const first = Math.floor(next() * (page.blocks.length - 4)), last = first + Math.floor(next() * 3)
+        undone.push(await page.edit(first, last, Array.from({ length: Math.floor(next() * 4) }, some)))
+        if (next() < 0.5) await settled(page.view)
+      }
+      const end = await compare(page)
+      if (end) return { seed, end }
+    }
+    return null`)
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)
