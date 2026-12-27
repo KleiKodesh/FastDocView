@@ -1,0 +1,16 @@
+================ CASE forcepoint50-rows-1
+Word 16.0 build 16.0.17932, process 8356
+CASE forcepoint50-rows-1 try 1 FAILED: Call was rejected by callee. (0x80010001 (RPC_E_CALL_REJECTED)) line 9
+Word 16.0 build 16.0.17932, process 256
+CASE forcepoint50-rows-1 try 2 FAILED: Call was rejected by callee. (0x80010001 (RPC_E_CALL_REJECTED)) line 9
+Word 16.0 build 16.0.17932, process 7016
+CASE forcepoint50-rows-1 try 3 FAILED: Call was rejected by callee. (0x80010001 (RPC_E_CALL_REJECTED)) line 9
+================ CASE testOuterShdw
+Word 16.0 build 16.0.17932, process 6920
+CASE testOuterShdw made
+CASES made 1 of 2
+Exception: D:\a\_temp\word-open\work\20261227-235009-zz-print-files-1928\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (forcepoint50-rows-1)
