@@ -12,12 +12,12 @@ import { textBeforeStart } from './pagedFlow'
  */
 
 /** Text with a letter that shows (a paragraph's zero-width space is its empty line). */
-const SHOWN = /[^\s\p{Cf}]/u
+export const SHOWN = /[^\s\p{Cf}]/u
 /** What goes with the letter before it: blanks, points and accents, marks without a width. */
-const TRAILING = /[\s\p{M}\p{Cf}]/u
-const FLOATS = '.paged-block [style*="float:"]'
-/** Out of the line's flow: a float, an object placed on the page. */
-const OUT_OF_FLOW = '[style*="float:"], [style*="--page-top"], .paged-line-moves'
+export const TRAILING = /[\s\p{M}\p{Cf}]/u
+export const FLOATS = '.paged-block [style*="float:"]'
+/** Out of the line's flow: a float, an object placed on the page; and what the pages before showed (pagedFlow.ts goOnFrom). */
+export const OUT_OF_FLOW = '[style*="float:"], [style*="--page-top"], .paged-line-moves, .paged-cut-hidden'
 const MEDIA = 'img, svg, canvas, object, table, hr'
 /** What `lift` changed of an object's own style: back with removePageDrawing. */
 const OWN_STYLE = 'data-paged-own-style'

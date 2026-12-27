@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { removeFloatDrawing } from './pagedFloats'
+import { FLOATS, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -78,8 +78,13 @@ export const PAGED_FLOW_CSS = `
 .paged-paragraph { display: flow-root; }
 /* the measurer's alone: one box for a run of blocks whose heights are known (pagedKeptHeights.ts) */
 .paged-kept { break-inside: avoid; }
-.paged-cut-hidden { display: none; }
+/* (an object has a display of its own in its style) */
+.paged-cut-hidden { display: none !important; }
 .paged-block .paged-break-joined.paged-break-joined { display: none; }
+/* the paragraph a page goes on with, begun again there (goOnFrom): nothing of what stands above its first line, no indent of a first line (LibreOffice itrcrsr.cxx
+   SwTextMargin::CtorInitTextMargin: a follow's first line begins where the others do), and no space of a run at the cut */
+.paged-block .paged-goes-on.paged-goes-on { margin-top: 0 !important; border-top: 0 !important; padding-top: 0 !important; text-indent: 0 !important; }
+.paged-block .paged-goes-on:is(span, a, sup) { margin-inline-start: 0 !important; border-inline-start: 0 !important; padding-inline-start: 0 !important; }
 .paged-block .page-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 .paged-block .column-break { display: block; break-before: column; height: 0; margin: 0; border: 0; padding: 0; }
 /* no box of its own on a page. The document's stylesheet draws a break as a dashed rule with a space around it (the flow view),
@@ -401,7 +406,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset, or a place without text (placeOffset)
-    if (item.index === start.block && start.offset > 0) markBreaksDone(block, start.offset)
+    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset) }
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -567,7 +572,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden']
+const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
@@ -617,7 +622,7 @@ function inlineParagraph(parent: HTMLElement, rest: ChildNode | null, open: HTML
  * blanks and points, the break after them ("abc " and a break) and more blanks. A place without text (placeOffset) is a picture or a line beside the text before it:
  * a break after a picture there is still to come (a page that begins with something else after a break has a mark's character first, markBreaksWithoutText).
  */
-function markBreaksDone(block: HTMLElement, offset: number): void {
+export function markBreaksDone(block: HTMLElement, offset: number): void {
   if (!block.querySelector('.page-break, .column-break')) return
   const isPlace = !isTextOffset(offset), before = textBeforeStart(offset)
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
@@ -635,6 +640,59 @@ function markBreaksDone(block: HTMLElement, offset: number): void {
       ;(node as Element).classList.add('paged-break-done')
     } else if ((node as Element).matches('img, svg, canvas, object, table, br')) hasLeaf = true
   }
+}
+
+/**
+ * A page that begins at `offset` inside a paragraph with a floating object before that place begins the paragraph again there: what the pages before showed of it is hidden, the
+ * objects with it. Pulled up by y0 alone, an object of the page before reached into this page and the text went around it, not as measured. LibreOffice goes on with a frame of
+ * its own from that letter (frmform.cxx SwTextFrame::SplitFrame), an object belongs to the frame that holds its anchor (anchoredobject.cxx FindAnchorCharFrame), and a line goes
+ * around the objects of its own page only (txtfly.cxx SwTextFly::InitAnchoredObjList). Returns whether it did; the breaks before the place are marked (markBreaksDone).
+ * The measurer finds y0 in the block begun again the same way (pagedMeasurer goOnTop).
+ */
+export function goOnFrom(block: HTMLElement, offset: number): boolean {
+  if (!block.querySelector(FLOATS) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
+  const cut = placeOfCut(block, offset)
+  if (!cut || cut.node.parentElement!.closest('td, th')) return false
+  const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  if (![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
+  if (cut.node instanceof Text && cut.at < cut.node.data.length) cut.node.splitText(cut.at)
+  for (let around = cut.node.parentElement; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
+  hideNodesBefore(block, cut.node, true)
+  return true
+}
+
+/**
+ * The last thing of the page before in a block whose next page begins at `offset`: the last letter with the blanks and points that belong to it (`at`: its end in the text node), or a break
+ * after it, or an object whose own text is before the offset. Null: nothing of the block. A line break, a picture and the blanks after either are the new page's.
+ */
+function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: number } | null {
+  const before = textBeforeStart(offset), walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let seen = 0
+  let cut: { node: ChildNode; at: number } | null = null, takesBlanks = false, hasLeaf = false
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Element) {
+      if (node.matches('.paged-break-done')) {
+        if (hasLeaf && !isTextOffset(offset)) break                         // (still to come, as markBreaksDone has it)
+        cut = { node, at: 0 }; takesBlanks = false
+      } else if (node.matches('br, img, svg, canvas, object, table') && !node.closest(OUT_OF_FLOW)) { takesBlanks = false; if (seen >= before) hasLeaf = true }
+      continue
+    }
+    const text = node as Text, { data } = text, parent = text.parentElement!
+    if (parent.matches('style, script') || parent.closest('.paged-repeated-header')) continue
+    const own = Math.min(data.length, before - seen)                       // of the text before the start
+    seen += data.length
+    const outside = parent.closest<HTMLElement>(OUT_OF_FLOW)
+    if (outside && block.contains(outside)) { if (own > 0 && SHOWN.test(data.slice(0, own))) cut = { node: outside, at: 0 }; if (own <= 0 && SHOWN.test(data)) break; continue }
+    let at = Math.max(0, own)
+    while (at > 0 && !SHOWN.test(data[at - 1]!)) at--
+    if (at > 0) takesBlanks = true
+    if (!takesBlanks) { if (own < data.length && SHOWN.test(data.slice(Math.max(0, own)))) break; continue }
+    const from = at
+    while (at < data.length && TRAILING.test(data[at]!)) at++
+    if (at > 0 && (at > from || from > 0)) cut = { node: text, at }
+    if (at < data.length) { if (own < data.length) break; takesBlanks = false }
+  }
+  return cut
 }
 
 /**

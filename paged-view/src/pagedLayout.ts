@@ -845,7 +845,9 @@ export class PagedLayout {
         const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
         // the bounded pass over exactly the blocks below the limit is the fixpoint's first layout (full height, same flow)
         const firstLayout = bounded && bounded.end === limit ? pass : undefined
-        const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
+        let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
+        // headings kept with a text past those blocks, whose floating object does not fit here: they stayed on this page without it, and no page came after
+        if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
