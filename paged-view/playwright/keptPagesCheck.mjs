@@ -982,6 +982,39 @@ try {
     })
     tell(`drawn pages, told meanwhile: ${JSON.stringify(seen)}`, JSON.stringify(seen) === '[[4,5],[6,7],[7,8]]' ? null : seen)
   }
+  // notes the last text's page has no room for: on pages of their own after it, or on the first page of the section after it; and gone when an edit there shortens them
+  if (only.test('notes past the end of the text')) {
+    const wrong = await page.evaluate(async () => {
+      const wrong = [], p = words => ({ words }), noted = note => ({ html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note })
+      /** What is wrong with the notes: each shown from its first line to its last, each part where the one before ended. */
+      const notesOf = doc => {
+        const seen = new Map()
+        for (const { run } of doc.view.layout.regions) for (let i = 0; i < run.pages.length; i++) for (const note of run.pages.notesAt(i)) {
+          if ((seen.get(note.block) ?? 0) !== (note.from ?? 0)) return `note of ${note.block}: from ${note.from} after ${seen.get(note.block)}`
+          seen.set(note.block, note.to ?? 'end')
+        }
+        const missing = doc.blocks.findIndex((block, i) => block.note && seen.get(i) !== 'end')
+        return missing < 0 ? null : `note of ${missing}: ${seen.get(missing)}`
+      }
+      const two = at => [plainSection, { ...plainSection, firstBlockIndex: at, start: 'NextPage' }]
+      for (const [name, blocks, sections, least] of [['the document\'s end', [p(40), p(40), noted(200)], [plainSection], 4], ['two notes at the end', [p(40), noted(60), noted(60)], [plainSection], 3],
+        ['the text ends a page', [p(700), noted(90)], [plainSection], 3], ['a table last', [noted(120), { table: 20 }], [plainSection], 3], ['a section after it', [p(40), noted(120), p(30), p(30)], two(2), 3]]) {
+        const last = blocks.length - 1
+        for (const [what, edit] of [['as opened', null], ['a paragraph after', d => d.edit(last, last, [d.blocks[last], p(5)])], ['many after', d => d.edit(last, last, [d.blocks[last], ...Array.from({ length: 30 }, () => p(60))])],
+          ['one before', d => d.edit(0, 0, [p(3), d.blocks[0]])], ['the note shortened', d => { const at = d.blocks.findLastIndex(block => block.note); return d.edit(at, at, [noted(2)]) }],
+          ['the last taken out', d => d.edit(last - 1, last, [d.blocks[last - 1]])]]) {
+          const doc = await openText(blocks, sections)
+          await settled(doc.view)
+          await goTo(doc, last)
+          if (edit) { await edit(doc); await settled(doc.view) }
+          const pages = doc.view.pageInfo().total, notes = notesOf(doc), other = await compare(doc)
+          if (notes || other || (!edit && pages < least)) wrong.push({ name, what, pages, notes, other })
+        }
+      }
+      return wrong
+    })
+    tell('notes past the end of the text: every line of them on a page, after edits too', wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 4) })
+  }
   // a face that came since a page was drawn: what its decoration set by the face before (tab stops) is set anew in all of it, with its notes, when an edit draws the page again
   if (only.test('drawn pages, late face')) {
     const seen = await page.evaluate(async () => {

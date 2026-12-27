@@ -772,6 +772,17 @@ export class PagedMeasurer {
     return rect === null ? null : Math.max(0, rect.top - lineOffset - top)
   }
 
+  /** The start of a page after all of the document, whose last block is `item`: a place past its text and height. `before`: the start of the page before, which may be such a page itself. */
+  startAfter(item: FlowItem, sections: PagedSection[], geometry: PageGeometry, before: PageStart): PageStart {
+    const holder = this.box.ownerDocument.createElement('div')
+    buildFlow(holder, [item], sections, blockStart(item.index))
+    const clone = this.probeBlock(holder.querySelector<HTMLElement>('.paged-block')!, item.index, sections, geometry)
+    const text = textNodes(clone).at(-1)?.end ?? 0, height = this.rectOf(clone).height
+    this.clearProbe()
+    const y0 = before.block === item.index && before.y0 >= height ? before.y0 + 1 : height
+    return { block: item.index, offset: placeOffset(text, y0), y0 }
+  }
+
   /** `block` laid out whole in the probe, or as the page that begins at `from` in it goes on with it (null: that page draws it whole, pulled up by y0). */
   private probeBlock(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry): HTMLElement
   private probeBlock(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry, from: number): HTMLElement | null

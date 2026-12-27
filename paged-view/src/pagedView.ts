@@ -188,6 +188,8 @@ const VIEW_CSS = `
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-note { display: flow-root; }
+/* the rest of a note begun on the page before: pulled up inside its part, not with it over the separator */
+.paged-note-part { display: flow-root; }
 /* the page number: sized with the text around it (the host's font size), centred on its spot */
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; unicode-bidi: isolate; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }

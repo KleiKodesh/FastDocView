@@ -811,7 +811,7 @@ export class PagedLayout {
         // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
         isFirstTry = false
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
@@ -851,7 +851,7 @@ export class PagedLayout {
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
@@ -912,6 +912,15 @@ export class PagedLayout {
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true
     return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
+  }
+
+  /**
+   * Where the pages go on after one that holds the last of the text up to a section's page break (`boundary`) or the document's end (null). Notes it has no room for go on there: on that
+   * section's first page, or on a page of their own, as LibreOffice puts one in where none follows (ftnfrm.cxx SwFrame::GetNextFootnoteLeaf: InsertPage).
+   */
+  private nextAfterNotes(geometry: PageGeometry, start: PageStart, blocks: readonly FlowItem[], carry: NoteCarry[], boundary: PageStart | null): PageStart | null {
+    if (carry.length === 0) return boundary
+    return { ...(boundary ?? this.measurer.startAfter(blocks.find(block => block.index === this.blockCount - 1)!, this.sections, geometry, start)), carry }
   }
 
   /**
@@ -1125,7 +1134,7 @@ export class PagedLayout {
       room = 0
     }
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
-    if (carry.length > 0) next = next ? { ...next, carry } : null
+    if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)
     return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes, endsAtNext: chosen.pass.floatCut === 0 }, next, carry }
   }
 }

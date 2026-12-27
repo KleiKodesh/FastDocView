@@ -5814,6 +5814,14 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   from the first characters of the next page's first two lines, so a line starting with a run of another size gets the
   gap of that run.
 
+## Notes that run past the last of the text (2026-12-27)
+
+What the last page of the text, or of a section before a page break, had no room for of its notes was on no page. LibreOffice goes on with a note on the next page, and puts one in where none follows
+(ftnfrm.cxx `SwFrame::GetNextFootnoteLeaf`: `InsertPage`). The same here (pagedLayout `nextAfterNotes`): the section's first page takes them, or a page after the text, whose start is a place past the last block's
+text and height (`PagedMeasurer.startAfter`); as many of those as the notes need. Work: the last block laid out once more, only where notes are left over there. `keptPagesCheck.mjs --only "notes past"`.
+The rest of a note stood pulled up over the separator, with a line the page before had shown drawn through by it: its part keeps its margin inside now (`.paged-note-part`).
+**Open:** a note is cut at the room there is (`footnoteFixpoint`: `shown = room`), not between two lines: the line there is drawn in two halves, on two pages (measured: cut at 97.2 px, lines of 16.9).
+
 ## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
 
 - Word's PDFs of test-data/paged-notes/fill-on-{a,b,c}-v1.docx (one-line paragraphs, word-pdf.yml): with a note cut or
