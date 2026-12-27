@@ -112,12 +112,19 @@ internal static class RevCheck {
           foreach(var v in Valid(copy).Except(before)) T("schema "+v,ex); foreach(var v in Faults(x1)) T("fault "+Regex.Replace(v,@"\d+","N"),ex);
           var c0=Count(x0); foreach(var kv in Count(x1)) if(kv.Value!=c0[kv.Key]) T($"count {kv.Key} {(kv.Value>c0[kv.Key]?"more":"fewer")}{(Regex.IsMatch(s,@"^(\\n[+]?|\\n\\n)$")?" (line ends only)":"")}",ex+$" {c0[kv.Key]}->{kv.Value}");
           d.Undo(); if(Block(d)!=was)T("UNDO",ex); File.Delete(copy); d.SaveEditsAsCopy(copy); if(File.Exists(copy)&&Entry(copy,"word/document.xml")!=Entry(path,"word/document.xml"))T("UNDO saved bytes",ex);
-          d.Redo(); if(Block(d)!=now)T("REDO",ex); saved++; }
+          d.Redo(); if(Block(d)!=now)T("REDO",ex); saved++; Replay(dir,path,now,new DocxParagraphReplacePlain(0,bc-1,int.MaxValue,new DocxExpressionFind(s,true,false),new DocxReplaceText(wi.Replace("\n","\\n"),true,false)),k=>T(k,ex)); }
       }catch(Exception q){ T("EXC "+q.GetType().Name+" "+q.Message.Split('\n')[0]+" "+q.StackTrace?.Split('\n').FirstOrDefault(l=>l.Contains("Docx"))?.Trim(),ex); } }
-    Clean(dir); Console.WriteLine($"{count} docs, {done} done, {refused} refused, {matches} replaced, {saved} saved"); foreach(var kv in tally) Console.WriteLine($"{kv.Value.n,5} {kv.Key}\n      {kv.Value.ex}"); }
+    Clean(dir); Console.WriteLine($"{count} docs, {done} done, {refused} refused, {matches} replaced, {saved} saved, {replays} journals replayed alike"); foreach(var kv in tally) Console.WriteLine($"{kv.Value.n,5} {kv.Key}\n      {kv.Value.ex}"); }
   /// <summary>\b is the finder's own (ICU's word boundaries, as the page's vsCodeFindWords.ts), not .NET's.</summary>
   static readonly string Inside=(string)typeof(DocxScriptExpression).GetField("Inside",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!.GetRawConstantValue()!;
   static string Oracle(string s)=>s.Replace(@"\b","(?!"+Inside+")");
+  /// <summary>The journal of the same Replace All gives the same document, its places made in one pass (ManyChanges 1) and block by block (as many as there are).</summary>
+  static int replays;
+  static void Replay(string dir,string path,string now,DocxParagraphReplacePlain edit,Action<string> tell){ string own=Path.Combine(dir,"j.docx"),journals=Path.Combine(dir,"journals"); var policy=new WordIndexPolicy{ForcedMode=WordIndexMode.InMemory}; int usual=DocxWindowedDocument.ManyChanges;
+    foreach(int many in new[]{1,int.MaxValue}) try{ File.Copy(path,own,true); if(Directory.Exists(journals)) Directory.Delete(journals,true); DocxWindowedDocument.ManyChanges=many;
+      using(var d=DocxWindowedDocument.Open(own,policy)){ d.ScanAhead(int.MaxValue); d.AttachJournal(journals); d.ApplyParagraphEdit(0,edit); if(Block(d)!=now) tell("JOURNAL made otherwise"); }
+      using(var d=DocxWindowedDocument.Open(own,policy)){ d.ScanAhead(int.MaxValue); var state=d.AttachJournal(journals); if(state!=DocxEditJournalState.Recoverable) tell($"JOURNAL {state}"); else if(Block(d)!=now) { if(only>=0) Console.WriteLine("MADE\n"+now.Replace("|","\n")+"\nREPLAYED\n"+Block(d).Replace("|","\n")); tell($"JOURNAL replayed otherwise ({(many==1?"one pass":"block by block")})"); } else replays++; if(!d.LiveIndexMatchesFreshScan(out _)) tell("JOURNAL index"); }
+    } finally{ DocxWindowedDocument.ManyChanges=usual; } }
   /// <summary>One document of a run from seed 1 on, all of it told.</summary>
   static int only=-1; static string body0="";
   static void Clean(string dir){ try{ Directory.Delete(dir,true);}catch(IOException){} }
