@@ -9,16 +9,16 @@ namespace FastDocView.Docx;
 /// (porlay.cxx SwScriptInfo::InitScriptInfo) and once more where it is written (writerwordglue.cxx GetPseudoCharRuns). Our text is the file's own bytes, which a save copies, so it is cut where they are made.
 /// One for each worker of a Replace All, for one edit.
 /// </summary>
-internal sealed class DocxDirectionCutter(Func<string, bool> isParagraphRightToLeft)
+internal sealed class DocxDirectionCutter(Func<string, DocxParagraphDirection> directionOf)
 {
     /// <summary>A run of one text: its bytes up to the w:t (its tag, its properties), and those of the run turned.</summary>
-    private sealed record Look(byte[] Open, byte[] Turned, bool IsRightToLeft);
+    private sealed record Look(byte[] Open, byte[] Turned);
 
-    private readonly List<(byte[] Open, Look? Look)> _looks = [];
+    private readonly List<(byte[] Open, bool OfStyle, Look? Look)> _looks = [];
     private readonly DocxByteWriter _uncut = new();
     private readonly DocxParagraphText.Pieces _pieces = new();
     private byte[]? _properties;      // the last paragraph's w:pPr, and its direction
-    private bool _isParagraphRightToLeft;
+    private DocxParagraphDirection _direction;
 
     private static ReadOnlySpan<byte> Close => "</w:t></w:r>"u8;
     private const string CloseText = "</w:t></w:r>", Preserved = " xml:space=\"preserve\">";
@@ -26,62 +26,84 @@ internal sealed class DocxDirectionCutter(Func<string, bool> isParagraphRightToL
 
     /// <summary>The pieces of the paragraph a change was made in, and by how many bytes each grew: told while it is written, for <see cref="TryCut"/>.</summary>
     public List<(int Piece, int BytesGrown)> Touched { get; } = [];
+    /// <summary>The new text that may need runs of its own, by its places in the new text: told in the same way.</summary>
+    public List<(int From, int Length)> Places { get; } = [];
+    /// <summary>The letters beside the paragraph's changes, for <see cref="DocxTextDirection.IsOfRun"/>.</summary>
+    public DocxTextDirection.Nearest Letters { get; } = new(countsDigits: false);
 
-    public void Clear() => Touched.Clear();
+    /// <summary>The next paragraph begins.</summary>
+    public void Clear()
+    {
+        Touched.Clear();
+        Places.Clear();
+        Letters.Begin();
+    }
+
+    // the paragraph being cut
+    private readonly DocxTextDirection.Cutting _cutting = new();
+    private Func<int, bool>? _isPieceRightToLeft;
+    private DocxTextDirection.RunCut? _cutPiece;
+    private DocxByteWriter _made = null!;
+    private int[] _ends = [];
+    private int _copied;
+    private bool _isDone;
+    private DocxParagraphDirection _paragraph;
 
     /// <summary>
-    /// The paragraph just written to <paramref name="made"/> with <paramref name="changes"/> of <paramref name="old"/>, its text (in <paramref name="pieces"/>): the text at <paramref name="places"/> of the new one,
+    /// The paragraph just written to <paramref name="made"/> with <paramref name="changes"/> of <paramref name="old"/>, its text (in <paramref name="pieces"/>): the text at <see cref="Places"/> of the new one,
     /// put in whole, in runs of its directions. False: a place is in a run that holds more than one text, left to the full editor.
     /// </summary>
-    public bool TryCut(DocxByteWriter made, ReadOnlySpan<char> old, DocxParagraphText.Pieces pieces, ReadOnlySpan<DocxTextChange> changes, IReadOnlyList<(int From, int Length)> places)
+    public bool TryCut(DocxByteWriter made, ReadOnlySpan<char> old, DocxParagraphText.Pieces pieces, ReadOnlySpan<DocxTextChange> changes)
     {
         _uncut.Clear();
         _uncut.Write(made.Written());
         int length = TextAfter(old, changes);
-        char[] text = _text;
         // where the pieces are now
         _pieces.Clear();
-        var ends = new int[pieces.Count];
-        for (int i = 0, next = 0, touched = 0, bytes = 0, moved = 0; i < ends.Length; i++)
+        if (_ends.Length < pieces.Count) _ends = new int[Math.Max(pieces.Count, 2 * _ends.Length)];
+        for (int i = 0, next = 0, touched = 0, bytes = 0, moved = 0, run = -1, runStart = 0; i < pieces.Count; i++)
         {
             DocxParagraphText.Piece piece = pieces[i];
             int end = piece.CharStart + piece.CharCount, start = piece.CharStart + moved, grown = 0;
             for (; next < changes.Length && changes[next].Offset < end; next++) moved += changes[next].Text.Length - (changes[next].EndOffset - changes[next].Offset);
             if (touched < Touched.Count && Touched[touched].Piece == i) grown = Touched[touched++].BytesGrown;
-            ends[i] = end + moved;
-            _pieces.Add(new(piece.TagStart < 0 ? -1 : piece.TagStart + bytes, piece.TextStart + bytes, piece.TextLength + grown, start, ends[i] - start, piece.At + bytes));
+            if (piece.RunStart != run) (run, runStart) = (piece.RunStart, piece.RunStart + bytes);
+            _ends[i] = end + moved;
+            _pieces.Add(new(piece.TagStart < 0 ? -1 : piece.TagStart + bytes, piece.TextStart + bytes, piece.TextLength + grown, start, _ends[i] - start, runStart, piece.IsRightToLeft));
             bytes += grown;
         }
-        bool isDone = true;
-        int copied = 0;
+        (_made, _copied, _isDone, _paragraph) = (made, 0, true, DirectionOf(_uncut.Written()));
         made.Clear();
-        DocxTextDirection.EachCut(text.AsMemory(0, length), ends, places, IsRightToLeft(_uncut.Written()), isWhole: true, typedBefore: 0, IsRunRightToLeft, (run, _, cuts, isFirstOther) =>
+        _cutting.Each(_text.AsMemory(0, length), _ends, pieces.Count, Places, _paragraph.IsRightToLeft, isWhole: true, typedBefore: 0,
+                      _isPieceRightToLeft ??= piece => _pieces[piece].IsRightToLeft ?? _paragraph.AreRunsRightToLeft, _cutPiece ??= CutPiece);
+        if (_isDone) made.Write(_uncut.Written().Slice(_copied));
+        return _isDone;
+    }
+
+    private void CutPiece(int run, bool isRightToLeft, List<int> cuts, bool isFirstOther)
+    {
+        DocxParagraphText.Piece piece = _pieces[run];
+        ReadOnlySpan<byte> xml = _uncut.Written();
+        int start = piece.RunStart, textEnd = piece.TextStart + piece.TextLength;
+        if (!_isDone || piece.TagStart < 0 || LookOf(xml.Slice(start, piece.TagStart - start), _paragraph.AreRunsRightToLeft) is not { } look || !xml.Slice(textEnd).StartsWith(Close)) { _isDone = false; return; }
+        ReadOnlySpan<byte> tag = xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart);
+        bool isPreserved = tag.IndexOf("xml:space"u8) >= 0;
+        _made.Write(xml.Slice(_copied, start - _copied));
+        for (int i = 0, from = 0; i <= cuts.Count; i++)
         {
-            DocxParagraphText.Piece piece = _pieces[run];
-            ReadOnlySpan<byte> xml = _uncut.Written();
-            int start = RunStart(xml, piece.At), textEnd = piece.TextStart + piece.TextLength;
-            if (!isDone || piece.TagStart < 0 || start < 0 || LookOf(xml.Slice(start, piece.TagStart - start)) is not { } look || !xml.Slice(textEnd).StartsWith(Close)) { isDone = false; return; }
-            ReadOnlySpan<byte> tag = xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart);
-            bool isPreserved = tag.IndexOf("xml:space"u8) >= 0;
-            made.Write(xml.Slice(copied, start - copied));
-            for (int i = 0, from = 0; i <= cuts.Count; i++)
+            int to = i < cuts.Count ? cuts[i] : piece.CharCount, first = piece.CharStart + from;
+            _made.Write(isFirstOther ^ (i & 1) != 0 ? look.Turned : look.Open);
+            if (isPreserved || !char.IsWhiteSpace(_text[first]) && !char.IsWhiteSpace(_text[piece.CharStart + to - 1])) _made.Write(tag);
+            else
             {
-                int to = i < cuts.Count ? cuts[i] : piece.CharCount, first = piece.CharStart + from;
-                made.Write(isFirstOther ^ (i & 1) != 0 ? look.Turned : look.Open);
-                if (isPreserved || !char.IsWhiteSpace(text[first]) && !char.IsWhiteSpace(text[piece.CharStart + to - 1])) made.Write(tag);
-                else
-                {
-                    made.Write(tag.Slice(0, tag.Length - 1));
-                    made.Write(" xml:space=\"preserve\">"u8);
-                }
-                made.WriteEscaped(text, first, to - from);
-                made.Write(Close);
-                from = to;
+                _made.Write(tag.Slice(0, tag.Length - 1));
+                _made.Write(" xml:space=\"preserve\">"u8);
             }
-            copied = textEnd + Close.Length;
-        });
-        if (isDone) made.Write(_uncut.Written().Slice(copied));
-        return isDone;
+            _made.WriteEscaped(_text, first, to - from);
+            _made.Write(Close);
+            from = to;
+        }
+        _copied = textEnd + Close.Length;
     }
 
     private char[] _text = new char[256];
@@ -106,7 +128,7 @@ internal sealed class DocxDirectionCutter(Func<string, bool> isParagraphRightToL
     }
 
     /// <summary>The paragraph's direction, asked once for paragraphs of the same properties one after another.</summary>
-    private bool IsRightToLeft(ReadOnlySpan<byte> paragraph)
+    public DocxParagraphDirection DirectionOf(ReadOnlySpan<byte> paragraph)
     {
         ReadOnlySpan<byte> rest = paragraph.Slice(DocxParagraphText.TagEnd(paragraph, 0) + 1), properties = default;
         if (rest.StartsWith("<w:pPr>"u8))
@@ -119,42 +141,30 @@ internal sealed class DocxDirectionCutter(Func<string, bool> isParagraphRightToL
         if (_properties is null || !properties.SequenceEqual(_properties))
         {
             _properties = properties.ToArray();
-            _isParagraphRightToLeft = isParagraphRightToLeft(properties.Length == paragraph.Length ? Encoding.UTF8.GetString(_properties) : $"<w:p>{Encoding.UTF8.GetString(_properties)}</w:p>");
+            _direction = directionOf(properties.Length == paragraph.Length ? Encoding.UTF8.GetString(_properties) : $"<w:p>{Encoding.UTF8.GetString(_properties)}</w:p>");
         }
-        return _isParagraphRightToLeft;
-    }
-
-    private static int RunStart(ReadOnlySpan<byte> xml, int before) => Math.Max(xml.Slice(0, before).LastIndexOf("<w:r>"u8), xml.Slice(0, before).LastIndexOf("<w:r "u8));
-
-    private bool IsRunRightToLeft(int run)
-    {
-        ReadOnlySpan<byte> xml = _uncut.Written();
-        DocxParagraphText.Piece piece = _pieces[run];
-        int start = RunStart(xml, piece.At);
-        if (piece.TagStart >= 0 && LookOf(xml.Slice(start, piece.TagStart - start)) is { } look) return look.IsRightToLeft;
-        int end = piece.At + xml.Slice(piece.At).IndexOf("</w:r>"u8) + "</w:r>"u8.Length;
-        return DocxTextDirection.IsRightToLeft(Encoding.UTF8.GetString(xml.Slice(start, end - start).ToArray()));
+        return _direction;
     }
 
     /// <summary>The look of a run that begins with <paramref name="open"/> and goes on with its one text; null: it holds something else before it.</summary>
-    private Look? LookOf(ReadOnlySpan<byte> open)
+    private Look? LookOf(ReadOnlySpan<byte> open, bool ofStyle)
     {
-        foreach ((byte[] known, Look? look) in _looks) if (open.SequenceEqual(known)) return look;
+        foreach ((byte[] known, bool knownOfStyle, Look? look) in _looks) if (ofStyle == knownOfStyle && open.SequenceEqual(known)) return look;
         byte[] bytes = open.ToArray();
         Look? made = null;
-        if (Turned(Encoding.UTF8.GetString(bytes)) is { } turned) made = new Look(bytes, Encoding.UTF8.GetBytes(turned.Open), turned.IsRightToLeft);
+        if (Turned(Encoding.UTF8.GetString(bytes), ofStyle) is { } turned) made = new Look(bytes, Encoding.UTF8.GetBytes(turned.Open));
         if (_looks.Count == Looks) _looks.RemoveAt(0);
-        _looks.Add((bytes, made));
+        _looks.Add((bytes, ofStyle, made));
         return made;
     }
 
     /// <summary>What a run of one text begins with when it is turned, and whether it is right-to-left now; null: it is no run of one text.</summary>
-    private static (string Open, bool IsRightToLeft)? Turned(string open)
+    private static (string Open, bool IsRightToLeft)? Turned(string open, bool ofStyle)
     {
         const string Rest = "<w:t>x" + CloseText;
         if (!DocxRunEditor.IsOneText(open + Rest)) return null;
-        bool isRightToLeft = DocxTextDirection.IsRightToLeft(open + Rest);
-        string turned = DocxTextDirection.Turned(open + Rest, !isRightToLeft);
+        bool isRightToLeft = DocxTextDirection.IsRightToLeft(open + Rest, ofStyle);
+        string turned = DocxTextDirection.Turned(open + Rest, !isRightToLeft, ofStyle);
         return turned.EndsWith(Rest, StringComparison.Ordinal) ? (turned.Substring(0, turned.Length - Rest.Length), isRightToLeft) : null;
     }
 
@@ -212,11 +222,11 @@ internal sealed class DocxDirectionCutter(Func<string, bool> isParagraphRightToL
         (int start, int end, string text)[] runs = [.. DocxRunEditor.Runs(paragraph).Where(run => run.text.Length > 0)];
         if (runs.Length != 1 || runs[0].text != line) return null;
         string run = paragraph.Substring(runs[0].start, runs[0].end - runs[0].start), text = DocxEditXmlText.Escape(line);
-        int tag = run.IndexOf("<w:t>", StringComparison.Ordinal);
-        if (tag < 0) tag = run.IndexOf("<w:t ", StringComparison.Ordinal);
-        if (tag < 0 || !run.EndsWith(text + CloseText, StringComparison.Ordinal) || Turned(run.Substring(0, tag)) is not { } turned) return null;
-        int at = run.Length - text.Length - CloseText.Length;
-        if (run.IndexOf('>', tag) != at - 1) return null;
-        return new Shape(paragraph.Substring(0, runs[0].start), run.Substring(0, tag), turned.Open, run.Substring(tag, at - tag), paragraph.Substring(runs[0].start + at + text.Length), turned.IsRightToLeft, isParagraphRightToLeft(paragraph));
+        if (!run.EndsWith(">" + text + CloseText, StringComparison.Ordinal)) return null;
+        int at = run.Length - text.Length - CloseText.Length, tag = run.LastIndexOf('<', at - 1);
+        string opening = run.Substring(tag, at - tag);
+        DocxParagraphDirection direction = directionOf(paragraph);
+        if (!opening.StartsWith("<w:t>", StringComparison.Ordinal) && !opening.StartsWith("<w:t ", StringComparison.Ordinal) || Turned(run.Substring(0, tag), direction.AreRunsRightToLeft) is not { } turned) return null;
+        return new Shape(paragraph.Substring(0, runs[0].start), run.Substring(0, tag), turned.Open, opening, paragraph.Substring(runs[0].start + at + text.Length), turned.IsRightToLeft, direction.IsRightToLeft);
     }
 }

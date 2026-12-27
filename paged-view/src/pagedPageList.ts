@@ -35,6 +35,8 @@ interface PageExtras {
   bodyHeight?: number
   /** How far the box of the last line reaches below that (lastLineGapAt). */
   lastLineGap?: number
+  /** The page ends before the line the next one starts at, wherever that stands (endsAtNextAt). */
+  endsAtNext?: true
 }
 
 /** Up to PIECE pages, as columns (no object per page; extras for the few that have any). Pages are only ever added after the last. */
@@ -114,6 +116,8 @@ export class PagedPageList {
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
   /** How far the box of page i's last line reaches below its text height: the line's gap, over the notes' area (PagedLayout.withLastLineGap). */
   lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
+  /** Page i ends before the next page's first line though it has room for it: a floating object of that line does not fit (pagedFloats.ts). */
+  endsAtNextAt(i: number): boolean { return this.extrasAt(i)?.endsAtNext === true }
   /** The footnotes at page i's foot, in reference order. */
   notesAt(i: number): readonly PagedPageNote[] { return shifted(this.extrasAt(i)?.notes, this.placed[this.at]!.shift) ?? NO_NOTES }
 
@@ -139,9 +143,9 @@ export class PagedPageList {
     return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
   }
 
-  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0): void {
+  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0, endsAtNext = false): void {
     if (!this.open || this.open.length === PIECE) this.openPiece()
-    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes, lastLineGap))
+    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes, lastLineGap, endsAtNext))
     this.replaceLast({ slice: new PageSlice(this.open!, 0, this.open!.length), shift: 0 })
     this.count++
   }
@@ -202,7 +206,7 @@ export class PagedPageList {
       const start = this.startAt(i)
       start.block += delta
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry) }))
-      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i))
+      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i), this.endsAtNextAt(i))
     }
     if (i < this.count) {
       const k = this.locate(i), rest = this.placed.slice(this.at).map(({ slice, shift }) => ({ slice, shift: shift + delta }))
@@ -225,7 +229,7 @@ export class PagedPageList {
       piece.blocks[k] = start.block
       piece.offsets[k] = start.offset
       piece.y0s[k] = start.y0
-      piece.extras[k] = extrasOf(start, own?.bodyHeight, own?.notes ?? NO_NOTES, own?.lastLineGap ?? 0)
+      piece.extras[k] = extrasOf(start, own?.bodyHeight, own?.notes ?? NO_NOTES, own?.lastLineGap ?? 0, own?.endsAtNext === true)
     })
   }
 
@@ -310,8 +314,8 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
   return notes && shift !== 0 ? notes.map(note => ({ ...note, block: note.block + shift })) as unknown as L : notes
 }
 
-function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number): PageExtras | undefined {
-  if (!start.repeatsHeader && !start.endsPageBefore && !start.breaksAnywhere && !start.isBreakTaken && !start.cells?.length && !start.columns && lastLineGap <= 0 && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
+  if (!start.repeatsHeader && !start.endsPageBefore && !start.breaksAnywhere && !start.isBreakTaken && !start.cells?.length && !start.columns && lastLineGap <= 0 && !endsAtNext && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.endsPageBefore) extras.endsPageBefore = true
@@ -323,6 +327,7 @@ function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: reado
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight
   if (lastLineGap > 0) extras.lastLineGap = lastLineGap
+  if (endsAtNext) extras.endsAtNext = true
   if (notes.length > 0) extras.notes = notes
   return extras
 }

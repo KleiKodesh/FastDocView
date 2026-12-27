@@ -704,6 +704,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.SectionEdgeAfter = sectionEdge ?? OdtSectionEdge.None;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            _renderer.PageBox = WordDocumentPageSetup.ColumnPageBoxAt(Sections, blockIndex);
             _renderer.RootOpenTag ??= _blocks.RootOpenTag;
             _renderer.Pictures ??= ReadPicture;
             _renderer.Charts ??= ReadChart;
@@ -1178,6 +1179,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;
         renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
+        renderer.PageBox = Html.WordPageBox.Of(section);
         renderer.CurrentBlockIndex = -1;
         var html = new System.Text.StringBuilder();
         string? previousStyle = null;

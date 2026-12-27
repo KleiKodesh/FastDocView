@@ -112,6 +112,8 @@ try {
     const file = corpus.get(i), was = known.get(file)
     if (!file) continue
     totals.documents++
+    // a time limit or an error where the files have whole pages is no page start to record
+    if (was?.status === 'complete' && status !== 'complete') faults.push(`document ${i} did not end: ${status} after ${starts.length} pages, the files have ${was.starts.length}`)
     if (!was) { totals.added++; console.log(`NEW ${i} ${file} status=${status} pages=${starts.length}`); continue }
     let before = was.starts, after = starts
     // a layout stopped by the time limit has the pages it reached

@@ -89,11 +89,12 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 7: a deletion takes the pictures, symbols, content controls and whole bookmarks in its range; a range that starts or ends in a table changes its own rows only.
     /// 8: a field in a paragraph of the body or a cell counts in its text (DocxNoteFields), and is edited.
     /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both. 11: a place inside a character of two units is refused.
-    /// 12: text put in stands in runs of its own directions as Word writes them (<see cref="DocxTextDirection"/>).
-    /// 13: page setup and columns (71 and 72; 55 and 56 on the Layout branch, where 55 is an edit of a selection here).
+    /// 12: changes at places are made in content controls too, and those in a locked one are left out.
+    /// 13: text put in stands in runs of its own directions as Word writes them (<see cref="DocxTextDirection"/>).
+    /// 14: page setup and columns (71 and 72; 55 and 56 on the Layout branch, where 55 is an edit of a selection here).
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 13;
+    private const ushort FormatVersion = 14;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

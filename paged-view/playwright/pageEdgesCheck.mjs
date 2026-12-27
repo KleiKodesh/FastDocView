@@ -14,6 +14,18 @@ const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 const FILES = [
   ['word-lists/list-formats-v1-a.docx', 'a list whose paragraphs leave the space between them out: the first line of a page'],
   ['libreoffice/sw/qa/extras/layout/data/abi11870-2.odt', 'a table row in the last line\'s gap over footnotes'],
+  ['libreoffice/sw/qa/extras/layout/data/tdf148897.odt', 'a floating picture that does not fit, beside the lines of a paragraph that began its page'],
+  ['libreoffice/sw/qa/extras/ww8export/data/tdf132094_transparentPageImage.doc', 'a floating shape that does not fit, a table after it'],
+  ['libreoffice/sw/qa/extras/layout/data/tdf138039.odt', 'a page-high floating picture in an empty paragraph'],
+  ['libreoffice/sw/qa/core/data/ooxml/pass/fdo78904_fileHang.docx', 'a row cut by the page under repeated header rows'],
+  ['apache-tika/testWORD_2006ml.doc', 'a cover with floating boxes at its foot, among objects placed on the page'],
+  ['libreoffice/sw/qa/extras/ooxmlexport/data/tdf133065.odt', 'a justified paragraph cut before the line whose object does not fit'],
+  ['libreoffice/sw/qa/core/doc/data/at-char-image-copy.odt', 'a picture far below its line, which Chromium moves on though it fits'],
+  ['paged-float/kept-heading-tall-float.docx', 'a kept heading that fills the page with the next paragraph\'s tall picture'],
+  ['paged-float/kept-chain-float.docx', 'kept paragraphs above the line whose picture does not fit'],
+  ['paged-float/tall-float-under-space.docx', 'a picture nearly as high as the page under its paragraph\'s space before: lifted'],
+  ['paged-float/several-floats.docx', 'pictures of several paragraphs on a page, one of which does not fit'],
+  ['paged-float/tall-floats-after-headings.docx', 'tall pictures of paragraphs after headings'],
   ['apache-poi/parentinvguid.doc', 'headings kept with the next page\'s text'],
   ['paged-real/hon-yosef.doc', 'a raised note mark on a page\'s first line', [545, 600]],
 ]
@@ -31,14 +43,17 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
     if (block.dataset.block < from || block.dataset.block > to) continue
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     let place = 0
-    for (let node = walker.nextNode(); node; place += node.data.length, node = walker.nextNode()) {
-      if (node.parentElement.closest('style, script, .paged-repeated-header, .paged-mark-line, tr[data-header-row]')) continue
+    const rest = block.querySelector(':scope > .paged-cut-rest'), restTop = rest ? rest.getClientRects()[0].top : -Infinity     // (rows cut under repeated header rows: clipped at its top)
+    // (what the page adds itself is not counted: a letter has the same place on every page)
+    const isAdded = node => node.parentElement.closest('.paged-repeated-header, .paged-mark-line') !== null
+    for (let node = walker.nextNode(); node; place += isAdded(node) ? 0 : node.data.length, node = walker.nextNode()) {
+      if (isAdded(node) || node.parentElement.closest('style, script, tr[data-header-row]')) continue
       for (let i = 0; i < node.data.length; i++) {
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect()
         if (box.width === 0) continue
-        if (isShown(box)) { seen.push(`${block.dataset.block}:${place + i}`); if (box.top < top && isWhole) cut = Math.max(cut, top - inkTop(node, i, box) - 0.75) } else outside.push(`${block.dataset.block}:${place + i}`)
+        if (isShown(box) && (box.top + box.bottom) / 2 > restTop) { seen.push(`${block.dataset.block}:${place + i}`); if (box.top < top && isWhole) cut = Math.max(cut, top - inkTop(node, i, box) - 0.75) } else outside.push(`${block.dataset.block}:${place + i}`)
       }
     }
   }

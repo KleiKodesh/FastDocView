@@ -30,6 +30,7 @@ internal static class DocxBlockSpans
             WordDocumentBlockKind kind;
             if (local.SequenceEqual("p"u8)) kind = WordDocumentBlockKind.Paragraph;
             else if (local.SequenceEqual("tbl"u8)) kind = WordDocumentBlockKind.Table;
+            else if (local.SequenceEqual("sdt"u8)) kind = WordDocumentBlockKind.ContentControl;
             else if (local.SequenceEqual("bookmarkStart"u8) || local.SequenceEqual("bookmarkEnd"u8)) kind = WordDocumentBlockKind.Other;
             else return null;
             at = end + 1;

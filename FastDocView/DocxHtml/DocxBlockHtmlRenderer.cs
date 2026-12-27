@@ -19,6 +19,10 @@ public sealed class DocxBlockHtmlRenderer
     public double ColumnWidthPt { get; set; }
     /// <summary>Where that column starts from the page's left edge (points; -1 = not known).</summary>
     public double ColumnLeftPt { get; set; } = -1;
+    /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
+    public Html.WordPageBox PageBox { get; set; }
+    /// <summary>Set when a drawing's size or side was worked out from the section's page (a size in percent, an offset across): not final while the section is not known.</summary>
+    public bool UsedSection { get; set; }
     private static readonly XNamespace W = DocxStyleCascade.W;
 
     /// <summary>(kind, note id in footnotes.xml/endnotes.xml) → its number and label, or null when unknown.</summary>
@@ -1374,7 +1378,10 @@ public sealed class DocxBlockHtmlRenderer
             _ => (string?)picture.Attribute("wrapText") switch { "left" => WordPictureSide.Right, "right" => WordPictureSide.Left, _ => WordPictureSide.Left },
         };
         double offset = align is null && picture.Attribute("posOffset") is not null ? Math.Max(0, Emu("posOffset")) : 0;
-        double width = Emu("cx"), height = Emu("cy");
+        double Percent(string name) => double.TryParse((string?)picture.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value / 1000 : 0;
+        UsedSection |= Percent("sizeRelH") > 0 || Percent("sizeRelV") > 0 || offset > 0;
+        (double width, double height) = new WordRelativeSize(Percent("sizeRelH"), WordRelativeSize.Origin((string?)picture.Attribute("sizeRelFromH")), Percent("sizeRelV"), WordRelativeSize.Origin((string?)picture.Attribute("sizeRelFromV")))
+            .On(PageBox, Emu("cx"), Emu("cy"), fitsText: picture.Attribute("autoFit") is not null, hasVerticalText: (string?)picture.Attribute("vert") is not (null or "horz"));
         return new WordPictureLayout(width, height, pictureWrap, side, Emu("distT"), Emu("distR"), Emu("distB"), Emu("distL"), offset,
                                      TextSidesOf((string?)picture.Attribute("wrapText")),
                                      WordPictureContour.FromWordUnits(WordPictureContour.ParsePairs((string?)picture.Attribute("wrapPolygon")), width, height),
@@ -1522,7 +1529,12 @@ public sealed class DocxBlockHtmlRenderer
             _ => (string?)picture.Attribute("wrapText") switch { "left" => WordPictureSide.Right, "right" => WordPictureSide.Left, _ => WordPictureSide.Left },
         };
         double offset = isAnchored && horizontal is null or "absolute" ? Math.Max(0, Length("margin-left")) : 0;
-        double width = Length("width"), height = Length("height");
+        // the size in percent: mso-width-percent / mso-height-percent in tenths of a percent (LibreOffice vmlshape.cxx:816-838)
+        double Percent(string name) => style.TryGetValue(name, out string? value) && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double percent) ? percent / 10 : 0;
+        string? Relative(string name) => style.TryGetValue(name, out string? value) ? value : null;
+        UsedSection |= Percent("mso-width-percent") > 0 || Percent("mso-height-percent") > 0 || offset > 0;
+        (double width, double height) = new WordRelativeSize(Percent("mso-width-percent"), WordRelativeSize.Origin(Relative("mso-width-relative")), Percent("mso-height-percent"), WordRelativeSize.Origin(Relative("mso-height-relative")))
+            .On(PageBox, Length("width"), Length("height"), fitsText: picture.Attribute("autoFit") is not null || Relative("mso-fit-shape-to-text") == "t", hasVerticalText: picture.Attribute("verticalText") is not null);
         // wrapcoords: x,y pairs in Word's 21600 space over the shape (see NOTES.md "Two-sided and contour wrap"); only for tight / through
         string? coords = wrap is "tight" or "through" ? (string?)picture.Attribute("wrapcoords") : null;
         return new WordPictureLayout(width, height, pictureWrap, side, Length("mso-wrap-distance-top"), Length("mso-wrap-distance-right"),

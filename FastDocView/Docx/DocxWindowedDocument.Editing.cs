@@ -752,7 +752,7 @@ public sealed partial class DocxWindowedDocument
         {
             // (its rows from there on alone)
             TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-            startTable = RowsPart(read, ReplacedInTableLocked(read.Table.Xml, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
+            startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
@@ -1137,7 +1137,7 @@ public sealed partial class DocxWindowedDocument
         if (edit is DocxSetPageSetup pageSetup) return SetPageSetupLocked(pageSetup);
         if (edit is DocxSetColumns columns) return SetColumnsLocked(columns);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
-        else if (edit is DocxParagraphReplacePlain)      // the range searched may begin at any block: only those with a match are edited
+        else if (edit is DocxParagraphReplacePlain or DocxParagraphReplaceEach)      // the range may begin at any block, a content control too: only those with a match are edited (ReplaceRun.Replace looks what they are)
         {
             if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         }
@@ -1952,7 +1952,7 @@ public sealed partial class DocxWindowedDocument
         string made = DocxParagraphSearch.ReplacePlaces(xml, startsAndLengths, replacement);
         var changes = new (int, int, string)[startsAndLengths.Length / 2];
         for (int i = 0; i < changes.Length; i++) changes[i] = (startsAndLengths[2 * i], startsAndLengths[2 * i] + startsAndLengths[2 * i + 1], replacement);
-        made = DirectedLocked(made, xml, changes);
+        made = DocxTextDirection.Replaced(made, xml, changes, ParagraphDirectionLocked);
         if (ChangesSectionEndItem(xml, made)) texts.Recounted.Add(block);
         return made;
     }
@@ -1965,6 +1965,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>Whether a block's bytes are a <c>w:tbl</c> (as <see cref="IsParagraphBlock"/>).</summary>
     internal static bool IsTableBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:tbl"u8);
+
+    /// <summary>Whether a block's bytes are a <c>w:sdt</c> (as <see cref="IsParagraphBlock"/>).</summary>
+    internal static bool IsContentControlBlock(ReadOnlySpan<byte> bytes) => IsBlockTag(bytes, "<w:sdt"u8);
 
     private static bool IsBlockTag(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> open)
         => bytes.Length > open.Length && bytes.StartsWith(open) && bytes[open.Length] is (byte)'>' or (byte)'/' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';

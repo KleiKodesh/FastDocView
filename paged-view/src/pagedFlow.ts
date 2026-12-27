@@ -1,5 +1,6 @@
 import { TABLE_WINDOW_CSS, setColumns, textLength, type TableColumns } from './tableWindow'
 import type { PagedSection } from './pagedDocumentSource'
+import { removeFloatDrawing } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -192,9 +193,19 @@ export const PAGED_FLOW_CSS = `${TABLE_WINDOW_CSS}
 /* the row the page before cut goes on here and fills the page: kept whole it went on to the next page from under its header rows */
 .paged-block tr.paged-row-cut { break-inside: auto; }
 /* a drawing or text box in a line of its own goes to the next page whole while it fits there, as a picture does: Chromium 143 on cut it, and what stood below the cut
-   was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit) */
-.paged-block :is(.word-shape, .text-box) { break-inside: avoid; }
+   was on no page (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed: a frame is split only where it says so itself, GetFlySplit: .odt loext:may-break-between-pages) */
+.paged-block :is(.word-shape, .text-box):not(.text-box-splits) { break-inside: avoid; }
+/* nor in columns (the same function: no split in multi-column sections) */
+.paged-columns .text-box { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
+.paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
+.paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
+/* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
+.paged-line-moves::after { content: '\\2060'; }
+/* after a hyphen no line ends before the element by itself: a place for it */
+.paged-line-moves-mark::before { content: '\\200B'; white-space: normal; }
+.paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1; widows: 1; break-inside: auto; break-after: auto; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
 .paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
@@ -973,6 +984,7 @@ export function removePageDrawing(copy: Element): void {
     element.style.removeProperty(property)
     if (element.getAttribute('style') === '') element.removeAttribute('style')
   }
+  removeFloatDrawing(copy)
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
@@ -1000,7 +1012,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-taken', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden',
+const PAGE_CLASSES = ['paged-ends-inside', 'paged-break-taken', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-empty-line', 'paged-row-shown-before', 'paged-cut-hidden',
   'paged-row-keep', 'paged-row-whole', 'paged-row-cut', 'paged-row-held', 'paged-cut-cell', 'paged-cell-over', 'paged-own-page', 'paged-stays', 'paged-columns-set']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */

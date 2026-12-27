@@ -474,8 +474,8 @@ so the host lists the notes of the visible blocks without a second round trip.
   language through `IWordSearchSpanQuery`), each match a place in the paragraph's edit offsets. The page draws the places
   the library gives (`FindPlacesInParagraphs`, the blocks it shows only). The journal keeps a replace as its places (type 25), so a
   replay never depends on a query language.
-- Find / replace never matches across a numbered reference mark (`DocxParagraphFind.MarkPlaces`): Word counts the mark as a character (find codes ^2 / ^f). VS Code's injected text is searched through
-  (not content), but here a replace across the mark would have to move or drop the note.
+- Find / replace: a numbered reference mark is one character of the searched text, so a match can run over it and its replace takes the note
+  ("Find and Replace All with expressions", at the end). A match that takes a part of a custom mark is passed over (`DocxParagraphFind.SpansMark`).
 - A new footnotes part also writes settings.xml `w:footnotePr` with `w:footnote w:id="0"` and `"1"` (the separators), as
   LibreOffice does (sw/source/filter/ww8/docxexport.cxx WriteSettings "Has Footnotes" ->
   docxattributeoutput.cxx:9573 WriteFootnoteEndnotePr, listtag XML_footnote), before the CT_Settings elements that follow
@@ -5980,6 +5980,11 @@ rendered blocks; IndexWithText works on it (one text path) but not as one read.
     about 47 s, the page answering nothing meanwhile. The harness now bounds every call into the page and starts a new
     browser after a page that does not answer.
 
+  - deep-table-cell.docx again (2026-12-27): the block's HTML with the document's stylesheet, set in an empty page, crashes the tab ("Target crashed") in Chromium 131 (after 19 s) and 147, so no view
+    of it can open, the flow view neither. Cut to its first tables: 500 nested ones take 67 ms in both; 1,000 take 250 ms in 131 and crash 147 at once. LibreOffice converts the file in 6.8 s.
+    Design, not built: the table renderers stop at a depth (100, far under both) and write the content of deeper tables as paragraphs of that cell: every letter there and at the same offset, the deeper
+    borders not. Not looked at: whether LibreOffice or Word has a limit of its own and what they draw past it; that comes first.
+
 ## Paged view: a break before the page's start inside its block (2026-12-13; PAGED_LAYOUT_VERSION 24)
 
 - Cause: a page can start inside a paragraph after a page / column break of that paragraph (y0 pulls the part above up).
@@ -6196,6 +6201,7 @@ difference and its reason. "Not read" means the file was not read this time.
 | Render | browser/view/viewLayer.ts `RenderedLinesCollection.onLinesChanged`: only changed lines inside the rendered range get `onContentChanged`; browser/viewParts/viewLines/viewLines.ts `renderText` -> `_visibleLines.renderLines(viewportData)` | Rows of the shown window only (windowed rows / mounted pages) | Same: only the visible range is drawn again. |
 | Drawing the shown lines after the edit (2026-12-20) | browser/view.ts `View.handleEvents` -> `_scheduleRender` -> `EditorRenderingCoordinator.scheduleCoordinatedRendering` -> `_scheduleRender(window)` (`dom.runAtThisOrScheduleAtNextAnimationFrame`): the next frame draws the changed lines from the view model, which lives in the same process - nothing is asked for | The text lives in the service. The page used to fetch the shown blocks again after the edit (`fastDocViewBlocks`, blocks 5-60 in the Pages view): one more round trip, 60-80 ms, before the replaced text was seen (run 50656130020: edit drawn at 505 ms, text seen at 578-647). Now the edit call names the shown blocks in its range (`FastDocViewEditArgs.DrawFirst` / `DrawCount`, at most 100); the service draws them after the edit under the same lock (`FastDocViewEditResult.DrawnBlocks`, only when the block count is unchanged); the page stores them in its block cache (`useFastDocViewDocument` `followContentChange`, only while the view's numbering is the file's) before the view is told | Tried and reverted (live run 50658645636). The sent-back blocks were used: the page's next fetch started at block 100, so blocks 5-99 were not asked for again. But the replaced text was still seen 100-145 ms after the edit was drawn (538 -> 682 ms in round 2; before the change 506 -> 578-647). The page call grew from 40-46 ms over the service's total to 67-92 ms (43 KB more to send and decode), and Replace All shown got worse (726/682/640 against 578/618/647). So the fetch was not on the critical path. Still to find: the 100-145 ms between 'edit made and drawn' and the first frame showing the text, while long `Response.arrayBuffer.then` frames (50-56 ms) run from block fetches the idle layout began before the edit (blocks 3393+). |
 | Counting the matches again | findModel.ts `replaceAll` -> `research(false)`: a synchronous `findMatches` capped at `MATCHES_LIMIT` | "count again": async `fastDocViewFindPlain` batches (about 1 s after Replace All) | Ours is not capped and is not synchronous (a document-sized search). It does not hold up the shown text, only the count. |
+| the find after Replace All | findModel.ts `_largeReplaceAll` -> `research(false)`: the whole text again | the worker that replaces a paragraph searches what it made (a table, a control, a paragraph with marks too); the answer says when no match is left (`DocxEditOutcome.HasNoMatchLeft`), and the page searches again only when one may be, or when what is asked changed meanwhile | a second read of the whole document is not needed for what the replace just wrote |
 | Writing to disk | Not read (VS Code backs up dirty models through the workbench's working-copy backup, outside the text model) | The page queues `flush` (journal fsync and the first `KeepOriginal` copy) in the same edit queue as edits (`useNotebookDocument.ts` `scheduleJournalToDisk` -> `enqueue`), and the service runs it under `_readLock` | Run 50563962838: the first flush after Replace All took 5518 ms. The undo pressed meanwhile waited behind it in the queue (undo round 1 shown after 4236 ms; the service's own undo took 18 ms). Its two parts are being timed. |
 
 Replace All build, 2026-12-21: VS Code's `_regularReplaceAll` finds the matches and applies the edit in one synchronous call on
@@ -6261,7 +6267,7 @@ editStack.ts `pushEditOperation` -> pieceTreeTextBuffer.ts `applyEdits` -> viewM
 |---|---|---|---|---|
 | Reading the text | in memory | inflated by one thread (98-123 ms), the workers waiting for it | the spans between deflate checkpoints inflated beside each other, at most four held (`DocxInflatedView`); every checkpoint is a place to resume at (zlib examples/zran.c) | our text is in the docx on disk |
 | Making the edit | one string, then one edit (`replaceAll` over `model.getValue()`, `ReplaceCommand`) | found first, then built: the building began when the last match was found, though the reading thread had waited for the workers half of that time | each batch gathered goes into the new pieces at once (`ReplaceRun`), in that waiting; the new bytes are held a batch at a time, not for the whole document | our text is searched by several workers, put together by one |
-| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends after the batch under way when another request waits (`DocxWindowedDocument.IsWaitedFor`) | the count and the drawing are two requests to one service |
+| Counting the matches again | `research(false)` in the same task, before the paint | a step of 50 ms held the document while the shown blocks were asked for | the step ends when another request waits (`DocxWindowedDocument.IsWaitedFor`), its search going on for the next step | the count and the drawing are two requests to one service |
 
 ### The edit journal's disk flush does not hold the document (2026-12-22)
 
@@ -7947,6 +7953,14 @@ Tables: one without a mark is passed by its bytes, its kind is not looked up in 
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
 
+### With the floating objects of the Pages view (merge of golden-read afab9fc3, 2026-12-27; PAGED_LAYOUT_VERSION 50, codec format 5, journal 14)
+
+- A page ends for two reasons that are told apart: the next page's start says that it was moved there whole (`endsPageBefore`: a block or a table row), and the page itself
+  that it ends before a floating object's line though there is room (`endsAtNext`, pagedFloats.ts). Both are stored, both are in a page's key.
+- The page drawn up to its end (`endPageAt`) and the line that goes on (`breakLine`) work on one page: the block with that line is the last one drawn, and is not kept for the next drawing.
+- What stands for a moved line (`.paged-line-moves`) is no part of a block's own content: left out where a page's start is looked for in a clone (`twinOf`, the leaves).
+- `breakWordsCheck.mjs --floats`: 23 of 96 documents from seed 101 have words on no page or on two (current Chromium), the same 23 on afab9fc3 alone: open, not from the merge.
+
 ## The notes an undo past a save brings back, after a crash (2026-12-24)
 
 Paragraphs with notes deleted, saved (the notes leave their part), the deletion undone, the program ended: the journal replayed the references without
@@ -8051,12 +8065,46 @@ The rule: docs/EDIT-FIDELITY.md, "Letters of the other direction". Only the text
   a replay cuts the same bytes, an undo puts the old ones back.
 - A run's bytes before its text, and those turned, are worked out once for each look and written again round each part; a paragraph's direction once for the same w:pPr one after another; the styles' directions before the workers start.
   Left to the full editor (`DocxTextDirection.Directed`), with the same result byte for byte (`--find-replace`): a run of more than one text.
+- Each piece of the text knows its own run (where it starts, its w:rtl) from the reader that goes through the tags (`DocxParagraphText.Reader`): never the nearest `<w:r>` before it, which may be a text box's, nor a w:rtl of its
+  w:rPrChange. The nearest letter on each side is looked for once along the paragraph, whatever the number of places (`DocxTextDirection.Nearest`). So a paragraph costs its bytes: a word in each of 2,000 / 8,000 / 32,000 runs
+  put into Hebrew 4 / 16 / 66 ms (searched backward for each: 132 to 324 at 8,000, 2.2 to 4.9 s at 32,000); " " to "." in 1,000 / 5,000 / 20,000 / 80,000 of them 0.7 / 2 / 6.5 / 25 ms (before: 1.8 s at 20,000, 28 s at 80,000).
+- Brackets in each other: what a pair holds is told by counts made once (`DocxTextDirection.Sides`), so 80,000 round one letter take 19 ms (each pair looked through anew: 745).
+- In a cell the table's style is under the paragraph's (`CellDirections`). Its head is read for it; the rows with their head, and the cell's conditions, only when that style has a w:rtl or w:bidi.
+- What works for one paragraph is used again for the next (`DocxTextDirection.Cutting`, the cutter's lists): made anew for each of 50,000 paragraphs they brought a collection of 23 to 60 ms into every second Replace All.
 - Pasted lines: by the shape of their paragraph in the same way (`DocxDirectionCutter.CutLine`).
 
-Local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
+With expressions and preserve case each match has its own new text: the same way, `TryReplaceEach` takes them as they are. `--replace-direction-time`, medians of 9 in 3 rounds one after the other, local, 50,000 paragraphs of 80 letters,
+Replace All before the directions (c6621091) / with them: plain Hebrew to Hebrew 52-57 / 55-59 ms, Hebrew to Latin 74-84 / 82-91, Latin to Hebrew 55-61 / 63-70; expression Hebrew to Hebrew 122-155 / 128-143, Hebrew to Latin 67-75 / 82-87,
+Latin and the match 105-120 / 111-115; plain with the case kept, Latin to Hebrew 59-69 / 74-85. What is left over is the runs written: two more a paragraph for Hebrew to Latin.
+
+Earlier, local times, medians of 9, 50,000 paragraphs, 2ef6e723 -> now (one machine with other work on it, not GitHub's): Replace All Hebrew to Hebrew 57 -> 58 ms, a number for a word 56 -> 69, Hebrew to Latin 59 -> 74. The last writes three runs where one
 was: 2ef6e723 takes 67 for the same replacement where the file has the three runs already, and saves that file in 107 ms (one run: 66), ours in 108. LibreOffice 24.2 on the same file: 815 to 954 ms for the Replace All, 9.1 s and with the Latin
 10.7 s for the save. Pastes: Hebrew lines into Hebrew 99 -> 107, Latin into Latin in a left-to-right paragraph 51 -> 61, in a right-to-left one 54 -> 114 (the stop at each line's end has a run of its own, as Word writes it), Latin into Hebrew
 1,955 -> 114, Hebrew into Hebrew without w:rtl 1,488 -> 86, mixed 4,236 -> 234. 4,000 matches in one paragraph 0.8 -> 2.4 (one run becomes 8,000). A key in a mixed paragraph of 20 to 8,000 runs: no difference seen.
+
+## Objects sized in percent of their page (2026-12-27; .docx, .doc, .rtf, .odt)
+
+`Html/WordRelativeSize.cs`, one place for all formats: the percent counts, the length saved beside it is only what the size was at the last save.
+
+| What | Word (16.0 build 17932, `scripts/word-relative-size-probe.ps1`: each document as .docx, saved as .rtf and .doc, and the .rtf with its box made 50 x 35 pt larger) | LibreOffice | Ours |
+|---|---|---|---|
+| the percent beside another saved size | the percent, in all three formats | the percent in .docx and .rtf (GraphicImport.cxx lcl_attribute, rtfsdrimport.cxx resolve, fly.cxx SwFlyFrame::CalcRel); .doc: not read | as Word |
+| parts of a percent | kept (7.6 % of 595.3 = 45.25 pt) | rounded to a whole percent | as Word |
+| what it is of, not given (.rtf / .doc sizerelh, VML mso-width-relative) | the page | the page (.rtf) | the page |
+| inside / outside margin | the right / left one, on odd and even pages, margins mirrored | the same (PAGE_RIGHT / PAGE_LEFT) | the same |
+| top / bottom margin | the margin of the page setup, a header or not | PAGE_PRINT_AREA(_BOTTOM) | as Word |
+| an object as high as its text (spAutoFit, fFitShapeToText) | the text's height | not compared | the saved height at least, grows with the text (as before) |
+| text running down or up | the width stays the saved one, the height in percent | both left out when the text is turned beforehand (TextPreRotateAngle) | as Word |
+| .odt style:rel-width / rel-height, "scale", "scale-min", fo:min-width / min-height in percent, loext:rel-width-rel / rel-height-rel "page" | - | XMLTextFrameContext.cxx:925-1010; not larger than the page, a picture in proportion (flylay.cxx CheckClip) | as LibreOffice |
+
+- Word is up to 2 pt below the percent, by no rule found; ours is the percent. groupshape-relsize.docx is 754.75 pt high in Word, 90.9 % is 765.3 (ours): not explained.
+- .odt, in a table cell or a text box: LibreOffice takes the percent of that (CalcRel: the anchor's upper), which the renderer does not know: the saved length stays. It is LibreOffice's own last size, so only a file made by hand differs.
+- .docx: a section's page setup comes at its end. While the index has not reached it (a long document's first open) the saved size is drawn and the block is provisional, so the host fetches it again; the side of an
+  object placed by its offset the same (`DocxWindowedDocument._isSectionUnknown`). .rtf, .doc and .odt know it where the section begins.
+- .odt in a section of columns: the percent of the width is of the column (`ColumnPageBoxAt`). Difference: LibreOffice's percent of the height is of the column's height, known only once the page is laid out; ours is of the text's height on the page.
+- .odt frames that may break between pages do not where LibreOffice's do not (fly.cxx `SwFlyFrame::IsFlySplitAllowed`): in columns, at the foot of the page's text. In a header, footer or note nothing is broken by pages here.
+- Drawn otherwise since then: 71 of the 1,581 files in test-data that hold such a size (before / after HTML of both builds compared); most by 1 to 2 pt, where the size saved was of another page much more.
+- Tests: `--relative-size` (Word's answers, LibreOffice's PDFs).
 
 ## The browsers the Pages view is checked in (2026-12-26)
 
@@ -8097,9 +8145,113 @@ Found reading the golden's letters in Chromium 131, 147 and 159 (147 and 159 giv
 | The first line of a page, letters taller than its exact line, or a box above it, was cut at the text's top | drawn whole into the margin (24.2, measured) | the same on a page that starts whole (`.paged-page-body-open`) |
 
 Still different: a page starting inside a paragraph cuts such a first line's top, and every page its last line's tail (LibreOffice draws both); the lines of the page before, or a tall
-object's rest, stand there in our flow. A floating picture that does not fit moves to the next page alone, in every browser, and the lines after its anchor are drawn on both pages (tdf148897.odt):
-LibreOffice shows the picture on its anchor's page. 
+object's rest, stand there in our flow. So letters far taller than their exact line (forcepoint75-1.rtf 143 letters, forcepoint93-1.rtf 60; LibreOffice's own picture has the same letters over one another) are cut at both edges.
+A floating object that does not fit under its text (paged-view/src/pagedFloats.ts, one rule run over the measured flow and over every drawn page). Chromium puts it on the next page alone and leaves the text beside it,
+which was then drawn on both pages. LibreOffice keeps it on its anchor's page: it lifts it until it ends at the page's foot, never above the page's top (anchoredobjectposition.cxx
+`SwAnchoredObjectPosition::ImplAdjustVertRelPos`), and wraps the lines above around it. Here:
+- nothing shown above the object's line on the page (its paragraph's space before, an empty paragraph): lifted as there. One higher than the page is cut at the page's foot. Chromium 147 also
+  moves an object on that fits, when a large margin above it puts it far below its line (at-char-image-copy.odt): it is placed there by an offset instead, the same room kept free;
+- **named difference:** with lines above it CSS cannot lift it (they would lie under it, not wrap), so the page ends before the object's line and the line goes to the next page with it. That line breaks in the flow itself
+  (`breakLine`: at its beginning an element without width or text, too high for the room left, tied to its first letter by a generated word joiner), in the measurer and in the drawn page alike, so a letter cannot be on both pages or on none. The line before it ended there
+  already: justified as before, no word cut, no offset moved; the element is taken out of what is copied or stored (`removePageDrawing`);
+- shown on a page before, whole or cut at its foot: nothing of it on the next one (Chromium 131 gave the rest of a high one a page more, with the text again);
+- no width left beside the page's other objects: over the one at its side, as LibreOffice lets objects lie over one another (tocntntanchoredobjectposition.cxx `CalcOverlap`);
+- what is kept with that line goes along by the browser's own keep rules. Once the kept paragraphs begin their page they stay and the line goes alone, as LibreOffice's do from there on (flowfrm.cxx
+  `SwFlowFrame::IsKeepFwdMoveAllowed`); its exception for a page-high object that nothing wraps (`IsNextContentFullPage`) is not followed.
+Work: a few rectangles for each floating object of the pages laid out; a page that ends so costs one pass from there on. Nothing without a floating object. Not covered: an object in a table cell or inside columns.
+Checked: pageEdgesCheck.mjs (test-data/paged-float), breakLineCheck.mjs (Hebrew, points, joined letters, brackets, two directions: letters, selected text, caret), keptPagesCheck.mjs `--only picture` (edits beside such a break,
+up to four objects at a paragraph, objects higher than the page). An Enter above such a page lays out 31-36 blocks, of 1,000 paragraphs and of 50,000.
+Shapes are whole on the next page where Chromium 143 on cut them: tdf135035.odt 2 pages (LibreOffice 2), tdf81345.docx 7 (6 before; LibreOffice 5), tdf133437.rtf 24 (22 before; LibreOffice 3): the last two were and are far from it.
+
 Named difference from LibreOffice, a line's end after a hyphen, a maqaf, U+2010 or an en dash between Hebrew letters: Chromium 147 breaks there, 131 and LibreOffice (i18npool line.txt:302-305, LB 21a,
 "Don't break after Hebrew + Hyphen") do not. Real Word breaks there (build 17932, `scripts/word-hyphen-break-probe.ps1`, 34 of 34 cases, both paragraph directions), and ICU does since release-76-1 (line.txt LB 21a: only
 "Hebrew + Hyphen + non-Hebrew" holds together). So nothing is done: a cure would put characters or rules against both. Two stay against Word in every browser: Hebrew + hyphen or maqaf + digits, and Hebrew +
 maqaf + Latin letters break in Word and not here. A reader whose WebView2 is older has the old line ends, so the page starts of such a document differ by the browser's version (tdf113284.odt, dor-hamelaktim-shabbat.docx); the golden files are Chromium 147's ("The browsers the Pages view is checked in").
+
+## Find and Replace All with expressions and preserve case (2026-12-26)
+
+One route for plain text and expressions: `DocxTextFind` (`DocxPlainFind`, `DocxExpressionFind`) finds and replaces in the same windowed pass, one
+undo step, one journal record of places and new texts. Changes at known places (`DocxParagraphReplaceEach`) go through the same pass when at least one block in eight is changed
+(`ManyChanges`, `DenseChanges`), else block by block, the text between them not read: findModel.ts too has two ways, `_largeReplaceAll` and `_regularReplaceAll`. .NET's engine, given the page's JavaScript pattern rewritten (`DocxScriptExpression`).
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| The matches | textModelSearch.ts `Searcher`, a line at a time; an empty match is one; it moves on by a whole surrogate pair | findtxt.cxx `DoSearch`, a paragraph at a time; `RESrchFrwrd` returns an empty match | a paragraph (a cell's, a control's) at a time; empty matches as VS Code, none inside a pair |
+| `\w \W \b \B` | JavaScript's: ASCII | ICU's: regexst.cpp `gIsWordPattern`; `\b` by UREGEX_UWORD | letters, marks, Nd, Nl, Pc and the two joiners, in the service and the page alike; `\b` as LibreOffice for Hebrew words |
+| Whole word box | `USUAL_WORD_SEPARATORS` (ASCII signs) | textsearch.cxx `TextSearch::IsDelimiter`, cclass_unicode.cxx `getCharType`: all but letters and digits part words; not used with an expression | LibreOffice's; two differences: a combining mark (a Hebrew point) goes with its letter, and it works with an expression |
+| New text | replacePattern.ts, search.ts `buildReplaceStringWithCasePreserved` | `$1`, `&` | VS Code's |
+| A soft hyphen | text | findtxt.cxx `lcl_CleanStr` removes it | passed over, unless the pattern names it |
+| A numbered note's mark | - | one character of the text; ndtxt.cxx `SwTextNode::ReplaceText` deletes the note with the replaced text | the same; one undo brings mark and note back |
+| A field that is one character here (a number, a date, a reference, a contents list) | - | `lcl_CleanStr`: one character, 0x7F | one character no letter matches (`FieldMark`): `.*` takes it, `ab` does not match over it, the replace takes the field, undo brings it back |
+| Look of the new text | - | each character keeps what stood at its place (`SwTextNode::ReplaceText`) | the first replaced character's look: OPEN, a commit of its own |
+| After an edit | findModel.ts `research`: all again, 100 ms later | - | only the changed paragraphs; an expression across paragraphs: all again |
+| Where it runs, and for how long | findModel.ts `research` -> textModel.ts `findMatches`, Replace All `_largeReplaceAll`: on the window's own thread, no worker, no time limit | the main thread; ICU's limit is set for each call that looks for the next match, 23,000 of its steps (textsearch.cxx `RESrchPrepare`, `setTimeLimit`), then: no match, not told | the service, no limit on a match or a search (user, 2026-12-26), as VS Code; there an expression that never ends holds the window for good, here it is stopped (below). A slow one that ends gives its result. Typing and drawing of paragraphs not yet read wait for a Replace All, as in VS Code: 3,075,000 matches took 19.2 s on a cloud machine, a book's some tenths of a second. What the page searches itself has no limit for a match, as VS Code: JavaScript cannot be stopped inside one |
+| What makes a search with an expression fast | V8 makes machine code of the expression | ICU reads it step by step | .NET reads it step by step too (the service is compiled ahead, so it makes no code at run time). So what every match must hold is looked for first (`DocxScriptExpression.Landmark`), when it is not at the expression's start: a line without it is passed over, and a match is tried only at the places from which it can be reached. `([\u05D0-\u05EA]*)word([\u05D0-\u05EA]*)` on the sample book's 15.75 million characters, one thread, on one loaded machine: 4,501 ms before, 192 ms after; `(\w+)word` 5,257 and 135. An expression without such a text (`\w+`) is as before. The matches are the same: random expressions with and without it (DocxExpressionFindTest `RunLandmarkCheck`) |
+
+How a match without an end is stopped. .NET's engine takes no stop: all it asks as it goes is whether its time is up (dotnet/runtime v10.0.0 RegexRunner.cs `CheckTimeout`, not
+virtual, its fields private; called from RegexInterpreter.cs at each backtrack). So a line is searched as usual for 2 s; when that is up and no stop was asked, it is gone through a place
+at a time (`Searcher.NextHere`), and a match that begins there is looked for for 4 s, again from its start for 8 s, and so on, without an upper end. What is done twice: the first 2 s, and at one
+place the looks cut short, together less than twice the last (measured: 5.2 s for a match of 2.2 s in a line looked at twice, once to find it and once in the look cut short); V8 and ICU look once.
+Who asked does not wait for a look's end: the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, `HeldFind.Stop`). What is left
+behind ends at the next place of the line; when one place takes for ever, at the end of its look, so it works on for about as long as the match took so far, 2 s at least, and holds its
+batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile. Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
+their first 2 s. Each search has its own: several stopped one after the other can be left behind together.
+A thread left behind holds only what nobody else can get before it ends. A Replace All that fails leaves its threads behind the same way.
+A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds).
+A find is asked for in steps, and a step never waits for a match: it ends when enough matches are found before the slow one, after its 50 ms, or as soon as another request waits for the
+document (looked at every 20 ms). It answers with the matches up to the block it was at. The search it leaves goes on by itself (`HeldFind`), and the next step takes it up where it stands. So
+whoever types or scrolls meanwhile waits for neither step nor match (in VS Code he waits for the match), and the match is found however often the document is asked for something else, also when
+two windows look for something slow at once: each has a search of its own (`finder`). It is stopped when its finder asks for something else or from elsewhere, or the text is another one, which is seen at
+the next step, when the document is closed, and 2 s after the last step (the find bar closed). Up to there it holds its batch, as above.
+What was stopped works on below the normal priority (`DocxSearchThreads.LowOnceStopped`), so what is left behind gives way to the rest; Windows only, .NET sets no priority on Linux.
+Searches have threads of their own (`DocxSearchThreads`): on the pool, 8 slow paragraphs at once on 4 processors kept everything else there waiting for up to a second.
+A thread that reads paragraphs keeps its characters in an object of its own (`SearchWorker`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without that
+(as in `FindPlain` before this change, for any exception but a refusal after the array grew)
+the array given back was the first one, in the pool already, and two readers got the same: a search found, and could have written, another paragraph's letters (`RunLeftBehindCheck`).
+
+What is searched: paragraphs, tables, block content controls; the text a link shows is text like any other. Not searched, and left where it stands when a
+match runs over its place: inline content controls, tracked changes, formulas, smart tags. Not searched at all: notes, headers, footers, text boxes, a paragraph
+holding one end of a field that ends in another.
+
+Differences from LibreOffice, named:
+- `lcl_CleanStr` takes a field that shows nothing off the paragraph's ends, so `$` stands before it; here it is a character there too.
+- `$1` over a field or a note's mark puts the character 0x7F into the new text there; here the group's text is without it (preserve case and `\u` do not see it either).
+- A note at the very edge of a match stays. A match of nothing but the mark is none. A custom mark is text, and a match of a part of it is passed over.
+- A locked content control (also one bound to a custom XML part, a prompt, a list, a check box) is found, left as it is and counted (`LeftOutMatches`):
+  Word's data, a locked control is not edited. LibreOffice's Replace All asks for no lock (findtxt.cxx `SwFindParaText::DoFind`, `ReplaceImpl`); its single
+  Replace asks `SwPaM::HasReadonlySel` (pam.cxx), which refuses check box, picture and drop-down controls, not the lock.
+- `\w` leaves out the circled letters U+24B6-24E9.
+
+Two of VS Code's own oddities are not taken over (findModel.ts): its `_largeReplaceAll` (a list cut at the limit) hands String.replace's own arguments on as groups, so
+`$2` of an expression with one group becomes the match's place in the text (here it stays as written, as in its `_regularReplaceAll`), and it forgets the whole word box.
+
+`\p{...}` and `\P{...}`: their characters come with the expression, each as written there, the case aside taken in (`DocxExpressionFind`, `properties`): the page asks its own engine, so neither
+the names nor the Unicode version of .NET decide. Characters beyond the first plane are matched as pairs (`DocxScriptExpression.PairsOf`).
+
+Two engines stand, because some of JavaScript's expressions have no equal in .NET. The service refuses them before any text is read (`FindNotRead`, in
+`DocxExpressionFind`'s constructor) and the page searches them itself, over the texts it is handed a window at a time:
+
+| The expression holds | Why .NET cannot be made to read it alike |
+| --- | --- |
+| a line end (`\n`, `\r`) | it matches across paragraphs, and the service searches one at a time; the page then joins the texts, so it holds them all |
+| a repeated part that can match nothing (`(a*)*`), a group inside a repeated part (`((a)b)+`) | JavaScript drops the empty round and clears the groups at each round, .NET does neither |
+| a reference in a lookbehind | the two read it from opposite sides: `(?<=(a)\1)b` finds the b of aab in JavaScript only |
+| a group in a lookbehind or in a negative lookahead | the few tried read alike; not shown for every pattern, so left to the page |
+| a reference to a group not closed yet | in JavaScript it matches nothing and goes on; in .NET it fails |
+| a reference, or letters outside ASCII and Hebrew, with the case aside | .NET folds by its culture's table, JavaScript by Unicode's simple folding |
+| `(?i:...)`, one name for two groups, a count over 9 digits, half of a surrogate pair | not the same syntax, or none in .NET |
+
+What the page's route costs, Replace All on the sample book (123,007 blocks, 52,936 matches), ms until the new text is shown, app run 52019751176, ours / Monaco in the same job:
+`(?:(\u05E9)\u05D1\u05EA)+` 2,724-3,464 / 553-602, an expression with a line end 2,791-3,119 / 575-590. In the service's route: 428-584 / 523-784, with `\p{Script=Hebrew}` 500-566 / 862-1,189.
+The page's route carries the texts to the page and, after the edit, all of them once more to search again, about 62 steps of 430 KB while the pages are drawn (seen in the log of run
+52013261308; how much of the time that costs is not known). Line ends are to go to the service too.
+
+The tables of letters are fixed, not the engine's: the 35 letters and marks of the first plane that Unicode 17 has and .NET 10 has not are written out on both sides
+(`DocxScriptExpression.NewLetters`, `NewMarks`; vsCodeFindWords.ts), and so are the case pairs of Unicode 16 and 17 (`DocxReplaceText.NewPairs`; vsCodeFind.ts
+`NEW_PAIRS`): a Replace All does not depend on the WebView2's version. The long s becomes S, as in JavaScript (the service has no culture data).
+
+Open, for when the Layout view lands: an edit wholly above the shown pages should wait for idle there (written in b12ea2f5, paged-view/src/pagedView.ts and
+editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at the first visible page). Not in this change.
+
+Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
+engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.

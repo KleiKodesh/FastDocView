@@ -26,6 +26,7 @@ public static class DocxTextDirectionTest
         InNote(folder);
         Beside(folder);
         Random(folder);
+        ByStyle(folder);
         Lines();
         LongParagraph(folder);
     }
@@ -38,7 +39,7 @@ public static class DocxTextDirectionTest
     private static string P(bool isRightToLeft, params string[] runs) => $"<w:p>{(isRightToLeft ? "<w:pPr><w:bidi/></w:pPr>" : "")}{string.Concat(runs.Select(Run))}</w:p>";
     private static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}, not {expected}"));
 
-    private static DocxWindowedDocument Open(string folder, string body, string name = "direction.docx")
+    private static DocxWindowedDocument Open(string folder, string body, string name = "direction.docx", string ofStyles = "")
     {
         string path = Path.Combine(folder, name);
         File.Delete(path);
@@ -56,7 +57,7 @@ public static class DocxTextDirectionTest
             Entry("_rels/.rels", $"<Relationships xmlns=\"{Package}/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
             Entry("word/_rels/document.xml.rels", $"<Relationships xmlns=\"{Package}/relationships\"><Relationship Id=\"rId1\" Type=\"{Office}/styles\" Target=\"styles.xml\"/></Relationships>");
             Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
-                + "<w:style w:type=\"paragraph\" w:styleId=\"Rtl\"><w:name w:val=\"Rtl\"/><w:pPr><w:bidi/></w:pPr></w:style></w:styles>");
+                + $"<w:style w:type=\"paragraph\" w:styleId=\"Rtl\"><w:name w:val=\"Rtl\"/><w:pPr><w:bidi/></w:pPr></w:style>{ofStyles}</w:styles>");
             Entry("word/document.xml", $"<w:document {W}><w:body>{body}<w:sectPr/></w:body></w:document>");
         }
         DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
@@ -213,7 +214,7 @@ public static class DocxTextDirectionTest
             string source = P(isRightToLeft, runs.Split('|', StringSplitOptions.RemoveEmptyEntries)), file = $"{name}-{how}";
             using DocxWindowedDocument document = Open(folder, source);
             int block = 0, place = at;
-            if (first == "replace") document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind(count, false, false), count.Length, text));
+            if (first == "replace") document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind(count, false, false), new DocxReplaceText(text, false, false)));
             else
             {
                 int length = int.Parse(count);
@@ -275,6 +276,9 @@ public static class DocxTextDirectionTest
         Is(true, "R:של |L:12|R: ועוד", 4, "9", "R:של |L:192|R: ועוד");       // LibreOffice's file
         Is(true, "R:של |L:12|R: ועוד", 5, ",5", "R:של |L:12,5|R: ועוד");
         Is(true, "R:של abc 12", 9, "3", "R:של abc 123");
+        // a bracket that closes nothing does not keep the next one from its own
+        Is(true, "R:של [|L:abc", 7, "]", "R:של [|L:abc|R:]");
+        Is(true, "R:של [|L:abc", 7, ")]", "R:של [|L:abc|R:)]");
     }
 
     /// <summary>What is no letter turns only while it is typed on: not once another edit, an undo or a caret elsewhere came between, nor what stood in the file. The turn is of the letter's own undo step, and its journal record's.</summary>
@@ -407,13 +411,23 @@ public static class DocxTextDirectionTest
         After("Latin in a cell", table, "R:של 12|L:D|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(5, 0, "D"));
         After("over two cells", table, "R:ש|L:z|R: |L:y", new DocxParagraphReplaceText(1, 13, "z"));
         After("lines pasted in a cell", table, "R:של 12|L:one|R:. |L:two|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceRange(5, 0, 5, ["one. ", "two"]));
-        After("replaced in a cell", table, "R:של 19 ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("2", false, false), 1, "9"));
-        After("replaced by Latin in a cell", table, "R:של |L:abc|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("12", false, false), 2, "abc"));
+        After("replaced in a cell", table, "R:של 19 ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("2", false, false), new DocxReplaceText("9", false, false)));
+        After("replaced by Latin in a cell", table, "R:של |L:abc|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("12", false, false), new DocxReplaceText("abc", false, false)));
         After("a formatted paste whose style turns the paragraph", P(false, "L:x"), "L:xabc|R:./L:y",
             new DocxParagraphReplaceRangeFormatted(1, 0, 1, [new DocxPastedParagraph([new DocxPastedRun("abc.", null)], "Rtl"), new DocxPastedParagraph([new DocxPastedRun("y", null)], null)]));
         string many = string.Concat(Enumerable.Repeat(P(true, "R:של ", "L:abc", "R: של"), 3));
-        After("Replace All, Latin to Hebrew", many, "R:של ועוד של/R:של ועוד של/R:של ועוד של", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("abc", false, false), 3, "ועוד"));
-        After("Replace All, Hebrew to Latin", many, "L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("של", false, false), 2, "xy"));
+        After("Replace All, Latin to Hebrew", many, "R:של ועוד של/R:של ועוד של/R:של ועוד של", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("abc", false, false), new DocxReplaceText("ועוד", false, false)));
+        After("Replace All, Hebrew to Latin", many, "L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy/L:xy|R: |L:abc|R: |L:xy", new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxPlainFind("של", false, false), new DocxReplaceText("xy", false, false)));
+        // an expression's new text is another at each match, and so are its runs
+        DocxParagraphEdit Expression(string find, string with, bool preservesCase = false, int last = 2) =>
+            new DocxParagraphReplacePlain(0, last, int.MaxValue, new DocxExpressionFind(find, !preservesCase, false), new DocxReplaceText(with, true, preservesCase));
+        After("an expression's group beside Hebrew", many, "R:של |L:c|R: של/R:של |L:c|R: של/R:של |L:c|R: של", Expression("ab(c)", "$1"));
+        After("Latin and Hebrew groups changed over", P(true, "R:של ", "L:abc", "R: של") + P(true, "R:לכל ", "L:de", "R: עוד"), "L:abc|R: של של/L:de|R: לכל עוד", Expression("([א-ת]+) ([a-z]+)", "$2 $1", last: 1));
+        After("an expression, Hebrew to Latin with the match in it", many, "L:x|R:של |L:abc|R: |L:x|R:של/L:x|R:של |L:abc|R: |L:x|R:של/L:x|R:של |L:abc|R: |L:x|R:של", Expression("של", "x$&"));
+        After("the case kept, Latin", P(true, "R:של ", "L:Abc", "R: ועוד ", "L:ABC"), "R:של |L:Xy|R: ועוד |L:XY", Expression("abc", "xy", preservesCase: true, last: 0));
+        After("the case kept, to Hebrew", P(true, "R:של ", "L:Abc", "R: ועוד"), "R:של לכל ועוד", Expression("abc", "לכל", preservesCase: true, last: 0));
+        After("an expression in a cell", table, "R:של |L:n12|R: ועוד|L:x|R: ב |L:y", Expression("(\\d+)", "n$1", last: 1));
+        After("matches of nothing", P(true, "R:אב"), "L:x|R:א|L:x|R:ב|L:x", Expression("(?=[א-ת]|$)", "x", last: 0));
         After("a replace with a line end", P(true, "L:abc", "R: של ", "L:def"), "L:abc. x/L:y|R: |L:def", new DocxParagraphReplaceEach(0, [new(0, 3, 0, 6, ". x\ny")]));
         string styled = $"<w:p><w:pPr><w:pStyle w:val=\"Rtl\"/></w:pPr></w:p>";
         After("right to left by its style", styled, "R:12", new DocxParagraphReplaceText(0, 0, "12"));
@@ -492,26 +506,73 @@ public static class DocxTextDirectionTest
     }
 
     /// <summary>A pasted line cut by its paragraph's shape is what the paragraph read into its runs gives.</summary>
+    /// <summary>Runs right-to-left by a style alone, as Word 16 writes them (ask-paragraph-style-*, ask-style-*): the paragraph's style counts, Latin gets w:rtl w:val="0" there; a character style's does not.</summary>
+    private static void ByStyle(string folder)
+    {
+        const string Rtl = "<w:rPr><w:rtl/></w:rPr>", Off = "<w:rPr><w:rtl w:val=\"0\"/></w:rPr>";
+        string styles = $"<w:style w:type=\"paragraph\" w:styleId=\"P\"><w:name w:val=\"P\"/>{Rtl}</w:style><w:style w:type=\"character\" w:styleId=\"S\"><w:name w:val=\"S\"/>{Rtl}</w:style>"
+            + $"<w:style w:type=\"character\" w:styleId=\"O\"><w:name w:val=\"O\"/>{Off}</w:style><w:style w:type=\"table\" w:styleId=\"T\"><w:name w:val=\"T\"/>{Rtl}</w:style>"
+            + $"<w:style w:type=\"table\" w:styleId=\"F\"><w:name w:val=\"F\"/><w:tblStylePr w:type=\"firstRow\">{Rtl}</w:tblStylePr></w:style>";
+        static string Line(string style, string look) => $"<w:p><w:pPr>{style}<w:bidi/></w:pPr><w:r>{look}<w:t>שלום ועוד</w:t></w:r></w:p>";
+        static string Saved(string xml) => string.Join("|", Regex.Matches(xml, "<w:r>(.*?)</w:r>").Cast<Match>().Select(run => (run.Value.Contains("w:val=\"0\"") ? "0:" : run.Value.Contains("<w:rtl/>") ? "R:" : "-:") + Regex.Replace(run.Value, "<[^>]*>", "")));
+        foreach ((string style, string look, string text, string expected) in new[]
+        {
+            ("<w:pStyle w:val=\"P\"/>", "", "abc ", "-:שלום |0:abc|-: ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", "", "של ", "-:שלום של ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", Off, "של ", "0:שלום |-:של |0:ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", "<w:rPr><w:rStyle w:val=\"O\"/></w:rPr>", "abc ", "-:שלום |0:abc|-: ועוד"),
+            ("<w:pStyle w:val=\"P\"/>", "<w:rPr><w:rStyle w:val=\"O\"/></w:rPr>", "של ", "-:שלום של ועוד"),
+            ("", "<w:rPr><w:rStyle w:val=\"S\"/></w:rPr>", "abc ", "-:שלום abc ועוד"),
+            ("", "<w:rPr><w:rStyle w:val=\"S\"/></w:rPr>", "של ", "-:שלום |R:של |-:ועוד"),
+        })
+            foreach (bool isReplaced in new[] { false, true })
+            {
+                using DocxWindowedDocument document = Open(folder, Line(style, look), ofStyles: styles);
+                document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, 5, 0, 5, text)]) : new DocxParagraphReplaceText(5, 0, text));
+                // (the space after Latin waits there while it is typed)
+                Is(Saved(document.BlockXmlForTest(0)), isReplaced ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text}\" {(isReplaced ? "put in whole" : "typed")} into {(look.Length == 0 ? "a run of a right-to-left paragraph style" : look)}");
+            }
+        // in a cell the table's style counts, for the cells its part is for; Word: ask-table-style-*, ask-first-row-style-*
+        static string Row(params string[] runs) => $"<w:tr><w:tc><w:p><w:pPr><w:bidi/></w:pPr>{string.Concat(runs)}</w:p></w:tc></w:tr>";
+        foreach ((string style, int row, string text, string expected) in new[]
+        {
+            ("T", 0, "abc ", "-:שלום |0:abc|-: ועוד"), ("T", 1, "abc ", "-:שלום |0:abc|-: ועוד"), ("T", 1, "של ", "-:שלום של ועוד"), ("T", 1, "של abc\nxy ", "-:שלום של |0:abc|0:xy|-: ועוד"),
+            ("F", 0, "abc ", "-:שלום |0:abc|-: ועוד"), ("F", 1, "abc ", "-:שלום abc ועוד"), ("F", 1, "של ", "-:שלום |R:של |-:ועוד"),
+        })
+            foreach (bool isReplaced in new[] { false, true })
+            {
+                string filled = Row("<w:r><w:t>שלום ועוד</w:t></w:r>"), empty = Row();
+                using DocxWindowedDocument document = Open(folder, $"<w:tbl><w:tblPr><w:tblStyle w:val=\"{style}\"/><w:tblLook w:firstRow=\"1\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"5000\"/></w:tblGrid>{(row == 0 ? filled + empty : empty + filled)}</w:tbl><w:p/>", ofStyles: styles);
+                int at = row + 5;
+                string[] lines = text.Split('\n');
+                document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, at, 0, at, text)]) : lines.Length > 1 ? new DocxParagraphReplaceRange(at, 0, at, lines) : new DocxParagraphReplaceText(at, 0, text));
+                Is(Saved(document.BlockXmlForTest(0)), isReplaced || lines.Length > 1 ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text.Replace("\n", "¶")}\" {(isReplaced ? "put in whole" : "typed")} in row {row} of a table of style {style}");
+            }
+    }
+
     private static void Lines()
     {
         const string Letters = "abcאבג   .,12%()[]-&<\t";
         var random = new Random(52002323);
         int cut = 0, left = 0;
         string? wrong = null;
-        foreach (bool isRightToLeft in new[] { true, false })
+        foreach (var direction in new DocxParagraphDirection[] { new(true, false), new(false, false), new(true, true), new(false, true) })
         {
-            var cutter = new DocxDirectionCutter(_ => isRightToLeft);
+            bool isRightToLeft = direction.IsRightToLeft;
+            var cutter = new DocxDirectionCutter(_ => direction);
             for (int i = 0; i < 2000 && wrong is null; i++)
             {
                 string line = string.Concat(Enumerable.Range(0, random.Next(1, 14)).Select(_ => Letters[random.Next(Letters.Length)]));
                 string paragraph = DocxParagraphEditor.ReplaceEach(P(isRightToLeft, [random.Next(2) == 0 ? "L:q" : "R:ש", .. random.Next(9) == 0 ? new[] { "R:" } : []]), [(0, 1, line)]);
-                string whole = DocxTextDirection.Directed(paragraph, [(0, line.Length)], isRightToLeft, isWhole: true);
+                string whole = DocxTextDirection.Directed(paragraph, [(0, line.Length)], direction, isWhole: true);
                 if (cutter.CutLine(paragraph, line) is not { } made) { left++; continue; }
                 if (made != paragraph) cut++;
                 if (made != whole) wrong = $"\"{line}\": {made}, not {whole}";
             }
         }
-        TestReport.Check(wrong is null && cut > 1000 && left < 2000, $"pasted lines cut by their shape: {cut} cut, {left} left (a tab) {wrong}");
+        const string Box = "<w:p><w:r><w:pict><v:textbox><w:txbxContent><w:p><w:r><w:t>q</w:t></w:r></w:p></w:txbxContent></v:textbox></w:pict><w:t>one של</w:t></w:r></w:p>";
+        TestReport.Check(new DocxDirectionCutter(_ => default).CutLine(Box, "one של") is null, "a line in a run that holds a text box is left to the full editor");
+        TestReport.Check(wrong is null && cut > 1000 && left < 4000, $"pasted lines cut by their shape: {cut} cut, {left} left (a tab) {wrong}");
     }
 
     /// <summary>Random typing, deletes and pastes: each letter that stood there keeps its direction, and each new one stands in a run of its own.</summary>
@@ -545,6 +606,34 @@ public static class DocxTextDirectionTest
         TestReport.Check(wrong is null, "random edits: what stood there before the caret was placed stays, new letters are in runs of their own direction " + wrong);
     }
 
+    /// <summary>Replace All over 50,000 paragraphs of Hebrew with a Latin word in each, timed: plain text and expressions, the replaced text of either direction (--replace-direction-time).</summary>
+    public static void RunReplaceTimes()
+    {
+        string folder = Path.Combine(TestReport.OutputDirectory, "text-direction");
+        Directory.CreateDirectory(folder);
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;      // as in the app
+        using DocxWindowedDocument document = Open(folder, string.Concat(Enumerable.Repeat(P(true, "R:של אמר לכל ועוד של הדף הזה ", "L:abc", "R: ועוד לכל מה שיש כאן בשורה הזאת, של אחד"), 50000)), "replace-times.docx");
+        DocxTextFind Plain(string text) => new DocxPlainFind(text, true, false);
+        DocxTextFind Expression(string text) => new DocxExpressionFind(text, true, false);
+        static DocxReplaceText To(string text, bool isExpression = false, bool preservesCase = false) => new(text, isExpression, preservesCase);
+        (string Name, DocxTextFind Find, DocxReplaceText With, List<double> Times)[] ways =
+        [
+            ("plain, Hebrew to Hebrew", Plain("אמר"), To("כתב"), []), ("plain, Hebrew to Latin", Plain("אמר"), To("xyz"), []), ("plain, Latin to Hebrew", Plain("abc"), To("כתב"), []),
+            ("expression, Hebrew to Hebrew", Expression("אמ(ר)"), To("כת$1", true), []), ("expression, Hebrew to Latin", Expression("א[מנ]ר"), To("xyz", true), []),
+            ("expression, Latin and the match", Expression("א[מנ]ר"), To("x$&", true), []), ("plain, Latin to Hebrew, the case kept", Plain("abc"), To("כתב", false, true), []),
+        ];
+        for (int round = 0; round < 11; round++)
+            foreach (var way in ways)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, way.Find, way.With));
+                way.Times.Add(watch.Elapsed.TotalMilliseconds);
+                if (round == 10 && Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {way.Name}: {document.LastEditStages}");
+                document.Undo();
+            }
+        foreach (var way in ways) Console.WriteLine($"   {way.Name}: {way.Times.Skip(2).OrderBy(ms => ms).ElementAt(4):0} ms");
+    }
+
     /// <summary>The work of a paragraph's edit is its length: many places in one long paragraph are one pass (the time against four times fewer).</summary>
     private static void LongParagraph(string folder)
     {
@@ -555,11 +644,44 @@ public static class DocxTextDirectionTest
             {
                 using DocxWindowedDocument document = Open(folder, P(true, "R:" + string.Concat(Enumerable.Repeat("של ועוד ", matches))));
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind("של", false, false), 2, "abc"));
+                document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, new DocxPlainFind("של", false, false), new DocxReplaceText("abc", false, false)));
                 best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
             }
             return best;
         }
+        // the paragraph's bytes: many runs, and many signs with no letter near them, are one pass each
+        static double Bytes(string runs, string find, string with)
+        {
+            byte[] xml = System.Text.Encoding.UTF8.GetBytes($"<w:p>{runs}</w:p>");
+            string text = TextOf($"<w:p>{runs}</w:p>");
+            var changes = new List<DocxTextChange>();
+            for (int at = -1; (at = text.IndexOf(find, at + 1, StringComparison.Ordinal)) >= 0;) changes.Add(new(0, at, 0, at + find.Length, with));
+            double best = double.MaxValue;
+            for (int i = 0; i < 3; i++)
+            {
+                var made = new DocxByteWriter();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (!DocxParagraphText.TryReplaceEach(xml, changes.ToArray(), new DocxDirectionCutter(_ => default), made, out _)) return double.NaN;
+                best = Math.Min(best, watch.Elapsed.TotalMilliseconds);
+            }
+            return best;
+        }
+        static void Grows(string what, int[] sizes, Func<int, double> time)
+        {
+            double[] times = [.. sizes.Select(time)];
+            TestReport.Check(times[^1] < Math.Max(40, times[^2] * 9), $"{what}: {string.Join(", ", sizes.Select((size, i) => $"{size} {times[i]:F1} ms"))}");
+        }
+        foreach (string tag in new[] { "<w:r>", "<w:r w:rsidR=\"00A10B2C\">" })
+            Grows($"a word in each run {tag} to Hebrew", [2000, 8000, 32000], count => Bytes(string.Concat(Enumerable.Repeat($"{tag}<w:t>one two</w:t></w:r>", count)), "two", "אב"));
+        foreach ((string find, string with) in new[] { (" ", "."), (".", " "), (" ", "א") })
+            Grows($"\"{find}\" to \"{with}\" in a row of them", [1000, 5000, 20000, 80000], count => Bytes($"<w:r><w:t xml:space=\"preserve\">{new string(find[0], count)}</w:t></w:r>", find, with));
+        Grows("a letter in brackets that stand in each other", [5000, 20000, 80000], count =>
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            string text = new string('(', count / 2) + "a" + new string(')', count / 2);
+            bool[]? sides = DocxTextDirection.SidesOfLine(text, true, true);
+            return sides is null || sides[count / 2] || !sides[0] ? double.NaN : watch.Elapsed.TotalMilliseconds;
+        });
         double few = Time(1000), many = Time(4000);
         TestReport.Check(many < Math.Max(40, few * 9), $"Hebrew to Latin in one paragraph: 1000 places {few:F0} ms, 4000 {many:F0} ms");
     }

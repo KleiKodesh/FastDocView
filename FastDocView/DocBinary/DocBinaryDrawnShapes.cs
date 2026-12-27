@@ -4,7 +4,7 @@ namespace FastDocView.DocBinary;
 
 /// <summary>A .doc drawing object's placement properties (<see cref="DocBinaryDrawnShapes.Placement"/>): posh, posrelh (null = the FSPA's bx), wrap distances in points.</summary>
 internal readonly record struct DocBinaryShapePlacement(int HorizontalAlignment, int? HorizontalRelation, double WrapLeftPt, double WrapTopPt, double WrapRightPt, double WrapBottomPt,
-                                                       int VerticalAlignment = 0, int? VerticalRelation = null)
+                                                       int VerticalAlignment = 0, int? VerticalRelation = null, WordRelativeSize Size = default, bool FitsText = false, bool HasVerticalText = false)
 {
     public static DocBinaryShapePlacement Default => new(0, null, DocBinaryDrawnShapes.DefaultWrapDistance / 12700, 0, DocBinaryDrawnShapes.DefaultWrapDistance / 12700, 0);
 }
@@ -141,17 +141,22 @@ internal static class DocBinaryDrawnShapes
             position += 8 + record.Length;
         }
         double Emu(int id, double fallback) => values.TryGetValue(id, out uint value) ? Math.Max(0, unchecked((int)value)) / 12700.0 : fallback / 12700.0;
+        long Value(int id, int fallback) => values.TryGetValue(id, out uint value) ? unchecked((int)value) : fallback;
         return new DocBinaryShapePlacement(
             values.TryGetValue(0x038F, out uint posh) ? (int)Math.Min(5, posh) : 0,
             values.TryGetValue(0x0390, out uint posrelh) ? (int)(posrelh > 3 ? 1 : posrelh) : null,
             Emu(PropertyWrapDistLeft, DefaultWrapDistance), Emu(PropertyWrapDistTop, 0), Emu(PropertyWrapDistRight, DefaultWrapDistance), Emu(PropertyWrapDistBottom, 0),
             values.TryGetValue(0x0391, out uint posv) ? (int)Math.Min(5, posv) : 0,
-            values.TryGetValue(0x0392, out uint posrelv) ? (int)(posrelv > 3 ? 1 : posrelv) : null);
+            values.TryGetValue(0x0392, out uint posrelv) ? (int)(posrelv > 3 ? 1 : posrelv) : null,
+            WordRelativeSize.FromOfficeArt(Value(0x07C0, 0), Value(0x07C1, 0), Value(0x07C4, 1), Value(0x07C5, 1)),   // pctHoriz, pctVert, sizerelh, sizerelv
+            (Value(PropertyFitText, 0) & 2) != 0, Value(PropertyTextFlow, 0) is 1 or 2 or 3 or 5);
     }
 
     /// <summary>Word's left / right gap to the text when the file gives none: 114300 EMU = 9 pt (see <see cref="Placement"/>).</summary>
     public const double DefaultWrapDistance = 114300;
 
+    /// <summary>txflTextFlow (the text group's 136): 0 across, 4 across with turned East Asian letters, else down or up.</summary>
+    private const int PropertyTextFlow = 136;
     private const int PropertyWrapDistLeft = 900, PropertyWrapDistTop = 901, PropertyWrapDistRight = 902, PropertyWrapDistBottom = 903;
 
     /// <summary>The text-box ranges of every shape in a drawing (the search: each story part once, where its shape is anchored).</summary>

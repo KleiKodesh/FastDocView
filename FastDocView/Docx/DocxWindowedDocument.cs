@@ -258,11 +258,11 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <param name="BodyVersion">The body its fields read (REF, STYLEREF, a list number ...); null: none read it, so no edit of the body changes it.</param>
     /// <param name="Name">The note's number as shown; the story's part.</param>
     /// <param name="Held">The note's XML when this session made or changed it (<see cref="DocxLiveBody.Notes"/>).</param>
-    private sealed record DrawnStory(string Html, bool IsProvisional, long? BodyVersion, int StylesVersion, double ColumnWidthPt, double ColumnLeftPt, string Name, string? Held);
+    private sealed record DrawnStory(string Html, bool IsProvisional, long? BodyVersion, int StylesVersion, double ColumnWidthPt, double ColumnLeftPt, Html.WordPageBox PageBox, string Name, string? Held);
 
-    private bool Stands(DrawnStory drawn, double columnWidthPt, double columnLeftPt, string name, string? held = null) =>
+    private bool Stands(DrawnStory drawn, double columnWidthPt, double columnLeftPt, Html.WordPageBox pageBox, string name, string? held = null) =>
         (drawn.BodyVersion ?? _bodyVersion) == _bodyVersion && drawn.StylesVersion == _styles.Version && drawn.ColumnWidthPt == columnWidthPt && drawn.ColumnLeftPt == columnLeftPt
-        && drawn.Name == name && ReferenceEquals(drawn.Held, held);
+        && drawn.PageBox == pageBox && drawn.Name == name && ReferenceEquals(drawn.Held, held);
 
     /// <summary>Counts the index's changes: every edit, undo and redo of the body.</summary>
     private long _bodyVersion;
@@ -419,7 +419,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
             string? previousStyleKey = blockIndex > 0 ? _blocks.StyleIdOf(blockIndex - 1) ?? "" : null;
             if (_renderer.FieldContext is { } fieldContext) (fieldContext.UsedIncompleteIndex, fieldContext.HasCounted) = (false, false);
-            _usedUnknownNoteSection = false;
+            _usedUnknownSection = false;
             _readsOtherBlocks = false;
             DrawAtBlockLocked(blockIndex);
             string html;
@@ -427,9 +427,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
             try { html = _renderer.Render(element, label, previousStyleKey, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart) }); }
             finally { _drawingBlock = -1; }
+            _usedUnknownSection |= _isSectionUnknown && _renderer.UsedSection;
             bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownNoteSection)
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Hoist(html), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection)
             {
                 ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
                 ListLevels = label?.CountedLevels ?? 0,
@@ -447,6 +448,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         IReadOnlyList<WordDocumentSection> sections = Sections;
         _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
         _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
+        // a section's page setup comes at its end: until the index is there, a size in percent stays the saved one and what was drawn is fetched again
+        _isSectionUnknown = _builder is { } builder && !IsSectionKnown(builder, blockIndex);
+        _renderer.PageBox = _isSectionUnknown ? default : WordDocumentPageSetup.PageBoxAt(sections, blockIndex);
+        _renderer.UsedSection = false;
     }
 
     /// <summary>Notes [firstNoteIndex, +count) of the known references, each read on demand from its part (the same bounded cache as the blocks' notes).</summary>
@@ -504,16 +509,16 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// </summary>
     private WordDocumentNoteHtml RenderNote(DocxNoteReference reference)
     {
-        bool outerSection = _usedUnknownNoteSection, outerFields = _renderer.FieldContext?.UsedIncompleteIndex == true;
-        _usedUnknownNoteSection = false;
+        bool outerSection = _usedUnknownSection, outerFields = _renderer.FieldContext?.UsedIncompleteIndex == true;
+        _usedUnknownSection = false;
         if (_renderer.FieldContext is { } context) context.UsedIncompleteIndex = false;
         string label = NoteLabel(reference);
         bool blockReadsOthers = _readsOtherBlocks;
         _readsOtherBlocks = false;
         (string html, bool bodyProvisional) = _rendersNoteBodies ? RenderNoteBody(reference, label) : ("", false);
-        bool isProvisional = _usedUnknownNoteSection || bodyProvisional, readsOthers = _readsOtherBlocks;
+        bool isProvisional = _usedUnknownSection || bodyProvisional, readsOthers = _readsOtherBlocks;
         _readsOtherBlocks |= blockReadsOthers;
-        _usedUnknownNoteSection = outerSection || _usedUnknownNoteSection;
+        _usedUnknownSection = outerSection || _usedUnknownSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
         return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional) { ReadsOtherBlocks = readsOthers };
     }
@@ -525,19 +530,23 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         // a note made or edited in this session is held by the live body (its part does not have it yet)
         string? held = _live is { } live && live.Notes.TryGetValue((reference.Kind, reference.NoteId), out string? xml) ? xml : null;
         bool isCached = _noteHtmlCache.TryGetValue((reference.Kind, reference.NoteId), out DrawnStory? cached);
-        if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held))
+        if (isCached && Stands(cached!, _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, _renderer.PageBox, label, held))
         {
             _readsOtherBlocks = cached!.BodyVersion is not null;
             return (cached.Html, cached.IsProvisional);
         }
         StoriesDrawnForTest++;
         XElement? body = held is not null ? XElement.Parse(held) : _noteReader.Read(reference.Kind, reference.NoteId);
+        bool outerSection = _renderer.UsedSection;
+        _renderer.UsedSection = false;
         string html = body is null ? "" : _renderer.RenderNote(body, reference.Kind, label);
-        bool isProvisional = _renderer.FieldContext?.UsedIncompleteIndex == true;
+        bool usedUnknown = _isSectionUnknown && _renderer.UsedSection, isProvisional = usedUnknown || _renderer.FieldContext?.UsedIncompleteIndex == true;
+        _renderer.UsedSection |= outerSection;
+        _usedUnknownSection |= usedUnknown;
         if (_noteHtmlCacheCharacters + html.Length > NoteHtmlCacheCharacterLimit) { _noteHtmlCache.Clear(); _noteHtmlCacheCharacters = 0; }
         else if (isCached) _noteHtmlCacheCharacters -= cached!.Html.Length;
         _noteHtmlCache[(reference.Kind, reference.NoteId)] = new DrawnStory(html, isProvisional, _readsOtherBlocks ? _bodyVersion : null, _styles.Version,
-                                                                            _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, label, held);
+                                                                            _renderer.ColumnWidthPt, _renderer.ColumnLeftPt, _renderer.PageBox, label, held);
         _noteHtmlCacheCharacters += html.Length;
         return (html, isProvisional);
     }
@@ -697,12 +706,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         // label uses the defaults and the block is drawn provisionally, so the host fetches it again once the index is final
         // (WordDocumentBlockHtml.IsProvisional - the same refresh as fields that need the whole index). No second pass over
         // the body on the open path (a pre-pass cost the 87 MB sample 0.6-0.9 s of its first open).
-        if (_builder is { } builder && !IsSectionKnown(builder, reference.BlockIndex)) _usedUnknownNoteSection = true;
+        if (_builder is { } builder && !IsSectionKnown(builder, reference.BlockIndex)) _usedUnknownSection = true;
         return NoteNumbering().Label(reference.Kind, reference.Number, reference.BlockIndex, NotesBefore);
     }
 
-    /// <summary>Set when a label was drawn for a note whose section's properties the index has not read yet; reset per block.</summary>
-    private bool _usedUnknownNoteSection;
+    /// <summary>Set when something was drawn that goes by a section's properties the index has not read yet (a note's label, a drawing's size in percent or side); reset per block.</summary>
+    private bool _usedUnknownSection;
+    /// <summary>The section of the block being drawn is one the index has not reached the end of.</summary>
+    private bool _isSectionUnknown;
 
     private static bool IsSectionKnown(DocxIncrementalIndexBuilder builder, int blockIndex)
     {
@@ -1024,7 +1035,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             WordDocumentSection section = StorySection(id);
             (double width, double left) = StoryColumn(section);
             bool isCached = _headerFooterHtmlCache.TryGetValue(id, out DrawnStory? cached);
-            if (isCached && Stands(cached!, width, left, partName)) return new WordDocumentHeaderFooterHtml(id, cached!.Html);
+            if (isCached && Stands(cached!, width, left, Html.WordPageBox.Of(section), partName)) return new WordDocumentHeaderFooterHtml(id, cached!.Html);
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
@@ -1042,7 +1053,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 {
                     if (_headerFooterHtmlCacheCharacters + html.Length > HeaderFooterHtmlCacheCharacterLimit) { _headerFooterHtmlCache.Clear(); _headerFooterHtmlCacheCharacters = 0; }
                     else if (isCached) _headerFooterHtmlCacheCharacters -= cached!.Html.Length;
-                    _headerFooterHtmlCache[id] = new DrawnStory(html, false, _readsOtherBlocks ? _bodyVersion : null, _styles.Version, width, left, partName, null);
+                    _headerFooterHtmlCache[id] = new DrawnStory(html, false, _readsOtherBlocks ? _bodyVersion : null, _styles.Version, width, left, Html.WordPageBox.Of(section), partName, null);
                     _headerFooterHtmlCacheCharacters += html.Length;
                 }
                 return new WordDocumentHeaderFooterHtml(id, html);
@@ -1080,6 +1091,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             FieldContext = _renderer.FieldContext,
             ColumnWidthPt = width,
             ColumnLeftPt = left,
+            PageBox = Html.WordPageBox.Of(section),
         };
         Fields.WordFieldContext? context = _renderer.FieldContext;
         int? savedBlock = context?.CurrentBlock;
@@ -1439,8 +1451,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// field needed what the partial index does not know yet) - the flags <see cref="RenderNote"/> sets.</summary>
     private bool FeedNoteText(DocxNoteReference reference, string rootOpenTag, byte[] bytes, WordDocumentSearchMatcher matcher)
     {
-        bool outerSection = _usedUnknownNoteSection;
-        _usedUnknownNoteSection = false;
+        bool outerSection = _usedUnknownSection;
+        _usedUnknownSection = false;
         if (_renderer.FieldContext is { } context) { context.UsedIncompleteIndex = false; context.CurrentBlock = reference.BlockIndex; }
         DocxSearchTextScanner scanner = reference.Kind == WordDocumentNoteKind.Footnote
             ? _footnoteText ??= new DocxSearchTextScanner(rootOpenTag)
@@ -1454,8 +1466,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         scanner.Feed(bytes, 0, bytes.Length, matcher);
         foreach (string drawing in scanner.DrawingRelationshipIds) FeedDrawing(reference.Kind, drawing, matcher);
         scanner.DrawingRelationshipIds.Clear();
-        bool isProvisional = _usedUnknownNoteSection || _renderer.FieldContext?.UsedIncompleteIndex == true;
-        _usedUnknownNoteSection = outerSection;
+        bool isProvisional = _usedUnknownSection || _renderer.FieldContext?.UsedIncompleteIndex == true;
+        _usedUnknownSection = outerSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = false;
         return isProvisional;
     }
@@ -1485,6 +1497,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
 
     public void Dispose()
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             _noteReader.Dispose();
