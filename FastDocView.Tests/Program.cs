@@ -82,6 +82,11 @@ for (int i = 0; i < args.Length; i++)
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--rev": RevCheck.Go(int.Parse(args[i+1]), int.Parse(args[i+2])); i = args.Length; skipSynthetic = true; break;
+        case "--rev-count": RevCount.Go(); return 0;
+        case "--rev-docs": RevCheck.Docs(int.Parse(args[i+1]), int.Parse(args[i+2]), args[i+3]); return 0;
+        case "--rev-places": RevPlaces.Go(args[i+1], args[i+2], args[i+3]=="steps"); return 0;
+        case "--rev-time": RevPlaces.Time(args[i+1]); return 0;
+        case "--rev-kinds": RevKinds.Go(args[i+1]); return 0;
         case "--rev-one": RevCheck.Show(int.Parse(args[i + 1])); i = args.Length; skipSynthetic = true; break;   // one document of --rev from seed 1, told whole
                 case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions
         case "--field-counters": DocxFieldCountersTest.Run(); skipSynthetic = true; break;   // counted fields (SEQ, AUTONUM, LISTNUM) through edits (seconds)

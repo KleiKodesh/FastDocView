@@ -155,5 +155,9 @@ internal static class RevCheck {
   /// <summary>One document of a run from seed 1 on, all of it told.</summary>
   static int only=-1; static string body0="";
   static void Clean(string dir){ try{ Directory.Delete(dir,true);}catch(IOException){} }
+  /// <summary>The documents alone, written to a folder: for RevPlaces.</summary>
+  public static void Docs(int count,int seed,string dir){ Directory.CreateDirectory(dir); for(int n=0;n<count;n++){ r=new Random(seed+n); id=0; notes=[];comments=[];open=[];bms=[]; feat=n%3!=0; int blocks=2+r.Next(9); var b=new StringBuilder();
+      for(int i=0;i<blocks;i++){ if(n%4>0&&r.Next(3)==0) b.Append(r.Next(3)==0?Control():Table(0)); else b.Append(Para(sect:n%5==0&&r.Next(5)==0)); if(feat&&r.Next(6)==0) CloseB(b); if(feat&&r.Next(8)==0) OpenB(b); }
+      var e=new StringBuilder(); OpenB(e); CloseB(e); CloseC(e); b.Append($"<w:p>{e}</w:p>"); Write(Path.Combine(dir,$"{seed+n:D7}.docx"),b.ToString()); } }
   public static void Show(int seed){ only=seed-1; Go(seed,1); }
 }
