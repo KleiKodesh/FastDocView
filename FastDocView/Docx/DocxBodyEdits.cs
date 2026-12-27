@@ -14,6 +14,8 @@ public sealed class DocxBodyEdits
     private readonly Stack<(int blockIndex, byte[]? before)> _undo = new();
     private readonly Stack<(int blockIndex, byte[]? before)> _redo = new();
 
+    /// <summary>Counts the changes.</summary>
+    public long Version { get; private set; }
     public bool HasEdits => _blocks.Count > 0;
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
@@ -34,6 +36,7 @@ public sealed class DocxBodyEdits
         _undo.Push((blockIndex, EditedBlock(blockIndex)));
         _redo.Clear();
         _blocks[blockIndex] = Encoding.UTF8.GetBytes(edited);
+        Version++;
         return edited;
     }
 
@@ -62,6 +65,7 @@ public sealed class DocxBodyEdits
         to.Push((blockIndex, EditedBlock(blockIndex)));
         if (before is null) _blocks.Remove(blockIndex);
         else _blocks[blockIndex] = before;
+        Version++;
         return blockIndex;
     }
 }

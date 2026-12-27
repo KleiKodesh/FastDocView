@@ -15,10 +15,13 @@ public sealed class DocxPlainFind : DocxTextFind
     {
         if (!Reads(query, matchCase)) throw new ArgumentException("The text is not one found here.", nameof(query));
         _query = query;
+        Key = $"text {matchCase} {wholeWord} {query}";
         _wholeWord = wholeWord;
         _foldsCase = !matchCase && query.Any(IsAsciiLetter);
         _firstForms = _foldsCase ? FormsOf(query[0]) : [query[0]];
     }
+
+    internal override string Key { get; }
 
     /// <summary>
     /// Not empty, inside one line, no half of a surrogate pair (an expression with "u" passes over pairs whole), and with the case
