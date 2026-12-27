@@ -159,9 +159,53 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 
 ## Letters of the other direction
 
-- Latin typed or pasted into a right-to-left run is written in runs of its own without `w:rtl`, Hebrew in a left-to-right one in runs with it (`DocxTextDirection`): measured in Word
-  (`type-hebrew`, back and forth), as LibreOffice's export splits its text (`writerwordglue.cxx GetPseudoCharRuns`). Digits, spaces between words of the other direction and Hebrew in a
-  Latin paragraph are LibreOffice's rule, not measured yet (`type-*-in-hebrew`, `type-hebrew-*`). Replace and Replace All leave the run whole.
+- A run is drawn by its own `w:rtl`, with its font, size and bold of that direction (`w:cs`, `w:szCs`, `w:bCs`). So text put in is written into runs as Word writes them (`DocxTextDirection.Directed`); what stood there is
+  never turned or cut otherwise. Asked of Word in `word-digits-in-hebrew-probe.ps1`: runs 51999930365, 52001404819, 52001718219, 52002323433; each answer is a line of `DocxTextDirectionTest.WordCases`.
+
+| Put in (R: `w:rtl`, L: without; right-to-left paragraph) | Word, `Selection.TypeText` key by key | Word pasted, inserted, replaced: what we write, typed too |
+|---|---|---|
+| "של 12 ועוד", "עמ' 5, 7-9 (ועוד 12)" | one R | the same |
+| "סרט 3D ועוד" | R "סרט 3", L "D ", R "ועוד" | R "סרט 3", L "D", R " ועוד" |
+| "גופן part 12 ועוד", "A4" | L "part 12 " | L "part 12", R " ועוד" |
+| "של abc (def) ועוד" | L "abc (def) " | L "abc (def)", R " ועוד" |
+| "של (abc) ועוד" | R "של (", L "abc) " | R "של (", L "abc", R ") ועוד" |
+| "abc, def. ועוד" | L "abc, def. " | L "abc, def", R ". ועוד" |
+| "abc (def של) ועוד" | L "abc (def " | L "abc", R " (", L "def", R " של) ועוד" |
+| "one של (לכל) two", "one 12 של 34 two", left to right | L "one 12 ", R "של 34 ", L "two" | L "one 12 ", R "של 34", L " two" |
+| "12 abc" / "12 של" first in the paragraph | the paragraph's direction | the same |
+| into R "של 12 ועוד" | digits stay in that run | |
+| into R "של abc" | L "def" after it, L "x" in the middle: R L R | |
+| into Hebrew without `w:rtl` | a Hebrew letter R, digits and spaces stay | |
+
+- The rule (`DocxTextDirection.Sides`, the one place for it): a letter goes into a run of its own direction, a digit with the letter before it, spaces and stops between two directions with the paragraph, a pair
+  of brackets as in UAX #9 N0.
+- Typed text is cut as Word cuts the same text put in whole, not as `TypeText` leaves it: with TypeText's runs Word itself draws the stop or bracket after Latin on the wrong side of it ("של (abc) ועוד"). TypeText
+  gave the same runs with the keyboard set to Hebrew by COM; real key presses are not verified (run 52002549131: an unactivated Word saved nothing typed so).
+  What is no letter waits in the run at the caret till a letter or a closing bracket decides it, and goes over in that key's own undo step and journal record. Only what was typed on in one place is turned
+  (`DocxWindowedDocument.TypedOnLocked`): never what stood in the file, or was typed before another edit, an undo or typing elsewhere. A caret moved away and back to the same place with nothing typed between
+  is not known to the document: there it still turns. A save ends nothing: the notebook saves by itself while its user types, and the copy opened after it goes on (`DocxEditHistory.TypedOn`).
+- A closing bracket typed after one that opens in the file (or was typed before) goes to that one's run; one that closes nothing is passed over (UAX #9 BD16). `TypeText` does so after L "abc (def" and leaves it in the caret's run after
+  R "של (", L "abc"; pasted, or with the direction set to Hebrew first (`Selection.RtlRun`), Word gives it the paragraph's direction in both, whatever run opened it, and draws "abc (def)" with the last bracket on the wrong
+  side (`ask-close-*` in `word-digits-in-hebrew-probe.ps1`). A bracket pasted alone comes as a typed one here.
+- A run without `w:rtl` is right-to-left where its paragraph's style or the document's defaults have `w:rtl` (`ask-paragraph-style-*`, `ask-defaults-*`), in a cell its table's style too, by the parts for its row and column (`ask-table-style-*`, `ask-first-row-style-*`): Latin put in gets `<w:rtl w:val="0"/>`, Hebrew stays in the run. A `w:rtl` of its character style
+  counts for nothing, on or off (`ask-style-*`, `ask-character-off-style-*`), nor does a numbering style's (`ask-list-style-*`). For the first: Word takes the run for left-to-right and saves `w:val="0"` on it; Hebrew put in gets a run of its own, which we write with a `w:rtl` (Word leaves that one to the style).
+- In a left-to-right paragraph spaces and brackets go so (measured: starts "one של 5% two", "של (לכל abc) two"), and stops: "one של. two" is L "one ", R "של", L ". two", typed and pasted (`ask-stop-ltr`, `ask-stops-ltr`).
+- `Selection.RtlRun` / `LtrRun` before `TypeText` (nearer to a changed keyboard than `KeyboardBidi`): what is typed goes into a run of the direction set, digits and signs too. Set only before each letter, the signs stay in the run
+  before, as with plain `TypeText`; set before the signs, they go with the letter after them (L " abc (def", R ") ועוד"; R " 12 ועוד" after L "part"; L " 3D"). Word decides nothing there by the text: it saves the keyboard the
+  writer had, which the page does not know.
+- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so a stop at its end waits in the
+  run at the caret where Word's paste gives it the paragraph's direction (`edit-edge-stop`, `edit-edge-words`, `edit-first-space`, `edit-over-stop`, pasted).
+- "3D" after Hebrew: Word cuts it itself and draws D3. The page here and LibreOffice draw such a file 3D (both order the paragraph's whole text; the page marks only R runs in a left-to-right paragraph,
+  `WordHtmlText.RunDirectionCss`).
+- Other than Word's: a digit typed after a paragraph's first word was deleted has that word's look (Word: the run's after it); a digit typed over a selection of two looks goes into the run the
+  selection begins in (Word: the one it ends in). LibreOffice's look over a selection: NOTES.md, "The look of text typed over a selection". A space and a Hebrew letter typed after Hebrew that has no `w:rtl`:
+  both go right to left (Word by keys: the space stays; put in whole: both R, `ask-after-unflagged`).
+- Digits put in right before a number of the other direction go with the letter before them all the same, as Word has it: "pq 5" before R "12" is L "pq 5", R "12"; "5" after R "של " before L "12" is R "של 5", L "12"
+  (`ask-number-before-number`, `ask-digit-before-latin-number`, typed and pasted).
+- Other than LibreOffice's (`writerwordglue.cxx GetPseudoCharRuns`, ICU's `ubidi_setPara` over the paragraph's whole text at each save): digits after Hebrew stay in its run, where LibreOffice cuts them into a
+  left-to-right one; "3D" is cut, where LibreOffice has it whole; nothing that stood there is cut again. A file of LibreOffice's keeps its runs, and what is typed in such a number or at its end goes
+  into its run.
+- Words saved cut by earlier versions (L "abc", R " ", L "def") stay cut, and Word draws them def, abc. No repair is made.
 
 ## Where ours differs, and why
 

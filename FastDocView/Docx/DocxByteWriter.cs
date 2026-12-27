@@ -29,6 +29,14 @@ internal sealed class DocxByteWriter
         Length += Encoding.UTF8.GetBytes(text, 0, text.Length, _bytes, Length);
     }
 
+    /// <summary>The same of a part of a text.</summary>
+    public void WriteEscaped(char[] text, int start, int count)
+    {
+        if (text.AsSpan(start, count).IndexOfAny('&', '<', '>') >= 0) { WriteEscaped(new string(text, start, count)); return; }
+        Reserve(Encoding.UTF8.GetMaxByteCount(count));
+        Length += Encoding.UTF8.GetBytes(text, start, count, _bytes, Length);
+    }
+
     private static readonly char[] Escaped = ['&', '<', '>'];
 
     private void Reserve(int count)

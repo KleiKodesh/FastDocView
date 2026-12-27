@@ -228,28 +228,6 @@ public static class DocxParagraphMarkTest
 
     private static void Is(string made, string expected, string what) => TestReport.Check(made == expected, what + (made == expected ? "" : $": {made}"));
 
-    /// <summary>Letters of the other direction than the run they are typed in (`type-hebrew`, back and forth): a run of their own.</summary>
-    private static void RunDirectionChecks()
-    {
-        const string Hebrew = "<w:rPr><w:b/><w:rtl/><w:lang w:bidi=\"he-IL\"/></w:rPr>", Latin = "<w:rPr><w:b/><w:lang w:bidi=\"he-IL\"/></w:rPr>";
-        string Runs(string xml) => string.Join("|", Regex.Matches(xml, "<w:r>.*?</w:r>").Cast<Match>().Select(run => (run.Value.Contains("<w:rtl/>") ? "R:" : "L:") + Regex.Replace(run.Value, "<[^>]*>", "")).Where(run => run.Length > 2));
-        void Typed(string look, string text, int at, string put, string expected) =>
-            Is(Runs(DocxParagraphEditor.ReplaceText($"<w:p><w:r>{look}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>", at, 0, put)), expected, $"\"{put}\" typed in \"{text}\"");
-        Typed(Hebrew, "שלום לכל", 5, "Word ", "R:שלום |L:Word|R: לכל");
-        Typed(Hebrew, "שלום לכל", 5, "רב ", "R:שלום רב לכל");
-        Typed(Hebrew, "שלום לכל", 5, "two words 12, ", "R:שלום |L:two words 12|R:, לכל");
-        Typed(Hebrew, "שלום", 4, "a ב c", "R:שלום|L:a|R: ב |L:c");
-        Typed(Latin, "one two", 4, "שָׁלוֹם ", "L:one |R:שָׁלוֹם|L: two");
-        Typed(Latin, "one two", 4, "12 ", "L:one 12 two");
-        Typed("", "one two", 7, "שלום", "L:one two|R:שלום");
-        string one = DocxParagraphEditor.ReplaceText($"<w:p><w:r>{Hebrew}<w:t>שלום</w:t></w:r></w:p>", 2, 0, "x");
-        TestReport.Check(one.Contains($"<w:r>{Latin}<w:t>x</w:t></w:r>") && Regex.Matches(one, Regex.Escape(Hebrew)).Count == 2, "the rest of the look stays, in its order: " + one);
-        one = DocxParagraphEditor.ReplaceText(one, 3, 0, "yz");
-        Is(Runs(one), "R:של|L:xyz|R:ום", "typed on");
-        List<string> lines = DocxParagraphEditor.ReplaceRange([$"<w:p><w:r>{Hebrew}<w:t>שלום</w:t></w:r></w:p>"], 4, 4, ["", "אחד", "two", "שלוש", "four"]);
-        Is(string.Join("/", lines.Select(Runs)), "R:שלום/R:אחד/L:two/R:שלוש/L:four", "pasted lines, each by its letters");
-    }
-
     /// <summary>Plain text whose mark has a look of its own: what goes on after it is plain (`paste-bold-mark-end`); all of a look typed over keeps it (`note-type-over-look`).</summary>
     private static void RunPlainTextChecks()
     {
@@ -259,7 +237,7 @@ public static class DocxParagraphMarkTest
         made = DocxParagraphEditor.ReplaceRange([$"<w:p><w:pPr>{Bold}</w:pPr></w:p>"], 0, 0, ["", "two"]);
         TestReport.Check(made.Count == 2 && Regex.Replace(made[1], "<w:pPr>.*?</w:pPr>", "").Contains("<w:b/>"), "an empty paragraph's are its mark's: " + string.Join(" ", made));
         string typed = DocxParagraphEditor.ReplaceRange([$"<w:p><w:r><w:t xml:space=\"preserve\">a </w:t></w:r><w:r>{Bold}<w:t>heavy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> b</w:t></w:r></w:p>"], 2, 7, ["word"])[0];
-        RunDirectionChecks();
+        DocxTextDirectionTest.Run();
         TestReport.Check(Regex.IsMatch(typed, "<w:b/></w:rPr><w:t[^>]*>word</w:t>") && Regex.Matches(typed, "<w:r>").Count == 3, "typed over all of a look: the look stays: " + typed);
     }
 
