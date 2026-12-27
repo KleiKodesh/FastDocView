@@ -232,7 +232,7 @@ internal static class DocxExpressionFindTest
         if (!Directory.Exists(data)) { Console.WriteLine("   Expressions with a line end: no test-data folder, not compared"); return; }
         string copy = Path.Combine(folder, "joined-corpus.docx"), journals = Path.Combine(folder, "joined-journals");
         (string Source, string With)[] kinds = [(@"\n+", @"\n"), (@"(\w)\n(\w)", "$2-$1"), (@"\s*\n", ""), (@"e|\n", "[$&]"), (@"(?<=\n)(.)", "<$1>"), (@"\.\n(?=[A-Z])", ". "), (@"$\n^\W*", "|"), (@"(\w+)\n+(\w+)\n", @"$1\n$2\n\n"),
-            (@"\n", " "), (@"\n", "x"), (@"\n", @"x\n"), (@".?\n.?", "y")];
+            (@"\n", " "), (@"\n", "x"), (@"\n", @"x\n"), (@".?\n.?", "y"), (@"(.?)\n(.?)", @"$1\u05d0\n$2"), (@"(.*)\n", "$1!\\n")];
         int files = 0, matches = 0, crossing = 0, different = 0, refused = 0, kept = 0, oneByOne = 0;
         string first = "";
         void Differs(string what) { if (different++ == 0) first = what; }
@@ -257,14 +257,14 @@ internal static class DocxExpressionFindTest
                     if (isEditedBefore) try { opened.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, ["typed", "", "", "and split"])); } catch (DocxEditRefusedException) { }
                     return opened;
                 }
-                static string WithoutSpace(string xml) => xml.Replace(" xml:space=\"preserve\"", "");
+                static string WithoutSpace(string xml) => System.Text.RegularExpressions.Regex.Replace(xml, " xml:space=\"preserve\"|<w:bookmark[^>]*>", "");
                 static string Blocks(DocxWindowedDocument of) => string.Join("|", Enumerable.Range(0, of.BlockCount).Select(of.BlockXml));
                 DocxWindowedDocument.SearchPieceBlocksForTest = files % 4 == 3 ? null : 1 + files % 5;
                 try
                 {
                     string expected, before;
                     DocxEditRefusal? reason = null;
-                    DocxTextChange[] changes;
+                    DocxTextChange[] changes, asFound;
                     DocxExpressionFind.JoinedRange range;
                     DocxFindBlock[] blocks;
                     int[] keep;
@@ -278,7 +278,8 @@ internal static class DocxExpressionFindTest
                         range = new(start, start == 0 ? 0 : random.Next(1 + (blocks[start].Text?.Length ?? 0)), end + 1, random.Next(2) == 0 ? int.MaxValue : random.Next(1 + (blocks[end].Text?.Length ?? 0)));
                         if (start == end && range.EndOffset < range.Offset) range = range with { EndOffset = int.MaxValue };
                         List<DocxJoinedMatch> all = find.MatchesIn(i => blocks[i], range, range.Block, range.End, null, false, with, int.MaxValue, default, out _);
-                        changes = all.Select(match => new DocxTextChange(match.Block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with.Fixed!)).ToArray();
+                        asFound = all.Select(match => new DocxTextChange(match.Block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with.Fixed!)).ToArray();
+                        changes = asFound.Select(change => DocxWindowedDocument.WithoutSameEnd(change, blocks[change.EndBlock])).ToArray();
                         var stepped = new List<DocxTextChange>();
                         (int block, int offset, bool isGoingOn) = (range.Block, range.Offset, false);
                         listed.IsWaitedFor = files % 3 == 0 ? () => random.Next(2) == 0 : null;
@@ -291,7 +292,7 @@ internal static class DocxExpressionFindTest
                             else if (step.NextBlock != block) (offset, isGoingOn) = (0, false);
                             block = step.NextBlock;
                         }
-                        if (!stepped.SequenceEqual(changes)) Differs($"{Path.GetFileName(file)}: /{source}/ {range} found otherwise in steps: {string.Join(" ", stepped.Except(changes).Take(2))} for {string.Join(" ", changes.Except(stepped).Take(2))} ({stepped.Count}, {changes.Length})");
+                        if (!stepped.SequenceEqual(asFound)) Differs($"{Path.GetFileName(file)}: /{source}/ {range} found otherwise in steps: {string.Join(" ", stepped.Except(asFound).Take(2))} for {string.Join(" ", asFound.Except(stepped).Take(2))} ({stepped.Count}, {changes.Length})");
                         files++;
                         if (changes.Length == 0) continue;
                         before = Blocks(listed);

@@ -136,14 +136,14 @@ internal sealed class DocxScriptExpression
 
     private static int Counted(long lines) => lines <= MostLines ? (int)lines : throw Unread("a match over very many paragraphs");
 
-    /// <summary>A step of what a match takes: exactly one character out of a few (<paramref name="IsFew"/>), or any number, none too, out of a set.</summary>
-    private readonly record struct Taken(string Set, bool IsFew);
+    /// <summary>A step of what a match takes: exactly one character out of a few (<paramref name="IsFew"/>), or any number, none too, out of a set, at most <paramref name="Most"/>.</summary>
+    private readonly record struct Taken(string Set, bool IsFew, long Most = 1);
 
     /// <summary>
     /// Each match holds <paramref name="Text"/>, an expression of a few known characters in a row, and from the match's start to it stand only characters of
-    /// <paramref name="Before"/> (one item of an expression). Always true of a match, not the other way round: it only says where none can be.
+    /// <paramref name="Before"/> (one item of an expression), <paramref name="Most"/> of them at most. Always true of a match, not the other way round: it only says where none can be.
     /// </summary>
-    internal readonly record struct Landmark(string Text, string Before);
+    internal readonly record struct Landmark(string Text, string Before, int Most);
 
     /// <summary>The longest row of characters each out of a few that a match holds, not at its start: from there .NET looks for them itself.</summary>
     private static Landmark? LandmarkIn(List<Taken>? taken)
@@ -159,11 +159,15 @@ internal sealed class DocxScriptExpression
         if (best == 0) return null;
         // half a pair too: a character beyond the first plane is two here, and never cut
         IEnumerable<string> before = taken!.Take(best).Select(step => step.Set).Append(@"[\uD800-\uDFFF]").Distinct();
-        return new Landmark(string.Concat(taken!.Skip(best).Take(length).Select(step => step.Set)), $"(?:{string.Join("|", before)})");
+        return new Landmark(string.Concat(taken!.Skip(best).Take(length).Select(step => step.Set)), $"(?:{string.Join("|", before)})", (int)Math.Min(int.MaxValue / 2, 2 * taken.Take(best).Aggregate(0L, (sum, step) => Math.Min(Unbounded, sum + step.Most))));
     }
 
     /// <summary>The same characters, how many of them and in which order not known.</summary>
-    private static List<Taken>? AnyOf(List<Taken>? taken) => taken?.Select(step => step with { IsFew = false }).Distinct().ToList();
+    /// <param name="times">So often at most.</param>
+    private static List<Taken>? AnyOf(List<Taken>? taken, long times = 1) =>
+        taken?.GroupBy(step => step.Set).Select(steps => new Taken(steps.Key, false, Times(steps.Aggregate(0L, (sum, step) => Math.Min(Unbounded, sum + step.Most)), times))).ToList();
+    private const long Unbounded = int.MaxValue;
+    private static long Times(long most, long times) => most == 0 || times == 0 ? 0 : most >= Unbounded / Math.Min(times, Unbounded) ? Unbounded : most * times;
 
     private void NameGroups()
     {
@@ -335,7 +339,7 @@ internal sealed class DocxScriptExpression
             else if (most == long.MaxValue) throw Unread("a repeat without a limit over paragraphs with letters");
             else lines = Counted(lines * most);
         }
-        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0, Taken = AnyOf(made.Taken), Lines = lines, IsSetWithoutLetters = false };
+        made = made with { Text = made.Text + _source.Substring(start, _at - start), CanBeEmpty = least == 0, Taken = AnyOf(made.Taken, most), Lines = lines, IsSetWithoutLetters = false };
         return least == 0 ? made with { First = Side.Unknown, Last = Side.Unknown } : made;
     }
 
@@ -345,7 +349,7 @@ internal sealed class DocxScriptExpression
         if (_lookbehinds > 0) throw Unread("a reference in a lookbehind");
         if (!_closedGroups.Contains(group)) throw Unread("a reference to a group not closed yet");
         if (_foldsCase) throw Unread("a reference with the case aside");
-        return new Part($@"(?({group})\{group}(?:)|)", true, false, Taken: [new(@"[\0-\uFFFF]", false)]) { Lines = _groupLines[group] };
+        return new Part($@"(?({group})\{group}(?:)|)", true, false, Taken: [new(@"[\0-\uFFFF]", false, Unbounded)]) { Lines = _groupLines[group] };
     }
 
     // ── characters ──

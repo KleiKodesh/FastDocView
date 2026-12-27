@@ -308,6 +308,7 @@ public sealed class DocxExpressionFind : DocxTextFind
         {
             public readonly TimeSpan Time = time;
             public readonly Regex Expression = Made(expression, time), Here = Made($@"\G(?:{expression})", time);
+            public readonly int Most = landmark?.Most ?? 0;
             public readonly Regex? Landmark = landmark is { } looked ? Made(looked.Text, time) : null, Before = landmark is { } reached ? Made($"(?>{reached.Before}*)", time, RegexOptions.RightToLeft) : null;
 
             private static Regex Made(string expression, TimeSpan time, RegexOptions options = RegexOptions.None) => new(expression, options | RegexOptions.CultureInvariant, time);
@@ -403,7 +404,11 @@ public sealed class DocxExpressionFind : DocxTextFind
             return null;
         }
 
-        private static int FirstReaching(Looks looks, string text, int at, Match landmark) => landmark.Index == at ? at : looks.Before!.Match(text, at, landmark.Index - at).Index;
+        private static int FirstReaching(Looks looks, string text, int at, Match landmark)
+        {
+            at = Math.Max(at, landmark.Index - looks.Most);
+            return landmark.Index == at ? at : looks.Before!.Match(text, at, landmark.Index - at).Index;
+        }
     }
 
     /// <summary>isMultilineRegexSource, but for \W: one that takes a line end only by the way stays inside its line, as \s and [^a] do there.</summary>

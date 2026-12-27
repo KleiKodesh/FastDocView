@@ -209,6 +209,8 @@ internal static class DocxParagraphText
     {
         private Piece[] _items = new Piece[16];
         public int Count { get; private set; }
+        /// <summary>The length of the paragraph's text.</summary>
+        public int TextLength => Count == 0 ? 0 : _items[Count - 1].CharStart + _items[Count - 1].CharCount;
         public Piece this[int index] => _items[index];
         public void Clear() => Count = 0;
         public void Add(in Piece piece)
