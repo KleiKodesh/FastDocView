@@ -1,0 +1,16 @@
+{
+  "id": "20261227-212647-word-replace-over-ends-probe-20630",
+  "script": "scripts/word-replace-over-ends-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 11.6,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52166881033",
+  "at": "2026-12-27T21:26:55Z",
+  "args": [
+    "-BodiesOnly"
+  ],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 11.3,
+  "files": [],
+  "leftOut": []
+}
