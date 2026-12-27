@@ -1484,7 +1484,7 @@ public sealed partial class DocxWindowedDocument
             var made = new List<(int From, int Length)>();
             var splits = new List<int>();
             // one without a run, its end become text: that goes before what comes after it (below)
-            if (own[i] is { } here && (length > 0 || IsEnded(i) || !goesOver || DocxRunEditor.Runs(xml).Count > 0))
+            if (own[i] is { } here && (length > 0 || IsEnded(i) || !goesOver || DocxRunEditor.HasRuns(xml)))
             {
                 var places = new List<(int From, int To, string Text)>(here.Count);
                 foreach (DocxTextChange change in here)
@@ -1544,7 +1544,7 @@ public sealed partial class DocxWindowedDocument
                 if (part.Xml is null) continue;
                 bool isAfterEnd = k > 0 && k == parts[i].Count - 1 && IsEnded(i);
                 joined.Add(isAfterEnd ? part with { Xml = DocxParagraphEditor.JoinedContent(part.Xml), IsContent = true } : part);
-                if (part is { Length: 0, IsContent: false } && k == 0 && GoesOver(i) && !IsEnded(i) && DocxRunEditor.Runs(Encoding.UTF8.GetString(paragraphs[i])).Count == 0)
+                if (part is { Length: 0, IsContent: false } && k == 0 && GoesOver(i) && !IsEnded(i) && !DocxRunEditor.HasRuns(Encoding.UTF8.GetString(paragraphs[i])))
                 {
                     if (before.Length == 0) beforeAt = joined.Count - 1;
                     before.Append(WithBreaks(own[i]![0].Text));
@@ -1645,70 +1645,71 @@ public sealed partial class DocxWindowedDocument
     private static string? SectionBreakOf(string paragraph) => paragraph.IndexOf("sectPr", StringComparison.Ordinal) < 0 ? null : DocxParagraphPropertyXml.Child(paragraph, "sectPr");
     private static bool HasLineEnd(string text) => text.IndexOfAny(['\n', '\r']) >= 0;
 
-    /// <summary>The changes of a table, or a content control, made. <paramref name="leftOut"/> takes those in a control whose text stays as it is (<see cref="DocxTableText.Paragraph.IsLocked"/>).</summary>
+    /// <summary>
+    /// The changes of a table, or a content control, made: it is read once and written once, so the cost goes by its size, not by its size for every change. The paragraphs of one cell that changes run over
+    /// are made as the body's are (<see cref="ReplaceInParagraphs"/>). <paramref name="leftOut"/> takes the changes in a control whose text stays as it is
+    /// (<see cref="DocxTableText.Paragraph.IsLocked"/>), and those over the end of a section, as in the body (<c>Paragraphs.Make</c>).
+    /// </summary>
     private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0)
     {
-        if (tableXml.Contains("sdtPr", StringComparison.Ordinal))
+        DocxTableText table = DocxTableText.Read(tableXml);
+        (table.Root.RowsBefore, table.Root.RowsAfter) = (rowsBefore, rowsAfter);
+        bool maySkip = tableXml.Contains("sdtPr", StringComparison.Ordinal), mayEndSection = tableXml.Contains("sectPr", StringComparison.Ordinal);
+        var directions = new CellDirections(this, table);
+        var replacements = new List<(int start, int end, string xml)>();
+        // the changes, by paragraph, of the paragraphs from groupFirst to groupLast: one, or those of a cell that changes join
+        var group = new List<DocxTextChange>();
+        int groupFirst = 0, groupLast = -1;
+        foreach (DocxTextChange change in changes)
         {
-            DocxTableText read = DocxTableText.Read(tableXml);
-            var kept = new List<DocxTextChange>(changes.Length);
-            foreach (DocxTextChange change in changes)
+            int first = table.ParagraphAt(change.Offset), last = table.ParagraphAt(change.EndOffset);
+            bool isLeftOut = false;
+            for (int i = first; i <= last && !isLeftOut; i++)
+                isLeftOut = (maySkip && table.Paragraphs[i].IsLocked) || (mayEndSection && i < last && SectionBreakOf(table.XmlOf(table.Paragraphs[i])) is not null);
+            if (isLeftOut) { leftOut.Add(change); continue; }
+            // from one cell to another the cells stay: each has its own part of the change, the first one the new text
+            for (int from = first; from <= last;)
             {
-                bool isLocked = false;
-                for (int i = read.ParagraphAt(change.Offset), last = read.ParagraphAt(change.EndOffset); i <= last && !isLocked; i++) isLocked = read.Paragraphs[i].IsLocked;
-                if (isLocked) leftOut.Add(change); else kept.Add(change);
-            }
-            if (leftOut.Count > 0) changes = kept.ToArray();
-        }
-        // The changes inside one cell paragraph are made together, the table read once for them all; one over several paragraphs of a
-        // cell is made on its own after those behind it (from the end, so the places before hold).
-        for (int end = changes.Length; end > 0;)
-        {
-            DocxTableText table = DocxTableText.Read(tableXml);
-            (table.Root.RowsBefore, table.Root.RowsAfter) = (rowsBefore, rowsAfter);
-            var directions = new CellDirections(this, table);
-            var byParagraph = new Dictionary<int, List<DocxTextChange>>();
-            int at = end - 1;
-            void Add(int paragraph, DocxTextChange change)
-            {
-                if (!byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list)) byParagraph[paragraph] = list = [];
-                list.Add(change);
-            }
-            for (; at >= 0; at--)
-            {
-                DocxTextChange change = changes[at];
-                int first = table.ParagraphAt(change.Offset), last = table.ParagraphAt(change.EndOffset);
-                if (first == last) { Add(first, change); continue; }
-                // from one cell to another: the cells stay, so each paragraph has a change of its own, unless some of a cell's go (made below)
-                bool isOfCells = true;
-                for (int i = first; i < last && isOfCells; i++) isOfCells = !ReferenceEquals(table.Paragraphs[i].Cell, table.Paragraphs[i + 1].Cell);
-                if (!isOfCells) break;
-                for (int i = last; i >= first; i--)
+                int to = from;
+                while (to < last && table.Paragraphs[to + 1].IsJoinedToPrevious && ReferenceEquals(table.Paragraphs[to + 1].Cell, table.Paragraphs[from].Cell)) to++;
+                DocxTableText.Paragraph start = table.Paragraphs[from], end = table.Paragraphs[to];
+                var own = new DocxTextChange(from, from == first ? change.Offset - start.TextStart : 0, to, to == last ? change.EndOffset - end.TextStart : end.TextLength, from == first ? change.Text : "");
+                if (to > from || own.EndOffset > own.Offset || own.Text.Length > 0)
                 {
-                    int from = table.Paragraphs[i].TextStart, to = table.Paragraphs[i].TextEnd;
-                    var own = change with { Offset = Math.Max(from, change.Offset), EndOffset = Math.Min(to, change.EndOffset), Text = i == first ? change.Text : "" };
-                    if (own.EndOffset > own.Offset || own.Text.Length > 0) Add(i, own);
+                    if (from > groupLast) { MakeGroup(); groupFirst = from; }
+                    groupLast = to;
+                    group.Add(own);
                 }
+                from = to + 1;
             }
-            if (byParagraph.Count > 0)
-            {
-                foreach (List<DocxTextChange> list in byParagraph.Values) list.Reverse();
-                int index = 0;
-                tableXml = DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (xml, _, _, _) =>
-                {
-                    int paragraph = index++;
-                    return byParagraph.TryGetValue(paragraph, out List<DocxTextChange>? list) ? string.Concat(ReplaceInParagraph(xml, list, table.Paragraphs[paragraph].TextStart, made => ParagraphDirectionLocked(made, directions.Of(table.Paragraphs[paragraph])))) : xml;
-                });
-            }
-            if (at >= 0)
-            {
-                string[] lines = LinesOf(changes[at].Text);
-                StyleDirection? ofStyle = directions.Of(table.Paragraphs[table.ParagraphAt(changes[at].Offset)]);
-                tableXml = DocxTableEditor.ReplaceRange(tableXml, changes[at].Offset, changes[at].EndOffset, lines, (made, offset) => DirectLinesLocked(made, offset, lines, ofStyle: ofStyle), keepsObjects: true);
-            }
-            end = at;
         }
-        return tableXml;
+        MakeGroup();
+        return DocxTableEditor.Splice(tableXml, replacements);
+
+        void MakeGroup()
+        {
+            if (group.Count == 0) return;
+            DocxTableText.Paragraph first = table.Paragraphs[groupFirst];
+            StyleDirection? ofStyle = directions.Of(first);
+            Func<string, DocxParagraphDirection> directionOf = made => ParagraphDirectionLocked(made, ofStyle);
+            if (groupLast == groupFirst) Put(first, first, string.Concat(ReplaceInParagraph(table.XmlOf(first), group, 0, directionOf)));
+            else
+            {
+                // what lies between two of them (the ends of bookmarks and the like) goes where their end was, inside the paragraph made: LibreOffice's bookmarks are places in the text, which a join
+                // moves with it (sw/source/core/txtnode/ndtxt.cxx SwTextNode::JoinNext, ContentIdxStore::Restore)
+                var held = new List<byte[]>(groupLast - groupFirst + 1);
+                for (int i = groupFirst; i <= groupLast; i++)
+                {
+                    string xml = table.XmlOf(table.Paragraphs[i]);
+                    int gap = table.Paragraphs[i].End, length = i < groupLast ? table.Paragraphs[i + 1].Start - gap : 0;
+                    if (length > 0 && tableXml.AsSpan(gap, length).IndexOf('<') >= 0) xml = DocxParagraphEditor.JoinContents(xml, [tableXml.Substring(gap, length)], xml);
+                    held.Add(Encoding.UTF8.GetBytes(xml));
+                }
+                Put(first, table.Paragraphs[groupLast], string.Concat(ReplaceInParagraphs(held, group.ToArray(), groupFirst, directionOf)));
+            }
+            group.Clear();
+        }
+        void Put(DocxTableText.Paragraph first, DocxTableText.Paragraph last, string xml) => replacements.Add((first.Start, last.End, xml));
     }
 }
 

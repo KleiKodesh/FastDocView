@@ -85,6 +85,7 @@ internal static class DocxExpressionFindTest
         RunJoinedDocumentChecks(folder);
         RunSectionBreakChecks(folder);
         RunParagraphEndChecks(folder);
+        RunInsideBlockChecks(folder);
     }
 
     /// <summary>
@@ -169,6 +170,67 @@ internal static class DocxExpressionFindTest
             bool isUntouched = expected != Same || source.StartsWith(@"\n", StringComparison.Ordinal) && source.Length > 2 || Enumerable.Range(0, document.BlockCount).All(i => document.BlockXml(i) == xml[i]);
             TestReport.Check(now == expected && isUntouched, $"/{source}/ to '{with}': {now}{(now == expected ? "" : $", not {expected}")}{(isUntouched ? "" : ", not the same bytes")}{(inWord is null ? "" : $" (in Word {inWord})")}");
         }
+    }
+
+    /// <summary>
+    /// A Replace All over the ends of paragraphs inside one block, a table's cells or a content control: what lies between two paragraphs stays where it was in the text (LibreOffice: ndtxt.cxx
+    /// SwTextNode::JoinNext, its bookmarks are places in it), the break of a section stays, a field goes with its text, and the block is read once, however many matches it has.
+    /// </summary>
+    private static void RunInsideBlockChecks(string folder)
+    {
+        string path = Path.Combine(folder, "inside-block.docx");
+        static string Paragraph(string text, string before = "", string after = "", string properties = "") => $"<w:p>{properties}{before}{(text.Length > 0 ? $"<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>" : "")}{after}</w:p>";
+        static string Control(string content) => $"<w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+        static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+        static string Table(string rows) => $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid>{rows}</w:tbl>";
+        const string Start = "<w:bookmarkStart w:id=\"1\" w:name=\"m\"/>", End = "<w:bookmarkEnd w:id=\"1\"/>", Section = "<w:pPr><w:sectPr><w:pgSz w:w=\"8000\" w:h=\"12000\"/></w:sectPr></w:pPr>";
+        const string Field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>7</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        (string Text, string Xml, DocxEditOutcome Outcome, long Read) Made(string body, string source, string with)
+        {
+            DocxFindReplaceTest.WritePackage(path, Paragraph("start") + body + Paragraph("end"));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            string before = document.BlockXml(1);
+            var find = new DocxExpressionFind(source, true, false);
+            document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
+            long read = DocxTableText.CharactersReadForTest;
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(1, 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
+            read = DocxTableText.CharactersReadForTest - read;
+            (string text, string xml) = (document.FindTexts(1, 1).Texts[0] ?? "", document.BlockXml(1));
+            if (xml != before) document.Undo();
+            TestReport.Check(document.BlockXml(1) == before, $"/{source}/ to '{with}' inside a block, undone: as before");
+            return (text.Replace('\r', '/').Replace('\x07', '#'), xml, outcome, read);
+        }
+        foreach (bool isTable in new[] { false, true })
+        {
+            string Block(string paragraphs) => isTable ? Table($"<w:tr>{Cell(paragraphs)}</w:tr>") : Control(paragraphs);
+            string where = isTable ? "a cell" : "a content control";
+            var marks = Made(Block(Paragraph("ab") + Start + Paragraph("cd", after: End) + Paragraph("ef")), @"\n", " ");
+            string order = string.Concat(System.Text.RegularExpressions.Regex.Matches(marks.Xml, "bookmarkStart|bookmarkEnd|(?<=<w:t[^>]*>)[^<]+").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Value));
+            TestReport.Check(marks.Text.TrimEnd('#') == "ab cd ef" && order == "ab bookmarkStartcdbookmarkEnd ef" || order == "ab bookmarkStartcd bookmarkEndef", $"paragraphs of {where} joined, a bookmark between them: {marks.Text}, {order}");
+            var kept = Made(Block(Paragraph("ab") + Start + Paragraph("cd", after: End) + Paragraph("ef")), "b\\n", "x\\n");
+            TestReport.Check(kept.Text.TrimEnd('#') == "ax/cd/ef" && kept.Xml.IndexOf(Start, StringComparison.Ordinal) < kept.Xml.IndexOf("cd", StringComparison.Ordinal), $"a new end put in {where}, a bookmark after it: {kept.Text}");
+            var field = Made(Block(Paragraph("ab") + Paragraph("", after: Field) + Paragraph("ef")), @"(.*)\n", "");
+            TestReport.Check(field.Text.TrimEnd('#') == "ef" && field.Outcome.Replaced == 2, $"a paragraph of {where} that is a field alone, matched whole: {field.Text}, {field.Outcome.Replaced} replaced");
+        }
+        var section = Made(Control(Paragraph("ab") + Paragraph("cd", properties: Section) + Paragraph("ef")), @"\n", " ");
+        TestReport.Check(section.Text == "ab cd/ef" && section.Outcome is { Replaced: 1, LeftOutMatches: 1 } && section.Xml.Contains("sectPr"), $"a section that ends in a content control: {section.Text}, {section.Outcome.Replaced} replaced, {section.Outcome.LeftOutMatches} left out");
+        var cells = Made(Table($"<w:tr>{Cell(Paragraph("a") + Paragraph("b"))}{Cell(Paragraph("c") + Paragraph("d"))}</w:tr>"), @"b\nc\n", "X");
+        TestReport.Check(cells.Text.TrimEnd('#') == "a/X#d", $"from one cell into the paragraphs of the next: {cells.Text}");
+        foreach (bool isTable in new[] { false, true })
+        {
+            string Sized(int count) => isTable ? Table(string.Concat(Enumerable.Range(0, count).Select(i => $"<w:tr>{Cell(Paragraph("ab") + Paragraph("cd"))}</w:tr>"))) : Control(string.Concat(Enumerable.Range(0, count).Select(i => Paragraph("abcd"))));
+            var small = Made(Sized(100), @"\n", " ");
+            var large = Made(Sized(400), @"\n", " ");
+            TestReport.Check(small.Outcome.Replaced > 90 && large.Outcome.Replaced > 390 && large.Read <= 4.2 * small.Read,
+                             $"{(isTable ? "a table" : "a content control")} of 100 and of 400 {(isTable ? "rows" : "paragraphs")}: {small.Outcome.Replaced} and {large.Outcome.Replaced} replaced, {small.Read:N0} and {large.Read:N0} characters read");
+        }
+        // in the body: a field that is all of its paragraph, matched with the paragraph's end
+        DocxFindReplaceTest.WritePackage(path, Paragraph("ab") + Paragraph("", after: Field) + Paragraph("ef"));
+        using DocxWindowedDocument body = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+        body.ScanAhead(int.MaxValue);
+        int replaced = body.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 2, int.MaxValue, new DocxExpressionFind(@"(.*)\n", true, false), new DocxReplaceText("", true, false))).Replaced;
+        TestReport.Check(replaced == 2 && body.FindTexts(0, 1).Texts[0] == "ef", $"a paragraph that is a field alone, matched whole: {replaced} replaced, {body.FindTexts(0, 1).Texts[0]}");
     }
 
     /// <summary>

@@ -287,6 +287,9 @@ public static class DocxRunEditor
         return RunIndexes(paragraphXml, tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
     }
 
+    /// <summary>Whether the paragraph has a run, those of a field's code too (<see cref="Runs"/> refuses such).</summary>
+    internal static bool HasRuns(string paragraphXml) => RunIndexes(paragraphXml, DocxEditXmlTags.Read(paragraphXml)).Count > 0;
+
     /// <summary>The paragraph's runs, its links' in their place, as indexes of their tags.</summary>
     internal static List<int> RunIndexes(string paragraphXml, List<DocxEditXmlTag> tags)
     {

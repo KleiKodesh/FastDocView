@@ -69,6 +69,9 @@ internal sealed class DocxTableText
         public string Text = "";
     }
 
+    /// <summary>What this thread read as tables: an edit's cost, for the tests.</summary>
+    [ThreadStatic] internal static long CharactersReadForTest;
+
     public readonly string Xml;
     public readonly string Prefix;
     public readonly Table Root;
@@ -157,6 +160,7 @@ internal sealed class DocxTableText
     /// <summary>The table block, or block-level content control, read. <see cref="DocxEditRefusedException"/>: another block, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
     public static DocxTableText Read(string xml, bool keepsCodes = false)
     {
+        CharactersReadForTest += xml.Length;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         if (tags.Count == 0 || tags[0].LocalName is not ("tbl" or "sdt") || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
         string prefix = tags[0].Prefix;

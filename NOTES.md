@@ -7366,6 +7366,11 @@ What Replace All costs over paragraphs' ends: each paragraph is read and written
 size of what is changed. Made one after the other, as before, each join read and wrote again what was joined so far: 50,250 paragraphs, `\n` to a space, did not end within a minute; now 0.75 s, and
 `\n+` to `\n` 0.36 s (cloud machine, 4 processors, find and edit, nothing drawn). Paragraphs a set takes whole, as `\n+` does blank ones, are gone over once however many batches they fill
 (`GrownRuns`), and the batches in such a run are searched as one, its text held while it is: 100,000 blank paragraphs, `\n+` 43 ms (1,300 before), `\n+x` 50 ms (V8 3,305).
+The same inside one block, a table's cells or a content control (`ReplaceInTable`): the block is read once and written once, the paragraphs changes run over joined by `ReplaceInParagraphs`. Before, each
+match over a paragraph's end read and wrote the whole block: `\n` to a space over 2,000 paragraphs in one content control 22-29 s, now 0.03-0.15 s; over a table of 500 rows of two cells of two paragraphs
+10-12 s, of 2,000 rows now 0.07-0.46 s (cloud machine, 4 processors, find and edit). What lies between two joined paragraphs (`w:bookmarkStart`, `w:commentRangeEnd` ...) goes inside the paragraph made, where
+the end was, as LibreOffice's bookmarks, places in the text, move with a join (ndtxt.cxx `SwTextNode::JoinNext`): put behind the paragraph, as before, a bookmark could end before it began. A match over the
+end of a section in a content control is left and counted, as in the body. The end of a paragraph beside a content control or a table in its cell stays: the text of a match over it is made, the paragraphs are not joined.
 Not as fast: an edit that adds or removes paragraphs in a document with many lists reads the lists of all it changed twice, before and after (`BeforeChangeLocked`): 1.5 s of the 2.7 s on a document of
 92 MB XML and 123,000 paragraphs.
 
