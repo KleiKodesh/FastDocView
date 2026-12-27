@@ -18,7 +18,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
-        edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceEach or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
+        edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
             or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxParagraphRemoveField;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
@@ -26,14 +26,16 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
-    /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's (<see cref="DocxTableText"/>).</summary>
+    /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's or a content control's (<see cref="DocxTableText"/>).</summary>
     private static string TextOfBlock(string xml, bool keepsCodes = false) =>
-        IsTableXml(xml) ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
+        IsTableXml(xml) || IsXmlOf(xml, "<w:sdt") ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
 
-    private static bool IsTableXml(string xml)
+    private static bool IsTableXml(string xml) => IsXmlOf(xml, "<w:tbl");
+
+    private static bool IsXmlOf(string xml, string open)
     {
         int at = xml.IndexOf('<');
-        return at >= 0 && string.CompareOrdinal(xml, at, "<w:tbl", 0, 6) == 0 && at + 6 < xml.Length && xml[at + 6] is '>' or '/' or ' ' or '\t' or '\r' or '\n';
+        return at >= 0 && string.CompareOrdinal(xml, at, open, 0, 6) == 0 && at + 6 < xml.Length && xml[at + 6] is '>' or '/' or ' ' or '\t' or '\r' or '\n';
     }
 
     /// <summary>The lines a range takes from a table: its covered paragraphs one by one, as the page's copy has them.</summary>
@@ -72,12 +74,12 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>A paragraph's XML with the typed text (offsets in this paragraph).</summary>
-    private string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace, string? tableXml = null)
+    private string WithTypedText(string paragraphXml, DocxParagraphReplaceText replace, string? tableXml = null, StyleDirection? ofStyle = null)
     {
         string typed = (replace.Length > 0 || replace.Text.Length == 0 ? null : DocxPlaceMarks.BehindNoteMarks(paragraphXml, replace.Offset, replace.NoteMarksBefore,
                 marked => [DocxParagraphEditor.ReplaceText(marked, replace.Offset + 1, 0, replace.Text)])?[0])
             ?? DocxParagraphEditor.ReplaceTextDeletingNotes(paragraphXml, replace.Offset, replace.Length, replace.Text);
-        typed = DirectedLocked(typed, replace.Offset, replace.Text, replace.TypedBefore);
+        typed = DirectedLocked(typed, replace.Offset, replace.Text, replace.TypedBefore, ofStyle);
         if (TypedFormatOf(replace) is not { } format) return typed;
         // with a look chosen at the caret at the paragraph's end, the mark has it too (Word): Enter goes on with it
         int end = replace.Offset + replace.Text.Length;
@@ -101,22 +103,34 @@ public sealed partial class DocxWindowedDocument
         string? head = replace.Format is null ? null : live.ReadString(start, rows.HeadBytes);
         int at = table.ParagraphAt(inRows.Offset);
         DocxTableText.Paragraph paragraph = table.Paragraphs[at];
+        StyleDirection? ofStyle = replace.Text.Length == 0 ? null : CellDirectionLocked(live, blockIndex, start, rows, first, last, table, at);
         string edited;
         if (table.ParagraphAt(inRows.Offset + replace.Length) == at)
         {
-            string typed = WithTypedText(table.XmlOf(paragraph), inRows with { Offset = inRows.Offset - paragraph.TextStart }, head);
+            string typed = WithTypedText(table.XmlOf(paragraph), inRows with { Offset = inRows.Offset - paragraph.TextStart }, head, ofStyle);
             edited = current.Substring(0, paragraph.Start) + typed + current.Substring(paragraph.End);
         }
         else
             edited = DocxTableEditor.ReplaceRange(current, inRows.Offset, inRows.Offset + replace.Length, [replace.Text], (made, offset) =>
             {
-                DirectLinesLocked(made, offset, [replace.Text]);
+                DirectLinesLocked(made, offset, [replace.Text], ofStyle: ofStyle);
                 if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], offset, offset + replace.Text.Length, LooksLocked(format, head), out _);
             });
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         bool continuesStep = replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat);
         PutRowsLocked(live, blockIndex, rows, first, last, before, Encoding.UTF8.GetBytes(OutOfTable(rows, last, edited)), continuesStep, joinable: true);
         return new DocxEditOutcome(true);
+    }
+
+    /// <summary>The direction the styles give at paragraph <paramref name="at"/> of the rows read without the table's head (<see cref="CellDirections"/>): the head, which names the table's style, is read, the rows with it only when that style has a direction.</summary>
+    private StyleDirection? CellDirectionLocked(DocxLiveBody live, int blockIndex, long start, DocxTableRowIndex rows, int first, int last, DocxTableText table, int at)
+    {
+        if (table.Paragraphs[at].Cell.Row.Table == table.Root)
+        {
+            if (TableStyleValue.Match(live.ReadString(start, rows.HeadBytes)) is not { Success: true } value || !_styles.TurnsText(DocxEditXmlText.Unescape(value.Groups[2].Value))) return null;
+            table = ReadRowsLocked(live, blockIndex, rows, first, last, keepsCodes: false).Table;
+        }
+        return new CellDirections(this, table).Of(table.Paragraphs[at]);
     }
 
     /// <summary>
@@ -472,11 +486,11 @@ public sealed partial class DocxWindowedDocument
     internal bool HoldsTableRowsForTest { get { lock (_readLock) return _tableRows is not null; } }
 
     /// <summary>The table with a range of its text replaced by lines, plain (<paramref name="pasted"/> null) or a rich paste's.</summary>
-    private string ReplacedInTableLocked(string table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangeItems items = default, int noteMarksBefore = 0) =>
-        DocxTableEditor.ReplaceRange(table, offset, endOffset, lines, (made, at) =>
+    private string ReplacedInTableLocked(DocxTableText table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangeItems items = default, int noteMarksBefore = 0) =>
+        DocxTableEditor.ReplaceRange(table.Xml, offset, endOffset, lines, (made, at) =>
         {
             if (pasted is not null) FormatPastedLocked(made, at, pasted);
-            DirectLinesLocked(made, at, lines);
+            DirectLinesLocked(made, at, lines, ofStyle: new CellDirections(this, table).Of(table.Paragraphs[table.ParagraphAt(offset)]));
         }, runsIn, runsOut, pasted is null ? WithNextStyleLocked : null, items, noteMarksBefore: noteMarksBefore);
 
     /// <summary>The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing.</summary>
@@ -487,7 +501,7 @@ public sealed partial class DocxWindowedDocument
         if (toEnd) endOffset = Math.Max(0, (int)TableRowsLocked(live, blockIndex).TextTotal - 1);
         if (endOffset < offset) throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"The range ends at {endOffset}, before it starts at {offset}.");
         TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, endOffset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-        return (read, ReplacedInTableLocked(read.Table.Xml, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, items, noteMarksBefore));
+        return (read, ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, items, noteMarksBefore));
     }
 
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
