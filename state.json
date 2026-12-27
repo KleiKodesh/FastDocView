@@ -1,6 +1,6 @@
 {
-  "state": "opening",
-  "at": "2026-12-27T20:28:04Z",
+  "state": "open",
+  "at": "2026-12-27T20:30:02Z",
   "until": "2026-12-28T01:58:03Z",
   "why": "",
   "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52166881033",
