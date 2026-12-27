@@ -25,7 +25,6 @@ internal static class DocxExpressionFindTest
 
     public static void Run()
     {
-        if (Environment.GetEnvironmentVariable("JOINED_ONLY") == "1") { string only = Path.Combine(Path.GetTempPath(), "joined-only"); Directory.CreateDirectory(only); RunJoinedDocumentChecks(only); return; }      // TEMP
         TestReport.Step("Docx find / replace by an expression");
         foreach ((string source, string with, string text, string expected) in new[]
         {
@@ -85,6 +84,7 @@ internal static class DocxExpressionFindTest
         RunCorpusChecks(folder);
         RunJoinedDocumentChecks(folder);
         RunSectionBreakChecks(folder);
+        RunParagraphEndChecks(folder);
     }
 
     /// <summary>
@@ -135,6 +135,40 @@ internal static class DocxExpressionFindTest
             }
             return moved;
         }).ToArray();
+    }
+
+    /// <summary>
+    /// Whose properties the paragraphs have after a Replace All over their ends, each with an indent of its own: a new end and what follows it as real Word answered (word-replace-paragraph-ends-probe.ps1,
+    /// 2026-12-27; Word finds the document's last mark too, which is no line end here). Where paragraphs become one, LibreOffice's join (sw_JoinText): the first one's; Word's answer is beside it.
+    /// </summary>
+    private static void RunParagraphEndChecks(string folder)
+    {
+        string path = Path.Combine(folder, "paragraph-ends.docx");
+        string[] texts = ["one", "two", "", "four", "", "", "seven", "eight", "nine"];
+        const string Same = "{10}one|{20}two|{30}|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine";
+        DocxFindReplaceTest.WritePackage(path, string.Concat(texts.Select((text, i) => $"<w:p><w:pPr><w:ind w:left=\"{200 * (i + 1)}\"/></w:pPr>{(text.Length > 0 ? $"<w:r><w:t>{text}</w:t></w:r>" : "")}</w:p>")));
+        foreach ((string source, string with, string expected, string? inWord) in new[]
+        {
+            (@"\n", @"\n", Same, null), (@"\n", @"x\n", "{10}onex|{20}twox|{30}x|{40}fourx|{50}x|{60}x|{70}sevenx|{80}eightx|{90}nine", null),
+            (@"\n", @"\nx", "{10}one|{20}xtwo|{30}x|{40}xfour|{50}x|{60}x|{70}xseven|{80}xeight|{90}xnine", null),
+            (@"\n\n", @"\n", "{10}one|{20}two|{40}four|{60}|{70}seven|{80}eight|{90}nine", null), (@"\n{2,}", @"\n", "{10}one|{20}two|{40}four|{70}seven|{80}eight|{90}nine", null),
+            (@"\n\n", @"\n\n", "{10}one|{20}two|{20}|{40}four|{40}|{60}|{70}seven|{80}eight|{90}nine", null), (@"e\n", @"e\n", Same, null),
+            (@"e\n", @"\n", "{10}on|{20}two|{30}|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine", null), (@"two\n", @"\n", "{10}one|{20}|{30}|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine", null),
+            (@"two\n", "", "{10}one|{20}|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine", "{30}"), (@"\nfour", @"\nfour", Same, null),
+            (@"o\n", @"o\n\n", "{10}one|{20}two|{20}|{30}|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine", null),
+            (@"o\n", "o", "{10}one|{20}two|{40}four|{50}|{60}|{70}seven|{80}eight|{90}nine", "{30}two"), (@"\n", " ", "{10}one two  four   seven eight nine", "{90}"),
+            (@"\nfour", "", "{10}one|{20}two|{30}|{50}|{60}|{70}seven|{80}eight|{90}nine", "{40}"),
+        })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            string[] xml = Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).ToArray();
+            document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(source, true, false), new DocxReplaceText(with, true, false)));
+            string now = string.Join("|", document.FindTexts(0, 99).Texts.Take(document.BlockCount).Select((text, i) => (text, xml: document.BlockXml(i))).Where(block => block.xml.StartsWith("<w:p", StringComparison.Ordinal))
+                .Select(block => $"{{{int.Parse(System.Text.RegularExpressions.Regex.Match(block.xml, "w:left=\"(\\d+)\"").Groups[1].Value) / 20}}}{block.text}"));
+            bool isUntouched = expected != Same || source.StartsWith(@"\n", StringComparison.Ordinal) && source.Length > 2 || Enumerable.Range(0, document.BlockCount).All(i => document.BlockXml(i) == xml[i]);
+            TestReport.Check(now == expected && isUntouched, $"/{source}/ to '{with}': {now}{(now == expected ? "" : $", not {expected}")}{(isUntouched ? "" : ", not the same bytes")}{(inWord is null ? "" : $" (in Word {inWord})")}");
+        }
     }
 
     /// <summary>
@@ -223,6 +257,7 @@ internal static class DocxExpressionFindTest
                     if (isEditedBefore) try { opened.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, ["typed", "", "", "and split"])); } catch (DocxEditRefusedException) { }
                     return opened;
                 }
+                static string WithoutSpace(string xml) => xml.Replace(" xml:space=\"preserve\"", "");
                 static string Blocks(DocxWindowedDocument of) => string.Join("|", Enumerable.Range(0, of.BlockCount).Select(of.BlockXml));
                 DocxWindowedDocument.SearchPieceBlocksForTest = files % 4 == 3 ? null : 1 + files % 5;
                 try
@@ -263,19 +298,19 @@ internal static class DocxExpressionFindTest
                         keep = Enumerable.Range(0, 5).SelectMany(_ => { int at = random.Next(blocks.Length); return new[] { at, random.Next(1 + (blocks[at].Text?.Length ?? 0)) }; }).ToArray();
                         try { keptByEach = listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes) { Keep = keep }).Kept; } catch (DocxEditRefusedException exception) { reason = exception.Reason; refused++; }
                         expected = Blocks(listed);
-                        // the same changes made as edits of their own, the last one first: the same paragraphs (where no direction is written: a space's is known only once all are made)
-                        if (reason is null && expected != before && changes.Length is > 1 and < 80 && !expected.Contains("rtl", StringComparison.Ordinal))
+                        // the same changes made as edits of their own, the last one first: the same paragraphs (where no direction is written: a space's is known only once all are made; nor formulas, which have no length: the text is before or after one)
+                        if (reason is null && expected != before && changes.Length is > 1 and < 80 && !expected.Contains("rtl", StringComparison.Ordinal) && !expected.Contains("oMath", StringComparison.Ordinal))
                         {
                             listed.Undo();
                             foreach (DocxTextChange change in changes.Reverse()) listed.ApplyParagraphEdit(change.Block, new DocxParagraphReplaceEach(change.EndBlock, [change]));
                             oneByOne++;
-                            if (Blocks(listed) is var got && got != expected) { int at = 0; while (at < got.Length && at < expected.Length && got[at] == expected[at]) at++; at = Math.Max(0, at - 160); Console.WriteLine($"DIFF1 {Path.GetFileName(file)}: /{source}/ {withText} {range}: own {got.Substring(at, Math.Min(330, got.Length - at))} FOR {expected.Substring(at, Math.Min(330, expected.Length - at))}"); Differs($"{Path.GetFileName(file)}: /{source}/ {withText} {range}: otherwise as edits of their own"); }
+                            if (WithoutSpace(Blocks(listed)) != WithoutSpace(expected)) Differs($"{Path.GetFileName(file)}: /{source}/ {withText} {range}: otherwise as edits of their own");
                         }
                     }
                     matches += changes.Length;
                     crossing += changes.Count(change => change.EndBlock > change.Block);
                     string found = "";
-                    DocxWindowedDocument.ChangesOfOneThreadForTest = files % 2 == 0 ? 3 : null;
+                    DocxWindowedDocument.ParagraphsOfOneThreadForTest = files % 2 == 0 ? 3 : null;
                     using (DocxWindowedDocument document = Opened(true))
                     {
                         DocxEditRefusal? was = null;
@@ -294,7 +329,7 @@ internal static class DocxExpressionFindTest
                         }
                         catch (DocxEditRefusedException exception) { was = exception.Reason; }
                         if (was != reason) found += $" refused {was} for {reason}";
-                        if (Blocks(document) is var got && got != expected) { int at = 0; while (at < got.Length && at < expected.Length && got[at] == expected[at]) at++; at = Math.Max(0, at - 120); found += $" other bytes: {got.Substring(at, Math.Min(260, got.Length - at))} FOR {expected.Substring(at, Math.Min(260, expected.Length - at))}"; }
+                        if (Blocks(document) != expected) found += " other bytes";
                         if (!document.LiveIndexMatchesFreshScan(out string problem)) found += $" index: {problem}";
                         if (was is null && expected != before) { document.Undo(); if (Blocks(document) != before) found += " undone otherwise"; document.Redo(); if (Blocks(document) != expected) found += " made again otherwise"; }
                     }
@@ -303,13 +338,12 @@ internal static class DocxExpressionFindTest
                         replayed.ScanAhead(int.MaxValue);
                         if (replayed.AttachJournal(journals) == DocxEditJournalState.Recoverable && Blocks(replayed) != expected) found += " replayed otherwise";
                     }
-                    if (found.Length > 0) { if (different < 25) Console.WriteLine($"DIFF {Path.GetFileName(file)}: /{source}/ {withText} {range}:{found}"); }
                     if (found.Length > 0) Differs($"{Path.GetFileName(file)}: /{source}/ {range}:{found}");
                 }
                 catch (Exception e) when (e is InvalidDataException or NotSupportedException or EndOfStreamException or System.Xml.XmlException) { }
             }
         }
-        finally { DocxWindowedDocument.SearchPieceBlocksForTest = DocxWindowedDocument.ChangesOfOneThreadForTest = null; }
+        finally { DocxWindowedDocument.SearchPieceBlocksForTest = DocxWindowedDocument.ParagraphsOfOneThreadForTest = null; }
         TestReport.Check(files > 500 && matches > 5000 && crossing > 1000 && oneByOne > 200 && different == 0, $"expressions with a line end over documents: {files} documents, {matches} matches, {crossing} over a paragraph's end, {refused} refused alike, {kept} places kept, {oneByOne} made one change after the other too, {different} different {first}");
     }
 

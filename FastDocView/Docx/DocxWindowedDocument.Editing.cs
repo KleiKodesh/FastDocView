@@ -596,6 +596,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public void ApplyEdit(int blockIndex, DocxRunEdit edit)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -626,6 +627,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public DocxEditOutcome ApplyParagraphEdit(int blockIndex, DocxParagraphEdit edit)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -3355,6 +3357,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int? Undo(out DocxUndoneChange? change)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -3387,6 +3390,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary><see cref="Redo()"/>, and what it changed (null: there was nothing to redo).</summary>
     public int? Redo(out DocxUndoneChange? change)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();

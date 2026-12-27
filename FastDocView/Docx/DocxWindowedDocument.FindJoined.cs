@@ -177,21 +177,23 @@ public sealed partial class DocxWindowedDocument
             int before = find.MarginBefore(block => BlockAt(block, stop), group.First, group.First == _live[0].First && _kept.Length > 0 ? _keptFirst : range.Block, _grown);
             var blocks = new DocxFindBlock[after - before];
             for (int i = 0; i < blocks.Length; i++) blocks[i] = BlockAt(before + i, stop);
-            CancellationToken cancel = _workers.Token;
-            group.Search = DocxSearchThreads.Run(() =>
-            {
-                using var low = new DocxSearchThreads.LowOnceStopped(cancel);
-                group.Matches = find.MatchesIn(blocks, before, range, group.First, group.Last, from, isGoingOn, with, limit, cancel, out group.Ended);
-                if (run is null) return;
-                int at = 0;
-                foreach (JoinedSlot slot in group.Slots) at = Make(slot, group.Matches, at, cancel);
-            });
+            group.Search = Searched(group, blocks, before, find, range, from, isGoingOn, with, limit, replaces: run is not null, _workers.Token);
         }
+
+        /// <summary>The thread's work, without the document (<see cref="BlockSearch"/>).</summary>
+        private static Task Searched(JoinedGroup group, DocxFindBlock[] blocks, int before, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? with, int limit, bool replaces,
+                                     CancellationToken stop) => DocxSearchThreads.Run(() =>
+        {
+            using var low = new DocxSearchThreads.LowOnceStopped(stop);
+            group.Matches = find.MatchesIn(blocks, before, range, group.First, group.Last, from, isGoingOn, with, limit, stop, out group.Ended);
+            int at = 0;
+            if (replaces) foreach (JoinedSlot slot in group.Slots) at = Make(slot, group.Matches, at, with!, stop);
+        });
 
         /// <summary>The paragraphs of a batch with changes of their own replaced (as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, string, DocxFindStart?)"/>'s workers do); what goes over a paragraph's end is left to the build.</summary>
         /// <param name="at">The first match of <paramref name="matches"/> that begins in it.</param>
         /// <returns>The first of the next batch.</returns>
-        private int Make(JoinedSlot slot, List<DocxJoinedMatch> matches, int at, CancellationToken cancel)
+        private static int Make(JoinedSlot slot, List<DocxJoinedMatch> matches, int at, DocxReplaceText with, CancellationToken cancel)
         {
             slot.Made = new ReplacedBlock?[slot.Kinds.Length];
             slot.New.Clear();
@@ -206,7 +208,7 @@ public sealed partial class DocxWindowedDocument
                 for (int k = 0; k < here.Length; k++)
                 {
                     DocxJoinedMatch match = matches[first + k];
-                    here[k] = new DocxTextChange(block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with!.Fixed!);
+                    here[k] = new DocxTextChange(block, match.Offset, match.EndBlock, match.EndOffset, match.Text ?? with.Fixed!);
                 }
                 ReadOnlySpan<byte> before = slot.Bytes.AsSpan(start, length);
                 if (last > block) { slot.Made[i] = new ReplacedBlock(here, length, VerifiesTreeBounds ? HashOf(before) : 0, LastBlock: last); continue; }

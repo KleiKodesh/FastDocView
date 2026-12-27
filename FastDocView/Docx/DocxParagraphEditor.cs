@@ -519,7 +519,10 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>A paragraph as <see cref="ReplaceRange(IReadOnlyList{string}, int, int, IReadOnlyList{string}, bool, bool, Func{string, string}?, bool, int)"/> trims it, a find's match, before it is joined: the first one's end, or the last one's start.</summary>
-    internal static string TrimmedForJoin(string paragraphXml, int from, int to, int length, bool isFirst) => ReplaceText(paragraphXml, from, to - from, "", new DocxRangePart(from, to)
+    internal static string TrimmedForJoin(string paragraphXml, int from, int to, int length, bool isFirst) =>
+        // no text to go, and none of what goes without a text (DocxRangeContent.ItemKind: a note's reference, a link; an object and a control stay): most joins
+        from == to && !(paragraphXml.Contains("eference", StringComparison.Ordinal) || paragraphXml.Contains("hyperlink", StringComparison.Ordinal) || paragraphXml.Contains("fld", StringComparison.Ordinal)) ? paragraphXml
+        : ReplaceText(paragraphXml, from, to - from, "", new DocxRangePart(from, to)
     {
         IsOpenBefore = !isFirst, IsOpenAfter = isFirst, TakesAnchoredAtStart = from == 0, TakesAnchoredAtEnd = to == length, KeepsObjects = true,
     }, marks: []);
@@ -739,12 +742,14 @@ public static class DocxParagraphEditor
     /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it but something in
     /// <paramref name="lastXml"/>, with the properties of that one but for the page break before, which stays the first's.
     /// </summary>
-    internal static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml)
+    /// <param name="before">Content that goes before the first one's own.</param>
+    /// <param name="isEmptyToo">The properties of <paramref name="lastXml"/> are taken with nothing in it too.</param>
+    internal static string JoinContents(string firstXml, IEnumerable<string> contents, string lastXml, string before = "", bool isEmptyToo = false)
     {
         List<DocxEditXmlTag> firstTags = ParagraphTags(firstXml);
         if (SectionBreakOf(firstXml, firstTags))
             throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
-        if (HoldsNothing(firstXml, firstTags) && !HoldsNothing(lastXml))
+        if (HoldsNothing(firstXml, firstTags) && (isEmptyToo || !HoldsNothing(lastXml)))
         {
             string? pageBreak = DocxParagraphPropertyXml.Child(firstXml, "pageBreakBefore");
             firstXml = DocxParagraphPropertyXml.SetChild(WithPropertiesOf(firstXml, firstTags, lastXml), "pageBreakBefore", pageBreak);
@@ -753,7 +758,13 @@ public static class DocxParagraphEditor
         var content = new StringBuilder();
         foreach (string part in contents) content.Append(part);
         // by the paragraph's own tags: white space or a comment may follow it in its block
-        if (firstTags[0].Kind == DocxEditXmlTagKind.Empty) return Opened(firstXml, firstTags[0], content.ToString());
+        if (firstTags[0].Kind == DocxEditXmlTagKind.Empty) return Opened(firstXml, firstTags[0], before + content);
+        if (before.Length > 0)
+        {
+            int properties = DocxEditXmlTags.ChildrenOf(firstTags, 0).FindIndex(child => firstTags[child].LocalName == "pPr" && firstTags[child].Prefix == firstTags[0].Prefix);
+            firstXml = firstXml.Insert(properties < 0 ? firstTags[0].End : firstTags[DocxEditXmlTags.CloseOf(firstTags, DocxEditXmlTags.ChildrenOf(firstTags, 0)[properties])].End, before);
+            firstTags = ParagraphTags(firstXml);
+        }
         int closeAt = firstTags[DocxEditXmlTags.CloseOf(firstTags, 0)].Start;
         return firstXml.Substring(0, closeAt) + content + firstXml.Substring(closeAt);
     }
