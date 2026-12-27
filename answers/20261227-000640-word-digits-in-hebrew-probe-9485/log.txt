@@ -1,0 +1,218 @@
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+WARNING: If the Windows Display Language has changed, it will take effect after the next sign-in.
+keyboards: en-US he
+================ CASE ask-table-style-latin-typed
+Word 16.0 build 16.0.17932, process 7360
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-table-style-latin-typed made
+  before: T:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-table-style-latin-pasted
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-table-style-latin-pasted made
+  before: T:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-table-style-hebrew-typed
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-table-style-hebrew-typed made
+  before: T:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום של ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-table-style-hebrew-pasted
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-table-style-hebrew-pasted made
+  before: T:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: ltr [של ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-first-row-style-latin-typed
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-first-row-style-latin-typed made
+  before: F:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-first-row-style-latin-pasted
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-first-row-style-latin-pasted made
+  before: F:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [abc]  <w:rtl w:val="0" />
+  saved, run: ltr [ ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-first-row-style-hebrew-typed
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-first-row-style-hebrew-typed made
+  before: F:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום של ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-first-row-style-hebrew-pasted
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-first-row-style-hebrew-pasted made
+  before: F:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: ltr [של ]  
+  saved, run: ltr [12 ועוד]  
+  saved, paragraph: 
+================ CASE ask-list-style-latin-typed
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 10: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [םולשabc12דועו] CourierNewPSMT 10 | [.1] Arial-BoldMT 20
+CASE ask-list-style-latin-typed made
+  before: N:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:numPr><w:ilvl w:val="0" /><w:numId w:val="1" /></w:numPr><w:bidi />
+  saved, run: ltr [שלום abc ]  
+  saved, run: ltr [12 ועוד]  
+================ CASE ask-list-style-latin-pasted
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 10: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [םולשabc12דועו] CourierNewPSMT 10 | [.1] Arial-BoldMT 20
+CASE ask-list-style-latin-pasted made
+  before: N:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:numPr><w:ilvl w:val="0" /><w:numId w:val="1" /></w:numPr><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: ltr [abc ]  
+  saved, run: ltr [12 ועוד]  
+================ CASE ask-list-style-hebrew-typed
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 9: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [12דועו] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [םולש] CourierNewPSMT 10 | [.1] Arial-BoldMT 20
+CASE ask-list-style-hebrew-typed made
+  before: N:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:numPr><w:ilvl w:val="0" /><w:numId w:val="1" /></w:numPr><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [של]  <w:rtl />
+  saved, run: ltr [ ]  
+  saved, run: ltr [12 ועוד]  
+================ CASE ask-list-style-hebrew-pasted
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 9: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  drawn, left to right: [12דועו] CourierNewPSMT 10 | [לש] Arial-BoldMT 20 | [םולש] CourierNewPSMT 10 | [.1] Arial-BoldMT 20
+CASE ask-list-style-hebrew-pasted made
+  before: N:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:numPr><w:ilvl w:val="0" /><w:numId w:val="1" /></w:numPr><w:bidi />
+  saved, run: ltr [שלום ]  
+  saved, run: rtl [של ]  <w:rtl />
+  saved, run: ltr [12 ועוד]  
+================ CASE ask-character-off-style-latin-typed
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-character-off-style-latin-typed made
+  before: O:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  <w:rStyle w:val="LtrRun" />
+  saved, run: rtl [abc]  <w:rStyle w:val="LtrRun" /><w:rtl w:val="0" />
+  saved, run: ltr [ ]  <w:rStyle w:val="LtrRun" />
+  saved, run: ltr [12 ועוד]  <w:rStyle w:val="LtrRun" />
+================ CASE ask-character-off-style-latin-pasted
+  right to left, text [שלום abc 12 ועוד]
+  COM, [1] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 10: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12] Arial-BoldMT 20 | [abc] CourierNewPSMT 10 | [םולש] Arial-BoldMT 20
+CASE ask-character-off-style-latin-pasted made
+  before: O:שלום 12 ועוד, [abc ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  <w:rStyle w:val="LtrRun" />
+  saved, run: rtl [abc]  <w:rStyle w:val="LtrRun" /><w:rtl w:val="0" />
+  saved, run: ltr [ ]  <w:rStyle w:val="LtrRun" />
+  saved, run: ltr [12 ועוד]  <w:rStyle w:val="LtrRun" />
+================ CASE ask-character-off-style-hebrew-typed
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-character-off-style-hebrew-typed made
+  before: O:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום של ]  <w:rStyle w:val="LtrRun" />
+  saved, run: ltr [12 ועוד]  <w:rStyle w:val="LtrRun" />
+================ CASE ask-character-off-style-hebrew-pasted
+  right to left, text [שלום של 12 ועוד]
+  COM, [1] at 8: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 9: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [דועו12לשםולש] Arial-BoldMT 20
+CASE ask-character-off-style-hebrew-pasted made
+  before: O:שלום 12 ועוד, [של ] put in at 5 
+  saved, paragraph: <w:pStyle w:val="RtlParagraph" /><w:bidi />
+  saved, run: ltr [שלום ]  <w:rStyle w:val="LtrRun" />
+  saved, run: ltr [של ]  <w:rStyle w:val="LtrRun" />
+  saved, run: ltr [12 ועוד]  <w:rStyle w:val="LtrRun" />
+================ CASE ask-character-style-drawn-pasted
+  right to left, text [1abc 12 abc 12 abc 12 של 12 של 12 של 12]
+  COM, [1] at 0: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 5: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 6: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 12: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 13: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 19: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 20: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [1] at 25: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 26: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 31: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [2] at 32: Name Courier New, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1033
+  COM, [1] at 37: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  COM, [2] at 38: Name Arial, NameBi Arial, Size 10, SizeBi 20, Bold 0, BoldBi -1, LanguageID 1037
+  drawn, left to right: [12לש] Arial-BoldMT 20 | [12לש12לש] CourierNewPSMT 10 | [abc12] Arial-BoldMT 20 | [1abc12abc12] CourierNewPSMT 10
+CASE ask-character-style-drawn-pasted made
+  before: S:abc 12 |L:abc 12 |R:abc 12 |S:של 12 |L:של 12 |R:של 12, [1] put in at 0 
+  saved, paragraph: <w:bidi />
+  saved, run: rtl [1]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: rtl [abc 12 ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: ltr [abc 12 ]  
+  saved, run: rtl [abc 12 ]  <w:rtl />
+  saved, run: rtl [של 12 ]  <w:rStyle w:val="RtlRun" /><w:rtl w:val="0" />
+  saved, run: ltr [של 12 ]  
+  saved, run: rtl [של 12]  <w:rtl />
+CASES made 17 of 17
