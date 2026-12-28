@@ -1,0 +1,141 @@
+Word 16.0 16.0.17932
+== in the file
+ltr, left 720 :: ltr left 36 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, right 720 :: ltr left 0 right 36 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, first 360 :: ltr left 0 right 0 first 18 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, left 720 hanging 360 :: ltr left 36 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, left -200 :: ltr left -10 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, chars 2 first 1 :: ltr left 22 right 0 first 11 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, line 1.5 :: ltr left 0 right 0 first 0 rule 1 line 18 before 0 after 8 list '' style Normal
+ltr, line 1.08 :: ltr left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, line exact 20 :: ltr left 0 right 0 first 0 rule 4 line 20 before 0 after 8 list '' style Normal
+ltr, line least 20 :: ltr left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+ltr, no line, no indent :: ltr left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, style S :: ltr left 50 right 0 first 15 rule 2 line 24 before 0 after 8 list '' style S
+ltr, style S, own left 0 :: ltr left 0 right 0 first 15 rule 2 line 24 before 0 after 8 list '' style S
+ltr, list :: ltr left 36 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '1.' style Normal
+ltr, list, own left 1440 hanging 500 :: ltr left 72 right 0 first -25 rule 5 line 12.95 before 0 after 8 list '2.' style Normal
+ltr, list, own line 1.5 :: ltr left 36 right 0 first -18 rule 1 line 18 before 0 after 8 list '3.' style Normal
+ltr, list, level 2 :: ltr left 72 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '1.' style Normal
+rtl, left 720 :: rtl left 36 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, right 720 :: rtl left 0 right 36 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, first 360 :: rtl left 0 right 0 first 18 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, left 720 hanging 360 :: rtl left 36 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, left -200 :: rtl left -10 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, chars 2 first 1 :: rtl left 22 right 0 first 10 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, line 1.5 :: rtl left 0 right 0 first 0 rule 1 line 18 before 0 after 8 list '' style Normal
+rtl, line 1.08 :: rtl left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, line exact 20 :: rtl left 0 right 0 first 0 rule 4 line 20 before 0 after 8 list '' style Normal
+rtl, line least 20 :: rtl left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+rtl, no line, no indent :: rtl left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, style S :: rtl left 50 right 0 first 15 rule 2 line 24 before 0 after 8 list '' style S
+rtl, style S, own left 0 :: rtl left 0 right 0 first 15 rule 2 line 24 before 0 after 8 list '' style S
+rtl, list :: rtl left 36 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '4.' style Normal
+rtl, list, own left 1440 hanging 500 :: rtl left 72 right 0 first -25 rule 5 line 12.95 before 0 after 8 list '5.' style Normal
+rtl, list, own line 1.5 :: rtl left 36 right 0 first -18 rule 1 line 18 before 0 after 8 list '6.' style Normal
+rtl, list, level 2 :: rtl left 72 right 0 first -18 rule 5 line 12.95 before 0 after 8 list '1.' style Normal
+== Word's own clipboard
+<p class=MsoNormal style='margin-left:.5in'>
+<p class=MsoNormal style='margin-right:.5in'>
+<p class=MsoNormal style='text-indent:.25in'>
+<p class=MsoNormal style='margin-left:.5in;text-indent:-.25in'>
+<p class=MsoNormal style='margin-left:-10.0pt'>
+<p class=MsoNormal style='margin-left:22.0pt;mso-para-margin-left:2.0gd; text-indent:11.0pt;mso-char-indent-count:1.0'>
+<p class=MsoNormal style='line-height:150%'>
+<p class=MsoNormal>
+<p class=MsoNormal style='line-height:20.0pt;mso-line-height-rule:exactly'>
+<p class=MsoNormal style='line-height:20.0pt'>
+<p class=MsoNormal>
+<p class=S>
+<p class=S style='margin-left:0in'>
+<ol style='margin-top:0in' start=1 type=1>
+<li class=MsoNormal style='mso-list:l0 level1 lfo1'>
+<p class=MsoNormal style='margin-left:1.0in;text-indent:-25.0pt;mso-list:l0 level1 lfo1'>
+<ol style='margin-top:0in' start=3 type=1>
+<li class=MsoNormal style='line-height:150%;mso-list:l0 level1 lfo1'>
+<ol style='margin-top:0in' start=1 type=1>
+<li class=MsoNormal style='mso-list:l0 level2 lfo1'>
+<p class=MsoNormal dir=RTL style='margin-right:.5in;text-align:right; direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='margin-left:.5in;text-align:right;direction: rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;text-indent:.25in; direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='margin-right:.5in;text-align:right; text-indent:-.25in;direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='margin-right:-10.0pt;text-align:right; direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='margin-right:22.0pt;mso-para-margin-right: 2.0gd;text-align:right;text-indent:10.0pt;mso-char-indent-count:1.0;direction: rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;line-height:150%;direction: rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;direction:rtl;unicode-bidi: embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;line-height:20.0pt; mso-line-height-rule:exactly;direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;line-height:20.0pt; direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='text-align:right;direction:rtl;unicode-bidi: embed'>
+<p class=S dir=RTL style='margin-top:0in;margin-right:50.0pt;margin-bottom: 8.0pt;margin-left:0in;text-align:right;direction:rtl;unicode-bidi:embed'>
+<p class=S dir=RTL style='margin-left:0in;text-align:right;direction:rtl; unicode-bidi:embed'>
+<ol style='margin-top:0in' start=4 type=1>
+<li class=MsoNormal dir=RTL style='margin-right:.5in;margin-left:0in; text-align:right;mso-list:l0 level1 lfo1;direction:rtl;unicode-bidi:embed'>
+<p class=MsoNormal dir=RTL style='margin-right:1.0in;text-align:right; text-indent:-25.0pt;mso-list:l0 level1 lfo1;direction:rtl;unicode-bidi:embed'>
+<ol style='margin-top:0in' start=6 type=1>
+<li class=MsoNormal dir=RTL style='margin-right:.5in;margin-left:0in; text-align:right;line-height:150%;mso-list:l0 level1 lfo1;direction:rtl; unicode-bidi:embed'>
+<ol style='margin-top:0in' start=1 type=1>
+<li class=MsoNormal dir=RTL style='margin-right:.5in;margin-left:0in; text-align:right;mso-list:l0 level2 lfo1;direction:rtl;unicode-bidi:embed'>
+== its rules
+p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-unhide:no; mso-style-qformat:yes; mso-style-parent:""; margin-top:0in; margin-right:0in; margin-bottom:8.0pt; margin-left:0in; line-height:107%; mso-pagination:widow-orphan; font-size:11.0pt; mso-bidi-font-size:10.0pt; font-family:"Calibri",sans-serif; mso-fareast-font-family:"Times New Roman"; mso-bidi-font-family:Arial;}
+p.S, li.S, div.S {mso-style-name:S; mso-style-unhide:no; margin-top:0in; margin-right:0in; margin-bottom:8.0pt; margin-left:50.0pt; text-indent:15.0pt; line-height:200%; mso-pagination:widow-orphan; font-size:11.0pt; mso-bidi-font-size:10.0pt; font-family:"Calibri",sans-serif; mso-fareast-font-family:"Times New Roman"; mso-bidi-font-family:Arial;}
+@list l0:level1 {mso-level-tab-stop:none; mso-level-number-position:left; text-indent:-.25in;}
+@list l0:level2 {mso-level-tab-stop:none; mso-level-number-position:left; text-indent:-.25in;}
+@list l0:level3 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level4 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level5 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level6 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level7 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level8 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+@list l0:level9 {mso-level-start-at:0; mso-level-text:""; mso-level-tab-stop:none; mso-level-number-position:left; margin-left:0in; text-indent:0in;}
+== what it reads of HTML as ours
+ltr, p margin-left:36pt :: ltr left 36 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p margin-right:36pt :: ltr left 0 right 36 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p text-indent:18pt :: ltr left 0 right 0 first 18 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p margin-left:36pt;text-indent:-18pt :: ltr left 36 right 0 first -18 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p margin-left:-10pt :: ltr left -10 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p line-height:150% :: ltr left 0 right 0 first 0 rule 1 line 18 before 0 after 8 list '' style Normal
+ltr, p line-height:108% :: ltr left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+ltr, p line-height:1.5 :: ltr left 0 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, p line-height:20pt :: ltr left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+ltr, p line-height:20pt;mso-line-height-rule:exactly :: ltr left 0 right 0 first 0 rule 4 line 20 before 0 after 8 list '' style Normal
+ltr, p line-height:20pt;mso-line-height-rule:at-least :: ltr left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+ltr, p  :: ltr left 0 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p margin-left:36pt :: rtl left 0 right 36 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p margin-right:36pt :: rtl left 36 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p text-indent:18pt :: rtl left 0 right 0 first 18 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p margin-left:36pt;text-indent:-18pt :: rtl left 0 right 36 first -18 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p margin-left:-10pt :: rtl left 0 right -10 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p line-height:150% :: rtl left 0 right 0 first 0 rule 1 line 18 before 0 after 8 list '' style Normal
+rtl, p line-height:108% :: rtl left 0 right 0 first 0 rule 5 line 12.95 before 0 after 8 list '' style Normal
+rtl, p line-height:1.5 :: rtl left 0 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+rtl, p line-height:20pt :: rtl left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+rtl, p line-height:20pt;mso-line-height-rule:exactly :: rtl left 0 right 0 first 0 rule 4 line 20 before 0 after 8 list '' style Normal
+rtl, p line-height:20pt;mso-line-height-rule:at-least :: rtl left 0 right 0 first 0 rule 3 line 20 before 0 after 8 list '' style Normal
+rtl, p  :: rtl left 0 right 0 first 0 rule 0 line 12 before 0 after 8 list '' style Normal
+ltr, ol li  :: ltr left 36 right 0 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+ltr, ul li  :: ltr left 36 right 0 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+ltr, ol li margin-left:72pt :: ltr left 108 right 0 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+ltr, ul li margin-left:72pt :: ltr left 108 right 0 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+ltr, ol li margin-right:72pt :: ltr left 36 right 72 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+ltr, ul li margin-right:72pt :: ltr left 36 right 72 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+ltr, ol li margin-left:72pt;text-indent:-25pt :: ltr left 108 right 0 first -25 rule 0 line 12 before 0 after 0 list '1.' style Normal
+ltr, ul li margin-left:72pt;text-indent:-25pt :: ltr left 108 right 0 first -25 rule 0 line 12 before 0 after 0 list '' style Normal
+ltr, ol li margin-left:36pt;text-indent:-18pt :: ltr left 72 right 0 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+ltr, ul li margin-left:36pt;text-indent:-18pt :: ltr left 72 right 0 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+ltr, ol li line-height:150% :: ltr left 36 right 0 first -18 rule 1 line 18 before 0 after 0 list '1.' style Normal
+ltr, ul li line-height:150% :: ltr left 36 right 0 first -18 rule 1 line 18 before 0 after 0 list '' style Normal
+rtl, ol li  :: rtl left 36 right 0 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+rtl, ul li  :: rtl left 36 right 0 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+rtl, ol li margin-left:72pt :: rtl left 36 right 72 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+rtl, ul li margin-left:72pt :: rtl left 36 right 72 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+rtl, ol li margin-right:72pt :: rtl left 108 right 0 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+rtl, ul li margin-right:72pt :: rtl left 108 right 0 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+rtl, ol li margin-left:72pt;text-indent:-25pt :: rtl left 36 right 72 first -25 rule 0 line 12 before 0 after 0 list '1.' style Normal
+rtl, ul li margin-left:72pt;text-indent:-25pt :: rtl left 36 right 72 first -25 rule 0 line 12 before 0 after 0 list '' style Normal
+rtl, ol li margin-left:36pt;text-indent:-18pt :: rtl left 36 right 36 first -18 rule 0 line 12 before 0 after 0 list '1.' style Normal
+rtl, ul li margin-left:36pt;text-indent:-18pt :: rtl left 36 right 36 first -18 rule 0 line 12 before 0 after 0 list '' style Normal
+rtl, ol li line-height:150% :: rtl left 36 right 0 first -18 rule 1 line 18 before 0 after 0 list '1.' style Normal
+rtl, ul li line-height:150% :: rtl left 36 right 0 first -18 rule 1 line 18 before 0 after 0 list '' style Normal
+ol  :: ltr left 36 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal :: ltr left 72 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal
+ol margin-left:0pt;padding-left:0pt :: ltr left 36 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal :: ltr left 72 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal
+ol margin-left:72pt :: ltr left 108 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal :: ltr left 216 right 0 first -18 rule 0 line 12 before 5 after 5 list '1.' style Normal
