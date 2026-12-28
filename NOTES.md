@@ -8707,7 +8707,8 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 | Where | Ours | LibreOffice | Word |
 |---|---|---|---|
 | start, middle, an empty paragraph, over text | before it; between its two halves | same | same |
-| a paragraph's end | after it, nothing between it and the next paragraph; the caret at that one's start | same; its caret keeps the old index in the next paragraph | an empty paragraph stays after the table |
+| a paragraph's end | after it, nothing between it and the next paragraph; the caret at that one's start | same; its caret keeps the old index in the next paragraph (`CopyImplImpl`: `oInsContentIndex` takes `rPos.GetContentIndex()`, the copy's mark and `rPos` get it) | an empty paragraph stays after the table |
+| the end of the document's last paragraph, an empty document | after it, and always an empty paragraph after the table with the caret in it | same | same |
 | right after a table | an empty paragraph between the two | nothing between | one table of both |
 | `w:pageBreakBefore` on the paragraph | goes to the table's first paragraph, the page starts with the table | same (a page break of the table) | stays on the paragraph |
 | paragraphs around the table | the first joins the text before, the last the text after | same | same |
@@ -8716,7 +8717,14 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - The look: our own copy carries each w:tblPr, w:trPr, w:tcPr, the widths and the table style's definition in `data-word-` attributes beside plain CSS for other programs (`DocxCopiedTableLook`); the paste takes only what
   `DocxPastedProperties` lists (names, value forms, schema order), the clipboard being anyone's to write. The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the
   HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
-- Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have; Word has not been asked to paste OUR copy.
+- Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have.
+- Word pastes OUR copy (run: scripts/word-paste-ours-check.ps1, `Selection.Paste` of the clipboard HTML `--cell-selection` writes, a left-to-right and a right-to-left table, 68 facts each beside the same table read from the file; Chromium's
+  `clipboard.write` keeps what the check needs, run): one table, everything as in the file but the table style's NAME (its look comes on the cells; the name would need a style sheet in the copy). For that the copy says, as Word's own clipboard does:
+  a fill as a plain colour (Word knows no `light-dark()`: the cell came without its fill), `windowtext` for an automatic border, a double border by its whole width (three times w:sz), every side's margin (Word gives 0.75 pt where none is said),
+  `class=MsoNormal` and the spacing of each paragraph, of all copied text and not tables alone (without them: Times New Roman and 5 pt before and after), `dir=rtl` on right-to-left text in a left-to-right paragraph.
+- `w:left` of a cell's margins is the PAGE's left in a right-to-left table too: Word's own copy of such a table (run) and LibreOffice (CellMarginHandler.cxx `lcl_sprm`). The copy has it so. Open: the drawing
+  (`DocxTableFormatting.CellMarginCss`) still puts it at the table's start, the right side there; seen only where left and right margins differ.
+- Not copied for Word: a paragraph's indents and line spacing of its own, and a font that comes from a style other than Normal inside a heading or list item (not asked).
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 

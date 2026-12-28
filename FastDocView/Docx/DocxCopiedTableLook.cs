@@ -20,7 +20,8 @@ internal sealed class DocxCopiedTableLook
     private readonly DocxStyleCascade _styles;
     private readonly DocxTableCellConditions _conditions;
     private readonly Formatting.Borders _borders;
-    private readonly string _padding;
+    /// <summary>The cells' margins the table gives, in twips: top, right, bottom, left of the page.</summary>
+    private readonly int[] _margins;
     private readonly bool _isRightToLeft;
     private readonly XElement? _alignment, _indent;
 
@@ -32,9 +33,19 @@ internal sealed class DocxCopiedTableLook
         XElement? Last(string name) => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
         _isRightToLeft = Last("bidiVisual") is { } bidi && DocxStyleCascade.IsOn(bidi.Attribute(W + "val"));
         _borders = Formatting.ReadBorders(Last("tblBorders"), styles.Theme);
-        _padding = Formatting.CellMarginCss(Last("tblCellMar"));
+        // (none said: 0.08 inch at the sides, as Word has a table then; run, scripts/word-paste-ours-check.ps1)
+        _margins = MarginsOf(Last("tblCellMar"), [0, 108, 0, 108]);
         (_alignment, _indent) = (Last("jc"), Last("tblInd"));
     }
+
+    /// <summary>Margins (top, right, bottom, left of the page), the sides `margins` does not name as `otherwise`.</summary>
+    private int[] MarginsOf(XElement? margins, int[] otherwise)
+    {
+        // w:left is the page's left in a right-to-left table too: Word's own copy (scripts/word-paste-ours-check.ps1) and LibreOffice (CellMarginHandler.cxx lcl_sprm)
+        int Side(string name, string? logical, int none) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + name) ?? (logical is null ? null : margins?.Element(W + logical)), "w") ?? none;
+        return [Side("top", null, otherwise[0]), Side("right", _isRightToLeft ? "start" : "end", otherwise[1]), Side("bottom", null, otherwise[2]), Side("left", _isRightToLeft ? "end" : "start", otherwise[3])];
+    }
+    private static string Sides(int[] margins) => string.Join(" ", margins.Select(Points));
 
     private string Own(string name, int start, int end, Func<string, string?>? styleOf = null) => start < 0 ? "" : DocxPastedProperties.Of(_text.Xml.Substring(start, end - start), _text.Prefix, name, styleOf);
     private static XElement? Parsed(string properties) => properties.Length == 0 ? null : (XElement?)XElement.Parse($"<x xmlns:w=\"{W}\">{properties}</x>").FirstNode;
@@ -51,12 +62,14 @@ internal sealed class DocxCopiedTableLook
         string styles = _conditions.StyleId is { } id && hasStyles.Add(id) ? string.Concat(_styles.ChainOf(id).Select(style => DocxPastedProperties.Style(DocxStyleCascade.TextOf(style.Style)))) : "";
         string side = (string?)_alignment?.Attribute(W + "val") switch { "center" => "center", "right" or "end" => _isRightToLeft ? "left" : "right", _ => "" };
         string margin = side.Length == 0 && DocxStyleCascade.TwipsAttribute(_indent, "w") is { } indent && indent != 0 && (string?)_indent!.Attribute(W + "type") is null or "dxa" ? $"margin-{(_isRightToLeft ? "right" : "left")}:{Points(indent)};" : "";
-        return $" dir=\"{(_isRightToLeft ? "rtl" : "ltr")}\"{Attribute("align", side)} style=\"border-collapse:collapse;{margin}\""
+        return $" dir=\"{(_isRightToLeft ? "rtl" : "ltr")}\"{Attribute("align", side)} style=\"border-collapse:collapse;mso-padding-alt:{Sides(_margins)};{margin}\""
             // (said even when it has none: a paste then gives it none, not a new table's)
             + Attribute("data-word-properties", own.Length == 0 ? "<w:tblPr></w:tblPr>" : own) + Attribute("data-word-grid", string.Join(" ", widths.Select(width => width.ToString(CultureInfo.InvariantCulture)))) + Attribute("data-word-styles", styles);
     }
 
     public bool IsHeader(DocxTableText.Row row) => Parsed(Own("trPr", row.PropertiesStart, row.PropertiesEnd))?.Element(W + "tblHeader") is { } header && DocxStyleCascade.IsOn(header.Attribute(W + "val"));
+
+    public string? StyleId => _conditions.StyleId;
 
     public string Row(DocxTableText.Row row)
     {
@@ -69,6 +82,15 @@ internal sealed class DocxCopiedTableLook
         return Attribute("style", css.ToString()) + Attribute("data-word-properties", own);
     }
 
+    /// <summary>A border as Word's own clipboard has it (scripts/word-paste-table-probe.ps1): the automatic colour by its name, a double line by the width of both and the room between.</summary>
+    private static string AsWordWrites(string border)
+    {
+        string[] parts = border.Split(' ');      // (DocxTableFormatting.BorderCss: width, line, colour)
+        if (parts[1] == "double") parts[0] = (3 * double.Parse(parts[0].Substring(0, parts[0].Length - 2), CultureInfo.InvariantCulture)).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
+        if (parts[2] == "#000") parts[2] = "windowtext";
+        return string.Join(" ", parts);
+    }
+
     /// <param name="isFirstRow">No copied row is above it; the others the same: such a side has the table's outer border.</param>
     /// <param name="css">What its place in the copy gives it.</param>
     public string Cell(DocxTableText.Cell cell, bool isFirstRow, bool isLastRow, bool isFirstColumn, bool isLastColumn, string css)
@@ -79,13 +101,13 @@ internal sealed class DocxCopiedTableLook
         Formatting.Borders borders = Formatting.CellBorders(properties, _styles.Theme, ofStyle);
         (string start, string end) = _isRightToLeft ? ("right", "left") : ("left", "right");
         var style = new StringBuilder(css);
-        void Border(string side, string? value) { if (value is not null and not "none") style.Append("border-").Append(side).Append(':').Append(value).Append(';'); }
+        void Border(string side, string? value) { if (value is not null and not "none") style.Append("border-").Append(side).Append(':').Append(AsWordWrites(value)).Append(';'); }
         Border("top", borders.Top ?? (isFirstRow ? _borders.Top : _borders.InsideHorizontal));
         Border("bottom", borders.Bottom ?? (isLastRow ? _borders.Bottom : _borders.InsideHorizontal));
         Border(start, borders.Start ?? (isFirstColumn ? _borders.Start : _borders.InsideVertical));
         Border(end, borders.End ?? (isLastColumn ? _borders.End : _borders.InsideVertical));
-        if (Formatting.CellFill(properties, _styles.Theme, ofStyle) is { } fill) style.Append("background:").Append(fill).Append(';');
-        style.Append((Formatting.CellMarginCss(properties?.Element(W + "tcMar")) is { Length: > 0 } margins ? margins : _padding).Replace("inline-start", start).Replace("inline-end", end));
+        if (Formatting.CellFillHex(properties, _styles.Theme, ofStyle) is { } fill) style.Append("background:#").Append(fill.TrimStart('#')).Append(';');
+        style.Append("padding:").Append(Sides(MarginsOf(properties?.Element(W + "tcMar"), _margins))).Append(';');
         style.Append("vertical-align:").Append((string?)properties?.Element(W + "vAlign")?.Attribute(W + "val") switch { "center" => "middle", "bottom" => "bottom", _ => "top" }).Append(';');
         if (properties?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val"))) style.Append("white-space:nowrap;");
         return Attribute("style", style.ToString()) + Attribute("data-word-properties", own);

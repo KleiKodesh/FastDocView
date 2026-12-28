@@ -16,7 +16,7 @@ public static class DocxCellSelectionTest
     private static readonly string?[] Modes = [null, "12", "14", "15"];
     private static string? Mode(string? mode) => mode is null ? null : $"<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{mode}\"/></w:compat>";
 
-    private const string Right = "<w:pPr><w:jc w:val=\"right\"/></w:pPr>", Bold = "<w:rPr><w:b/></w:rPr>", Restart = "<w:vMerge w:val=\"restart\"/>", Away = "<w:vMerge/>";
+    private const string Centre = "<w:pPr><w:jc w:val=\"center\"/></w:pPr>", Right = "<w:pPr><w:jc w:val=\"right\"/></w:pPr>", Bold = "<w:rPr><w:b/></w:rPr>", Restart = "<w:vMerge w:val=\"restart\"/>", Away = "<w:vMerge/>";
     private static string P(string text, string properties = "", string look = "") => $"<w:p>{properties}{(text.Length > 0 ? $"<w:r>{look}<w:t>{text}</w:t></w:r>" : "")}</w:p>";
     private static string Cell(string content, string more = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{more}</w:tcPr>{content}</w:tc>";
     private static string Row(params string[] cells) => $"<w:tr>{string.Concat(cells)}</w:tr>";
@@ -39,6 +39,7 @@ public static class DocxCellSelectionTest
         foreach (int seed in new[] { 1, 2, 3 }) RunRandom(seed);
         RunRowsRead();
         RunSaved();
+        RunCopiedForWord();
     }
 
     /// <summary>A copied table with a style the document lacks, widths, a header row and a cell of its own look.</summary>
@@ -74,6 +75,31 @@ public static class DocxCellSelectionTest
         string made = string.Join(" ", Enumerable.Range(1, saved.BlockCount - 2).Select(i => saved.BlockXmlForTest(i).Contains("<w:tbl>") ? "T" : saved.ParagraphText(i) is { Length: > 0 } text ? text : "-")), look = saved.BlockXmlForTest(6);
         TestReport.Check(made == "between T - T af T ter" && look == saved.BlockXmlForTest(2) && look.Contains("<w:tblStyle w:val=\"Brought\"/>") && look.Contains("<w:gridCol w:w=\"3000\"/>") && look.Contains("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"00FF00\"/>"),
             $"and the tables pasted into the text: {made}, {look}");
+    }
+
+    /// <summary>Two tables with a look, and the HTML a copy of each puts on the clipboard, for Word to paste (scripts/word-paste-ours-check.ps1 holds what Word makes of it against the table Word reads in the file).</summary>
+    private static void RunCopiedForWord()
+    {
+        static string Box(string side, string look) => $"<w:{side} {look}/>";
+        const string thin = "w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"";
+        string all = string.Concat(new[] { "top", "left", "bottom", "right", "insideH", "insideV" }.Select(side => Box(side, thin)));
+        string style = $"<w:style w:type=\"table\" w:default=\"1\" w:styleId=\"TableNormal\"><w:name w:val=\"Normal Table\"/><w:tblPr><w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"108\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr></w:style><w:style w:type=\"table\" w:styleId=\"TableGrid\"><w:name w:val=\"Table Grid\"/><w:basedOn w:val=\"TableNormal\"/><w:tblPr><w:tblBorders>{all}</w:tblBorders></w:tblPr></w:style>";
+        string grid = "<w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>";
+        static string Wide(int width, string content, string more = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"{width}\" w:type=\"dxa\"/>{more}</w:tcPr>{content}</w:tc>";
+        string Rows(string right) => $"<w:tr><w:trPr><w:trHeight w:val=\"800\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>{Wide(3000, P("head", Centre, Bold), "<w:gridSpan w:val=\"2\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFCC00\"/><w:vAlign w:val=\"center\"/>")}{Wide(3000, P("top right", right))}</w:tr>"
+            + $"<w:tr>{Wide(1000, P("tall"), Restart)}{Wide(2000, P("one") + P("two", "", "<w:rPr><w:i/><w:color w:val=\"0000FF\"/><w:sz w:val=\"32\"/></w:rPr>"), $"<w:tcBorders>{Box("left", "w:val=\"dotted\" w:sz=\"8\" w:space=\"0\" w:color=\"0000FF\"")}{Box("bottom", "w:val=\"double\" w:sz=\"12\" w:space=\"0\" w:color=\"FF0000\"")}</w:tcBorders><w:tcMar><w:left w:w=\"300\" w:type=\"dxa\"/></w:tcMar>")}{Wide(3000, P("z"))}</w:tr>"
+            + $"<w:tr>{Wide(1000, P(""), Away)}{Wide(2000, P("low"))}{Wide(3000, P(""))}</w:tr>";
+        string left = $"<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:jc w:val=\"center\"/></w:tblPr>{grid}{Rows(Right)}</w:tbl>";
+        string hebrew = $"<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:bidiVisual/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblCellMar><w:left w:w=\"200\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr>{grid}{Rows("<w:pPr><w:bidi/></w:pPr>")}</w:tbl>".Replace("<w:t>top right", "<w:rPr><w:rtl/></w:rPr><w:t>ראש הטבלה").Replace("<w:t>low", "<w:rPr><w:rtl/></w:rPr><w:t>שורה");
+        string path = DocxFormatEditTest.WritePackage("cell-selection-copied.docx", Styles + style, left + P("between") + hebrew + P("after"));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        foreach ((string name, int block) in new[] { ("left", 0), ("hebrew", 2) })
+        {
+            string html = document.SelectionHtml(block, 0, block, document.ParagraphText(block).Length);
+            TestReport.Check(html.StartsWith("<table", StringComparison.Ordinal) && html.Contains("data-word-properties"), $"the copy of a table with a look ({name})");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, $"cell-selection-copied-{name}.html"), html);
+        }
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
@@ -266,8 +292,8 @@ public static class DocxCellSelectionTest
         TestReport.Check(Attribute("table", "data-word-grid") == "1000 3000" && Attribute("table", "data-word-properties") is var own && own.Contains("<w:bidiVisual/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblInd") && !own.Contains("Change") && !own.Contains("tblStyle")
                          && Attribute("tr", "data-word-properties") == "<w:trPr><w:trHeight w:val=\"400\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>" && Attribute("td", "data-word-properties").EndsWith("<w:vAlign w:val=\"center\"/></w:tcPr>", StringComparison.Ordinal), $"its properties as the file has them, a style there is none of left out ({html})");
         string css = Attribute("td", "style");
-        TestReport.Check(Attribute("table", "style") == "border-collapse:collapse;margin-right:5pt;" && Attribute("tr", "style") == "height:20pt;mso-height-rule:exactly;" && html.Contains("<thead><tr") && html.Contains("</tr></thead><tr>")
-                         && css.Contains("width:50pt;border-top:1pt solid #FF0000;border-bottom:0.5pt dotted #0000FF;") && css.Contains("padding-right:10pt;") && css.Contains("vertical-align:middle;") && css.Contains("background:"), $"and as CSS ({css})");
+        TestReport.Check(Attribute("table", "style") == "border-collapse:collapse;mso-padding-alt:0pt 5.4pt 0pt 5.4pt;margin-right:5pt;" && Attribute("tr", "style") == "height:20pt;mso-height-rule:exactly;" && html.Contains("<thead><tr") && html.Contains("</tr></thead><tr>")
+                         && css.Contains("width:50pt;border-top:1pt solid #FF0000;border-bottom:0.5pt dotted #0000FF;") && css.Contains("padding:0pt 5.4pt 0pt 10pt;") && css.Contains("vertical-align:middle;") && css.Contains("background:"), $"and as CSS ({css})");
         TestReport.Check(!document.SelectionHtml(0, 2, 1, 5).Contains("<table"), "cells of it are copied as text there");
     }
 

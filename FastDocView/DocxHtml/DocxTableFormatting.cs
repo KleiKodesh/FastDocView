@@ -103,8 +103,14 @@ public static class DocxTableFormatting
     /// <summary>The shading a cell is drawn with, its own or the last style layer's that has one, as a CSS colour.</summary>
     internal static string? CellFill(XElement? tcPr, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
     {
+        return CellFillHex(tcPr, theme, styleCellProperties) is { } fill ? WordHtmlColor.Css(fill) : null;
+    }
+
+    /// <summary>The same as the document has it, for a copy: another program knows no light-dark() (Word 16 then gives the cell none; run).</summary>
+    internal static string? CellFillHex(XElement? tcPr, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
+    {
         XElement? shading = tcPr?.Element(W + "shd") ?? styleCellProperties.Select(layer => layer.Element(W + "shd")).LastOrDefault(element => element is not null);
-        return shading is not null && DocxStyleCascade.FillHex(shading, theme) is { } fill ? WordHtmlColor.Css(fill) : null;
+        return shading is not null ? DocxStyleCascade.FillHex(shading, theme) : null;
     }
 
     /// <summary>A cell's borders, its own and those its style's layers give it; null where the table's go.</summary>
