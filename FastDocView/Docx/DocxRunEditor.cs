@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FastDocView.Docx;
 
@@ -46,6 +47,25 @@ public static class DocxRunEditor
         foreach (RunRead run in ReadRuns(paragraphXml, DocxEditXmlTags.Read(paragraphXml), keepsCodes)) runs.Add((run.Start, run.End, run.Text));
         return runs;
     }
+
+    /// <summary>Where the page and column breaks stand in the paragraph's text, each one character (<see cref="Runs"/>).</summary>
+    internal static List<int> PageBreaks(string paragraphXml)
+    {
+        var places = new List<int>();
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        int position = 0;
+        foreach (int index in RunIndexes(paragraphXml, tags))
+            foreach (Segment segment in Segments(paragraphXml, tags, index, out _, keepsCodes: true))
+            {
+                if (segment.Kind == SegmentKind.Break && IsPageBreak(paragraphXml.Substring(segment.ElementStart, segment.StartTagEnd - segment.ElementStart))) places.Add(position);
+                position += segment.Length;
+            }
+        return places;
+    }
+
+    /// <summary>The tag of a w:br that is no line break (ECMA-376 17.18.3 ST_BrType; textWrapping, or none, is one).</summary>
+    internal static bool IsPageBreak(string tag) => PageBreak.IsMatch(tag);
+    private static readonly Regex PageBreak = new(@"^<(?:[^\s:>/]+:)?br\s(?:[^>]*\s)?(?:[^\s:>=]+:)?type\s*=\s*[""'](?:page|column)[""']", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// A direct run as read from its paragraph: its range, its text, and where its properties are - [PropertiesStart, PropertiesEnd)
@@ -286,6 +306,9 @@ public static class DocxRunEditor
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         return RunIndexes(paragraphXml, tags).Select(index => (tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End)).ToList();
     }
+
+    /// <summary>Whether the paragraph has a run, those of a field's code too (<see cref="Runs"/> refuses such).</summary>
+    internal static bool HasRuns(string paragraphXml) => RunIndexes(paragraphXml, DocxEditXmlTags.Read(paragraphXml)).Count > 0;
 
     /// <summary>The paragraph's runs, its links' in their place, as indexes of their tags.</summary>
     internal static List<int> RunIndexes(string paragraphXml, List<DocxEditXmlTag> tags)
@@ -567,7 +590,7 @@ public static class DocxRunEditor
            : $"<{prefix}t>{DocxEditXmlText.Escape(text)}</{prefix}t>";
 
     /// <summary>New run content for <paramref name="text"/>: text elements, w:tab for '\t', w:br for '\n'.</summary>
-    private static string Pieces(string prefix, string text)
+    internal static string Pieces(string prefix, string text)
     {
         var builder = new StringBuilder();
         int start = 0;

@@ -339,7 +339,7 @@ public static class DocxFindReplaceTest
             if (xml.Contains("<!DOCTYPE")) continue;
             foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(xml, @"<w:p(?: [^<>]*)?(?:/>|>(?:(?!<w:p[ >/]).)*?</w:p>)", System.Text.RegularExpressions.RegexOptions.Singleline))
             {
-                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? whole) || whole is not { Length: > 0 }) continue;
+                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? whole, out _) || whole is not { Length: > 0 }) continue;
                 if (Changes(whole) is { Length: > 0 } changes) Compare(match.Value, changes, Path.GetFileName(file));
                 if (Found(whole) is { Length: > 0 } found) Compare(match.Value, found, Path.GetFileName(file));
             }
@@ -544,7 +544,7 @@ public static class DocxFindReplaceTest
     {
         string data = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data");
         if (!Directory.Exists(data)) { Console.WriteLine("   the text reader: no test-data folder, not compared"); return; }
-        int files = 0, read = 0, left = 0, different = 0, besideLinks = 0, lost = 0;
+        int files = 0, read = 0, breaks = 0, left = 0, different = 0, besideLinks = 0, lost = 0;
         string firstDifference = "", firstLost = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))
         {
@@ -569,16 +569,19 @@ public static class DocxFindReplaceTest
                     besideLinks++;
                     if (!DocxLinkEditTest.HoldsAll(match.Value, beside) && lost++ == 0) firstLost = $"{Path.GetFileName(file)}: {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
                 }
-                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? text)) { left++; continue; }
+                if (!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(match.Value), out string? text, out int[]? marks)) { left++; continue; }
                 string? expected;
-                try { expected = DocxParagraphEditor.Text(match.Value); } catch (DocxEditRefusedException) { expected = null; }
+                int[] places = [];
+                try { expected = DocxParagraphEditor.Text(match.Value); places = DocxParagraphFind.MarkPlaces(match.Value); } catch (DocxEditRefusedException) { expected = null; }
                 read++;
+                breaks += places.Length / 2;
+                if (text is not null && !places.SequenceEqual(marks ?? [])) text = $"marks {string.Join(",", marks ?? [])} for {string.Join(",", places)}: {text}";
                 if (text == expected) continue;
                 if (different++ == 0) firstDifference = $"{Path.GetFileName(file)}: '{text}' for '{expected}' in {match.Value.Substring(0, Math.Min(400, match.Value.Length))}";
             }
         }
         TestReport.Check(besideLinks > 0 && lost == 0, $"text beside links is found as before links' text was counted: {besideLinks} paragraphs, {lost} lost {firstLost}");
-        TestReport.Check(read > 0 && different == 0, $"the find's reader gives the editor's text: {files} files, {read} paragraphs, {left} left to the editor's, {different} different {firstDifference}");
+        TestReport.Check(read > 0 && breaks > 0 && different == 0, $"the find's reader gives the editor's text and the page and column breaks: {files} files, {read} paragraphs, {breaks} breaks, {left} left to the editor's, {different} different {firstDifference}");
     }
 
     /// <summary>The page's find: texts in steps, tables too; changes inside, across and splitting paragraphs as one undo step, replayed by the journal.</summary>
@@ -810,7 +813,7 @@ public static class DocxFindReplaceTest
     /// </summary>
     private static void RunPlainFindChecks()
     {
-        static int[] Starts(string text, string query, bool matchCase, bool wholeWord) => new DocxPlainFind(query, matchCase, wholeWord).StartsIn(text, null, 0, int.MaxValue)?.ToArray() ?? [];
+        static int[] Starts(string text, string query, bool matchCase, bool wholeWord) => new DocxPlainFind(query, matchCase, wholeWord).StartsIn(text.AsSpan(), null, 0, int.MaxValue)?.ToArray() ?? [];
         TestReport.Check(Starts("Kk\u212Aks", "k", false, false).SequenceEqual([0, 1, 2, 3]) && Starts("sS\u017F", "S", false, false).Length == 3 && Starts("Kk", "k", true, false).SequenceEqual([1]), "the letter case aside as a JavaScript expression reads it");
         TestReport.Check(Starts("aaaa", "aa", true, false).SequenceEqual([0, 2]) && Starts("ab cab ab", "ab", true, true).SequenceEqual([0, 7]) && Starts("ab\u0007ab", "ab", true, true).Length == 2, "none overlapping; whole words, a cell's end parts them");
         TestReport.Check(!DocxPlainFind.Reads("\u00E9", false) && DocxPlainFind.Reads("\u00E9", true) && !DocxPlainFind.Reads("\U0001F600", true) && !DocxPlainFind.Reads("a\nb", true) && DocxPlainFind.Reads("\u05D0 b", false), "what is left to the page");
@@ -964,7 +967,7 @@ public static class DocxFindReplaceTest
                     if (texts.Texts.FirstOrDefault(text => text is { Length: > 4 } && DocxPlainFind.Reads(text.Substring(1, 2), false)) is not { } sample) continue;
                     query = sample.Substring(1, 2);
                     var find = new DocxPlainFind(query, files % 2 == 0, files % 4 == 1);
-                    places = texts.Texts.SelectMany((text, block) => (text is null ? null : find.StartsIn(text, texts.Marks[block], 0, int.MaxValue))?.SelectMany(start => new[] { block, start }) ?? []).ToArray();
+                    places = texts.Texts.SelectMany((text, block) => (text is null ? null : find.StartsIn(text.AsSpan(), texts.Marks[block], 0, int.MaxValue))?.SelectMany(start => new[] { block, start }) ?? []).ToArray();
                     if (places.Length == 0) continue;
                     var stepped = new List<int>();
                     for (int from = 0; from >= 0;)
