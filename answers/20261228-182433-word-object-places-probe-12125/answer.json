@@ -1,0 +1,31 @@
+{
+  "id": "20261228-182433-word-object-places-probe-12125",
+  "script": "scripts/word-object-places-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 6.1,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52346606104",
+  "at": "2026-12-28T18:24:43Z",
+  "args": [],
+  "commit": "6cf09ff33485ed2a117de93771a508d7d9122b40",
+  "scriptSeconds": 5.8,
+  "files": [
+    "probe-out/three-secondshort-overlap0-modenone.pdf",
+    "probe-out/three-secondshort-overlap1-modenone.pdf",
+    "probe-out/three-noroom-overlap0-modenone.pdf",
+    "probe-out/three-noroom-overlap1-modenone.pdf",
+    "probe-out/three-justroom-overlap0-modenone.pdf",
+    "probe-out/three-justroom-overlap1-modenone.pdf",
+    "probe-out/three-firstended-overlap0-modenone.pdf",
+    "probe-out/three-firstended-overlap1-modenone.pdf",
+    "probe-out/three-noroom-overlap1-mode15.pdf",
+    "probe-out/three-secondshort-overlap1-mode15.pdf",
+    "probe-out/three-justroom-overlap1-mode15.pdf",
+    "probe-out/three-firstended-overlap1-mode15.pdf",
+    "probe-out/three-secondshort-overlap0-mode15.pdf",
+    "probe-out/three-noroom-overlap0-mode15.pdf",
+    "probe-out/three-justroom-overlap0-mode15.pdf",
+    "probe-out/three-firstended-overlap0-mode15.pdf"
+  ],
+  "leftOut": []
+}

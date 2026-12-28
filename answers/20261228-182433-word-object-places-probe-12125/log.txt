@@ -1,0 +1,82 @@
+================ CASE three-firstended-overlap0-mode15
+Word 16.0 build 16.0.17932, process 1352
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-firstended-overlap0-mode15 made
+================ CASE three-firstended-overlap0-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-firstended-overlap0-modenone made
+================ CASE three-firstended-overlap1-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-firstended-overlap1-mode15 made
+================ CASE three-firstended-overlap1-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-firstended-overlap1-modenone made
+================ CASE three-justroom-overlap0-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-justroom-overlap0-mode15 made
+================ CASE three-justroom-overlap0-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-justroom-overlap0-modenone made
+================ CASE three-justroom-overlap1-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-justroom-overlap1-mode15 made
+================ CASE three-justroom-overlap1-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-justroom-overlap1-modenone made
+================ CASE three-noroom-overlap0-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-noroom-overlap0-mode15 made
+================ CASE three-noroom-overlap0-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-noroom-overlap0-modenone made
+================ CASE three-noroom-overlap1-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-noroom-overlap1-mode15 made
+================ CASE three-noroom-overlap1-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-noroom-overlap1-modenone made
+================ CASE three-secondshort-overlap0-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-secondshort-overlap0-mode15 made
+================ CASE three-secondshort-overlap0-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-secondshort-overlap0-modenone made
+================ CASE three-secondshort-overlap1-mode15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-secondshort-overlap1-mode15 made
+================ CASE three-secondshort-overlap1-modenone
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE three-secondshort-overlap1-modenone made
+CASES made 16 of 16
