@@ -143,6 +143,8 @@ internal sealed class DocxSearchTextScanner
         bool rubyGuideHasComma = false; // the last guide had a comma: Word's Find reads the guide as written and not its base
         int rubyBaseDepth = -1;        // depth of the open w:rubyBase (its ")" are not drawn)
         int rowDepth = -1, rowPropertiesDepth = -1;      // the last w:tr begun, its w:trPr while open
+        int apartDepth = -1;           // depth of the open w:txbxContent or mc:Fallback: its paragraphs are not the block's (DocxBlockParagraphs)
+        if (fields is not null) fields.Paragraph = -1;
         stoppedAt = 0;
         while (position < end)
         {
@@ -210,6 +212,7 @@ internal sealed class DocxSearchTextScanner
                 if (close < 0) return Fail(block, out stoppedAt);
                 position = nameStart + close + 1;
                 depth--;
+                if (depth == apartDepth) apartDepth = -1;
                 if (depth < 0 && _streaming)
                 {
                     // the body's close tag ends the window's last block
@@ -278,6 +281,7 @@ internal sealed class DocxSearchTextScanner
                 }
                 blockStarted = true;
                 CurrentBlockStart = position;
+                if (fields is not null) fields.Paragraph = -1;
             }
             int elementNameStart = position + 1, elementNameEnd = elementNameStart;
             while (elementNameEnd < end && !IsNameEnd(xml[elementNameEnd])) elementNameEnd++;
@@ -303,6 +307,13 @@ internal sealed class DocxSearchTextScanner
                 if (attributes.IndexOf("xmlns"u8) >= 0 && !_namespaces.ReadDeclarations(attributes, elementDepth)) return Fail(block, out stoppedAt);
             }
             position = cursor + 1;
+            // (also in what is skipped: a deleted row's paragraphs count)
+            if (fields is not null && apartDepth < 0 && xml[elementNameEnd - 1] is (byte)'p' or (byte)'t' or (byte)'k')
+            {
+                ReadOnlySpan<byte> holderPrefix = PrefixOf(xml.Slice(elementNameStart, elementNameEnd - elementNameStart), out ReadOnlySpan<byte> holder);
+                if (holder.Length == 1 && holder[0] == (byte)'p') { if (Resolve(holderPrefix) == NamespaceKind.Wordprocessing) fields.Paragraph++; }
+                else if (!isEmpty && (Is(holder, "txbxContent") || Is(holder, "Fallback") && Resolve(holderPrefix) == NamespaceKind.MarkupCompatibility)) apartDepth = elementDepth;
+            }
             if (_streaming)
             {
                 // any field markup, skipped or not: the index records field characters in skipped markup too, and the search restores them

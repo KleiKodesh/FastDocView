@@ -24,11 +24,20 @@ internal sealed class DocxSearchFields
         _stack = New(counts ? new WordFieldSequenceCounters() : null);
     }
 
+    /// <summary>Which of the block's paragraphs is being read, not counting those in text boxes (the reader tells it); -1: none yet.</summary>
+    public int Paragraph { get; set; } = -1;
+
+    private int? ParagraphRead() => Paragraph < 0 || _context?.CurrentBlock is null ? null : Paragraph;
+
+    /// <summary>The fields read from here on stand where the reader is; a note's are in no paragraph of the body.</summary>
+    private void StandsAtReader() { if (_context is not null) _context.CurrentParagraph = _counts ? ParagraphRead : null; }
+
     private WordFieldStack New(WordFieldSequenceCounters? counters) => new(_context) { Counters = counters };
 
     /// <summary>The fields open where a block starts and the counters there (the index's open-field entry), as the renderer restores them.</summary>
     public void Restore(string? openFields)
     {
+        StandsAtReader();
         _textBoxes.Clear();
         _stack = New(_counts ? new WordFieldSequenceCounters() : null);
         _stack.Restore(openFields);
@@ -43,6 +52,7 @@ internal sealed class DocxSearchFields
     /// <summary>Back to a <see cref="Snapshot"/> (copied again: the snapshot stays as it was).</summary>
     public void Restore(WordFieldStack snapshot)
     {
+        StandsAtReader();
         _textBoxes.Clear();
         _stack = snapshot.Clone();
     }

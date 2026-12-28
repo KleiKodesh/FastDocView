@@ -310,7 +310,8 @@ public static class WordFieldEvaluator
         }
         if (context.BookmarkBlock?.Invoke(bookmark) is not { } block) return context.BookmarkBlock is null || !context.ReadsCompleteIndex() ? null : WordFieldValue.OfText(ReferenceNotFound);
         var parts = new List<string>();
-        if (number && ParagraphNumber(block, NumberContext(instruction), context) is { Length: > 0 } label) parts.Add(label);
+        int? paragraph = context.BookmarkParagraph?.Invoke(bookmark);
+        if (number && ParagraphNumber(block, paragraph, NumberContext(instruction), context) is { Length: > 0 } label) parts.Add(label);
         if (position && Position(block, context) is { } where) parts.Add(where);
         return parts.Count == 0 ? null : WordFieldValue.OfText(string.Join(" ", parts));
     }
@@ -323,19 +324,27 @@ public static class WordFieldEvaluator
     /// <summary>
     /// A paragraph's number (17.16.5.47 \n \r \w) as Word 16 writes it (COM, 2026-11-04, a three-level list "%1)" "%2)" "%3)" at
     /// 2) b) i)): \n its own level ("i)"); \w full context ("2)b)i)"); \r relative to the field's own paragraph - the levels
-    /// they share left out ("i)" from inside 2)b)), and from outside the list its own level ("i)"); a trailing period is
-    /// dropped in all three ("1." → "1").
+    /// they share left out ("i)" from inside 2)b)); a field outside the list counts as the list's last item before it, before the first
+    /// item nothing is shared (2026-12-28, scripts/word-cell-refs-probe.ps1; LibreOffice reffld.cxx MakeRefNumStr, SwNodeNum.cxx
+    /// GetPrecedingNodeNumOf); a trailing period is dropped in all three ("1." → "1").
     /// </summary>
-    private static string? ParagraphNumber(int block, NumberForm form, WordFieldContext context)
+    private static string? ParagraphNumber(int block, int? paragraph, NumberForm form, WordFieldContext context)
     {
-        string? own = context.ListLabelOfBlock?.Invoke(block)?.Trim();
+        string? own = context.ListLabelOfBlock?.Invoke(block, paragraph)?.Trim();
         if (own is null) return null;
-        string[]? target = form == NumberForm.Own ? null : context.ListContextOfBlock?.Invoke(block)?.Split('\u0001');
+        string[]? target = form == NumberForm.Own ? null : context.ListContextOfBlock?.Invoke(block, paragraph)?.Split('\u0001');
         if (target is not { Length: > 1 }) return own.TrimEnd('.');
         static string Label(string entry) => entry.Substring(entry.IndexOf('\u0002') + 1);
         if (form == NumberForm.Full) return string.Concat(target.Skip(1).Select(Label)).TrimEnd('.');
-        string[]? here = context.CurrentBlock is { } current ? context.ListContextOfBlock?.Invoke(current)?.Split('\u0001') : null;
-        if (here is not { Length: > 1 } || here[0] != target[0]) return own.TrimEnd('.');
+        if (context.CurrentBlock is not { } current) return own.TrimEnd('.');
+        int? at = context.CurrentParagraph?.Invoke();
+        string[]? here = context.ListContextOfBlock?.Invoke(current, at)?.Split('\u0001');
+        if (here is not { Length: > 1 } || here[0] != target[0])
+        {
+            // a field outside the list stands where the last item before it does; before the first item the number is full (Word 16 and LibreOffice alike)
+            if (context.ListContextBefore is not { } before) return own.TrimEnd('.');
+            here = before(block, paragraph, current, at)?.Split('\u0001') ?? [];
+        }
         // the levels the field's own paragraph shares (same level, same number) are left out; the rest from the first that differs
         var hereLevels = new HashSet<string>(here.Skip(1));
         int first = 1;
@@ -379,7 +388,7 @@ public static class WordFieldEvaluator
         bool number = instruction.Has("\\n") || instruction.Has("\\r") || instruction.Has("\\w");
         if (!number && !instruction.Has("\\p")) return WordFieldValue.OfText(paragraph.text);
         var parts = new List<string>();
-        if (number && ParagraphNumber(paragraph.block, NumberContext(instruction), context) is { Length: > 0 } label) parts.Add(label);
+        if (number && ParagraphNumber(paragraph.block, null, NumberContext(instruction), context) is { Length: > 0 } label) parts.Add(label);
         if (instruction.Has("\\p") && Position(paragraph.block, context) is { } where) parts.Add(where);
         return WordFieldValue.OfText(string.Join(" ", parts));
     }

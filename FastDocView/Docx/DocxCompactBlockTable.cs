@@ -1,3 +1,5 @@
+using FastDocView.DocxHtml;
+
 namespace FastDocView.Docx;
 
 /// <summary>
@@ -26,7 +28,52 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         public long ScannedTo;
         public bool IsComplete;
         public long LastUse;
+
+        // the table this scan was passed over (<see cref="ScanMore"/>)
+        public IDocxKnownTable? Passed;
+        public int PassedBlock;             // counted from the span's first
+        public int PassedItem;              // the span's items before it are the ids below this
+        public IDocxListStart? BeforePassed;
+        public DocxListLabelTable? PassedItems;     // of a table whose rows are not held, when they were asked for
     }
+
+    /// <summary>The big tables scans of this body read; goes on to the next index's table (<see cref="FollowKnown"/>).</summary>
+    private DocxKnownTables _knownTables = new();
+    internal DocxKnownTables KnownTablesForTest => _knownTables;
+
+    /// <summary>Takes over what <paramref name="before"/>, the table of the body before an edit of blocks, knows of the big tables outside the edit.</summary>
+    internal void FollowKnown(DocxCompactBlockTable before, int first, int removed, int added)
+    {
+        (_knownTables, before._knownTables) = (before._knownTables, new());      // (theirs from now on: a scan of the body before must not add to them)
+        _knownTables.Changed(first, removed, added);
+    }
+
+    /// <summary>The table a span's scan passes over: the one whose rows are held, or a longer one a scan read before; one a span, since a table longer than a span ends it.</summary>
+    private IDocxKnownTable? KnownIn(int anchorIndex)
+    {
+        int first = AnchorAt(anchorIndex).FirstBlock, end = first + SpanBlockCount(anchorIndex);
+        IDocxKnownTable? held = HeldTable is { IsKnownToScan: true } table && table.Block >= first && table.Block < end ? table : null;
+        return _knownTables.LongestIn(first, end) is { } longest && !(longest.Bytes <= held?.Bytes) ? longest : held;
+    }
+
+    /// <summary>The span is scanned to its end: the tables in it longer than a span are known from here on.</summary>
+    private void RememberTables(Span span)
+    {
+        DocxBodyBlockScanner scanner = span.Scanner;
+        for (int local = 0; local < scanner.BlockStartOffsets.Count; local++)
+        {
+            long bytes = (local + 1 < scanner.BlockStartOffsets.Count ? scanner.BlockStartOffsets[local + 1] : SpanEnd(span.Anchor)) - scanner.BlockStartOffsets[local];
+            if (bytes <= DocxRandomAccessIndex.AnchorSpanBytes || scanner.BlockKinds[local] != WordDocumentBlockKind.Table || IsPassed(span, local)) continue;
+            _knownTables.Add(AnchorAt(span.Anchor).FirstBlock + local, bytes, scanner.BlockTextLengths[local], scanner.ListLabels.RunOf(scanner.BlockListStarts[local], scanner.ListItemsEnd(local)));
+        }
+    }
+
+    /// <summary>
+    /// The table whose rows are held (the caret's), as it stands in this body: a span's scan that comes to it does not read it, whatever its size, and its items are
+    /// found by its rows. LibreOffice does: a changed item tells the ones after it in its list alone (SwNumberTree.cxx SwNumberTreeNode::NotifyInvalidChildren),
+    /// and nothing of the document is read for it.
+    /// </summary>
+    internal DocxTableRowIndex? HeldTable { get; set; }
 
     private readonly DocxRandomAccessIndex _index;
     private readonly Stream _view;
@@ -117,7 +164,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             Span span = GetSpan(unread);
             while (!span.IsComplete) ScanMore(span);
             ListSpansReadForTest++;
-            _index.SetListRun(unread, span.Scanner.ListLabels.RunOf(0, span.Scanner.ListLabels.End));
+            DocxListLabelTable items = span.Scanner.ListLabels;
+            _index.SetListRun(unread, span.Passed is not { } table ? items.RunOf(0, items.End)
+                : DocxListRun.Compose(DocxListRun.Compose(items.RunOf(0, span.PassedItem), table.ItemsRun), items.RunOf(span.PassedItem, items.End)));
         }
     }
 
@@ -142,9 +191,10 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             for (int blocks = SpanBlockCount(anchorIndex); local < blocks; local++)
             {
                 while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
-                int id = span.Scanner.BlockListLabelIds[local];
-                if (id < 0) continue;
-                levels &= ~span.Scanner.ListLabels.LevelsSetBy(id, listId);
+                int end = span.Scanner.ListItemsEnd(local);
+                if (IsPassed(span, local)) levels &= ~(DocxListRun.LevelsRestarted(span.Passed!.ItemsRun, listId) ?? 0);
+                else if (span.Scanner.BlockListStarts[local] == end) continue;
+                for (int id = span.Scanner.BlockListStarts[local]; id < end; id = span.Scanner.ListLabels.After(id)) levels &= ~span.Scanner.ListLabels.LevelsSetBy(id, listId);
                 if (levels == 0) return AnchorAt(anchorIndex).FirstBlock + local + 1;
             }
             return null;
@@ -161,7 +211,10 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         for (int local = 0; local < blockIndex - AnchorAt(anchor).FirstBlock; local++)
         {
             while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
-            if (span.Scanner.BlockListLabelIds[local] is var id and >= 0 && span.Scanner.ListLabels.ListOf(id) == listId) return true;
+            if (IsPassed(span, local) && DocxListRun.LevelsRestarted(span.Passed!.ItemsRun, listId) is not null) return true;
+            int end = span.Scanner.ListItemsEnd(local);
+            for (int id = span.Scanner.BlockListStarts[local]; id < end; id = span.Scanner.ListLabels.After(id))
+                if (span.Scanner.ListLabels.ListOf(id) == listId) return true;
         }
         return false;
     }
@@ -200,9 +253,21 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
 
     private void ScanMore(Span span)
     {
-        long end = SpanEnd(span.Anchor);
-        int toRead = (int)Math.Min(ChunkSize, end - span.ScannedTo);
-        if (toRead <= 0) { span.IsComplete = true; return; }
+        long end = SpanEnd(span.Anchor), stop = end;
+        if (span.Passed is null && KnownIn(span.Anchor) is { } table && _index.HeldBlockStart(table.Block) is { } start)
+        {
+            if (span.ScannedTo < start) stop = start;
+            else if (span.ScannedTo == start)
+            {
+                (span.Passed, span.PassedBlock, span.PassedItem) = (table, table.Block - AnchorAt(span.Anchor).FirstBlock, span.Scanner.ListLabels.End);
+                span.Scanner.PassTable(table.Bytes, table.ScannedTextLength, table.ItemsRun);
+                span.ScannedTo += table.Bytes;
+                if (span.ScannedTo >= end) Complete(span);
+                return;
+            }
+        }
+        int toRead = (int)Math.Min(ChunkSize, stop - span.ScannedTo);
+        if (toRead <= 0) { Complete(span); return; }
         _ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
         if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;
         int read = _view.Read(_chunk, 0, toRead);
@@ -211,7 +276,13 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         span.Scanner.Feed(_chunk, read);
         FedBytesForTest += read;
         span.ScannedTo += read;
-        if (span.ScannedTo >= end) span.IsComplete = true;
+        if (span.ScannedTo >= end) Complete(span);
+    }
+
+    private void Complete(Span span)
+    {
+        span.IsComplete = true;
+        RememberTables(span);
     }
 
     /// <summary>Keeps a scanned chunk: in the ring, and in the read in progress when it continues that.</summary>
@@ -342,11 +413,107 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return styleIndex >= 0 ? span.Scanner.StyleIdTable[styleIndex] : null;
     }
 
-    public DocxListLabel? ListLabelOf(int blockIndex)
+    public DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph = 0, int endParagraph = int.MaxValue)
     {
         Span span = EnsureFinished(blockIndex, out int local);
-        int labelIndex = span.Scanner.BlockListLabelIds[local];
-        return labelIndex >= 0 ? span.Scanner.ListLabels[labelIndex] : null;
+        if (IsPassed(span, local))
+            return span.Passed is DocxTableRowIndex rows ? LabelsInRows(span, rows, firstParagraph, endParagraph) : PassedItems(span) is var all ? all.LabelsOf(0, all.End, firstParagraph, endParagraph) : [];
+        return span.Scanner.ListLabels.LabelsOf(span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local), firstParagraph, endParagraph);
+    }
+
+    private static bool IsPassed(Span span, int local) => span.Passed is not null && span.PassedBlock == local;
+
+    /// <summary>The labels in a table the scan was passed over: the rows of those paragraphs are read, and counted on from what the rows before them do.</summary>
+    private DocxBlockListLabel[] LabelsInRows(Span span, DocxTableRowIndex table, int firstParagraph, int endParagraph)
+    {
+        int first = table.NextWithItem(table.AtParagraph(Math.Max(0, firstParagraph)).Row);
+        if (first < 0) return [];
+        (int last, int lastStart) = table.AtParagraph(endParagraph);
+        if (last == table.RowCount || lastStart == endParagraph) last--;
+        if (last < first) return [];
+        int before = table.ParagraphStartOf(first);
+        DocxListLabelTable items = RowsScanned(span, table, first, last - first + 1);
+        DocxBlockListLabel[] labels = items.LabelsOf(0, items.End, firstParagraph - before, endParagraph - before);
+        for (int i = 0; i < labels.Length; i++) labels[i] = labels[i] with { Paragraph = labels[i].Paragraph + before };
+        return labels;
+    }
+
+    /// <summary>The items of a passed table's rows, counted where they stand; their paragraphs from the first row's.</summary>
+    private DocxListLabelTable RowsScanned(Span span, DocxTableRowIndex table, int first, int count)
+    {
+        DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
+        labeller.StartAt(new DocxListStartAfter(BeforePassed(span), table.ItemsRunBefore(first)));
+        var scanner = new DocxBodyBlockScanner(labeller, headingLevelOfStyle: null);
+        scanner.SeedAtBodyLevel(0);
+        scanner.Feed("<w:tbl>"u8.ToArray(), 7);
+        long from = table.StartOf(first);
+        var bytes = new byte[table.StartOf(first + count) - from];
+        _ring.Fill(_view, BlockStartOffset(table.Block) + from, bytes, 0);
+        scanner.Feed(bytes, bytes.Length);
+        FedBytesForTest += bytes.Length;
+        return scanner.ListLabels;
+    }
+
+    /// <summary>The items of a passed table whose rows are not held: it is read whole, once for this body.</summary>
+    private DocxListLabelTable PassedItems(Span span)
+    {
+        if (span.PassedItems is { } read) return read;
+        DocxDocumentParts.DocxListLabeller labeller = _labellerFactory();
+        labeller.StartAt(BeforePassed(span));
+        var scanner = new DocxBodyBlockScanner(labeller, headingLevelOfStyle: null);
+        long start = BlockStartOffset(span.Passed!.Block), end = start + span.Passed.Bytes;
+        scanner.SeedAtBodyLevel(start);
+        if (_view.Position != start) _view.Position = start;
+        for (long at = start; at < end;)
+        {
+            int count = _view.Read(_chunk, 0, (int)Math.Min(ChunkSize, end - at));
+            if (count <= 0) throw new EndOfStreamException("Part ended inside a table.");
+            scanner.Feed(_chunk, count);
+            FedBytesForTest += count;
+            at += count;
+        }
+        return span.PassedItems = scanner.ListLabels;
+    }
+
+    /// <summary>What stands before the passed table in the lists.</summary>
+    private IDocxListStart BeforePassed(Span span) =>
+        span.BeforePassed ??= new DocxListStartAfter(_index.ListStartOf(span.Anchor), span.Scanner.ListLabels.RunOf(0, span.PassedItem));
+
+    /// <summary>Read: the item's span, the block's span up to it, and what the spans before do to the list (O(log spans)); of a table the scan was passed over, the item's row and the paragraph's.</summary>
+    public string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
+    {
+        Span span = EnsureFinished(item, out int local);
+        (DocxListLabelTable items, int id, int end) = (span.Scanner.ListLabels, span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local));
+        int wanted = itemParagraph ?? 0;
+        if (IsPassed(span, local))
+        {
+            if (span.Passed is not DocxTableRowIndex table) id = (items = PassedItems(span)).IdAt(0, end = items.End, wanted);
+            // the first item from that paragraph on: in its row, else in the next row with one
+            else for (int row = table.NextWithItem(table.AtParagraph(wanted).Row); ; row = table.NextWithItem(row + 1))
+            {
+                if (row < 0) return null;
+                items = RowsScanned(span, table, row, 1);
+                end = items.End;
+                id = items.IdAt(0, end, wanted - table.ParagraphStartOf(row));
+                if (id < end) break;
+            }
+        }
+        else id = items.IdAt(id, end, wanted);
+        if (id == end) return null;
+
+        Span here = EnsureFinished(block, out local);
+        DocxListLabelTable before = here.Scanner.ListLabels;
+        if (IsPassed(here, local))
+        {
+            if (here.Passed is not DocxTableRowIndex table) return (before = PassedItems(here)).ContextBefore(items, id, 0, before.IdAt(0, before.End, paragraph ?? 0), BeforePassed(here).CountersOf);
+            int row = Math.Min(table.AtParagraph(paragraph ?? 0).Row, table.RowCount - 1);
+            before = RowsScanned(here, table, row, 1);
+            return before.ContextBefore(items, id, 0, before.IdAt(0, before.End, (paragraph ?? 0) - table.ParagraphStartOf(row)), new DocxListStartAfter(BeforePassed(here), table.ItemsRunBefore(row)).CountersOf);
+        }
+        int to = before.IdAt(here.Scanner.BlockListStarts[local], here.Scanner.ListItemsEnd(local), paragraph ?? 0);
+        return here.Passed is { } passed && here.PassedBlock < local
+            ? before.ContextBefore(items, id, here.PassedItem, to, new DocxListStartAfter(BeforePassed(here), passed.ItemsRun).CountersOf)
+            : before.ContextBefore(items, id, 0, to, _index.ListStartOf(here.Anchor).CountersOf);
     }
 
     public string? OpenFieldsAt(int blockIndex) => _index.OpenFieldsAt(blockIndex);

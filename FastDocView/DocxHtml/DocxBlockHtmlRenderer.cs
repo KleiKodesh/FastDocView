@@ -30,7 +30,7 @@ public sealed class DocxBlockHtmlRenderer
 
     private readonly DocxStyleCascade _styles;
     private readonly NoteLabelResolver? _noteLabels;
-    private DocxListLabel? _listLabel;    // the index-time label of the block being rendered (its first paragraph)
+    private readonly Dictionary<XElement, DocxBlockListLabel> _listLabels = new();    // the index-time labels of the block being rendered, by its paragraphs
     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
     private WordDocumentNoteKind _currentNoteKind;
     private string? _tableStyleId;        // inside a table: its style, layered under paragraph styles
@@ -80,15 +80,15 @@ public sealed class DocxBlockHtmlRenderer
     private Fields.WordFieldStack NewFieldStack(bool counts)
         => new(FieldContext) { LinkTagOf = HyperlinkFieldTag, Counters = counts ? new Fields.WordFieldSequenceCounters() : null };
 
-    /// <param name="listLabel">The label counted at index time ("3.", "ב."), or null when the block is not a list item.</param>
+    /// <param name="listLabels">The labels counted at index time ("3.", "ב.") of the list items in the block (null, empty: none).</param>
     /// <param name="neighbours">The paragraphs around a body block (read with the window): border groups, deleted paragraph marks and contextual spacing reach across blocks.</param>
-    public string Render(XElement block, DocxListLabel? listLabel = null, DocxBlockNeighbours neighbours = default)
+    public string Render(XElement block, IReadOnlyList<DocxBlockListLabel>? listLabels = null, DocxBlockNeighbours neighbours = default)
     {
         var html = new StringBuilder(1024);
         if (block.Name == W + "p" && neighbours.Next is not null && (HasDeletedParagraphMark(block) || IsDropCapJoiningNext(block, neighbours.Next)))
             return "";                                           // its text is drawn at the start of the next block (MergedBefore / drop cap there)
         _blockNeighbours = neighbours;
-        _listLabel = listLabel;
+        SetListLabels(block, listLabels);
         _currentHyperlinkTargets = _hyperlinkTargets;
         _currentPicturePart = null;
         // Fields begun in an earlier block and the field counters there (recorded at index time): a HYPERLINK result that runs
@@ -97,6 +97,7 @@ public sealed class DocxBlockHtmlRenderer
         _fields.Restore(neighbours.OpenFields);
         _drawnFields.Clear();
         _drawnBlock = block;
+        if (FieldContext is { } context) context.CurrentParagraph = ParagraphBeingDrawn;
         // code notes per open field, as the RTF renderer: a restored field past its separator has none left, one in its code starts empty
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
@@ -104,11 +105,23 @@ public sealed class DocxBlockHtmlRenderer
         Run(RenderBlock(block, html));
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
-        _listLabel = null;
-        _drawnBlock = null;
+        _listLabels.Clear();
+        (_drawnBlock, _drawnParagraph, _paragraphPlaces) = (null, null, null);
         _paragraphEndOf = null;                                    // keep no element of the rendered block alive
         _paragraphEndTexts.Clear();
         return html.ToString();
+    }
+
+    private void SetListLabels(XElement block, IReadOnlyList<DocxBlockListLabel>? labels)
+    {
+        _listLabels.Clear();
+        if (labels is not { Count: > 0 }) return;
+        int paragraph = 0, next = 0;
+        foreach ((XElement element, _) in DocxBlockParagraphs.In(block))
+        {
+            if (labels[next].Paragraph == paragraph++) _listLabels[element] = labels[next++];
+            if (next == labels.Count) return;
+        }
     }
 
     /// <summary>A footnote/endnote body (the w:footnote / w:endnote element); its w:footnoteRef shows <paramref name="label"/>.</summary>
@@ -357,9 +370,11 @@ public sealed class DocxBlockHtmlRenderer
 
     private IEnumerable<RenderStep> RenderParagraph(XElement paragraph, StringBuilder html)
     {
+        _drawnParagraph = paragraph;
         XElement? pPr = paragraph.Element(W + "pPr");
         string? styleId = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
-        XElement? levelProperties = _listLabel is { } listed ? LevelParagraphProperties(listed.LevelParagraphXml) : null;
+        DocxListLabel? listLabel = _listLabels.TryGetValue(paragraph, out DocxBlockListLabel counted) ? counted.Label : null;
+        XElement? levelProperties = listLabel is { } listed ? LevelParagraphProperties(listed.LevelParagraphXml) : null;
         WordParagraphFormatting formatting = _styles.ResolveParagraph(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
         DocxBlockNeighbours neighbours = _blockNeighbours;
         _blockNeighbours = default;                                  // nested blocks (text boxes) start fresh
@@ -394,7 +409,7 @@ public sealed class DocxBlockHtmlRenderer
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         // The paragraph mark's own run properties (pPr/rPr) format the list label and give an empty paragraph its height.
         // Resolved only when used: for a label, or when the paragraph is empty.
-        bool hasLabel = _listLabel is { Text.Length: > 0 };
+        bool hasLabel = listLabel is { Text.Length: > 0 };
         bool isEmpty = pPr?.Element(W + "rPr") is not null && !HasVisibleContent(paragraph);
         WordRunFormatting? mark = hasLabel || isEmpty ? _styles.ResolveRun(formatting.RunFormatting, pPr?.Element(W + "rPr")) : null;
         int markSize = isEmpty ? mark!.EffectiveFontSizeHalfPoints : 0;
@@ -427,7 +442,7 @@ public sealed class DocxBlockHtmlRenderer
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
         if (_justifiedBreak is not null) html.Append("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">");
-        if (_listLabel is { Text.Length: > 0 } label)
+        if (listLabel is { Text.Length: > 0 } label)
         {
             // Word draws the number with the mark's formatting plus the level's rPr (§17.9.6), then the level's suffix (§17.9.28).
             // the Latin or complex-script set by the label's characters and the paragraph's direction (WordListLabelScript;
@@ -454,9 +469,9 @@ public sealed class DocxBlockHtmlRenderer
                 }
             }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
-            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy);
+            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy,
+                                     paragraphInBlock: ReferenceEquals(paragraph, _drawnBlock) ? null : counted.Paragraph);
         }
-        if (_listLabel is not null) _listLabel = null;              // only the block's first paragraph carries it
         if (dropCapParagraph is not null)
         {
             // The initial's runs keep their font and color but not the size and raised position Word gives them to fill the
@@ -733,6 +748,21 @@ public sealed class DocxBlockHtmlRenderer
     private readonly Stack<(int Start, string Class)> _drawnFields = new();
     /// <summary>The block <see cref="Render"/> draws (a paragraph joined to it by a deleted mark is another).</summary>
     private XElement? _drawnBlock;
+    /// <summary>The paragraph being drawn, and where each of the block's stands (made when a field asks first).</summary>
+    private XElement? _drawnParagraph;
+    private Dictionary<XElement, int>? _paragraphPlaces;
+
+    private int? ParagraphBeingDrawn()
+    {
+        if (_drawnBlock is not { } block || block.Name == W + "p") return null;
+        if (_paragraphPlaces is null)
+        {
+            _paragraphPlaces = new();
+            foreach ((XElement paragraph, _) in DocxBlockParagraphs.In(block)) _paragraphPlaces.Add(paragraph, _paragraphPlaces.Count);
+        }
+        for (XElement? at = _drawnParagraph; at is not null; at = at.Parent) if (_paragraphPlaces.TryGetValue(at, out int place)) return place;
+        return null;
+    }
     /// <summary>Asked for (a copy): gets the text each field of the block that is one character shows, in order; null for a page's number, which the page alone knows.</summary>
     internal List<string?>? ShownFields { get; set; }
 

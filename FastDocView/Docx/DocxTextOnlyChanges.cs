@@ -91,11 +91,14 @@ internal sealed record DocxTextOnlyChanges(int[] Blocks, int[] ByteDeltas, int[]
     /// may have made it one, or none. A scan of the two decides (DocxWindowedDocument.ChangesSectionEndItem).
     /// </summary>
     public static bool MayChangeSectionEndItem(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after) =>
-        !(HoldsText(before) && HoldsText(after)) && (EndsSection(before) || EndsSection(after));
+        (!IsParagraph(after) || !(HoldsText(before) && HoldsText(after))) && (EndsSection(before) || EndsSection(after));
 
     /// <summary><see cref="MayChangeSectionEndItem(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/> without the old bytes (<paramref name="beforeMayBeBlank"/>:
     /// <see cref="MayBeBlank"/> of them), the w:sectPr the same.</summary>
-    public static bool MayChangeSectionEndItem(bool beforeMayBeBlank, ReadOnlySpan<byte> after) => (beforeMayBeBlank || !HoldsText(after)) && EndsSection(after);
+    public static bool MayChangeSectionEndItem(bool beforeMayBeBlank, ReadOnlySpan<byte> after) => (beforeMayBeBlank || !IsParagraph(after) || !HoldsText(after)) && EndsSection(after);
+
+    /// <summary>A content control or a table that holds the section's end may keep text and have none in the paragraph that ends it.</summary>
+    private static bool IsParagraph(ReadOnlySpan<byte> block) => DocxWindowedDocument.IsParagraphBlock(block.Slice(Math.Max(0, block.IndexOf((byte)'<'))));
 
     private static bool EndsSection(ReadOnlySpan<byte> paragraph) => paragraph.IndexOf("<w:sectPr"u8) >= 0;
 

@@ -232,8 +232,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         {
             RelatedPart = ReadRelatedPart, PictureSize = ReadPictureSize, PartPictureId = PartPictureId,
             FieldContext = DocxFieldProperties.Context(() => new DocxFieldProperties(parts.ReadPartXml, parts.PartNames.Settings), filePath, name => OfOtherBlocks(BookmarkText(name)),
-                                                       new FieldLookups(name => OfOtherBlocks(KnownBookmark(name)), () => _index is not null, block => OfOtherBlocks(_blocks.ListLabelOf(block)?.Text is { } text && WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : _blocks.ListLabelOf(block)?.Text), name => OfOtherBlocks(NoteMarkOfBookmark(name)),
-                                                                        (style, from, forward) => OfOtherBlocks(StyledParagraph(style, from, forward)), () => OfOtherBlocks(Headings), () => OfOtherBlocks(IndexEntries()), block => OfOtherBlocks(_blocks.ListLabelOf(block)?.Context))),
+                                                       new FieldLookups(name => OfOtherBlocks(KnownBookmark(name)), () => _index is not null, (block, paragraph) => OfOtherBlocks(_blocks.ParagraphLabelOf(block, paragraph)?.Text is { } text ? WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : text : null), name => OfOtherBlocks(NoteMarkOfBookmark(name)),
+                                                                        (style, from, forward) => OfOtherBlocks(StyledParagraph(style, from, forward)), () => OfOtherBlocks(Headings), () => OfOtherBlocks(IndexEntries()), (block, paragraph) => OfOtherBlocks(_blocks.ParagraphLabelOf(block, paragraph)?.Context), name => OfOtherBlocks(ParagraphOfBookmark(name)),
+                                                                        (item, itemParagraph, block, paragraph) => OfOtherBlocks(_blocks.ListContextBefore(item, itemParagraph, block, paragraph)))),
         };
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
@@ -368,6 +369,23 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         }
     }
 
+    /// <summary>
+    /// The list numbers of a block's paragraphs [<paramref name="firstParagraph"/>, <paramref name="endParagraph"/>) as they are now, for a page that keeps the block drawn when only the
+    /// numbers before it changed: a table's rows ask for theirs when they are shown, no row is drawn again. Each is the text of the "list-marker" span with that
+    /// <see cref="Html.WordListLabelHtml.ParagraphAttribute"/>. LibreOffice does: a number is told to each text node (SwNumberTree.cxx SwNumberTreeNode::NotifyInvalidChildren),
+    /// its text made when the frame that shows it is formatted (ndtxt.cxx SwTextNode::GetNumString). A picture bullet is left out: it is the same at every number.
+    /// </summary>
+    public IReadOnlyList<(int Paragraph, string Text)> ListNumbers(int blockIndex, int firstParagraph, int endParagraph)
+    {
+        lock (_readLock)
+        {
+            if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount) return [];
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try { return _blocks.ListLabelsOf(blockIndex, firstParagraph, endParagraph).Where(one => Html.WordListLabelHtml.PictureOf(one.Label.Text) is null).Select(one => (one.Paragraph, one.Label.Text)).ToArray(); }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     public IReadOnlyList<WordDocumentBlockHtml> RenderBlocks(int firstBlockIndex, int count)
     {
         lock (_readLock)
@@ -447,16 +465,16 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             DrawAtBlockLocked(blockIndex);
             string html;
             _drawingBlock = blockIndex;
-            DocxListLabel? label = _blocks.ListLabelOf(blockIndex);
-            try { html = _renderer.Render(element, label, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart), Beside = beside }); }
+            DocxBlockListLabel[] labels = _blocks.ListLabelsOf(blockIndex);
+            try { html = _renderer.Render(element, labels, neighbours with { OpenFields = _blocks.OpenFieldsAt(groupStart), Beside = beside }); }
             finally { _drawingBlock = -1; }
             _usedUnknownSection |= _isSectionUnknown && (_renderer.UsedSection || WordWholeWords.HasObject(html));       // (its words go by the column's width)
             bool showsCounter = _renderer.FieldContext?.HasCounted == true;
             IReadOnlyList<WordDocumentNoteHtml> notes = RenderNotesOf(blockIndex);
             result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(sections ??= Sections, blockIndex), _styles.ResolveParagraphStyle(null).RunFormatting), notes, _renderer.FieldContext?.UsedIncompleteIndex == true || _usedUnknownSection || awaitsNext)
             {
-                ListId = label is { CountedLevels: not 0 } counted ? counted.ListId : null,
-                ListLevels = label?.CountedLevels ?? 0,
+                ListId = OneListOf(labels),
+                ListLevels = labels.Aggregate(0, (levels, one) => levels | one.Label.CountedLevels),
                 ReadsOtherBlocks = _readsOtherBlocks,
                 ShowsCounter = showsCounter,
             });
@@ -464,10 +482,23 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         return result;
     }
 
+    /// <summary>The list all the numbers in <paramref name="labels"/> are counted in; null: none has a number, or they are of several lists.</summary>
+    private static int? OneListOf(DocxBlockListLabel[] labels)
+    {
+        int? list = null;
+        foreach (DocxBlockListLabel one in labels)
+        {
+            if (one.Label.CountedLevels == 0) continue;
+            if (list is not null && list != one.Label.ListId) return null;
+            list = one.Label.ListId;
+        }
+        return list;
+    }
+
     /// <summary>What is drawn next stands at block <paramref name="blockIndex"/> (a note: its reference does): in its section's text column, its fields read from there.</summary>
     private void DrawAtBlockLocked(int blockIndex)
     {
-        if (_renderer.FieldContext is { } fieldContext) fieldContext.CurrentBlock = blockIndex;
+        if (_renderer.FieldContext is { } fieldContext) (fieldContext.CurrentBlock, fieldContext.CurrentParagraph) = (blockIndex, null);
         IReadOnlyList<WordDocumentSection> sections = Sections;
         _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
         _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
@@ -831,6 +862,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>A bookmark's block from what the index knows now - never scanning on (a lookup during a render).</summary>
     private int? KnownBookmark(string name) => _index is { } index ? index.BlockOfBookmark(name) : _builder!.FindKnownBookmark(name);
 
+    /// <summary>Which paragraph of its block the bookmark starts in (the block is read for it, as for its text); null: the block is a paragraph.</summary>
+    private int? ParagraphOfBookmark(string name)
+    {
+        if (KnownBookmark(name) is not { } block || _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) return null;
+        foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) return DocxBlockParagraphs.OfBookmark(read, name);
+        return null;
+    }
+
     /// <summary>NOTEREF: the label of the first note referenced in the bookmark's block.</summary>
     private string? NoteMarkOfBookmark(string name)
     {
@@ -893,13 +932,15 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         fields?.Restore(openFields);
         bool isInside = false;
         int? drawnBlock = context?.CurrentBlock;
+        Func<int?>? drawnParagraph = context?.CurrentParagraph;
+        XElement? reading = null;                                  // where the field being ended stands
         context?.BookmarksRead.Add(name);
-        if (context is not null) context.CurrentBlock = block;
+        if (context is not null) (context.CurrentBlock, context.CurrentParagraph) = (block, () => DocxBlockParagraphs.Of(element, reading));
         try { Read(element); }
         finally
         {
             context?.BookmarksRead.RemoveAt(context.BookmarksRead.Count - 1);
-            if (context is not null) context.CurrentBlock = drawnBlock;
+            if (context is not null) (context.CurrentBlock, context.CurrentParagraph) = (drawnBlock, drawnParagraph);
         }
         counters = fields?.Counters;
         return text.ToString();
@@ -916,6 +957,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 if (node == start) { isInside = true; continue; }
                 if (isInside && node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) return false;
+                reading = node;
                 bool isWord = node.Name.Namespace == w;
                 switch (isWord ? node.Name.LocalName : "")
                 {
@@ -1142,22 +1184,25 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             for (int index = 0; index < blocks.Length; index++)
             {
                 XElement block = blocks[index];
-                DocxListLabel? label = null;
-                if (block.Name == w + "p")
+                var labels = new List<DocxBlockListLabel>();
+                int paragraph = -1;
+                foreach ((XElement element, bool isMergedAway) in DocxBlockParagraphs.In(block))
                 {
-                    XElement? properties = block.Element(w + "pPr");
+                    paragraph++;
+                    XElement? properties = element.Element(w + "pPr");
                     string? styleId = (string?)properties?.Element(w + "pStyle")?.Attribute(w + "val");
+                    if (isMergedAway || properties is null) continue;
                     XElement? numbering = properties?.Element(w + "numPr");
                     int numId = int.TryParse((string?)numbering?.Element(w + "numId")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : -1;
                     int level = int.TryParse((string?)numbering?.Element(w + "ilvl")?.Attribute(w + "val"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int l) ? l : 0;
-                    label = labeller.Resolve(styleId, numId, level);
+                    if (labeller.Resolve(styleId, numId, level) is { } label) labels.Add(new DocxBlockListLabel(paragraph, label));
                 }
                 int groupStart = index, drawnBlock = index;
                 while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
                                                          Beside: direction => DocxBlockHtmlRenderer.BlockBeside(blocks, direction < 0 ? groupStart : drawnBlock, direction, null));
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, label, neighbours)));
+                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, labels, neighbours)));
             }
             // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
             return (WordWholeWords.Mark(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);

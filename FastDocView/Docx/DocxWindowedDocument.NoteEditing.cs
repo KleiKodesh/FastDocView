@@ -100,15 +100,12 @@ public sealed partial class DocxWindowedDocument
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
                 if (start < 0 || end < start || end >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {start} to {end}.");
                 string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
-                // as in the body: the page draws a label for a story's own paragraphs, none in a cell or a content control, so those are left as they are
-                List<(int Cell, int Table, bool IsOwn)>? places = isListed ? DocxNoteEditor.PlacesOf(noteXml, spans, start, end) : null;
-                if (places is not null && !places.Exists(place => place.IsOwn)) throw new DocxEditRefusedException("A list is not made in table cells and content controls yet.");
-                string? above = start > 0 && DocxNoteEditor.AreTogether(noteXml, spans, start - 1, start) ? Paragraph(start - 1) : null;
-                var context = new ParagraphFormatContext(this, paragraphFormat.Format.List is { } list && list != "none" ? FormatListNumIdLocked(list, above) : 0);
+                string before = noteXml;
+                var context = new ParagraphFormatContext(this, () => FormatListNumIdLocked(paragraphFormat.Format.List!,
+                    ListAboveIn(Enumerable.Range(1, start).Select(back => before.Substring(spans[start - back].start, spans[start - back].end - spans[start - back].start)))));
                 return DocxNoteEditor.EditEach(noteXml, start, end,
                     paragraphs => paragraphs.Select((paragraph, i) =>
                     {
-                        if (places is not null && !places[i].IsOwn) return paragraph;
                         context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
                         return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
                     }).ToList());
@@ -143,7 +140,7 @@ public sealed partial class DocxWindowedDocument
     private static (bool AnotherCell, bool Outside) CameFrom(string storyXml, int first, int last)
     {
         if (!GoesOverBlocks(storyXml, first, last)) return (false, false);
-        List<(int Cell, int Table, bool IsOwn)> places = DocxNoteEditor.PlacesOf(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
+        List<(int Cell, int Table)> places = DocxNoteEditor.PlacesOf(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
         if (places.Count == 0 || places[places.Count - 1] is not { Table: >= 0 } end) return (false, false);
         return (places.Find(place => place.Table == end.Table).Cell != end.Cell, places[0].Table != end.Table);
     }

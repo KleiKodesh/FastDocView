@@ -644,6 +644,15 @@ internal sealed class WordXmlSearchText
             int rowDepth = -1, rowPropertiesDepth = -1;    // the last w:tr begun, its w:trPr while open
             bool rubyGuideHasComma = false;        // the last ruby guide had a comma: Word's Find reads it as written and not its base
             int rubyBaseDepth = -1;                // the open w:rubyBase (its ")" are not drawn)
+            int boxDepth = -1;                     // the open w:txbxContent: its paragraphs are not the block's
+            if (fields is not null) fields.Paragraph = -1;
+            void CountParagraph()                  // of the element met, also in a row that is skipped
+            {
+                if (reader.Depth <= boxDepth) boxDepth = -1;
+                if (fields is null || boxDepth >= 0 || !IsWordprocessing(reader.NamespaceURI)) return;
+                if (reader.LocalName == "p") fields.Paragraph++;
+                else if (reader.LocalName == "txbxContent" && !reader.IsEmptyElement) boxDepth = reader.Depth;
+            }
             while (skipped ? !reader.EOF : reader.Read())
             {
                 skipped = false;
@@ -659,6 +668,7 @@ internal sealed class WordXmlSearchText
                             drawingRelationshipIds.Add(reader.GetAttribute("lo", RelationshipsNamespace) is { Length: > 0 } layout ? diagram + " " + layout : diagram);
                         if (drawingRelationshipIds is not null && reader.LocalName == "chart" && reader.NamespaceURI is ChartNamespace or ChartExNamespace && reader.GetAttribute("id", RelationshipsNamespace) is { } chart) drawingRelationshipIds.Add(chart);
                         if (!IsWordprocessing(reader.NamespaceURI)) break;
+                        CountParagraph();
                         // properties, the source of a tracked move (Word's final view hides it) and a ruby's guide (read below:
                         // searched before its base, as Word's Find) are not body text
                         if (reader.LocalName == "rt" && !reader.IsEmptyElement)
@@ -676,7 +686,11 @@ internal sealed class WordXmlSearchText
                         else if (reader.LocalName == "del" && rowPropertiesDepth >= 0 && reader.Depth == rowPropertiesDepth + 1)
                         {
                             // a row whose deletion is tracked is not drawn (DocxBlockHtmlRenderer): on to its end
-                            while (reader.Read() && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == rowDepth)) { }
+                            while (reader.Read() && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == rowDepth))
+                            {
+                                while (reader.NodeType == XmlNodeType.Element && reader.LocalName == "Fallback" && reader.NamespaceURI == MarkupCompatibilityNamespace) reader.Skip();
+                                if (reader.NodeType == XmlNodeType.Element) CountParagraph();
+                            }
                             rowPropertiesDepth = -1;
                             skipped = true;
                             continue;
