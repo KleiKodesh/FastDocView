@@ -1,0 +1,72 @@
+== Paste, whole page inside
+ab :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold 0 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 13.9
+own none :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold 0 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 12
+bold :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold -1 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 13.9
+title :: Title Aptos Display / +Headings CS 28 / 28 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 4 line 12
+mine :: My own Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 0 first 0 before 0 after 5 line 12
+אב :: My own David / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 0 left 0 first 0 before 0 after 5 line 12
+hebrew name :: עני ב Arial / Arial 9 / 9 bold -1 / -1 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+item :: My own Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 36 first -25 before 0 after 5 line 12
+plain :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+own :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 36 first 0 before 0 after 8 line 18
+cell :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 5 line 12
+ :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+end :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+ :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+table style Table Grid
+style My own : Arial Black 17 after 5 align 1
+style עני ב : Arial 9 after 0 align 0
+== Paste, style first in the fragment
+ab :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold 0 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 13.9
+own none :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold 0 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 12
+bold :: Heading 1 Aptos Display / +Headings CS 20 / 20 bold -1 / 0 colour -738148353 align 0 order 1 left 0 first 0 before 18 after 4 line 13.9
+title :: Title Aptos Display / +Headings CS 28 / 28 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 4 line 12
+mine :: My own Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 0 first 0 before 0 after 5 line 12
+אב :: My own David / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 0 left 0 first 0 before 0 after 5 line 12
+hebrew name :: עני ב Arial / Arial 9 / 9 bold -1 / -1 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+item :: My own Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 36 first -25 before 0 after 5 line 12
+plain :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+own :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 36 first 0 before 0 after 8 line 18
+cell :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 5 line 12
+ :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+end :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+ :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+table style Table Grid
+style My own : Arial Black 17 after 5 align 1
+style עני ב : Arial 9 after 0 align 0
+== keep, whole page inside
+ab :: Normal Arial Black / David 21 / 25 bold 0 / -1 colour 192 align 0 order 1 left 10 first 0 before 30 after 6 line 15
+own none :: Normal Arial Black / David 21 / 25 bold 0 / -1 colour 192 align 0 order 1 left 0 first 0 before 30 after 6 line 12
+bold :: Normal Arial Black / David 21 / 25 bold -1 / -1 colour 192 align 0 order 1 left 10 first 0 before 30 after 6 line 15
+title :: Normal Arial Black / Times New Roman 33 / 33 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+mine :: Normal Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 0 first 0 before 0 after 5 line 12
+אב :: Normal David / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 0 left 0 first 0 before 0 after 5 line 12
+hebrew name :: Normal Arial / Arial 9 / 9 bold -1 / -1 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+item :: Normal Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 36 first -25 before 0 after 5 line 12
+plain :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 3 line 13.2
+own :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 36 first 0 before 0 after 8 line 18
+cell :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 5 after 3 line 13.2
+ :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+end :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 3 line 13.2
+ :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+table style Table Grid
+no style My own
+no style עני ב
+== keep, style first in the fragment
+ab :: Normal Arial Black / David 21 / 25 bold 0 / -1 colour 192 align 0 order 1 left 10 first 0 before 30 after 6 line 15
+own none :: Normal Arial Black / David 21 / 25 bold 0 / -1 colour 192 align 0 order 1 left 0 first 0 before 30 after 6 line 12
+bold :: Normal Arial Black / David 21 / 25 bold -1 / -1 colour 192 align 0 order 1 left 10 first 0 before 30 after 6 line 15
+title :: Normal Arial Black / Times New Roman 33 / 33 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+mine :: Normal Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 0 first 0 before 0 after 5 line 12
+אב :: Normal David / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 0 left 0 first 0 before 0 after 5 line 12
+hebrew name :: Normal Arial / Arial 9 / 9 bold -1 / -1 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 0 line 12
+item :: Normal Arial Black / David 17 / 19 bold 0 / 0 colour 12582912 align 1 order 1 left 36 first -25 before 0 after 5 line 12
+plain :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 3 line 13.2
+own :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 36 first 0 before 0 after 8 line 18
+cell :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 5 after 3 line 13.2
+ :: Normal Times New Roman / Times New Roman 10 / 10 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+end :: Normal Georgia / David 13 / 13 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 3 line 13.2
+ :: Normal Aptos / +Body CS 12 / 12 bold 0 / 0 colour -16777216 align 0 order 1 left 0 first 0 before 0 after 8 line 13.9
+table style Table Grid
+no style My own
+no style עני ב
