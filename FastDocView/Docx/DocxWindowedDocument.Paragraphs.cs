@@ -166,7 +166,7 @@ public sealed partial class DocxWindowedDocument
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
         if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
-        int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, blockIndex) : 0;
+        int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, BodyParagraph(blockIndex - 1)) : 0;
         var context = new ParagraphFormatContext(this, listNumId);
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
@@ -237,7 +237,8 @@ public sealed partial class DocxWindowedDocument
     /// <see cref="DocxParagraphLists.ContinuePrefix"/>, none with "new:" (<see cref="DocxParagraphLists.WithoutNew"/>); a multilevel spec joins its own last list there; else a new list counting
     /// from 1. Deterministic (a journal replay makes the same ids).
     /// </summary>
-    private int FormatListNumIdLocked(string spec, int blockIndex)
+    /// <param name="above">The paragraph just above, of the body or of the same header; null: none.</param>
+    private int FormatListNumIdLocked(string spec, string? above)
     {
         bool joinsAny = spec.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal);
         if (joinsAny) spec = spec.Substring(DocxParagraphLists.ContinuePrefix.Length);
@@ -245,11 +246,11 @@ public sealed partial class DocxWindowedDocument
         (string Format, string Text)[] levels = DocxParagraphLists.Levels(spec);
         bool isKnown = _formatListNumIds.TryGetValue(spec, out int known);
         if (spec.StartsWith("bullet:", StringComparison.Ordinal)) { if (isKnown) return known; }
-        else if (newFrom is null && NumberListAboveLocked(blockIndex) is { } above)
+        else if (newFrom is null && above is not null && NumberListOfLocked(above) is { } listAbove)
         {
-            if (joinsAny || (isKnown && above == known)) return above;
-            if (spec.StartsWith("number:", StringComparison.Ordinal) && _parts.Numbering.AbstractIdOf(above) is { } abstractId
-                && _parts.Numbering.LevelOf(above, abstractId, 0) is { } first && (first.Format, first.Text) == levels[0]) return above;
+            if (joinsAny || (isKnown && listAbove == known)) return listAbove;
+            if (spec.StartsWith("number:", StringComparison.Ordinal) && _parts.Numbering.AbstractIdOf(listAbove) is { } abstractId
+                && _parts.Numbering.LevelOf(listAbove, abstractId, 0) is { } first && (first.Format, first.Text) == levels[0]) return listAbove;
         }
         DocxNumberingDefinitions numbering = _parts.Numbering;
         (int maxNum, int maxAbstract) = numbering.MaxIds;
@@ -259,12 +260,9 @@ public sealed partial class DocxWindowedDocument
         return _formatListNumIds[spec] = maxNum + 1;
     }
 
-    /// <summary>The number (not bullet) list the paragraph above is an item of, by its own w:numPr or its style's; null for none.</summary>
-    private int? NumberListAboveLocked(int blockIndex)
+    /// <summary>The number (not bullet) list the paragraph is an item of, by its own w:numPr or its style's; null for none.</summary>
+    private int? NumberListOfLocked(string xml)
     {
-        int above = blockIndex - 1;
-        if (above < 0 || _blocks.BlockKindOf(above) != WordDocumentBlockKind.Paragraph) return null;
-        string xml = CurrentBlockXmlLocked(above).TrimStart();
         string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
         (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
         (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);

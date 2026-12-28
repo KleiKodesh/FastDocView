@@ -649,9 +649,26 @@ public sealed class DocxBlockHtmlRenderer
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
         if (run.Element(W + "br") is not null || run.Element(W + "cr") is not null)
             _lastBreakRun = linkTag is null ? formatting : null;
+        int contentAt = html.Length;
         yield return new(RenderRunChildren(run, html, formatting));
+        string opened = (hasSpan ? openTag : "") + linkTag;
+        // nothing drawn in it: no element (WordEmptyRunHtml). Opened again after the paragraph's last break, it stays only where the paragraph ends there: that line is the run's
+        if (opened.Length > 0 && WordEmptyRunHtml.EndsWith(html, opened) && (html.Length == contentAt || IsTextAfter(run)))
+        {
+            html.Length -= opened.Length;
+            _openInline.RemoveRange(_openInline.Count - (hasSpan ? 1 : 0) - (linkTag is null ? 0 : 1), (hasSpan ? 1 : 0) + (linkTag is null ? 0 : 1));
+            yield break;
+        }
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
+    }
+
+    /// <summary>Whether the paragraph draws anything after <paramref name="run"/> (asked at most once a paragraph: of the run with its last manual break).</summary>
+    private bool IsTextAfter(XElement run)
+    {
+        if (run.Ancestors(W + "p").FirstOrDefault() is not { } paragraph) return false;
+        return paragraph.Descendants(W + "r").SkipWhile(one => one != run).Skip(1).Any(one => IsRenderedRun(one, paragraph)
+            && one.Elements().Any(e => e.Name.LocalName is not ("rPr" or "lastRenderedPageBreak" or "proofErr" or "fldChar" or "instrText") && (e.Name != W + "t" || e.Value.Length > 0)));
     }
 
     private XElement? _justifiedBreak;                      // a justified paragraph's last manual line break (lines before it are stretched)

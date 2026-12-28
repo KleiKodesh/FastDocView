@@ -107,9 +107,10 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 12: changes at places are made in content controls too, and those in a locked one are left out.
     /// 13: text put in stands in runs of its own directions as Word writes them (<see cref="DocxTextDirection"/>).
     /// 15: steps over several places and the parts beside the body (<see cref="DocxEditJournalStep"/>).
+    /// 16: Enter at a paragraph's end in a header or a note gives its style's next style; a format from a table's last cell on past the table takes that cell's mark.
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 15;
+    private const ushort FormatVersion = 16;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

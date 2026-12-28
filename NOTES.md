@@ -6173,7 +6173,7 @@ A tracked change of the paragraph's properties (w:pPrChange) ends at Enter, in b
 | | LibreOffice, and ours | Word (measured) |
 |---|---|---|
 | Enter | the second half has the first's properties but page break before, keep with next, no split (`ndtxt.cxx` SwTextNode::MakeNewTextNode) | the second half keeps them |
-| Enter at a heading's end | the next style; direct properties and the look stay, an outline paragraph's own list goes (MakeNewTextNode, ChgFormatColl) (`DocxWindowedDocument.NextStyle.cs`) | the next style, all direct ones gone |
+| Enter at a heading's end, in the body, a header or a note alike (SplitContentNode does not ask where it is) | the next style; direct properties and the look stay, an outline paragraph's own list goes (MakeNewTextNode, ChgFormatColl) (`DocxWindowedDocument.NextStyle.cs`) | the next style, all direct ones gone |
 | Plain lines pasted | each is put in and split after (`parasc.cxx` SwASCIIParser::ReadChars), so where nothing follows the caret each line has the next style of the one before it (`SplitContentNode`, nSplitPos == nTextLen). Plain text alone: a copy from a document brings its styles (`DocumentContentOperationsManager.cxx` CopyImplImpl), as our rich paste does; RTF and HTML there: not read | every line keeps the heading's style (`paste-at-title-end`) |
 | A style over direct formatting | paragraph by paragraph: numbering, a page break before and the direction stay (`docfmt.cxx` lcl_RstAttr), the numbering goes when the style names another list (`docst.cxx` ApplyStyles, bResetListAttrs); of the text's look only what spans exactly the whole paragraph goes, a character style stays (`txtedt.cxx` RstTextAttr) (`DocxStylePut.cs`) | paragraph properties go; of the text's, what most of the first paragraph has |
 | Grow Font | from the shown size of the text's script, 2 pt more, one size for every script (`txtattr.cxx` FN_GROW_FONT_SIZE) (`DocxWindowedDocument.FontSizes.cs`) | each script's size from its own, on the size list |
@@ -8209,7 +8209,10 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
 | | LibreOffice | Ours | Difference |
 | --- | --- | --- | --- |
 | Where the text is | DocumentLayoutManager.cxx `MakeLayoutFormat`: `MakeTextSection` with `SwHeaderStartNode` / `SwFooterStartNode`, nodes of the document like the body's | the part's own text, held from its first change | - |
-| Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | refused, open: text over two cells, a new list |
+| Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | - |
+| Text over cells, out of or into a table | eddel.cxx `SwEditShell::DeleteSel`: with an end in a table, each box's text goes and the boxes stay; from outside, all is one range (`DeleteAndJoin`). Measured (24.2.7, UNO): the cells touched are emptied whole, a range from a paragraph into a table takes the table whole and joins | the body's rule ("Editing tables"): only the covered text goes, the cells stay, new text goes into the first; a table covered whole goes, text and table are never joined | named, as in the body: LibreOffice and Word empty the whole cells. Word puts typed text into the first cell, LibreOffice into the last |
+| Text over an end of a content control | measured: the paragraphs are joined, the control's rest inline. Its import keeps a control over several paragraphs in the first only | the control stays with its rest, not joined; new text goes where the range starts | named; as Word: a paragraph cannot be half in a block's control. Word puts typed text beside the control in a paragraph of its own when the range runs into it |
+| A new list, `DocxParagraphFormat.List` | ednumber.cxx `SwEditShell::SetCurNumRule`: `SwDoc::SetNumRule` on the whole range | the header's own paragraphs of the range, in the list of the item above when it is of the same kind; those in cells and controls left, refused when there are no others | named, as in the body (no label is drawn in them): LibreOffice and Word number those too |
 | A new note in a header | textsh1.cxx `GetState` FN_INSERT_FOOTNOTE: off in `FrameTypeFlags::HEADER` / `FOOTER` | refused | - |
 | Sections that share a header | sections of one page style show one header; others hold copies | data as Word's file: the edit is made in the part shown, so every section that refers to it or inherits it shows it | named: Word's file has one part there |
 
@@ -8219,7 +8222,12 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
   keeps no reference (run 51456381298, Word 16.0.17932, case linked-second-edited). It refuses comments and notes in a header (case comment-in-header).
 - A style the document lacks comes with the edit, as in the body (`StylePutLocked`): a change of its own, first in the step (`DocxLiveBody.PushStyles`), so undo,
   redo, a crash and a save keep it with the text that uses it.
-- Refused so far though LibreOffice does them, a header being ordinary nodes there: text over two cells, a new list.
+- Ranges are cut by the tables' own engine (`DocxTableEditor.ReplaceRange`), a header read as a table's text is (`DocxTableText.IsStory`). 1,190 ranges between the paragraphs of a header with
+  two tables, deleted, typed over and made bold, give what the same ranges give in the body (`RunRangesAsInTheBody`). It showed a fault of the body's: a range that begins in a table's last cell
+  and goes on past the table left the mark of that cell's last paragraph as it was; Word formats it (scripts/word-header-ranges-probe.ps1, run 52205771908, Word 16.0.17932, 64 of 64 cases).
+- Refused: a range that would leave half a field, and one over content that is no paragraph, table or control. Over cells or a control's edge a footnote's text still refuses both, and a new list.
+- A list made is the last step of its edit, else refused: the numbering it writes is not taken back when a later step is refused.
+- Work: the header's text, read once; no block of the body.
 - The runs of Word named here and below are of 2026-12-24, on the same commands before they were moved onto the one undo step; only the check of the written files was repeated since (below).
 Check: `--header-edit` (also in `--editing`), small and big documents.
 
@@ -8261,6 +8269,29 @@ from run 51456381298.
 - The journal keeps the command (paragraph kind 81).
 - Not yet: the page itself.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
-  run 52205771908 (919e09ae, 2026-12-28, Word 16.0.17932), 13 of 13 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages).
+  run 52205771908 (2026-12-28, Word 16.0.17932), 15 of 15 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages; ranges
+  over cells and a control with a new list).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
+## A run that draws nothing has no element (2026-12-28)
+
+A w:r without text (left by a deletion, or holding only a field's marks and code, an empty w:t, a layout hint) was drawn as an empty span. In the browser that is as high as its own font size,
+so a deleted 20 pt word left its line of 11 pt text tall; and a paragraph with nothing but such a run was no empty paragraph to the page's stylesheet (`p:empty`): in the continuous view it had no line at all.
+
+| | an empty run of 20 pt at the start, in the middle, at the end of 11 pt text | alone in the paragraph (mark 11 pt) | big word deleted |
+| --- | --- | --- | --- |
+| LibreOffice 24.2 (its PDF) | the pitch of 11 pt lines (12.65 pt) | one line of 11 pt | the import makes no text portion of it (OOXMLFastContextHandler::text, DomainMapper_Impl::appendTextPortion); CalcLine goes by portions |
+| Word 16.0.17932 (scripts/word-empty-runs-probe.ps1) | 12 to 12.75 pt, as without it (its places come in steps of 0.75) | 12.75 pt | the line is 12.75 pt at once, the run is gone from its XML, a letter typed there is 11 pt |
+| here, before / now | 30.67 / 16.86 px (.docx, Chromium) | none / a line of the mark | as the empty run |
+
+Per format (`Html/WordEmptyRunHtml.cs`): .docx `RenderRun`; .odt an empty text:span (one that holds bookmarks alone leaves them). .doc and .rtf cannot have one: both open a span only for characters
+(`DocBinaryParagraphHtmlRenderer.AppendRunHtml` Flush, `RtfBlockHtmlRenderer.FlushRun`). Kept: a run opened again after the last break of a justified paragraph that ends there (that line is the run's), a span
+around a picture or a shape. The file keeps the run as it is; Word takes an emptied one away.
+
+Corpus (931 documents, HTML before and after): 34 differ, in empty elements alone. Laid out with 28 more whose headers, footers or notes have such runs, page starts move in samples/dor-hamelaktim-shabbat.docx only
+(28 of 4,428 pages differ), and the body of tdf83309.docx is 9.2 px higher (its header's field marks were of a bigger size). Against LibreOffice's PDF: 56392.docx (two empty paragraphs, 13.8 pt each there; 0 and now 18.39 px),
+fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). tdf83309.docx, the lines of its
+header (18 pt, one font each, not the same one): LibreOffice's tops 36.03, 57.83, 79.63 pt, 21.8 apart; here 36, 56.7, 77.39 and the body from 98.09, 20.7 apart, all alike; before, the third was 41.39 pt high and the body began at 118.78. The sample book was not compared with LibreOffice.
+
+Check: `--empty-runs`.

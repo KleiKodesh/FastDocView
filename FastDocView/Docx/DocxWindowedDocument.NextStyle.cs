@@ -8,7 +8,8 @@ public sealed partial class DocxWindowedDocument
     /// What a split at the end of a paragraph (an empty one too) puts after it, when its style names another for what follows (w:next, ECMA-376 Part 1 §17.7.4.10: a heading's text):
     /// the new empty paragraph gets that style and keeps the direct properties and the look of the one before, as in LibreOffice (sw/source/core/txtnode/ndtxt.cxx
     /// SwTextNode::MakeNewTextNode, ChgFormatColl(pNextColl)), but those that stay with the first half at every split (<see cref="DocxParagraphEditor.Split"/>) and an outline
-    /// paragraph's own list. Word drops them all. Enter, and each line of a plain paste; a rich paste's paragraphs bring their styles.
+    /// paragraph's own list. Word drops them all. Enter, and each line of a plain paste, in the body, a header or a note
+    /// (SwTextNode::SplitContentNode does not ask where the paragraph is); a rich paste's paragraphs bring their styles.
     /// </summary>
     /// <param name="rest">The new paragraph, holding nothing yet, with the style of the one before.</param>
     private string WithNextStyleLocked(string rest)

@@ -23,6 +23,8 @@ public sealed partial class DocxWindowedDocument
         string before = HeaderFooterTextLocked(edit.PartName);
         string edited = before;
         int unformatted = 0;
+        // a list made is not taken back when a later step is refused: refused before any is made
+        if (edit.Steps.Take(edit.Steps.Length - 1).Any(step => step.Edit is DocxParagraphSetFormat { Format.List: not null })) throw new DocxEditRefusedException("A new list is the last step of a header's edit.");
         try { foreach (DocxNoteStep step in edit.Steps) edited = step.Edit is DocxParagraphSetStyle style ? WithStyleLocked(edited, step.Paragraph, style) : NoteStepLocked(edited, step, ref unformatted); }
         // the place is the header's, not the body block's: never told as a body paragraph to draw again
         catch (DocxPlaceOutsideParagraphException exception) { throw new DocxEditRefusedException($"The header's text is not what the edit was made on: {exception.Message}"); }
@@ -41,7 +43,7 @@ public sealed partial class DocxWindowedDocument
         }
         DocxNoteFields.RefuseNotEdited(storyXml, paragraph, style.EndBlock);
         DocxStylePut put = StylePutLocked(styleId, added);
-        return DocxNoteEditor.EditParagraphs(storyXml, paragraph, style.EndBlock, paragraphs => paragraphs.Select(put.Apply).ToList());
+        return DocxNoteEditor.EditEach(storyXml, paragraph, style.EndBlock, paragraphs => paragraphs.Select(put.Apply).ToList());
     }
 
     /// <summary>The text of a header or footer part some section shows, as the edits left it.</summary>
