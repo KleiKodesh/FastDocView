@@ -1,0 +1,31 @@
+{
+  "id": "20261228-180249-word-refused-edits-probe-3961",
+  "script": "scripts/word-refused-edits-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 6.3,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52346606104",
+  "at": "2026-12-28T18:02:57Z",
+  "args": [],
+  "commit": "6cf09ff33485ed2a117de93771a508d7d9122b40",
+  "scriptSeconds": 6.1,
+  "files": [
+    "probe-out/box-plain-same.docx",
+    "probe-out/box-plain-other-indent.docx",
+    "probe-out/box-items-two-levels.docx",
+    "probe-out/box-items-same.docx",
+    "probe-out/box-item-then-plain-no-indent.docx",
+    "probe-out/box-item-then-plain-same-indent.docx",
+    "probe-out/box-items-own-indent-same.docx",
+    "probe-out/box-items-two-levels-own-indent-same.docx",
+    "probe-out/box-plain-same.pdf",
+    "probe-out/box-plain-other-indent.pdf",
+    "probe-out/box-item-then-plain-same-indent.pdf",
+    "probe-out/box-item-then-plain-no-indent.pdf",
+    "probe-out/box-items-two-levels-own-indent-same.pdf",
+    "probe-out/box-items-two-levels.pdf",
+    "probe-out/box-items-own-indent-same.pdf",
+    "probe-out/box-items-same.pdf"
+  ],
+  "leftOut": []
+}

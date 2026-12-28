@@ -1,0 +1,92 @@
+================ CASE section-end alone=False delete
+Word 16.0 build 16.0.17932, process 7768
+  before | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 0-0
+  after | widths 612 | fields 0 | after 1,2,3,4 | one<13> | t<13> | hree<13> | four<13> | caret 5-5
+  undone | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 5-10
+CASE section-end alone=False delete made
+================ CASE section-end alone=False type
+  before | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 0-0
+  after | widths 612 | fields 0 | after 1,2,4 | one<13> | tXhree<13> | four<13> | caret 6-6
+  undone | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 5-10
+CASE section-end alone=False type made
+================ CASE section-end alone=False backspace
+  before | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 0-0
+  after | widths 400,612 | fields 0 | after 1,2,3,4 | one<13> | two<12> | three<13> | four<13> | caret 8-8
+  undone | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 9-9
+CASE section-end alone=False backspace made
+================ CASE section-end alone=False delete-key
+  before | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 0-0
+  after | widths 612 | fields 0 | after 1,2,3,4 | one<13> | two<13> | three<13> | four<13> | caret 7-7
+  undone | widths 400,612 | fields 0 | after 1,2,2,3,4 | one<13> | two<12> | <13> | three<13> | four<13> | caret 7-7
+CASE section-end alone=False delete-key made
+================ CASE section-end alone=True delete
+  before | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 0-0
+  after | widths 612 | fields 0 | after 1,2,3,4 | one<13> | t<13> | hree<13> | four<13> | caret 5-5
+  undone | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 5-10
+CASE section-end alone=True delete made
+================ CASE section-end alone=True type
+  before | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 0-0
+  after | widths 612 | fields 0 | after 1,2,4 | one<13> | tXhree<13> | four<13> | caret 6-6
+  undone | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 5-10
+CASE section-end alone=True type made
+================ CASE section-end alone=True backspace
+  before | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 0-0
+  after | widths 400,612 | fields 0 | after 1,2,3,4 | one<13> | two<12> | three<13> | four<13> | caret 7-7
+  undone | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 9-9
+CASE section-end alone=True backspace made
+================ CASE section-end alone=True delete-key
+  before | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 0-0
+  after | widths 400,612 | fields 0 | after 1,2,3,4 | one<13> | two<12> | three<13> | four<13> | caret 7-7
+  undone | widths 400,612 | fields 0 | after 1,2,3,3,4 | one<13> | two<13> | <12> | three<13> | four<13> | caret 7-7
+CASE section-end alone=True delete-key made
+================ CASE backspace after a field of one paragraph, 1
+  before | widths 612 | fields 1 | after 8,8 | before abz<13> | last<13> | caret 0-0
+  after 1 | widths 612 | fields 1 | after 8,8 | before abz<13> | last<13> | caret 7-24
+CASE backspace after a field of one paragraph, 1 made
+================ CASE backspace after a field of one paragraph, 2
+  before | widths 612 | fields 1 | after 8,8 | before abz<13> | last<13> | caret 0-0
+  after 1 | widths 612 | fields 1 | after 8,8 | before abz<13> | last<13> | caret 7-24
+  after 2 | widths 612 | fields 0 | after 8,8 | before z<13> | last<13> | caret 7-7
+CASE backspace after a field of one paragraph, 2 made
+================ CASE backspace after a field of two paragraphs, 1
+  before | widths 612 | fields 1 | after 8,8,8 | before ab<13> | cdz<13> | last<13> | caret 0-0
+  after 1 | widths 612 | fields 1 | after 8,8,8 | before ab<13> | cdz<13> | last<13> | caret 7-27
+CASE backspace after a field of two paragraphs, 1 made
+================ CASE backspace after a field of two paragraphs, 2
+  before | widths 612 | fields 1 | after 8,8,8 | before ab<13> | cdz<13> | last<13> | caret 0-0
+  after 1 | widths 612 | fields 1 | after 8,8,8 | before ab<13> | cdz<13> | last<13> | caret 7-27
+  after 2 | widths 612 | fields 0 | after 8,8,8 | before <13> | z<13> | last<13> | caret 7-7
+CASE backspace after a field of two paragraphs, 2 made
+================ CASE box plain-same
+  first label '' left 36 first 0
+  second label '' left 36 first 0
+CASE box plain-same made
+================ CASE box plain-other-indent
+  first label '' left 36 first 0
+  second label '' left 72 first 0
+CASE box plain-other-indent made
+================ CASE box items-same
+  first label '1.' left 36 first -18
+  second label '2.' left 36 first -18
+CASE box items-same made
+================ CASE box items-two-levels
+  first label '1.' left 36 first -18
+  second label '1.' left 72 first -18
+CASE box items-two-levels made
+================ CASE box item-then-plain-same-indent
+  first label '1.' left 36 first -18
+  second label '' left 36 first 0
+CASE box item-then-plain-same-indent made
+================ CASE box item-then-plain-no-indent
+  first label '1.' left 36 first -18
+  second label '' left 0 first 0
+CASE box item-then-plain-no-indent made
+================ CASE box items-own-indent-same
+  first label '1.' left 50 first -18
+  second label '2.' left 50 first -18
+CASE box items-own-indent-same made
+================ CASE box items-two-levels-own-indent-same
+  first label '1.' left 50 first -18
+  second label '1.' left 50 first -18
+CASE box items-two-levels-own-indent-same made
+CASES made 20 of 20
