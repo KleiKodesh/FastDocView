@@ -1,0 +1,104 @@
+================ CASE behind-headed0-0
+Word 16.0 build 16.0.17932, process 1668
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell 0, wrap 5 (3 in front, 5 behind)
+CASE behind-headed0-0 made
+================ CASE behind-headed1-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 5 (3 in front, 5 behind)
+CASE behind-headed1-0 made
+================ CASE between-cell0-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell 0, wrap 4 (3 in front, 5 behind)
+CASE between-cell0-0 made
+================ CASE between-cell1-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-cell1-0 made
+================ CASE between-columns-0
+  anchor on page 1, 2 pages; left 20 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-columns-0 made
+================ CASE between-down-60
+  anchor on page 1, 3 pages; left 100 from 2, top 60 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-down-60 made
+================ CASE between-end-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-end-0 made
+================ CASE between-high16-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-high16-0 made
+================ CASE between-high17-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-high17-0 made
+================ CASE between-high27-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-high27-0 made
+================ CASE between-high45-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-high45-0 made
+================ CASE between-start-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-start-0 made
+================ CASE between-taller0-0
+  anchor on page 1, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-taller0-0 made
+================ CASE between-taller20-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 4 (3 in front, 5 behind)
+CASE between-taller20-0 made
+================ CASE front-headed0-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE front-headed0-0 made
+================ CASE front-headed1-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 3 (3 in front, 5 behind)
+CASE front-headed1-0 made
+================ CASE pic-cell0-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE pic-cell0-0 made
+================ CASE pic-cell1-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-cell1-0 made
+================ CASE pic-columns-0
+  anchor on page 1, 2 pages; left 20 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-columns-0 made
+================ CASE pic-end-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-end-0 made
+================ CASE pic-start-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-start-0 made
+================ CASE pic-taller0-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-taller0-0 made
+================ CASE pic-taller20-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE pic-taller20-0 made
+================ CASE rtf-character-bare-text
+  anchor on page 1, 1 pages; left 100 from 0, top 0 from 0, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE rtf-character-bare-text made
+================ CASE rtf-character-bare
+  anchor on page 1, 1 pages; left 300 from 0, top 0 from 0, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE rtf-character-bare made
+================ CASE rtf-character-ignored-text
+  anchor on page 1, 1 pages; left 100 from 3, top 0 from 0, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE rtf-character-ignored-text made
+================ CASE rtf-character-ignored
+  anchor on page 1, 1 pages; left 300 from 3, top 0 from 0, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE rtf-character-ignored made
+================ CASE shape-cell0-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell 0, wrap 0 (3 in front, 5 behind)
+CASE shape-cell0-0 made
+================ CASE shape-cell1-0
+  anchor on page 2, 4 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-cell1-0 made
+================ CASE shape-columns-0
+  anchor on page 1, 2 pages; left 20 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-columns-0 made
+================ CASE shape-end-0
+  anchor on page 2, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-end-0 made
+================ CASE shape-start-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-start-0 made
+================ CASE shape-taller0-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-taller0-0 made
+================ CASE shape-taller20-0
+  anchor on page 1, 3 pages; left 100 from 2, top 0 from 2, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE shape-taller20-0 made
+CASES made 34 of 34
