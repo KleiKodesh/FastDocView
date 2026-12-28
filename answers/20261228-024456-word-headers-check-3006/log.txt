@@ -1,0 +1,5 @@
+Exception: D:\a\FastDocView\FastDocView\scripts\word-open.ps1:24
+Line |
+  24 |  … y($name)) { throw "Not a parameter of $($ask.script), or given twice: …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not a parameter of scripts/word-headers-check.ps1, or given twice: -From
