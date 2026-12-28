@@ -184,11 +184,17 @@ internal static partial class DocxTableEditor
     internal static List<int> GridOf(DocxTableText.Table table)
     {
         int columns = table.Rows.Count == 0 ? 0 : table.Rows.Max(row => row.GridAfter + (row.Cells.Count == 0 ? row.GridBefore : row.Cells[row.Cells.Count - 1].Column + row.Cells[row.Cells.Count - 1].Span));
-        var widths = new List<int>(table.Grid.Select(width => Math.Max(0, width)));
+        return GridOf(table.Grid, columns, column => table.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Column == column && cell.Span == 1 && cell.WidthTwips > 0)?.WidthTwips ?? 0);
+    }
+
+    /// <summary>The same rule for whoever reads the table another way (the drawing, which writes the widths on the table for the page).</summary>
+    /// <param name="ownWidth">The width of the first cell that has one and is of that column alone; 0: none.</param>
+    internal static List<int> GridOf(IEnumerable<int> grid, int columns, Func<int, int> ownWidth)
+    {
+        var widths = new List<int>(grid.Select(width => Math.Max(0, width)));
         while (widths.Count < columns) widths.Add(0);
         for (int column = 0; column < widths.Count; column++)
-            if (widths[column] == 0)
-                widths[column] = table.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Column == column && cell.Span == 1 && cell.WidthTwips > 0)?.WidthTwips ?? 0;
+            if (widths[column] == 0) widths[column] = ownWidth(column);
         int known = widths.Count(width => width > 0);
         int usual = known == 0 ? 1440 : Math.Max(1, (int)(widths.Sum(width => (long)width) / known));
         return widths.ConvertAll(width => width > 0 ? width : usual);

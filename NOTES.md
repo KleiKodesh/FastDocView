@@ -8604,7 +8604,7 @@ also takes the other columns, and the first and last cell only in part. The libr
 **State.** Only the two places, as now: where it was begun (M) and where it was moved to (P). Nothing says "cells": M and P in different cells of the same innermost table is cells, everywhere (page, service,
 undo, journal), as in `SwCursorShell::UpdateCursor` (crsrsh.cxx). So there is no second kind of selection to keep in step.
 Once cells were selected, P back in M's cell leaves that cell whole (`UpdateCursor` stays in table mode as long as `m_pTableCursor` exists; run): the two places are then the cell's start and end, and the page keeps M for when P
-goes on. Difference: that one cell is copied as text (LibreOffice's copy of it: not run).
+goes on. Copied then: a table of that one cell (run).
 
 **Which cells** (`SwTable::CreateSelection`, swnewtable.cxx:1708; `lcl_SearchSelBox`, 1646): rows from the upper end to the lower, a merged end down to its last row; across, from the leftmost to the rightmost edge
 of both ends. With lo and hi those edges, mid = (lo + hi) / 2 in whole twips, L and R a cell's: R <= lo no; R <= hi: L >= lo, or R >= mid, or R - lo > lo - L; R > hi: L <= mid, or R - hi < hi - L; nothing of
@@ -8629,8 +8629,9 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 | | LibreOffice, and ours | Word, where it differs |
 |---|---|---|
 | Shift+Left / Right | inside a cell by letters; past its end to the next cell, then cell by cell, to its start (`GoPrevNextCell`); a merged cell is left in the row it was entered from (`m_nRowSpanOffset`; run) | not asked |
-| Shift+Up / Down | the cell above / below at the MIDDLE of the cell left (`SwCursor::UpDown`, trvlfrm.cxx `lcl_UpDown`), on an edge exactly the one right of it (run); in a table inside another at the caret's own x; from the last row it stays |
+| Shift+Up / Down | the cell above / below at the MIDDLE of the cell left (`SwCursor::UpDown`, trvlfrm.cxx `lcl_UpDown`), on an edge exactly the one right of it (run); in a table inside another at the caret's own x; from the last row, and where the cell there begins (up: ends) with a table of its own, it stays (run); text selected in one cell then goes to its paragraph's end (start) |
 | Shift+Home / End | P moves in its cell, the cells stay (`LRMargin`; run) | not asked |
+| Ctrl+Shift+Right / Left | P by words in its paragraph, the cells stay; no word after it there: P in the table's LAST cell. Left stays (run; read as the cause: `NxtWrd_`, wrtsh4.cxx, asks `IsEndPara` and moves the text cursor, not the table's) | not asked |
 | Shift+click, drag | P is the place under the mouse, by the table above (`SwCursorShell::SetCursor`) | |
 | Ctrl+A | the cell's text, the table, the document; from an inner table its cell, it, the outer cell, the outer table, the document (`SwWrtShell::SelAll`; run) | not asked |
 | Delete, Backspace | every selected cell emptied, its first paragraph's properties left on the one empty paragraph; cells stay (`DeleteSel`, eddel.cxx; run). A table the cell BEGINS with stays, emptied, before that paragraph; one further on goes (run) | the same but for that table, which goes (Delete); Backspace cannot be asked |
@@ -8675,8 +8676,8 @@ The keys: test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/l
 
 **Page.** The target cell of Shift+Up / Down, the same function in the continuous and in the Pages view: `lineMoveHere` (`useFastDocViewEditor.ts`) -> `tableLineStep` -> `cellAcross` (`fastDocViewTableLines.ts`).
 Today they start from the caret's line and its x; with cells selected (or when the step leaves the cell while extending) they start from the cell, x its middle. In the Pages view a row on another page has no widths in this page's
-copy, so x is counted in grid columns and widths, not pixels; `landWhenDrawn` puts P in the copy that shows it. `gridOf` walks the whole table at every key: it goes. The library writes on a cell its grid column where the cells before it
-in the row do not tell it (below a merged cell), and on the table its column widths; a key then reads the rows it goes over.
+copy, so x is counted in grid columns and widths, not pixels; `landWhenDrawn` puts P in the copy that shows it. `gridOf` walks the whole table at every key: it goes. The library writes on a cell its grid column (`data-column`) where the cells before it
+in the row do not tell it (below a merged cell), and on the table its column widths (`data-grid`, twips, `DocxTableEditor.GridOf`); a key then reads the rows it goes over.
 - Drawing: a class on each selected cell in every copy of the table (background, and the text's own `::selection` clear while cells are selected). A change touches only the cells that come or go (`SwTableCursor::ActualizeSelection`).
   A table taken whole from outside gets the class on all its cells, so the user sees that it will go BEFORE deleting.
 - The browser's selection stays the two places: copy, IME and screen readers have something to stand on. P is put back at `selectionchange`: a drag then goes on well, and P

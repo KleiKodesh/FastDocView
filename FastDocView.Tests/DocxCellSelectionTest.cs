@@ -29,6 +29,7 @@ public static class DocxCellSelectionTest
     {
         TestReport.Step("Docx: cells selected in a table");
         RunWhichCells();
+        RunDrawnGrid();
         foreach (string? mode in Modes) RunCommands(mode);
         RunContents();
         RunMergedAndNested();
@@ -100,6 +101,22 @@ public static class DocxCellSelectionTest
             if (taken == string.Join(" ", parts[1].Split(' ').OrderBy(Of))) same++; else other.Add($"{parts[0]}: {taken}, not {parts[1]}");
         }
         TestReport.Check(pairs == 1116 && same >= 1102, $"the cells between two cells: LibreOffice's in {same} of {pairs} pairs{string.Concat(other.Skip(14).Take(5).Select(one => "\n      " + one))}");
+    }
+
+    /// <summary>What the page reads a table's grid from: the columns' widths on it, and a cell's column where the cells drawn before it in the row do not tell it.</summary>
+    private static void RunDrawnGrid()
+    {
+        void Check(string what, string body, string expected)
+        {
+            using DocxWindowedDocument document = Open(body, null);
+            string html = document.RenderBlocks(0, 1)[0].Html;
+            string drawn = string.Join(" ", Regex.Matches(html, "data-(?:grid|column)=\"[^\"]*\"").Select(match => match.Value));
+            TestReport.Check(drawn == expected, $"{what}: {drawn}");
+        }
+        Check("a plain table: its widths alone", Plain, "data-grid=\"2000 2000 2000\"");
+        Check("below a merged cell: the column of the cell after it", Table(Row(Cell(P("a")), Cell(P("b"), Restart), Cell(P("c"))), Row(Cell(P("d")), Cell(P(""), Away), Cell(P("f")))), "data-grid=\"2000 2000 2000\" data-column=\"2\"");
+        Check("widths missing in the grid: the cells', else the others' average", "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid>" + Row(Cell(P("a")), Cell(P("b")), Cell(P("c"), "<w:gridSpan w:val=\"2\"/>")) + "</w:tbl>",
+            "data-grid=\"1000 2000 1500 1500\"");
     }
 
     /// <summary>One edit over cells: what the table becomes, where the caret goes, undone with the selection as it was, and redone.</summary>
