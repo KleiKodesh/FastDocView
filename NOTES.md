@@ -7521,7 +7521,7 @@ was cut into (`SpliceRunLocked`), and its rows are read whole once when they are
 
 LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
-A pair never comes out end before start (Word 16.0.17932, scripts/word-marks-order-probe.ps1, run 52365378858): Word opens such a file without a word and drops the bookmark, permission or comment, a tracked move becomes a deletion
+A pair never comes out end before start (Word 16.0.17932, scripts/word-marks-order-probe.ps1, run 52365378858): Word opens such a file without a word and drops the bookmark or permission, puts both ends of a comment where its end stood; a tracked move becomes a deletion
 and an insertion. What stays of a range is put together in the document's order: what stood before its first paragraph (`ahead`: it began with a table), that paragraph, between, the last one, `behind`. A mark that stood between
 two blocks goes into the paragraph made, where the two meet (joining them too); only what cannot stand in a paragraph (w:altChunk) is left after it. Word keeps no tracked custom XML
 range at all, also where nothing is deleted, so it says nothing about one; ours keeps it. Comments: as in the row above, asked in the second run of the script (20261228-200722, its comments with a reference).
