@@ -160,11 +160,11 @@ try {
       }
       return null
     }
-    window.compare = async doc => {
+    window.compare = async (doc, options = {}) => {
       const now = await settled(doc.view), told = doc.viewport.sizes, whole = doc.view.rowSizes(), { blocks, sections } = doc
       const wrong = wrongPages(doc) ?? (told.length === whole.length && told.every((size, i) => size === whole[i]) ? null : `the sizes told: ${told.length}, are: ${whole.length}`)
       doc.dispose()
-      const fresh = await openText(blocks, sections), wanted = await settled(fresh.view)
+      const fresh = await openText(blocks, sections, options), wanted = await settled(fresh.view)
       fresh.dispose()
       const at = now.findIndex((start, i) => start !== wanted[i])
       return at < 0 && now.length === wanted.length && !wrong ? null : { pages: [now.length, wanted.length], page: at + 1, now: now.slice(Math.max(0, at - 1), at + 3), fresh: wanted.slice(Math.max(0, at - 1), at + 3), wrong }
@@ -244,13 +244,14 @@ try {
   }
   // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
   // (a table, a footnote and a section of two columns on the page: the blocks of the columns are all laid out, their balance is one)
-  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150], ['a picture in two columns', 150]]) {
+  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150], ['a picture in two columns', 150], ['a page of text beside a picture as high as it', 150]]) {
     const costs = []
     for (const count of [1000, 50000]) costs.push(await page.evaluate(async ([count, kind]) => {
       // (a pass's pages are fitted to the time the last one took: fixed here, the counts are the edit's alone)
       const blocks = Array.from({ length: count }, () => ({ words: 3 }))
       if (kind === 'a table') blocks[12] = { table: 8 }
       if (kind === 'a page that ends before a picture\'s line') blocks[12] = { html: beforePicture(40) }
+      if (kind.startsWith('a page of text beside')) blocks[2] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial"><span class="word-picture" style="float:left;width:90px;height:840px;background:red"></span>lorem</p>' }
       if (kind === 'a footnote') blocks[12] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note: 2 }
       const inColumns = kind.includes('two columns')
       if (kind.startsWith('a picture in two')) blocks[14] = { html: beforePicture(160) }
@@ -414,6 +415,105 @@ try {
       if (end) return { seed, end }
     }
     return null`)
+  // objects that reach past their paragraph, the paragraphs after them beside them (pagedFlow.ts .paged-beside): random edits make them, take them away and push them over a page's end. The
+  // shown pages are what a new drawing makes, tab stops of the lines beside them too; each letter of the text stands on one page, in its order; the pages are those of a fresh layout, and
+  // those of the whole flow (verifyKept)
+  if (only.test('beside objects')) {
+    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0 }
+    for (let round = 0; round < 2 * rounds; round++) {
+      const result = await page.evaluate(async seed => {
+        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = seed % 5 === 0
+        let word = 0
+        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
+        const object = () => `<span class="word-picture" style="float:${of('left', 'right')};width:${of(90, 200, 330)}px;height:${of(30, 90, 200, 420, 800)}px;margin:${of('0', '0 12px 9px')};background:red"></span>`
+        const some = () => {
+          const style = `margin:${of(0, 0, 3, 6.4, 12)}pt ${of('0', '0', '0', '0 0')}`.replace(/0 0$/, '0') + ` ${of(0, 0, 8, 10.1)}pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
+          const count = 1 + Math.floor(next() * next() * 90), kind = next(), p = (attributes, inner, more = '') => ({ html: `<p ${attributes} style="${style};${more}">${inner}</p>` })
+          if (kind < 0.18) return p('', words(of(0, 0, 5, count)) + object() + words(of(3, count)))
+          if (kind < 0.21) return p('', object() + object() + words(count))
+          if (kind < 0.24) return p('', object())
+          if (kind < 0.29) return p('data-keep-next=""', words(of(1, 12)))
+          if (kind < 0.33) return p('data-keep-lines=""', words(count))
+          if (kind < 0.41) return p('', '')
+          if (kind < 0.44) return p('data-page-break-before=""', of('', object()) + words(count))
+          if (kind < 0.47) return p('', words(3) + '<span class="page-break"></span>' + of('', object()) + words(9))
+          if (kind < 0.49) return p('', '<span class="page-break" data-break-waits=""></span>')
+          if (kind < 0.54) return { html: p('', words(count)).html.replace(/margin:[^ ]*/, 'margin:-8pt') }
+          if (kind < 0.62) return { html: p('', `${words(of(1, 14))}<span class="word-tab" data-tab="">	</span>${words(4)}`).html }
+          if (kind < 0.68) return { ...p('', words(count) + '<sup class="note-reference" data-note-kind="footnote">1</sup>' + words(of(0, 9))), note: 1 + Math.floor(next() * 4) }
+          if (kind < 0.72) return { table: 1, html: `<table style="border-collapse:collapse;width:${of('100%', '120px')}">${`<tr><td style="border:1px solid;font:12pt/1.15 Arial">${words(4)}</td><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td></tr>`.repeat(1 + Math.floor(next() * 9))}</table>` }
+          if (kind < 0.75) return p('', words(count), 'border:1px solid;padding:3px')
+          return p('', words(count))
+        }
+        const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
+        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
+        // tab stops as the host's: by where the line stands
+        const decorate = root => { for (const tab of root.querySelectorAll('[data-tab]')) { tab.style.paddingInlineEnd = '0px'; const paragraph = tab.closest('p').getBoundingClientRect(), left = tab.getBoundingClientRect().right - paragraph.left; tab.style.paddingInlineEnd = `${(60 - left % 60).toFixed(1)}px` } }
+        // (every paragraph a line high, cells filled from the top, as the reader's own stylesheet has it: WordDocumentHtmlStylesheet.cs)
+        const options = { decorate, source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
+        const doc = await openText(many(count), sections, { ...options, verifyKept: true }), { view } = doc, log = [], undos = [], wrong = []
+        await settled(view)
+        let pages = 0, beside = 0
+        const compareDrawn = async step => {
+          const holder = document.createElement('div')
+          holder.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+          doc.viewport.box.append(holder)
+          for (const entry of view.entriesInView()) {
+            if (!view.strip.isPage(entry)) continue
+            const shown = view.mounted.get(view.pageKey(entry))
+            if (!shown || shown.classList.contains('paged-page-loading')) continue
+            const fresh = view.buildPage(entry, () => true, () => {}, true, element => holder.append(element))
+            await fresh.filled
+            await new Promise(resolve => setTimeout(resolve, 0))
+            pages++; beside += shown.querySelectorAll('.paged-beside').length
+            const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
+            if (now === wanted) continue
+            const at = [...now].findIndex((letter, i) => letter !== wanted[i])
+            wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
+          }
+          holder.remove()
+        }
+        for (let step = 0; step < 14 && wrong.length === 0; step++) {
+          if (next() < 0.3) { await doc.viewport.showRow(Math.floor(next() * view.rowCount), 0); await new Promise(resolve => setTimeout(resolve, 30)) }
+          const shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
+          const at = Math.min(doc.blocks.length - 2, shown.length > 0 ? shown[Math.floor(next() * shown.length)] : 0), kind = next(), isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
+          if (kind < 0.25 && undos.length > 0) { await undos.pop()(); undos.length = 0; log.push('undo') }
+          else {
+            const [last, added] = kind < 0.6 ? [at, [doc.blocks[at], some()]] : kind < 0.75 && !isEnd ? [at + 1, [some()]] : kind < 0.85 ? [at, [some(), ...many(3)]] : [at, [some()]]
+            log.push(`${at}-${last}>${added.length}`)
+            undos.push(await doc.edit(at, last, added))
+          }
+          await settled(view)
+          await compareDrawn(step)
+        }
+        // every page, one after the other: its letters
+        const seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
+        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+        doc.viewport.box.append(body)
+        for (let entry = 0; entry < view.strip.length; entry++) {
+          if (!view.strip.isPage(entry)) continue
+          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          await element.filled
+          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
+            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
+            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > area.top && y < area.bottom) seen.push(`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`)
+          }
+          element.remove()
+        }
+        body.remove()
+        const wanted = doc.blocks.flatMap((block, i) => [...(block.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+/g)].map(match => `${i}:${match[0]}`)), order = hasColumns || /<table/.test(doc.blocks.map(block => block.html).join('')) ? (a => a.slice().sort()) : (a => a)
+        const [a, b] = [order(seen), order(wanted)], off = b.findIndex((one, i) => a[i] !== one)
+        const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
+        const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
+        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, ...state, lost, difference, wrong, log }
+      }, firstSeed + round)
+      for (const key of Object.keys(sum)) sum[key] += result[key]
+      if (result.wrong.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
+    }
+    tell(`beside objects, random edits: ${JSON.stringify(sum)}`, bad.length === 0 && sum.beside > 0 && sum.anew > 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
+  }
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)

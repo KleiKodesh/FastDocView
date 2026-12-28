@@ -12,6 +12,10 @@ export interface BlockHeight {
   units: number
   /** False: near it only (cut by a page, the last of its page, a neighbour changed since). Such a block is laid out itself. */
   isExact: boolean
+  /** Laid out beside an object of a block before it, or with its own reaching past it: its height goes by them too, so it never stands as a kept box. */
+  isBeside: boolean
+  /** How far below its top its own object reaches that text goes round, in the same units (0: it holds none). */
+  reach: number
   /** It stays on the page of the block after it. */
   keepsNext: boolean
   /** A page or column break in it or before it. */
@@ -59,9 +63,16 @@ export function shortenFlow({ items, start, bodyHeight, unitsPerPixel, heightOf,
   for (let i = 0; i < count; i++) {
     const info = known[i], height = info ? info.units / unitsPerPixel : estimate(items[i]!.index)
     if (!info?.isExact || isFirstOfSection(items[i]!.index)) isReal[i] = 1
+    const reach = (info?.reach ?? 0) / unitsPerPixel
+    if (reach > height) {
+      // the blocks beside its object, by their heights (each is higher there, its lines narrower: some more than needed)
+      for (let k = i, foot = y; k < count && foot < y + reach; k++) { isReal[k] = 1; foot += (known[k]?.units ?? 0) / unitsPerPixel }
+      if (y > 0 && y + reach > bodyHeight) { mark(i - 2, i + 3); if (reach <= bodyHeight) { y = 0; doubt += CUT_DOUBT } }   // it goes to the next page with its line
+    }
     if (info?.turnsPage) { mark(i - 2, i + 3); y = 0; doubt += CUT_DOUBT }
     if (y <= doubt && doubt > 0) mark(i - 2, i + 2)                       // the page before may end here still
-    doubt += info ? (info.isExact ? 0 : NEAR_DOUBT) : height / 2 + NEAR_DOUBT
+    // (one beside an object is laid out itself, as high as it was there: no doubt of its own, or a page of them would lay out the pages after it too)
+    doubt += info ? (info.isExact || info.isBeside ? 0 : NEAR_DOUBT) : height / 2 + NEAR_DOUBT
     if (y + height + doubt > bodyHeight) mark(i - 2, i + 3)
     if (y + height <= bodyHeight) { y += height; continue }
     // the page ends in this block, or before the blocks that stay with it

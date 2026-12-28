@@ -9,8 +9,9 @@ namespace FastDocView.Html;
 /// (portxt.cxx SwTextPortion::Format_, case B2), and so does Word. In CSS that is overflow-wrap: normal, which lets a word wider than the whole column run
 /// over it; so a paragraph that may be beside an object is marked data-whole-words only when each of its words surely fits its lines (the stylesheet does the rest).
 /// "small": they fit a narrow window's lines too, for the flow view, whose column narrows with its window.
-/// What cannot be judged from the HTML is not marked and breaks as everywhere else. An object's text stands in its own block alone (every view draws a block
-/// as a formatting context of its own), so a block without one is not looked at further. Work: one pass over the HTML of a block that holds an object.
+/// What cannot be judged from the HTML is not marked and breaks as everywhere else. In the flow view an object's gap reaches its own block alone (a block
+/// is a formatting context of its own there), so a block without one is not looked at further; in the Pages view it reaches the ones after it, and the page
+/// judges those itself (pagedFloats.ts keepWordsWhole). Work: one pass over the HTML of a block that holds an object.
 /// </summary>
 internal static class WordWholeWords
 {

@@ -142,6 +142,8 @@ export class PagedLayout {
 
   /** Pages a pass aims at now. */
   private pagesPerPass: number
+  /** The most pages the next pass through the document aims at (an edit's knows its own): those the last one gave before an object that did not fit ended it (what it laid out past them is lost), twice as many after each that none ended. */
+  private aimAfterObject = PAGES_PER_PASS
   private readonly fitsPassToBudget: boolean
 
   /** A pass's layout took `ms` for `pages` pages: the next passes aim at the pages that fit PASS_BUDGET_MS at that cost. */
@@ -588,12 +590,18 @@ export class PagedLayout {
       this.keptCounts.passes++
       for (const item of flow) if (!item.kept) this.keptCounts.blocks++
       if (tries > MAX_KEPT_TRIES) this.keptCounts.whole++
-      if (pass.undecidedAt === undefined || pass.starts.length > 1) {
+      if (!pass.besideKept && (pass.undecidedAt === undefined || pass.starts.length > 1)) {
         if (this.verifyKept && this.wasShortened) this.compareWhole(pass, this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml))
         return pass
       }
       this.keptCounts.again++
-      real.push([pass.undecidedAt - 4, pass.undecidedAt + 5])
+      if (pass.besideKept) {
+        // the blocks beside the object: down to its foot by their heights, and some more (each is higher there, its lines narrower)
+        const { index } = pass.besideKept, units = pass.besideKept.depth * this.measurer.unitsPerPixel()
+        let last = index
+        for (let sum = 0; sum < units && last < items.at(-1)!.index; last++) sum += this.cache.heightOf(last)?.units ?? units
+        real.push([index, last + 2])
+      } else real.push([pass.undecidedAt! - 4, pass.undecidedAt! + 5])
     }
   }
 
@@ -742,7 +750,7 @@ export class PagedLayout {
       this.refreshBlockCount()
     }
     const baseKey = this.geometryAt(start.block).key
-    const aim = Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
+    const aim = Math.min(this.pagesPerPass, old?.aim ?? this.aimAfterObject)
     let wanted = (aim + 1) * this.weightPerPage
     let isFirstTry = true
     // an edit: the pages laid out before it still say where the aimed-at pages end (as LibreOffice's
@@ -818,6 +826,7 @@ export class PagedLayout {
       const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
+      this.aimAfterObject = pass.floatCut !== undefined ? Math.max(1, Math.min(PAGES_PER_PASS, pass.floatCut)) : Math.min(PAGES_PER_PASS, this.aimAfterObject * 2)
       // (a flow with kept boxes tells nothing of what a whole one takes)
       if (!this.wasShortened) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)

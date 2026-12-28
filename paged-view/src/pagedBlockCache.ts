@@ -104,7 +104,7 @@ export class PagedBlockCache {
   /** Block `index` was laid out between its neighbours. An exact height stays when a later flow saw the block only in part. */
   keepHeight(index: number, height: BlockHeight): void {
     const held = this.held.get(index)
-    if (held && (height.isExact || !held.height?.isExact || held.height.key !== height.key)) held.height = height
+    if (held && (height.isExact || height.isBeside || !held.height?.isExact || held.height.key !== height.key)) held.height = height
   }
 
   /** The blocks held now, by their number (their ages stay): what a test reads. */

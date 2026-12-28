@@ -19,6 +19,7 @@ const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 /** What few pages have. */
 interface PageExtras {
   repeatsHeader?: true
+  beginsAnew?: true
   /** The footnotes going on from the page before. */
   carry?: NoteCarry[]
   /** Empty pages before the page. */
@@ -97,6 +98,7 @@ export class PagedPageList {
   offsetAt(i: number): number { const k = this.locate(i); return this.placed[this.at]!.slice.offsetAt(k) }
   y0At(i: number): number { const k = this.locate(i), { slice } = this.placed[this.at]!; return slice.piece.y0s[slice.from + k]! }
   repeatsHeaderAt(i: number): boolean { return this.extrasAt(i)?.repeatsHeader === true }
+  beginsAnewAt(i: number): boolean { return this.extrasAt(i)?.beginsAnew === true }
   carryAt(i: number): NoteCarry[] | undefined { return shifted(this.extrasAt(i)?.carry, this.placed[this.at]!.shift) }
   blanksBeforeAt(i: number): number { return this.extrasAt(i)?.blanksBefore ?? 0 }
   geometryAt(i: number): PageGeometry { const k = this.locate(i); return this.placed[this.at]!.slice.geometryAt(k) }
@@ -113,6 +115,7 @@ export class PagedPageList {
   startAt(i: number): PageStart {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
+    if (this.beginsAnewAt(i)) start.beginsAnew = true
     const carry = this.carryAt(i)
     if (carry) start.carry = carry
     const blanks = this.blanksBeforeAt(i)
@@ -280,9 +283,10 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
+  if (start.beginsAnew) extras.beginsAnew = true
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight

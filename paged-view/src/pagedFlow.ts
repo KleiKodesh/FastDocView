@@ -21,6 +21,11 @@ export interface PageStart {
    * page gets a layout of its own, as the page draws it (measurePass).
    */
   cutsTable?: boolean
+  /**
+   * The page goes on with a paragraph some lines of which stood beside an object of a block before it: it begins the paragraph again at `offset` (goOnFrom). Laid out whole, without the
+   * object, its lines end elsewhere.
+   */
+  beginsAnew?: boolean
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
   /**
@@ -61,7 +66,7 @@ const LETTER = /[^\s\p{M}]/u
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
 /** Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. */
-export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && !a.beginsAnew === !b.beginsAnew && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
   && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
@@ -76,6 +81,19 @@ export const PAGED_FLOW_CSS = `
 /* a block that runs on in its paragraph (data-paged-inline): its text flows on the line of the block before (buildFlow) */
 .paged-block.paged-inline { display: inline; }
 .paged-paragraph { display: flow-root; }
+/* from a block with an object that text goes round, on: the blocks are in the page's own context, so that the object reaches past its block and the lines after it go round it too
+   (LibreOffice: a line goes round every object of its page, txtfly.cxx SwTextFly::InitAnchoredObjList). Their spaces add up as before: an empty box before each, never parted from it by a
+   page, and the space after on the block itself (Chromium 131 lost it at a page's end where the box stood after it) */
+.paged-block.paged-beside:not(.paged-inline), .paged-paragraph.paged-beside { display: block; }
+.paged-block.paged-beside:not(.paged-inline)::before, .paged-paragraph.paged-beside::before { content: ''; display: table; break-after: avoid; }
+.paged-block.paged-beside:not(.paged-inline) > * { margin-bottom: 0 !important; }
+/* A paragraph without text goes below an object that leaves it no room (LibreOffice itrform2.cxx SwTextFormatter::CalcFlyWidth, bFullLine: "also empty lines need to avoid a Fly"; less than MINLAY,
+   23 twips, is none). It has a height and no line, and would stand behind the object: a box of its own keeps clear of it, as high as before; the object's own paragraph gets a line. */
+.paged-beside > .paged-empty-line { display: flow-root; min-width: 1.15pt; }
+.paged-beside > .paged-empty-line:has([style*="float:"]) { display: block; }
+.paged-beside > .paged-empty-line:has([style*="float:"])::after { content: ''; display: inline-block; width: 1.15pt; }
+/* Words the gap beside an object of a block before is too narrow for stay whole, below it (pagedFloats.ts keepWordsWhole). */
+.paged-beside > .paged-words-whole { overflow-wrap: normal; }
 /* the measurer's alone: one box for a run of blocks whose heights are known (pagedKeptHeights.ts) */
 .paged-kept { break-inside: avoid; }
 /* (an object has a display of its own in its style) */
@@ -244,7 +262,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
   let previousEndsWithBreak = false
   /** The space after of the block before, less what the next one takes back of it (spaceTakenBack). */
-  const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`) }
+  const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`)
+    if (previousParagraph?.element) keepSpaceOnBlock(previousParagraph.element) }
   /** The block before is a break alone: this one begins a page. */
   let previousIsBreakOnly = false
   /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
@@ -254,6 +273,9 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
+  /** An object with text beside it stands in a block before, in the page's own column or in the box of columns: nothing since ended its reach. And whether one of those blocks was made now. */
+  const pageReach = { isOn: false, isNew: false }
+  let reach = pageReach
   /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
   const goOnAfter = (index: number, html: string) => {
     const template = document.createElement('template')
@@ -278,20 +300,23 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       put(box)
       columnsWrapper = paragraph = null
       columnsSection = -1
+      reach = pageReach
       goOnAfter(item.kept.last, item.html)
       continue
     }
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
+    if (section.columnCount <= 1) reach = pageReach
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
     const under = drawn && [decoratedBy, pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
-      item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
+      item.index === start.block ? [start.offset, start.y0, start.repeatsHeader, start.beginsAnew] : '', reach.isOn].join('|')
     const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
-      if (old?.index === item.index && old.html === item.html && old.under === under && old.nextTakes === nextTakes && old.element.parentNode === container) {
+      if (old?.index === item.index && old.html === item.html && old.under === under && old.nextTakes === nextTakes && old.element.parentNode === container
+        && !(reach.isOn && reach.isNew && PLACED_BY_LINE.test(item.html))) {
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
@@ -304,6 +329,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         previousIsBreakOnly = old.leaves.isBreakOnly
         isPageDue = false
         breaksAfterPrevious = old.leaves.breaksAfter
+        reach.isOn = old.leaves.isBeside
         made.push(old)
         continue
       }
@@ -423,9 +449,18 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset, or a place without text (placeOffset)
-    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset) }
+    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset, start.beginsAnew) }
 
-    if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
+    const spansColumns = section.columnCount > 1 && root?.hasAttribute('data-column-span') === true
+    if (section.columnCount > 1 && !spansColumns) { if (!columnsWrapper || columnsSection !== sectionIndex) reach = { isOn: false, isNew: false } }
+    else reach = pageReach
+    // a break at the block's beginning stays its own: the empty box before it would stay on the page before, alone
+    if (breaksPage || spansColumns || block.classList.contains('paged-break-before') || root?.hasAttribute('data-page-break-before') || beginsWithBreak(block)) reach.isOn = false
+    else if (item.html.includes('float:') && holdsObjectBesideText(block)) reach.isOn = true
+    if (reach.isOn && !isInline) { block.classList.add('paged-beside'); if (root instanceof HTMLElement) { keepSpaceOnBlock(root); if (isWithoutLine(root)) root.classList.add('paged-empty-line') } }
+    reach.isNew = true
+
+    if (spansColumns) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
       // end is in this flow, as at a continuous section break), it stands at the full width, and the blocks after it open new
       // columns - decided by the block's own markup as it arrives, so the measurer and every page agree
@@ -454,6 +489,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       }
       paragraph = isInline ? inlineParagraph(columnsWrapper, null, paragraph, inlineClasses, columnsWrapper.dir === 'rtl') : null
       ;(paragraph ?? columnsWrapper).appendChild(block)
+      if (reach.isOn) paragraph?.classList.add('paged-beside')
       if (breaksInside.length > 0) columnsWrapper.classList.add('paged-columns-unbalanced')      // full columns above it, as above a page's end
     } else {
       columnsWrapper = null
@@ -462,11 +498,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       if (section.isRightToLeft) block.dir = 'rtl'
       if (breaksPage) block.classList.add('paged-new-page')
       paragraph = isInline ? inlineParagraph(container, rest, paragraph, inlineClasses, section.isRightToLeft) : null
-      if (paragraph) paragraph.appendChild(block)
+      if (paragraph) { paragraph.appendChild(block); if (reach.isOn) paragraph.classList.add('paged-beside') }
       else {
         put(block)
         if (drawn) made.push({ index: item.index, html: item.html, under: under!, nextTakes, takesBack, element: block,
-          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious } })
+          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious, isBeside: reach.isOn } })
       }
     }
   }
@@ -485,7 +521,34 @@ export interface DrawnBlock {
   nextTakes: number
   takesBack: number
   element: HTMLElement
-  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
+  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean; isBeside: boolean }
+}
+
+/** A block whose host's decoration measures its lines (tab stops, tabs.ts placeTabs): where they stand beside an object goes by the blocks before it too. */
+const PLACED_BY_LINE = /\bdata-p?tabs?\b/
+
+/** An object of the block itself that text goes round: not one in a cell or in another object, whose text is a context of its own. */
+const holdsObjectBesideText = (block: HTMLElement) => [...block.querySelectorAll('[style*="float:"]')].some(isObjectBesideText)
+export const isObjectBesideText = (float: Element) => !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
+
+/** A page or column break before anything of the block's lines (an object before the break stands in none). */
+function beginsWithBreak(block: HTMLElement): boolean {
+  const mark = [...block.querySelectorAll(BREAKING)].find(one => !one.closest('td, th'))
+  if (!mark) return false
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, node => node instanceof Element && node.matches(OUT_OF_FLOW) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  for (let node = walker.nextNode(); node && node !== mark; node = walker.nextNode())
+    if (node.nodeType === Node.TEXT_NODE ? (node as Text).data !== '' : (node as Element).matches(`img, svg, canvas, object, table, br, [data-field], ${BREAKING}`)) return false
+  return true
+}
+
+/** A paragraph with nothing in it that stands in a line: no text, at most its objects (and names: a bookmark's place). */
+const isWithoutLine = (root: HTMLElement) => /^(P|H[1-6])$/.test(root.tagName) && [...root.childNodes].every(node => node instanceof Element
+  ? node.matches('[style*="float:"]') || (node.childNodes.length === 0 && node.matches('a, span:not([class])')) : (node as CharacterData).data === '')
+
+/** Beside an object the space after a paragraph is the block's own (PAGED_FLOW_CSS). */
+function keepSpaceOnBlock(root: HTMLElement): void {
+  const block = root.parentElement
+  if (block?.classList.contains('paged-beside')) block.style.marginBottom = root.style.marginBottom
 }
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
@@ -708,12 +771,12 @@ export function markBreaksDone(block: HTMLElement, offset: number): void {
  * around the objects of its own page only (txtfly.cxx SwTextFly::InitAnchoredObjList). Returns whether it did; the breaks before the place are marked (markBreaksDone).
  * The measurer finds y0 in the block begun again the same way (pagedMeasurer goOnTop).
  */
-export function goOnFrom(block: HTMLElement, offset: number): boolean {
-  if (!block.querySelector(FLOATS) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
+export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): boolean {
+  if ((!isAnew && !block.querySelector(FLOATS)) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
   const cut = placeOfCut(block, offset)
   if (!cut || cut.node.parentElement!.closest('td, th')) return false
   const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-  if (![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
+  if (!isAnew && ![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
   if (cut.node instanceof Text && cut.at < cut.node.data.length) cut.node.splitText(cut.at)
   for (let around = cut.node.parentElement; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
   hideNodesBefore(block, cut.node, true)

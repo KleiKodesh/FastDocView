@@ -7415,7 +7415,8 @@ How far an edit reaches, case by case (what is exact stays so only with the same
 - a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
 - a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
 - an initial (drop cap): inside its own block, its lines are the block's;
-- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one placed on the page takes no room.
+- an object that hangs past its paragraph narrows the ones after it ("Text beside an object goes over paragraphs"): their heights are kept as told beside it (`BlockHeight.isBeside`) and they are laid out
+  themselves; one placed on the page takes no room.
 
 Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
 columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.
@@ -8233,8 +8234,8 @@ The fault: `overflow-wrap: anywhere` cut every word wider than the gap beside an
 | ours | whole, below the object |
 
 `WordWholeWords.Mark` (last step of a block's HTML, all four formats) puts `data-whole-words` on a paragraph whose block holds an object and whose every word surely fits its line; the stylesheet
-gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a block is looked at: every view draws a block as a formatting context of its own (`display: flow-root`: pagedFlow.ts,
-the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text. In a block of several paragraphs (a content control), and in a header or footer,
+gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a block is looked at. In the flow view a block is a formatting context of its own (the app's FastDocViewBlock.vue), so an object's gap reaches no other block's text; in the Pages view it does since
+2026-12-28, and the page decides for those blocks itself (pagedFloats.ts `keepWordsWhole`, "Text beside an object goes over paragraphs"). In a block of several paragraphs (a content control), and in a header or footer,
 which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
 stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
@@ -8576,3 +8577,47 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
 - Cost of the pass (local, 54 MB each, old and new taking turns, best of 5 in 3 runs): 200,000 paragraphs with a style and a list 196-203 ms against 186-192, within the noise of the medians; 200,000 notes with the same 175-184 ms against
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
+
+## Text beside an object goes over paragraphs (2026-12-28; Pages view, PAGED_LAYOUT_VERSION 51, codec version 5)
+
+An object higher than its paragraph pushed the next one down to its foot: every block was a formatting context of its own (`display: flow-root`). Now the paragraphs after it stand beside it.
+From the block with an object that text goes round on, the blocks of its flow are plain blocks (`.paged-beside`) until one that begins with a break; the page's flow and each box of columns apart.
+
+| | LibreOffice (a418e2d4, read) | Here |
+|---|---|---|
+| which text goes round | every text frame that overlaps the object: txtfly.cxx `SwTextFly::InitAnchoredObjList`, `GetFrame`; itrform2.cxx `SwTextFormatter::CalcFlyWidth` takes its room off each line | the browser's own: a float of a block before narrows the lines beside it |
+| a line without room | goes below, an empty one too: `CalcFlyWidth`, bFullLine; for Word's files under MINLAY (23 twips) is no room | the browser's; an empty paragraph, which has a height and no line, is a box of its own that keeps clear of it (`.paged-empty-line`, 1.15 pt) |
+| a word wider than the gap | whole, below: portxt.cxx `SwTextPortion::Format_`, case B2 | `keepWordsWhole`, by the paragraph alone, so every page that shows a part of it has the same lines |
+| a paragraph none of whose lines has room before the page's end | goes on whole, what is kept with it too: widorp.cxx `SwTextFrameBreak::IsBreakNow` (with a `GetIndPrev` no split) | `beginWithText` |
+| a paragraph cut by a page after lines beside an object | its follow is formatted by its own page: frmform.cxx `SwTextFrame::SplitFrame` | `PageStart.beginsAnew`: it begins at its letter, not pulled up by what stood above |
+| what a moved object formats again | the text that overlaps the old or the new place: frmtool.cxx `Notify_Background`, `lcl_NotifyContent` | the blocks beside it, told by their places (`besideKept`, `BlockHeight.reach`), and those at the pages' ends |
+
+Checked: `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7, 21 the same, 11 with a named reason (beside-lines.json); on all of them and on
+test-data/paged-float: clicks, arrows, selections, copied text, find marks. `playwright/keptPagesCheck.mjs`, "beside objects, random edits": edits that make, move and remove objects, against the page drawn new.
+Of 86 test files with such an object 65 have LibreOffice's number of pages as before, 5 came to it, 4 nearer, 12 as far as before, none further (Chromium 147).
+
+Named differences:
+- A. A table beside an object. Word puts it beside where its width has room, else below. LibreOffice puts a narrow one below an object at its left and makes a wide one narrower beside one at its right
+  (tabfrm.cxx `SwTabFrame::CalcFlyOffsets`). Here as CSS does: beside where it has room, else below, as Word. The user's decision is asked for; it is one CSS rule (`.paged-beside`, table).
+- B. An indent beside an object at the left counts from the page's side, as in Word; in LibreOffice from the object's.
+- C. A bordered paragraph: its border runs behind the object, as in LibreOffice; Word draws it round the text's part.
+- D. Two objects of one paragraph at one side stand side by side, as in Word's modes to 14; in LibreOffice and Word's mode 15 one over the other.
+- E. Columns that begin beside an object: the whole set is narrower, below the object too.
+- A paragraph's side borders stand inside its text area, and a cell without margins of its own has 1 pt above and below and 4 pt at its sides (the reader's, of all paragraphs and tables, older than this;
+  LibreOffice and Word: outside it, and none above and below).
+- A block that begins with a page or column break ends the reach. An object pushed over that break stands beside the text after it as before.
+- An object that does not fit below its line with lines above it: as before. Word was asked: in compatibility mode 15 it goes to the next page with its line, in older modes it is moved up; LibreOffice 24.2.7
+  moves it up in all. Not decided for mode 15.
+- Table rows whose cells have lines of different height, at a page's foot (Chromium 131 only, older than this): one cell's line fits, the other's does not, and the first one's word is on both pages.
+
+What the browser does of itself (Chromium 131 and 147, measured):
+- With an object that reaches past its block a layout after a change uses blocks' old layouts by their own height alone. So the page depended on what was changed before. `fitFloats` lays such a flow out from
+  nothing after each change (`forgetLayout`: display none and back); taking the floats out and in was not enough. A page without such an object is not touched by it.
+- Chromium 131 tells the lines' places of a paragraph wrongly where its first piece holds no line: `beginWithText` leaves no such piece where something stands before it.
+
+Work: an Enter above a picture as high as its page lays out 56-68 blocks, 118 where it sends the picture to the next page, at 1,000 and at 50,000 paragraphs alike (a plain page 30-43; "an Enter costs the pages
+shown"). A pass through the document that an object ended aims the next one at the pages it kept (`aimAfterObject`). Whole layout, one machine, medians: 1,800 paragraphs with 300 such pictures 1.69 s, before 2.51 s
+(100 pages, not 150; of it in the measurer 0.89 s, before 0.40 s: more for each page, the layouts from nothing); the sample book (4,420 pages) 29-30 s both before and after.
+
+Saved layouts: a document without such an object has the same page starts (81 documents: the only ones that changed hold one). The version goes up for all of them, as a saved layout does not say which it is; they are
+laid out again once.
