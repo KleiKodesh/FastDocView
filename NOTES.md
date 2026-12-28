@@ -3921,6 +3921,12 @@ holds: no whole-document layout, the HTML of a block is the same as before plus 
   sets each width as end padding. Stop choice and widths follow txttab.cxx NewTabPortion / PreFormat / PostFormat (see
   SUPPORTED-FEATURES note 6). Widths are pt in the paragraph's own coordinates: a zoom needs no new pass; a width change
   re-runs it in the next frame (ResizeObserver; inside the callback a row height change would be an observer loop).
+- Turned text (2026-12-28; a cell, frame or text box with a turned writing-mode): the same rules along the line, as txttab.cxx NewTabPortion does after `SwitchHorizontalToVertical`; boxes are read
+  along and across the line (`flowOf`, `boxOf`). Before, they were read as level ones: a right stop's tab was nearly as wide as nothing. Leaders, underlines and bar stops use the line's sides too.
+  Not covered: text turned by a CSS transform (a rotated box), and a paragraph's left and right borders in turned text, written as the page's left and right (`WordParagraphFormatting`).
+- Two faults in level text found by the same check: a bar stop's line was taken for text, so a right, centre or decimal stop in its paragraph missed its place; under a zoom a paragraph's
+  border and its space were not scaled (at 150 % the text after a tab was up to 5 pt off).
+- Check: `paged-view/playwright/tabsCheck.mjs` (page-checks.yml): 15 paragraphs, both directions, two zooms: each stop holds its text, and the three turned modes give what level text gives.
 - Verified: test-data/tab-stops/tab-stops-v2 (.docx generated, .doc / .rtf by Word, .odt by LibreOffice), the text after
   every tab within 2 pt of Word's PDF (.docx / .doc / .rtf) and LibreOffice's (.odt): `vue-demo/playwright/tabStopsCheck.mjs`.
 - Cost (87 MB .docx sample, 81 of 99 rendered paragraphs carry tabs): about 0.2 ms per tabbed paragraph (one extra layout
