@@ -89,6 +89,8 @@ export interface PagedBlock {
   readsOtherBlocks?: boolean
   /** A counted field (SEQ, AUTONUM, LISTNUM) in it. */
   showsCounter?: boolean
+  /** Drawn while the index was building, with something only the whole index knows (a table of contents with the headings found so far): read again once it is complete. */
+  provisional?: boolean
 }
 
 /**
