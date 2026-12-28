@@ -3902,8 +3902,8 @@ page placeholders that show the saved text in the flow view ("Headers, footers a
 
 ## Tab layout (2026-11-17)
 
-Tabs are laid out in the page, per paragraph, after its block renders (app: `features/fast-doc-view/fastDocViewTabs.ts`,
-the `v-fast-doc-view-tabs` directive on the block and note bodies). The library only writes data, so the windowed model
+Tabs are laid out in the page, per paragraph, after its block renders (`paged-view/src/tabs.ts` `placeTabs`, for the Read view too; the app runs it:
+`features/fast-doc-view/fastDocViewTabs.ts`, the `v-fast-doc-view-tabs` directive on the block and note bodies). The library only writes data, so the windowed model
 holds: no whole-document layout, the HTML of a block is the same as before plus one attribute.
 
 - `WordParagraphFormatting.TabStopsAttribute`: `data-tabs="D S F R;pos a l;..."` (pt) - default interval (.docx
@@ -3925,6 +3925,14 @@ holds: no whole-document layout, the HTML of a block is the same as before plus 
   every tab within 2 pt of Word's PDF (.docx / .doc / .rtf) and LibreOffice's (.odt): `vue-demo/playwright/tabStopsCheck.mjs`.
 - Cost (87 MB .docx sample, 81 of 99 rendered paragraphs carry tabs): about 0.2 ms per tabbed paragraph (one extra layout
   of those paragraphs), measured over all rendered blocks at once 2-18 ms; .doc sample 1 ms.
+- Speed (2026-12-28, Linux, Chromium). Rounds = about half the lines that a tab moved text on, each a layout of the paragraph. For every right, centre or decimal tab the
+  whole paragraph was walked for the decimal point; now only for a decimal stop, from its tab to the next (`decimalRange`). One paragraph of n tabs, right stops: 400 tabs 351 -> 100 ms, 1,600 tabs
+  26.4 -> 1.5 s; left stops as before (1.5 s for 1,600). Real documents (the corpus, 2,923 of them with tabs, 4,782 paragraphs): 4,216 take one round, 490 two, 47 three, 29 four to
+  fourteen; the slowest paragraph 3.6 -> 3.2 ms. Above 16 ms only three big tables (45 KB to 2.5 MB of HTML, 17-37 ms, 1-3 rounds): not the rounds, their size. The same place for every tab
+  and line, before and after: the corpus at three widths (22,362 tabs) and 6,000 random blocks (77,101 tabs; rtl, all alignments, w:ptab, text boxes, notes, fields).
+- Not built, since no real document needs it: lines placed once, as LibreOffice does (txttab.cxx `SwTabPortion::PreFormat` / `PostFormat`, as the line is formed). The browser breaks our lines, so it would be
+  today's rounds on a hidden copy of about eight lines at a time, their widths kept, the next piece from the first line that is not final, all widths written at once; a paragraph of up to eight lines
+  its own piece; beside a float, whose line widths a copy does not see, the whole paragraph as today.
 ### Picture effects follow-up: soft edges, duotone clipping, perspective cameras (2026-11-17)
 
 - Fixture effects-3d-v1.docx (make_3d.py; Word's PDF effects-3d-v1.pdf): soft edges 5 / 10 / 20 pt and 10 pt on a half-size
