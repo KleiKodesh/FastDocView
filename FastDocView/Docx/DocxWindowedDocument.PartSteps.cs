@@ -58,8 +58,9 @@ public sealed partial class DocxWindowedDocument
         foreach (DocxPartKey key in keys)
             if (_live is { } live && live.Parts.TryGetValue(key, out DocxLiveBody.HeldPart? held)) result[key] = held;
             else unread.Add(key);
-        foreach (IGrouping<string, DocxPartKey> part in unread.GroupBy(key => key.PartName))
-            foreach (KeyValuePair<DocxPartKey, DocxLiveBody.HeldPart> one in ReadHeldPartsLocked(part.Key, part.ToList())) result[one.Key] = one.Value;
+        foreach (IGrouping<string, DocxPartKey> part in unread.GroupBy(key => key.PartName))      // (a new part: the file is not read for it)
+            foreach (KeyValuePair<DocxPartKey, DocxLiveBody.HeldPart> one in _parts.HasPart(part.Key) ? ReadHeldPartsLocked(part.Key, part.ToList()) : part.Distinct().ToDictionary(key => key, _ => new DocxLiveBody.HeldPart(null, null)))
+                result[one.Key] = one.Value;
         return result;
     }
 
@@ -145,9 +146,21 @@ public sealed partial class DocxWindowedDocument
     private bool StepLocked(DocxLiveBody live, int caretBlock, IReadOnlyList<(int First, int Last, string Xml)> splices, DocxStepParts? parts = null, bool continuesStep = false)
     {
         DocxLiveBody.PartChange[] set = PartChangesLocked(live, parts);
+        // styles the edit brought are a change of their own, the step's first: they stand before anything names them, and go last at an undo
+        DocxLiveBody.StyleChange[] styles = AddedStyles();
         if (splices.Count == 0)
         {
             if (set.Length == 0) return false;
+            if (styles.Length > 0)
+            {
+                live.BeginStep();
+                live.PushStyles(styles, caretBlock);
+                live.PushParts(set, caretBlock, continuesStep: false);
+                live.EndStep();
+                _addedStyles.Clear();
+                PartsChangedLocked(set);
+                return true;
+            }
             live.PushParts(set, caretBlock, continuesStep);
             PartsChangedLocked(set);
             return true;
@@ -165,8 +178,10 @@ public sealed partial class DocxWindowedDocument
         long recordsVersion = recordsBefore?.Version ?? 0, versionBefore = live.Tree.Version;
         int countBefore = _blocks.BlockCount;
         live.BeginStep();
+        _storiesToFollow = [];
         try
         {
+            if (styles.Length > 0) live.PushStyles(styles, caretBlock);
             if (set.Length > 0) live.PushParts(set, caretBlock, continuesStep: false);
             bool isIndexStale = false;
             foreach ((int first, int last, long start, long end, string xml) in ranges)
@@ -192,6 +207,7 @@ public sealed partial class DocxWindowedDocument
                 ReindexLiveLocked();
                 TellWholeLocked(countBefore);
             }
+            else FollowStoriesLocked(_storiesToFollow);
             live.EndStep();
         }
         catch
@@ -205,6 +221,8 @@ public sealed partial class DocxWindowedDocument
             }
             throw;
         }
+        finally { _storiesToFollow = null; }
+        _addedStyles.Clear();
         if (set.Length > 0) PartsChangedLocked(set);
         return true;
     }
@@ -369,8 +387,9 @@ public sealed partial class DocxWindowedDocument
         string target = fileName;
         if (fileName.Contains("{n}"))
         {
-            int number = 1;
+            int number = step.NextNumbers.TryGetValue(fileName, out int next) ? next : 1;
             do target = fileName.Replace("{n}", (number++).ToString(CultureInfo.InvariantCulture)); while (IsTaken(DocumentFolder + target));
+            step.NextNumbers[fileName] = number;
         }
         else
         {
@@ -387,11 +406,15 @@ public sealed partial class DocxWindowedDocument
 
     private string FreeRelationshipIdLocked(DocxStepParts step)
     {
-        var taken = new HashSet<string>(DocxOverwriteReferences.Relationships(FilePath, _parts.PartNames.Document).Keys, StringComparer.Ordinal);
-        foreach ((_, DocxPartRegistration registration) in _live?.Registrations() ?? []) taken.Add(registration.RelationshipId);
-        foreach (DocxStepParts.Request request in step.Requests) if (request.Registration is { } registration) taken.Add(registration.RelationshipId);
-        int number = 1;
-        while (taken.Contains("rId" + number)) number++;
+        if (step.TakenIds is not { } taken)
+        {
+            taken = step.TakenIds = new HashSet<string>(DocxOverwriteReferences.Relationships(FilePath, _parts.PartNames.Document).Keys, StringComparer.Ordinal);
+            foreach ((_, DocxPartRegistration registration) in _live?.Registrations() ?? []) taken.Add(registration.RelationshipId);
+            foreach (DocxStepParts.Request request in step.Requests) if (request.Registration is { } registration) taken.Add(registration.RelationshipId);
+        }
+        int number = step.NextNumbers.TryGetValue("rId", out int next) ? next : 1;
+        while (!taken.Add("rId" + number)) number++;
+        step.NextNumbers["rId"] = number + 1;
         return "rId" + number;
     }
 
@@ -400,6 +423,20 @@ public sealed partial class DocxWindowedDocument
     {
         // a header's text, or a setting that says which header a page shows; an element of many (a comment) is in neither
         if (changes is not null && changes.All(change => change.Key.Attribute is not null)) return;
+        if (changes is not null && changes.All(change => !change.Key.IsElement) && _index is { } index)
+        {
+            // whole parts alone: only the headers and footers that are among them (with their relationships)
+            var changed = new HashSet<string>(changes.Select(change => change.Key.PartName), StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < index.HeaderFooterParts.Length; i++)
+            {
+                string part = index.HeaderFooterParts[i], relationships = DocxPackagePartNames.RelationshipsPartName(part);
+                if (!changed.Contains(part) && !changed.Contains(relationships)
+                    || !_headerFooterHtmlCache.TryGetValue(i + 1, out DrawnStory? drawn)) continue;
+                _headerFooterHtmlCache.Remove(i + 1);
+                _headerFooterHtmlCacheCharacters -= drawn.Html.Length;
+            }
+            return;
+        }
         _headerFooterHtmlCache.Clear();
         _headerFooterHtmlCacheCharacters = 0;
     }
@@ -455,19 +492,21 @@ public sealed partial class DocxWindowedDocument
         if (step.Length == 1 && !step[0].ChangesPartsOnly)
             return UndoOrRedoInTableLocked(live, step[0], undo, Apply, out int? inTable) ? inTable : UndoOrRedoToldLocked(live, Next(), undo, Apply);
         // the caret: where the change that was named says, else at the first block changed
+        static bool HasBlocks(DocxLiveBody.Splice change) => !change.ChangesNoBlocks && !change.ChangesStylesOnly;
         int caretAt = 0;
         for (int i = 1; i < step.Length; i++)
         {
             bool isNamed = NamesPlace(step[i], undo), isNamedBefore = NamesPlace(step[caretAt], undo);
-            if (isNamed != isNamedBefore ? isNamed : step[caretAt].ChangesNoBlocks || !step[i].ChangesNoBlocks && step[i].CaretBlock < step[caretAt].CaretBlock) caretAt = i;
+            if (isNamed != isNamedBefore ? isNamed : !HasBlocks(step[caretAt]) || HasBlocks(step[i]) && step[i].CaretBlock < step[caretAt].CaretBlock) caretAt = i;
         }
         DocxLiveBody.Splice caretOf = step[caretAt];
-        string? textBefore = caretOf.ChangesNoBlocks || NamesPlace(caretOf, undo) ? null : CaretTextLocked(caretOf.CaretBlock);
+        string? textBefore = !HasBlocks(caretOf) || NamesPlace(caretOf, undo) ? null : CaretTextLocked(caretOf.CaretBlock);
         int countBefore = _blocks.BlockCount;
         var told = new List<DocxBlocksChange>();
+        _storiesToFollow = [];
         try
         {
-            if (step.Any(change => change.Styles is not null || !change.ChangesNoBlocks && change.InsertedBlocks == 0))
+            if (step.Any(change => change.ChangesStylesOnly ? ChangesOthers(change.Styles!) : change.Styles is not null || HasBlocks(change) && change.InsertedBlocks == 0))
             {
                 // a change the index cannot follow: all of them made, then the body scanned once
                 foreach (DocxLiveBody.Splice _ in step) Apply();
@@ -477,12 +516,15 @@ public sealed partial class DocxWindowedDocument
                 told.Add(WholeChange(countBefore, _blocks.BlockCount));
             }
             else
+            {
                 foreach (DocxLiveBody.Splice change in step)
                 {
-                    if (change.ChangesPartsOnly) { UndoOrRedoLocked(live, change, undo, Apply); continue; }
-                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _)) UndoOrRedoToldLocked(live, Next(), undo, Apply);
+                    if (change.ChangesPartsOnly || change.ChangesStylesOnly) { UndoOrRedoLocked(live, change, undo, Apply); continue; }
+                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _)) UndoOrRedoToldLocked(live, Next(), undo, Apply, tellsCaret: false);
                     if (_undoRedoChange is { } made) DocxBlocksChange.Add(told, made);
                 }
+                FollowStoriesLocked(_storiesToFollow);
+            }
         }
         catch
         {
@@ -495,7 +537,8 @@ public sealed partial class DocxWindowedDocument
             catch (Exception again) when (again is not OutOfMemoryException) { }        // the file is gone or changed: the host reopens it
             throw;
         }
-        TellCaretLocked(caretOf, undo, () => caretOf.ChangesNoBlocks ? new DocxCaret(caretOf.CaretBlock, 0) : EndOfChange(caretOf.CaretBlock, textBefore, CaretTextLocked(caretOf.CaretBlock)));
+        finally { _storiesToFollow = null; }
+        TellCaretLocked(caretOf, undo, () => !HasBlocks(caretOf) ? new DocxCaret(caretOf.CaretBlock, 0) : EndOfChange(caretOf.CaretBlock, textBefore, CaretTextLocked(caretOf.CaretBlock)));
         _undoneStep = (told.ToArray(), step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.Ordinal).ToArray());
         return caretOf.CaretBlock;
     }

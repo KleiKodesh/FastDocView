@@ -396,6 +396,7 @@ internal sealed partial class DocxLiveBody
         _savedId = state.SavedId;
         _notes = new(state.Notes);
         _parts = new(state.Parts);
+        _partOfRelationship = null;
         _styles = new(state.Styles, StringComparer.Ordinal);
         foreach (KeyValuePair<string, string?> style in state.StylesAtStart) _stylesAtStart[style.Key] = style.Value;
         foreach (KeyValuePair<string, string?> style in state.StylesInFile) _stylesInFile[style.Key] = style.Value;

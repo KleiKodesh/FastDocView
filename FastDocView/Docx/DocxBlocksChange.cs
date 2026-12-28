@@ -51,8 +51,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     public bool IsReadElsewhere { get; init; }
 
     /// <summary>Blocks anywhere may look otherwise: a style that others are in, or a section's properties (page size, columns,
-    /// headers, how notes count - of the blocks before its end). The range is then the document's.</summary>
+    /// how notes count - of the blocks before its end). The range is then the document's.</summary>
     public bool IsWhole { get; init; }
+
+    /// <summary>A section shows other headers or footers, or has a first page of its own or none now (its w:sectPr's references, w:titlePg), and so may the sections after it:
+    /// the pages change, no block's drawing does. The host asks for the sections again.</summary>
+    public bool HasOtherHeaders { get; init; }
 
     /// <summary>The blocks really changed inside the range, [first, last] pairs ascending (the count is kept); null: the whole range.</summary>
     public int[]? ChangedBlocks { get; init; }
@@ -104,6 +108,7 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
             RenumbersFrom = Earlier(next.Moved(RenumbersFrom), next.RenumbersFrom),
             IsReadElsewhere = IsReadElsewhere || next.IsReadElsewhere || !inPlace,
             IsWhole = IsWhole || next.IsWhole,
+            HasOtherHeaders = HasOtherHeaders || next.HasOtherHeaders,
             ChangedBlocks = inPlace ? Union(ChangedBlocks ?? [First, OldLast], next.ChangedBlocks ?? [next.First, next.OldLast]) : null,
         };
 

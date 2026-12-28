@@ -25,6 +25,10 @@ internal sealed class DocxStepParts
     /// <summary>The settings, their part's name not known here.</summary>
     internal List<(string Name, string? Xml)> Settings { get; } = [];
 
+    /// <summary>The relationship ids taken, read once a step (null: not yet), and the numbers below which every name and id is taken.</summary>
+    internal HashSet<string>? TakenIds { get; set; }
+    internal Dictionary<string, int> NextNumbers { get; } = new(StringComparer.Ordinal);
+
     public bool IsEmpty => Requests.Count == 0 && Settings.Count == 0;
 
     /// <summary>A setting: a whole child element of w:settings (its namespace declared on it), put where CT_Settings' order puts it; null: none.</summary>
@@ -96,6 +100,8 @@ internal sealed partial class DocxLiveBody
     internal sealed record HeldPart(string? Now, string? InFile, DocxPartRegistration? Registration = null, string? After = null, bool IsFirst = false, bool IsSetOutside = false, string? TextForElements = null);
 
     private Dictionary<DocxPartKey, HeldPart> _parts = [];
+    /// <summary>The held parts by the relationship that names them; null: a registration may have come or gone since, made again when asked.</summary>
+    private Dictionary<string, string>? _partOfRelationship;
 
     /// <summary>The parts and elements this history touches. They outlive a save, as the steps that set them do.</summary>
     public IReadOnlyDictionary<DocxPartKey, HeldPart> Parts => _parts;
@@ -103,12 +109,25 @@ internal sealed partial class DocxLiveBody
     /// <summary>Holds a part or element as the file has it, before its first change.</summary>
     public void Hold(DocxPartKey key, HeldPart part)
     {
-        if (!_parts.ContainsKey(key)) _parts[key] = part;
+        if (_parts.ContainsKey(key)) return;
+        _parts[key] = part;
+        _partOfRelationship = null;
     }
 
     /// <summary>The parts this history made or took out, undone ones too: their names and relationship ids are never given out again.</summary>
     public IEnumerable<(string PartName, DocxPartRegistration Registration)> Registrations() =>
         _parts.Where(part => part.Value.Registration is not null).Select(part => (part.Key.PartName, part.Value.Registration!));
+
+    /// <summary>The part made or taken out by an edit (undone ones too) that a relationship of the document names; null: none.</summary>
+    public string? PartOfRelationship(string relationshipId)
+    {
+        if (_partOfRelationship is null)
+        {
+            _partOfRelationship = new(StringComparer.Ordinal);
+            foreach ((string partName, DocxPartRegistration registration) in Registrations()) _partOfRelationship[registration.RelationshipId] = partName;
+        }
+        return _partOfRelationship.TryGetValue(relationshipId, out string? found) ? found : null;
+    }
 
     /// <summary>Each key value of an element this history touched, undone ones too: an id given out is not given again.</summary>
     public IEnumerable<string> KeyValuesInHistory(string partName, string element) =>
@@ -156,6 +175,7 @@ internal sealed partial class DocxLiveBody
         {
             HeldPart held = _parts[change.Key];
             _parts[change.Key] = held with { Now = change.Apply(held.Now), Registration = change.Registration ?? held.Registration };
+            if (change.Registration is not null) _partOfRelationship = null;
             FollowElements(change.Key);
         }
     }
@@ -168,11 +188,12 @@ internal sealed partial class DocxLiveBody
     {
         (HeldPart before, bool joinedNothing) = (_parts[key], _joinsNothing);
         _parts[key] = before with { Now = xml, IsSetOutside = true, Registration = registration ?? before.Registration };
+        _partOfRelationship = null;
         _joinsNothing = true;
         FollowElements(key);
         return () =>
         {
-            (_parts[key], _joinsNothing) = (before, joinedNothing);
+            (_parts[key], _joinsNothing, _partOfRelationship) = (before, joinedNothing, null);
             FollowElements(key);
         };
     }

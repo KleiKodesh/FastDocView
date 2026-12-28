@@ -1159,7 +1159,7 @@ public sealed partial class DocxWindowedDocument
         {
             DocxEditOutcome outcome = MakeParagraphEditLocked(blockIndex, edit);
             if (_addedStyles.Count > 0 && outcome.Changed)
-                _live!.AddStylesToLast(_addedStyles.Select(style => new DocxLiveBody.StyleChange((string)style.Attribute(DocxStyleCascade.W + "styleId")!, null, DocxStyleCascade.TextOf(style))).ToArray());
+                _live!.AddStylesToLast(AddedStyles());
             kept = outcome.Changed;
             return outcome;
         }
@@ -1170,6 +1170,10 @@ public sealed partial class DocxWindowedDocument
             _addedStyles.Clear();
         }
     }
+
+    /// <summary>The styles the edit being made brought, as a change.</summary>
+    private DocxLiveBody.StyleChange[] AddedStyles() =>
+        _addedStyles.Select(style => new DocxLiveBody.StyleChange((string)style.Attribute(DocxStyleCascade.W + "styleId")!, null, DocxStyleCascade.TextOf(style))).ToArray();
 
     private DocxEditOutcome MakeParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
@@ -1282,12 +1286,7 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetStyle style:
             {
                 (string? styleId, XElement? added) = ResolveParagraphStyleLocked(style.StyleName, style.StyleDefinition);
-                XElement? definition = added;
-                bool NamesList(XElement of) => of.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
-                // (a style just made is not among the document's yet: what it is based on is)
-                bool hasList = definition is not null && NamesList(definition)
-                    || _styles.ChainOf(definition is null ? styleId ?? _styles.DefaultParagraphStyleId : (string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
-                var put = new DocxStylePut(styleId, hasList, _styles.DefaultParagraphStyleId);
+                DocxStylePut put = StylePutLocked(styleId, added);
                 return PutStyleLocked(live, blockIndex, style.EndBlock, style.Offset, style.EndOffset, styleId, added, (xml, _) => put.Apply(xml));
             }
             case DocxParagraphCreateStyle create:
@@ -1380,6 +1379,9 @@ public sealed partial class DocxWindowedDocument
                 return new DocxEditOutcome(true);
             }
             case DocxParagraphEditNote editNote: return EditNoteLocked(live, blockIndex, editNote);
+            case DocxEditHeaderFooter headerFooter: return EditHeaderFooterLocked(live, blockIndex, headerFooter);
+            case DocxSwitchHeaderFooter headerSwitch: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, headerSwitch, section, IsHeaderFooterEmptyLocked));
+            case DocxLinkHeaderFooter link: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, link, section));
             case DocxParagraphDeleteNote delete:
             {
                 DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's
@@ -2031,7 +2033,7 @@ public sealed partial class DocxWindowedDocument
         {
             problem = "";
             var view = new MemoryStream(model, writable: false);
-            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!);
+            DocxRandomAccessIndex scanned = DocxRandomAccessIndexBuilder.ReindexBody(view, _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
             if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
@@ -2057,6 +2059,8 @@ public sealed partial class DocxWindowedDocument
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
             { problem = $"sections {string.Join(",", _index.SectionLastBlocks)}, a fresh scan {string.Join(",", scanned.SectionLastBlocks)}"; return false; }
+            if (!scanned.SectionLayouts.SequenceEqual(_index.SectionLayouts) || !scanned.HeaderFooterParts.SequenceEqual(_index.HeaderFooterParts))
+            { problem = $"section layouts {string.Join(" ", _index.SectionLayouts)}, a fresh scan {string.Join(" ", scanned.SectionLayouts)}"; return false; }
             for (int block = 0; block < table.BlockCount; block += 97)
                 if (scanned.EstimatedTextLength(block) != _index.EstimatedTextLength(block)) { problem = $"block {block}: estimated text length differs from a fresh scan's"; return false; }
             if (_index.Records is { } records && records.Check() is { } treeProblem) { problem = "block-record tree: " + treeProblem; return false; }
@@ -3018,7 +3022,7 @@ public sealed partial class DocxWindowedDocument
     {
         byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         scanner.Feed(blocks, blocks.Length);
         scanner.Finish();
@@ -3029,7 +3033,7 @@ public sealed partial class DocxWindowedDocument
     private DocxBodyBlockScanner? ScanRunAlone(DocxPieceRun run, long from)
     {
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, _parts.HeaderFooterPartOf);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
         scanner.SeedAtBodyLevel(from);
         run.ForEachChunk((chunk, count) => { scanner.Feed(chunk, count); return true; });
         scanner.Finish();
@@ -3121,15 +3125,16 @@ public sealed partial class DocxWindowedDocument
         bool sectionMoved = false;
         for (int i = 0; i < old.Length; i++)
         {
-            // the same w:sectPr, or one whose note properties alone changed (the "Footnote and Endnote" dialog): the record
+            // the same w:sectPr, or one whose note properties, header / footer references or title page alone changed: the record
             // carried with the rules the scan of the new blocks read from it
             bool same = newSectPr[i].AsSpan().SequenceEqual(old[i].Bytes);
-            if (!same && !SameExceptNoteProperties(old[i].Bytes, newSectPr[i])) return null;
+            if (!same && !SameExceptCarriedProperties(old[i].Bytes, newSectPr[i])) return null;
             // the record clamped onto the new blocks as WithBlocksReplaced puts a fresh one (its Over kept: blocks it reaches past)
             int lastBlock = scanner.SectionLastBlocks[i];
             if (i > 0 && lastBlock <= scanner.SectionLastBlocks[i - 1]) return null;
             carried[i] = old[i].Record with { Record = Math.Min(lastBlock, scanner.BlockStartOffsets.Count - 1) };
-            if (!same) carried[i] = carried[i] with { FootnoteRule = scanner.SectionFootnoteRules[i], EndnoteRule = scanner.SectionEndnoteRules[i] };
+            if (!same) carried[i] = carried[i] with { FootnoteRule = scanner.SectionFootnoteRules[i], EndnoteRule = scanner.SectionEndnoteRules[i],
+                                                      Layout = old[i].Record.Layout with { HasTitlePage = scanner.SectionLayouts[i].HasTitlePage } };
             // the section now ends on another block (same block count), or its rules changed: the sections' note numbering is made again
             sectionMoved |= first + lastBlock != old[i].Block || !same;
         }
@@ -3145,6 +3150,14 @@ public sealed partial class DocxWindowedDocument
         // passed only once the index is made: a refused or failed splice changes nothing
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
         live.KeepTaken(undone, taken);
+        if (sectionMoved)
+        {
+            // the sections whose w:sectPr changed: at the end of a step over several places, else now
+            int section = index.Records is { } counted ? counted.CountsBefore(first).Sections : 0;
+            SortedSet<int> changed = _storiesToFollow ?? [];
+            for (int i = 0; i < old.Length; i++) if (!newSectPr[i].AsSpan().SequenceEqual(old[i].Bytes)) changed.Add(section + i);
+            if (_storiesToFollow is null) FollowStoriesLocked(changed);
+        }
         return scanner.BlockStartOffsets.Count;
     }
 
@@ -3154,9 +3167,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private int? UndoOrRedoLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
     {
-        if (splice is { Styles: { } named, Removed.Length: 0, Inserted.Length: 0 } && named.All(style => style.Before is not null && style.After is not null) && !ChangesOthers(named))
+        if (splice is { ChangesStylesOnly: true, Styles: { } named } && !ChangesOthers(named))
         {
-            int? namedBlock = apply();      // renamed: no block changed
+            int? namedBlock = apply();      // renamed, or new ones of a step: no block changed
             StylesChangedLocked(reindex: false);
             return namedBlock;
         }
@@ -3230,11 +3243,22 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: undos and redos that put the index's own records back.</summary>
     internal static int BlocksPutBackForTest;
 
-    /// <summary>Two w:sectPr the same once their w:footnotePr and w:endnotePr are left out.</summary>
-    private static bool SameExceptNoteProperties(byte[] before, byte[] after)
+    /// <summary>The paragraph style <paramref name="styleId"/>, or the one just made (<paramref name="definition"/>), put on paragraphs of the body or of a header.</summary>
+    private DocxStylePut StylePutLocked(string? styleId, XElement? definition)
+    {
+        static bool NamesList(XElement of) => of.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
+        // (a style just made is not among the document's yet: what it is based on is)
+        bool hasList = definition is not null && NamesList(definition)
+            || _styles.ChainOf(definition is null ? styleId ?? _styles.DefaultParagraphStyleId : (string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+        return new DocxStylePut(styleId, hasList, _styles.DefaultParagraphStyleId);
+    }
+
+    /// <summary>Two w:sectPr the same once what a carried record takes from the new one is left out: note properties, header / footer references, w:titlePg.</summary>
+    private static bool SameExceptCarriedProperties(byte[] before, byte[] after)
     {
         // by the tag reader (any prefix; only the w:sectPr's own children, never ones nested in a w:sectPrChange)
-        return DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(before)) == DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(after));
+        static string Kept(byte[] sectPr) => DocxSectionReferenceXml.Without(DocxNoteEditor.WithoutNoteProperties(Encoding.UTF8.GetString(sectPr)));
+        return Kept(before) == Kept(after);
     }
 
     private static bool SameSectionProperties(string before, string after) =>
@@ -3268,8 +3292,9 @@ public sealed partial class DocxWindowedDocument
     {
         DocxLiveBody live = _live!;
         WholeRescansForTest++;
+        _storiesToFollow?.Clear();      // the scan reads every section's
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
-        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!);
+        DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
     }

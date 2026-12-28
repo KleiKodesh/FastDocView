@@ -88,6 +88,9 @@ internal sealed partial class DocxLiveBody
 
         /// <summary>A change of parts and nothing else.</summary>
         public bool ChangesPartsOnly => Parts is not null && ChangesNoBlocks && Note is null;
+
+        /// <summary>A change of styles and nothing else (<see cref="PushStyles"/>).</summary>
+        public bool ChangesStylesOnly => Styles is not null && Removed.Length == 0 && Inserted.Length == 0 && Note is null && Parts is null;
     }
 
     /// <summary>
@@ -323,6 +326,7 @@ internal sealed partial class DocxLiveBody
     {
         _savedId = TopId;
         _parts = PartsAsSaved();
+        _partOfRelationship = null;
         foreach (KeyValuePair<string, string?> style in _styles) _stylesInFile[style.Key] = style.Value;
     }
 
@@ -612,6 +616,7 @@ internal sealed partial class DocxLiveBody
         _flattened = null;
         _notes = new(state.Notes);
         _parts = new(state.Parts);
+        _partOfRelationship = null;
         _joinsNothing = state.JoinsNothing;
         _openStep = 0;
         RestoreStyles(state.Styles);
