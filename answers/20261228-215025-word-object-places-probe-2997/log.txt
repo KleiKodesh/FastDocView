@@ -1,0 +1,14 @@
+================ CASE moved-inside-2
+Word 16.0 build 16.0.17932, process 5124
+  anchor on page 1, 1 pages; left 100 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE moved-inside-2 made
+================ CASE moved-inside-5
+  anchor on page 1, 2 pages; left 100 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE moved-inside-5 made
+================ CASE moved-inside-6
+  anchor on page 1, 2 pages; left 100 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE moved-inside-6 made
+================ CASE moved-inside-7
+  anchor on page 2, 2 pages; left 100 from 2, top 0 from 2, mode 12, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE moved-inside-7 made
+CASES made 4 of 4
