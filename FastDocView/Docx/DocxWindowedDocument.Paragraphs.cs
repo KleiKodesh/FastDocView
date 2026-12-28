@@ -161,7 +161,8 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
     {
         edit.Format.Validate();
-        DocxParagraphFormat format = edit.Format.Decided(() => LooksToDecideLocked(blockIndex, edit.Offset), kind => DocxParagraphFormat.IsWholeRange(ListItemsLocked(kind, blockIndex, edit.EndBlock)));
+        DocxParagraphFormat format = edit.Format.Decided(() => LooksToDecideLocked(blockIndex, edit.Offset), kind => DocxParagraphFormat.IsWholeRange(ListItemsLocked(kind, blockIndex, edit.EndBlock)),
+            sides => AreBorderedLocked(ParagraphsOfRangeLocked(live, blockIndex, edit), sides));
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
@@ -231,6 +232,40 @@ public sealed partial class DocxWindowedDocument
         catch (DocxEditRefusedException) { return null; }
     }
 
+    /// <summary>
+    /// Every one of these paragraphs has all of <paramref name="sides"/>, and there is one: Word takes borders away only then, else it puts them on all
+    /// (scripts/word-mixed-toggles-probe.ps1; LibreOffice has no such button, a border picked is set: svx tbcontrl.cxx DispatchBorderItem).
+    /// Stops at the first without; paragraphs of one w:pPr are looked at once.
+    /// </summary>
+    private bool AreBorderedLocked(IEnumerable<string> paragraphs, string[] sides)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string xml in paragraphs)
+        {
+            if (!seen.Add(DocxParagraphPropertyXml.Head(xml) is { } split ? split.Head.Substring(split.TagEnd) : "")) continue;
+            string[] has = ParagraphLooksLocked(xml).Borders;
+            if (!sides.All(side => Array.IndexOf(has, side) >= 0)) return false;
+        }
+        return seen.Count > 0;
+    }
+
+    /// <summary>The paragraphs a format is set on, a table's too, read as they are asked for. A table that is not edited has none.</summary>
+    private IEnumerable<string> ParagraphsOfRangeLocked(DocxLiveBody live, int first, DocxParagraphSetFormat edit)
+    {
+        for (int block = first; block <= edit.EndBlock; block++)
+        {
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { yield return CurrentBlockXmlLocked(block).TrimStart(); continue; }
+            if (!IsTableLocked(block)) continue;
+            int from = block == first ? edit.Offset : 0, to = block == edit.EndBlock ? edit.EndOffset : int.MaxValue;
+            TableRowsRead? read;
+            try { read = RowsOfRangeLocked(live, block, from, to, keepsCodes: true); }
+            catch (DocxEditRefusedException) { continue; }
+            if (read is null || read.Table.Paragraphs.Count == 0) continue;
+            int last = to == int.MaxValue ? read.Table.Paragraphs.Count - 1 : read.Table.ParagraphAt(to - read.TextStart);
+            for (int i = read.Table.ParagraphAt(from - read.TextStart); i <= last; i++) yield return read.Table.XmlOf(read.Table.Paragraphs[i]);
+        }
+    }
+
     /// <summary>The body paragraphs of a range, each with whether it is an item of a list of <paramref name="kind"/> ("bullet", "number", "list": either). Read as they are asked for.</summary>
     private IEnumerable<(bool Is, Func<bool> HasText)> ListItemsLocked(string kind, int first, int last)
     {
@@ -238,19 +273,23 @@ public sealed partial class DocxWindowedDocument
         {
             if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
             string xml = CurrentBlockXmlLocked(block).TrimStart();
-            (bool isList, bool isBullet, _) = ListOfParagraphLocked(xml);
-            yield return (isList && (kind == "list" || isBullet == (kind == "bullet")), () => DocxParagraphEditor.Text(xml).Length > 0);
+            (bool isList, bool isBullet, int numId, int level) = ListOfParagraphLocked(xml);
+            // a level that counts with nothing (w:numFmt none) is a list, but neither a bullet nor a number (SwNumFormat IsItemize, IsEnumeration)
+            bool isOfKind = isList && (kind == "list" || isBullet == (kind == "bullet") && LevelFormatLocked(numId, level) != "none");
+            yield return (isOfKind, () => DocxParagraphEditor.Text(xml).Length > 0);
         }
     }
 
     /// <summary>The list a paragraph is an item of, by its own w:numPr or its style's.</summary>
-    private (bool IsList, bool IsBullet, int NumId) ListOfParagraphLocked(string xml)
+    private (bool IsList, bool IsBullet, int NumId, int Level) ListOfParagraphLocked(string xml)
     {
         string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
         (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
-        (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
-        return (isList, isBullet, listNumId);
+        return ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
     }
+
+    private string? LevelFormatLocked(int numId, int level) =>
+        _parts.Numbering.AbstractIdOf(numId) is { } abstractId ? _parts.Numbering.LevelOf(numId, abstractId, Math.Min(Math.Max(level, 0), 8))?.Format : null;
 
     private bool HasParagraphLocked(int first, int last)
     {
@@ -292,7 +331,7 @@ public sealed partial class DocxWindowedDocument
     {
         int above = blockIndex - 1;
         if (above < 0 || _blocks.BlockKindOf(above) != WordDocumentBlockKind.Paragraph) return null;
-        (bool isList, bool isBullet, int listNumId) = ListOfParagraphLocked(CurrentBlockXmlLocked(above).TrimStart());
+        (bool isList, bool isBullet, int listNumId, _) = ListOfParagraphLocked(CurrentBlockXmlLocked(above).TrimStart());
         return isList && !isBullet ? listNumId : null;
     }
 

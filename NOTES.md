@@ -314,8 +314,14 @@ so the host lists the notes of the visible blocks without a second round trip.
 - A button that takes away what is there (`Toggle`: bullet, number, list, borders, spaceBefore, spaceAfter) is decided inside the edit: one call, no
   look asked first. Lists by LibreOffice's rule (txtnum.cxx SwTextShell::ExecEnterNum, FN_NUM_BULLET_ON / FN_NUM_NUMBERING_ON; ednumber.cxx
   SwEditShell::SelectionHasBullet / SelectionHasNumber): the list goes when every paragraph with text in the range is such an item, else all get it
-  (before 2026-12-28 the first paragraph alone decided). Read up to the first paragraph that is none: at most the range the edit writes anyway. Borders
-  and spacing: by the first paragraph, as before (LibreOffice's and Word's rule for a mixed range: not checked).
+  (before 2026-12-28 the first paragraph alone decided). Read up to the first paragraph that is none: at most the range the edit writes anyway. A level of
+  w:numFmt none is neither a bullet nor a number (IsItemize / IsEnumeration), and w:numId 0 no item. LibreOffice's outline-numbered paragraph that is not counted (IsCountedInList)
+  has no mark of its own in a .docx: not modelled. Borders and spacing have no toggle in LibreOffice: a picked border is set (svx tbcontrl.cxx DispatchBorderItem -> SwWrtShell::SetAttrItem),
+  spacing goes up and down by 57 twips and is greyed over paragraphs that differ (viewtab.cxx SID_PARASPACE_INCREASE). So they are Word's, asked of Word 16.0.17932
+  (scripts/word-mixed-toggles-probe.ps1, 2026-12-28; the ribbon's commands by ExecuteMso, not a click):
+  - top, bottom, left, outside: taken away only when every paragraph of the range has them, one without text and one in a cell too; else all get them. (Right: not asked.)
+  - inside: only put on, never taken away by a second press.
+  - space before (OpenOrCloseUp): by the first paragraph; any space above 0 is taken away. Space after: the same rule, not asked.
 - Lists: Bullets / Numbering / Multilevel make a w:abstractNum + w:num (ids above the document's, saved into numbering.xml by the
   paste lists' path, a numbering part made when missing). A bullet spec shares one list. "none"
   removes w:numPr (numId 0 when the style gives a list, §17.9.18).

@@ -129,6 +129,10 @@ public static class DocxNoteEditTest
             int added = document.NoteParagraphLooks(1, 0, 1).SpaceBefore;
             Press();
             TestReport.Check((added, document.NoteParagraphLooks(1, 0, 1).SpaceBefore) == (240, 0), $"space added to a note's paragraph, and taken away: {added}");
+            void Line(int first) => document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [new DocxNoteStep(first, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Borders = "bottom+", Toggle = "borders" }))]));
+            string Lines() => string.Join(",", document.NoteParagraphLooks(1, 0, 0).Borders) + ";" + string.Join(",", document.NoteParagraphLooks(1, 0, 1).Borders);
+            Line(1); string lines = Lines(); Line(0); lines += " " + Lines(); Line(1); Line(0); lines += " " + Lines(); Line(0); lines += " " + Lines();
+            TestReport.Check(lines == ";bottom bottom;bottom bottom;bottom ;", $"a border pressed over a note's paragraphs: taken away when both have it: {lines}");
             // typed text with its format, one step (Bold pressed at the caret)
             document.ApplyParagraphEdit(1, new DocxParagraphEditNote(0, [Replace(0, 1, 0, 1, "Z"), new DocxNoteStep(0, new DocxParagraphFormatRange(1, 0, 2, new DocxRunFormat(Italic: true)))]));
             html = document.NoteForEditing(1, 0).Html;

@@ -81,7 +81,8 @@ public sealed record DocxParagraphFormat
     /// <summary>The format as it is set: a toggle and a visual alignment decided by what is there.</summary>
     /// <param name="first">The first paragraph's look; null: it has none that is read.</param>
     /// <param name="isListed">Whether the range is a list of this kind ("bullet", "number", "list").</param>
-    internal DocxParagraphFormat Decided(Func<DocxParagraphLooks?> first, Func<string, bool> isListed)
+    /// <param name="isBordered">Whether every paragraph of the range has all of these sides' borders.</param>
+    internal DocxParagraphFormat Decided(Func<DocxParagraphLooks?> first, Func<string, bool> isListed, Func<string[], bool> isBordered)
     {
         DocxParagraphFormat format = this;
         if (Alignment is "visualLeft" or "visualRight")
@@ -89,7 +90,7 @@ public sealed record DocxParagraphFormat
         return Toggle switch
         {
             null => format,
-            "borders" => format with { Toggle = null, Borders = first() is { } look && Borders!.Split(',').All(side => Array.IndexOf(look.Borders, side.TrimEnd('+', '-')) >= 0) ? Borders.Replace('+', '-') : Borders },
+            "borders" => format with { Toggle = null, Borders = isBordered(Borders!.Split(',').Select(side => side.TrimEnd('+', '-')).ToArray()) ? Borders.Replace('+', '-') : Borders },
             "spaceBefore" => format with { Toggle = null, SpaceBefore = first()?.SpaceBefore > 0 ? 0 : SpaceBefore },
             "spaceAfter" => format with { Toggle = null, SpaceAfter = first()?.SpaceAfter > 0 ? 0 : SpaceAfter },
             _ => format with { Toggle = null, List = isListed(Toggle) ? "none" : List },

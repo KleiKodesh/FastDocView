@@ -418,6 +418,7 @@ public static class DocxParagraphFormatEditTest
         var outside = new DocxParagraphFormat { Borders = "top+,bottom+,left+,right+", Toggle = "borders" };
         Press(1, 1, bottom); Is(" 0 0 left; bottom 0 0 left", "a border on");
         Press(0, 1, bottom); Is("bottom 0 0 left; bottom 0 0 left", "the first paragraph has none: on both");
+        Press(1, 1, bottom); Press(0, 1, bottom); Is("bottom 0 0 left; bottom 0 0 left", "the last paragraph has none: on both, as in Word");
         Press(0, 1, outside); Is("top,bottom,left,right 0 0 left; top,bottom,left,right 0 0 left", "a side missing: the outside border on");
         Press(0, 1, outside); Is(" 0 0 left;  0 0 left", "every side there: all off");
         var before240 = new DocxParagraphFormat { SpaceBefore = 240, Toggle = "spaceBefore" };
@@ -426,6 +427,25 @@ public static class DocxParagraphFormatEditTest
         Press(0, 1, before240); Press(1, 1, after240); Is(" 0 240 left;  0 0 left", "space taken away by the first paragraph's");
         Press(0, 1, new DocxParagraphFormat { Alignment = "visualLeft" }); Is(" 0 240 right;  0 0 right", "Align Left from a right-to-left paragraph");
         Press(1, 1, new DocxParagraphFormat { Alignment = "visualLeft" }); Is(" 0 240 right;  0 0 left", "Align Left in a left-to-right paragraph");
+
+        // a level that counts with nothing (SwNumFormat: neither IsItemize nor IsEnumeration), and a heading of a numbered style taken out of its list (w:numId 0)
+        string numbered = "<w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"none\"/><w:lvlText w:val=\"\"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId=\"2\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl></w:abstractNum>"
+                        + "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"2\"/></w:num>";
+        string heading = "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:pPr><w:numPr><w:numId w:val=\"2\"/></w:numPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+        string Listed(string properties) => $"<w:p><w:pPr>{properties}</w:pPr><w:r><w:t>text</w:t></w:r></w:p>";
+        foreach ((string properties, string toggle, bool isOff, string what) in new[]
+        {
+            ("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", "bullet", false, "a level without a number"), ("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", "number", false, "a level without a number"),
+            ("<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", "list", true, "a level without a number"),
+            ("<w:pStyle w:val=\"Heading1\"/>", "number", true, "a numbered heading"), ("<w:pStyle w:val=\"Heading1\"/><w:numPr><w:numId w:val=\"0\"/></w:numPr>", "number", false, "a heading out of its style's list"),
+        })
+        {
+            using DocxWindowedDocument kinds = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("toggle-kinds-v1.docx", heading, Listed(properties) + "<w:p/>", numbered), policy);
+            kinds.ScanAhead(int.MaxValue);
+            kinds.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = toggle == "bullet" ? "bullet:\u2022" : "number:decimal:%1.", Toggle = toggle }));
+            string? kind = kinds.ParagraphLooks(0).ListKind;
+            TestReport.Check(kind == (isOff ? null : toggle), $"{what}: {toggle} pressed: {kind ?? "no list"}");
+        }
 
         // in a table: by the cell paragraph the range begins in
         string cell(string text, string properties) => $"<w:tc><w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p></w:tc>";
@@ -437,6 +457,16 @@ public static class DocxParagraphFormatEditTest
         TestReport.Check(Spaces() == "0 0", $"a cell's space pressed in it: taken away: {Spaces()}");
         cells.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, before240, 1, 1));
         TestReport.Check(Spaces() == "240 0", $"the cell before: added, the other stays: {Spaces()}");
+        string Lines() => $"{string.Join(",", cells.ParagraphLooks(0, 1).Borders)};{string.Join(",", cells.ParagraphLooks(0, 5).Borders)};{string.Join(",", cells.ParagraphLooks(1).Borders)}";
+        void Border(int lastBlock, int from, int to, string wanted, string what)
+        {
+            cells.ApplyParagraphEdit(0, new DocxParagraphSetFormat(lastBlock, bottom, from, to));
+            TestReport.Check(Lines() == wanted, $"a border in a table, {what}: {Lines()} (wanted {wanted})");
+        }
+        Border(0, 1, 1, "bottom;;", "one cell: on");
+        Border(0, 1, 5, "bottom;bottom;", "two cells, the second has none: on both");
+        Border(1, 1, 0, "bottom;bottom;bottom", "the table and the paragraph after it, which has none: on all");
+        Border(1, 5, 0, "bottom;;", "from the second cell on, all have it: off, the first cell keeps its own");
         foreach (DocxParagraphFormat wrong in new[] { new DocxParagraphFormat { Toggle = "bullet" }, new DocxParagraphFormat { List = "none", Toggle = "list" }, new DocxParagraphFormat { Borders = "top+", Toggle = "other" } })
         {
             bool isRefused = false;

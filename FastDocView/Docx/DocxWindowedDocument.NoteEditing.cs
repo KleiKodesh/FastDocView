@@ -66,7 +66,8 @@ public sealed partial class DocxWindowedDocument
                 if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
                 var context = new ParagraphFormatContext(this, 0);
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
-                DocxParagraphFormat decided = paragraphFormat.Format.Decided(() => step.Paragraph < spans.Count ? ParagraphLooksLocked(Paragraph(step.Paragraph)!) : null, _ => false);
+                DocxParagraphFormat decided = paragraphFormat.Format.Decided(() => step.Paragraph < spans.Count ? ParagraphLooksLocked(Paragraph(step.Paragraph)!) : null, _ => false,
+                    sides => AreBorderedLocked(Enumerable.Range(step.Paragraph, Math.Max(0, Math.Min(paragraphFormat.EndBlock, spans.Count - 1) - step.Paragraph + 1)).Select(i => Paragraph(i)!), sides));
                 string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
                     paragraphs => paragraphs.Select((paragraph, i) =>
