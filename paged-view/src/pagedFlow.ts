@@ -127,6 +127,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* one higher than a page is split all the same (LibreOffice tabfrm.cxx SwTabFrame::Split: SetForceRowSplitAllowed); going on under header rows it was pushed off page after page */
+.paged-block tr.paged-row-goes-on { break-inside: auto; }
 /* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).
    With widow control a cell of four lines ended after two beside one of five after three: the next page has one top for all cells, and one cell's line was on both.
    Differences: LibreOffice keeps the control in a floating table's cells with Word's row rules (IsInFly and TABLE_ROW_KEEP there; a floating table is an ordinary one here), and in a row that may not split
@@ -501,7 +503,7 @@ export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html
 
 /** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
 export function repeatHeader(block: HTMLElement, start: PageStart): void {
-  if (start.y0 > 0) repeatHeaderOverCut(block, start.y0); else repeatHeaderRows(block, start)
+  if (start.y0 > 0) repeatHeaderOverCut(block, start); else repeatHeaderRows(block, start)
 }
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
@@ -521,22 +523,27 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  // the text offset where each row starts, in the block's text order
-  let offset = 0
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  const rowStart = new Map<HTMLTableRowElement, number>()
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    const row = node.parentElement?.closest('tr')
-    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
-    offset += node.data.length
-  }
+  const rowStart = rowStarts(block)
   const text = textBeforeStart(start.offset)      // (a row whose text is the block's first is named by a place: insideOffset)
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === text)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do
   for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
+}
+
+/** The text offset where each row with text starts, in the block's text order. */
+function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+  let offset = 0
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const starts = new Map<HTMLTableRowElement, number>()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    const row = node.parentElement?.closest('tr')
+    if (row && !starts.has(row as HTMLTableRowElement)) starts.set(row as HTMLTableRowElement, offset)
+    offset += node.data.length
+  }
+  return starts
 }
 
 /** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
@@ -594,13 +601,14 @@ export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: nu
  * rows are drawn on top, as LibreOffice repeats them over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470), and the
  * block goes on below them from y0 - its part above y0, shown on the page before, is clipped away.
  */
-function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
+function repeatHeaderOverCut(block: HTMLElement, { y0, offset }: PageStart): void {
   const table = block.querySelector('table')
   const rows = table ? [...table.rows].filter(r => r.closest('table') === table) : []
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
-  const header = repeatedHeader(table, rows.slice(0, headers))
+  const header = repeatedHeader(table, rows.slice(0, headers)), text = textBeforeStart(offset)
+  for (const row of rowStarts(block)) if (row[1] <= text) row[0].classList.add('paged-row-goes-on')
   // a block formatting context: the content's negative margin stays inside and is clipped at its top
   const rest = block.ownerDocument.createElement('div')
   rest.className = 'paged-cut-rest'
@@ -622,12 +630,12 @@ export function releaseColumns(table: Element): void {
   table.removeAttribute(HELD_STYLE)
 }
 
-/** A copy of `table` with only its header rows, `rows`. */
-export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+/** A copy of `table` with only its header rows, `rows`. `parentOf`: where a row belongs, also one left out of the table now. */
+export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[], parentOf = (row: HTMLTableRowElement): Node | null => row.parentNode): HTMLTableElement {
   const header = table.cloneNode(false) as HTMLTableElement
   for (const part of table.children) {
     const isRows = 'rows' in part, copy = header.appendChild(part.cloneNode(!isRows))
-    if (isRows) for (const row of rows) if (row.parentNode === part) copy.appendChild(row.cloneNode(true))
+    if (isRows) for (const row of rows) if (parentOf(row) === part) copy.appendChild(row.cloneNode(true))
   }
   header.classList.add('paged-repeated-header')
   // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
@@ -674,7 +682,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {

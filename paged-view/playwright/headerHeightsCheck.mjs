@@ -1,7 +1,7 @@
 // Odd and even pages with headers (or footers) of different heights while the document is edited: a page break put in, taken out, put in far above
 // the pages shown. Every page has the header of its own number and the body that header leaves, the pages are those of a document opened that way,
 // and pages whose number kept its side are not laid out again.
-//   node playwright/headerHeightsCheck.mjs [--only <regular expression>]
+//   node playwright/headerHeightsCheck.mjs [--only <regular expression>] [--table <regular expression>: of the tables of "a table"]
 import { chromium } from 'playwright'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -29,6 +29,7 @@ const CASES = {
   'a first page of its own': { lines: 1200, sections: [[0, TALL_EVEN, { hasTitlePage: true }]] },
   'numbered from 1 again in the second section': { lines: 1200, sections: [[0, TALL_EVEN], [300, TALL_EVEN, { pageNumberStart: 1 }]], keptFrom: 300 },
 }
+const table = process.argv.includes('--table') ? process.argv[process.argv.indexOf('--table') + 1] : ''
 const only = new RegExp(process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '')
 const waiting = Object.entries(CASES).flatMap(([name, one]) => [['shown at the top', 0], ['shown in the middle', 0.5]].map(([where, scrolled]) => ({ name, one, where, scrolled }))).filter(({ name }) => only.test(name))
 // four side by side: nothing here is timed
@@ -122,7 +123,7 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: scale })
   await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
   await page.goto(`${base}empty.html`)
-  const told = await page.evaluate(async source => {
+  const told = await page.evaluate(async ([source, wanted]) => {
     const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), host = document.getElementById('pages'), told = []
     const pagesOf = async (rows, how, hasTwoHeights) => {
       host.replaceChildren()
@@ -165,12 +166,15 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
       'header rows, one wide cell far down': (_, i) => `<tr${i < 2 ? ' data-header-row' : ''}><td>${i === 199 ? 'averylongwordthatmakesthiscolumnwide' : i}</td><td>${words(1 + i * 7 % 20)}</td></tr>`,
       'header rows over rows the pages cut': (_, i) => `<tr${i < 2 ? ' data-header-row' : ''}><td style="border:1px solid">row ${i}</td><td style="border:1px solid;padding:3px">${words(1 + i * 13 % 50)}</td></tr>`,
       'header rows over rows higher than a page': (_, i) => `<tr${i === 0 ? ' data-header-row' : ''}><td>row ${i}</td><td>${i % 30 === 7 ? 'a line<br>'.repeat(110) : words(3)}</td></tr>`,
+      'header rows over rows that may not be split, some higher than a page': (_, i) => `<tr${i === 0 ? ' data-header-row' : ' data-cant-split'}><td>row ${i}</td><td>${i % 30 === 7 ? 'a line<br>'.repeat(110) : i % 30 === 17 ? 'a line<br>'.repeat(43) : words(1 + i * 7 % 60)}</td></tr>`,
+      'header rows almost as high as a page': (_, i) => `<tr${i === 0 ? ' data-header-row' : i % 3 ? '' : ' data-cant-split'}><td>row ${i}</td><td>${i === 0 ? 'a line<br>'.repeat(41) : words(1 + i * 7 % 40)}</td></tr>`,
+      'header rows higher than a page': (_, i) => `<tr${i === 0 ? ' data-header-row' : i % 3 ? '' : ' data-cant-split'}><td>row ${i}</td><td>${i === 0 ? 'a line<br>'.repeat(60) : words(1 + i * 7 % 40)}</td></tr>`,
       'header rows over cells over several rows': (_, i) => i === 0 ? '<tr data-header-row><td>head</td><td>head</td></tr>' : `<tr>${i % 5 === 1 ? `<td rowspan="5">${words(9)}</td>` : ''}<td>${words(1 + i * 7 % 20)}</td></tr>`,
       'header rows over pictures alone': (_, i) => `<tr${i === 0 ? ' data-header-row' : ''}><td>${picture(40 + i * 17 % 90)}</td><td>${i % 2 ? picture(50) : ''}</td></tr>`,
       'header rows over empty rows': (_, i) => `<tr${i === 0 ? ' data-header-row' : ''} style="height:${20 + i * 11 % 50}px"><td>${i % 9 ? '' : i}</td><td></td></tr>`,
     }
     // (a table whose header rows repeat is laid out page by page also where all pages are of one height)
-    for (const [table, rows] of Object.entries(TABLES)) for (const hasTwoHeights of table.startsWith('header rows') ? [true, false] : [true]) {
+    for (const [table, rows] of Object.entries(TABLES).filter(([name]) => new RegExp(wanted).test(name))) for (const hasTwoHeights of table.startsWith('header rows') ? [true, false] : [true]) {
       const name = hasTwoHeights ? table : `${table}, one height`, standing = await pagesOf(rows, 'standing', hasTwoHeights)
       for (const how of ['filled anew', 'every page', 'probe emptied']) {
         const { pages } = await pagesOf(rows, how, hasTwoHeights), wrong = pages.findIndex((start, i) => standing.pages[i] !== start)
@@ -179,13 +183,13 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
       }
     }
     // the same table with so many characters that it is a long one (pagedTableRows.ts isLongTable): laid out page by page, never whole in the columns, and its pages are the same
-    for (const [table, rows] of Object.entries(TABLES)) for (const hasTwoHeights of [true, false]) {
+    for (const [table, rows] of Object.entries(TABLES).filter(([name]) => new RegExp(wanted).test(name))) for (const hasTwoHeights of [true, false]) {
       const { pages } = await pagesOf(rows, 'standing', hasTwoHeights), long = await pagesOf(rows, 'long', hasTwoHeights), wrong = pages.findIndex((start, i) => long.pages[i] !== start)
       const isRight = wrong < 0 && pages.length === long.pages.length && long.leftOut > 1 && !long.givenUp
       told.push(`${isRight ? 'PASS' : 'FAIL'} a table, long, ${table}, ${hasTwoHeights ? 'two heights' : 'one height'}: ${pages.length} pages, ${long.leftOut} passes with rows left out${long.givenUp ? ', given up' : ''}${wrong < 0 ? '' : `; page ${wrong + 1} is ${long.pages[wrong]}, whole ${pages[wrong]}`}`)
     }
     return told
-  }, source)
+  }, [source, table])
   failures += told.filter(line => line.startsWith('FAIL')).length
   console.log(told.map(line => `${line}, at ${scale}`).join('\n'))
 }))

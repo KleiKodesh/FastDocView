@@ -8555,7 +8555,7 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   | the columns | the one SwTable's on every page | the widths all rows give, held on every page (`alignColumns`), in the measurer and as drawn. Before: those of the rows left on the page, so a column could be 17 px on one page and 177 on the next |
   | the header rows | made for the follow (`SetRepeatedHeadline`, 1484) | shown in the table itself; over a cut row one copy above it (`repeatedHeader`), kept from page to page |
   | a cut row | a follow flow line (`lcl_InsertNewFollowFlowLine`, 284 and 1522; back by `RemoveFollowFlowLine`, 1003) | the row pulled up under the copy (`standOver`) |
-  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1281) | not done, as before |
+  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1330) | the same, see the next point |
 
   Rows laid out for a page (`headerHeightsCheck`): one-line rows at most 131 of 200 and 131 of 20,000; rows of eight lines, which pages cut, 19 of 200 and 19 of 2,000. Before, all of them for every page, and once more in the probe.
   To the end of the document (Linux, local, before -> now): 1,000 one-line rows 1,077 -> 181 ms; 1,000 rows the pages cut 110,300 -> 840 (two heights 36,400 -> 850); 20,000 one-line rows no end in 280 s -> 6.2 s.
@@ -8563,7 +8563,19 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights (even pages with a header of nine lines) the same: 19 and 29 page starts, all LibreOffice's; before, 4 and 2 of them.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
-  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them.
+- Which pages repeat the header rows (PAGED_LAYOUT_VERSION 53). Before: a row that did not fit under them began page after page, without end (1,600 pages of a 9-page document in 4.5 s, and on), and so did a table whose header rows fill a page.
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | a page begins with a row without a letter (empty, a picture alone) | the header rows as over any row: the follow is given them whatever the row holds (`Split`, 1477) | the same: its start is a place in the table (`placeOffset`) with `repeatsHeader` (`splitStart`) |
+  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.withoutHeaderRows`) |
+  | that row is the table's first | the table goes to the next page; there the header rows stay alone, and the row goes on without them (`bOmitHeadline`) | the same, with what keeps with the table before it (`measure`, `isFirstRow`) |
+  | header rows higher than the page | printed once, repeated on no page (`SetRowsToRepeat(0)`, 1297), and the table stays where it stands (tdf#130639) | the same page by page: a page they leave no room on is without them. Differs where odd and even pages have different room: LibreOffice then repeats them on no page, here the higher pages have them |
+
+  Work: such a page is laid out twice, no other one. Checked with nine .docx against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 9 of 9 the same; before 2, with 3 on other pages
+  and 4 without end. For three of the nine (`too-high*`) the pages expected are derived from the source at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
+  193 of 196 documents of `test-data` have the page starts they had; the other three are new ones of these nine.
+  Still other than LibreOffice: a row that may not be split and is higher than a page goes to the next page before it is cut, there it is cut where it stands (`SetForceRowSplitAllowed`, 1237; TABLE-ROWS-DESIGN.md); a row of an exact height is cut by a page here, there never (`IsRowSplitAllowed`, 5928).
 - A long table (`isLongTable`: 200,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
   It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with
   the rows of that page (`SwTabFrame::Split`, 1171). Work: the whole table once, then each page what it holds (at most 131 one-line rows of 6,000 and of 20,000; 19 rows of eight lines of 2,000 and of 6,000).
