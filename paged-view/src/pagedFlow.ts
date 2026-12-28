@@ -125,7 +125,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 /* (in a table's cells nothing but the row keeps with what follows, and which row begins the next page is reckoned: movedRow; not in a section of columns, where the browser breaks) */
 .paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next] { break-after: auto; break-inside: auto; }
-/* the rows a page hands on to the next one (hideRowsHandedOn): they take no room, their columns stay as wide */
+/* the rows a page hands on to the next one, and the text after their table (hideRowsHandedOn): the rows take no room, their columns stay as wide */
 .paged-row-handed-on { visibility: collapse; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
@@ -624,8 +624,8 @@ export interface PageOfRows {
   mayMove: boolean
   /** How many rows the whole table has. */
   count: number
-  /** The last row of the whole table that does not keep (lastFreeRow) stands before the page. */
-  isPastFree: boolean
+  /** Whether the last row of the whole table that does not keep (lastFreeRow) stands before `row`. */
+  isPastFree: (row: number) => boolean
   isJoint: (at: number) => boolean
   holds: (at: number) => boolean
   isCut: (at: number) => boolean
@@ -645,7 +645,10 @@ const MOST_KEPT_ROWS = 64
 export function movedRow(rows: readonly HTMLTableRowElement[], at: number, page: PageOfRows): number {
   const isHeader = (row: HTMLTableRowElement) => row.hasAttribute('data-header-row')
   const isFirst = (i: number) => i <= page.headers || isHeader(rows[i - 1]!) || !page.holds(i - 1)
-  const isFree = page.isPastFree && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
+  // (the page's first row: only this page's rows are asked, not the table's)
+  let first = Math.min(at, rows.length - 1)
+  while (first > page.headers && page.holds(first - 1)) first--
+  const isFree = page.isPastFree(first) && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
   if (at < rows.length) {
     const isCut = page.holds(at), isWhole = rows[at]!.hasAttribute('data-cant-split')
     // (header rows that may not be split and do not fit under the text before them: the table moves with them)
@@ -681,10 +684,13 @@ export function hideRowsHandedOn(body: HTMLElement, start: PageStart, next: Page
     let headers = 0
     while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
     const joints = spanJoints(rows), first = rows.findIndex(row => [...row.getClientRects()].some(rect => rect.height > 0 && rect.bottom > rest + 0.5 && !isIn(rect)))
-    if (first >= 0) at = movedRow(rows, first, { headers, hasHeader: start.repeatsHeader === true || holds(0), isAfterText: start.block !== next.block, mayMove: true, count: rows.length, isPastFree: lastFreeRow(rows) < rows.findIndex((_, i) => i >= headers && holds(i)),
+    if (first >= 0) at = movedRow(rows, first, { headers, hasHeader: start.repeatsHeader === true || holds(0), isAfterText: start.block !== next.block, mayMove: true, count: rows.length, isPastFree: row => lastFreeRow(rows) < row,
       isJoint: at => joints[at] === 1, holds, isCut: at => textNodes(rows[at]!).length === 0 })
   }
-  if (at > 0 && holds(at)) for (const row of rows.slice(at)) row.classList.add('paged-row-handed-on')
+  if (at <= 0 || !holds(at)) return
+  for (const row of rows.slice(at)) row.classList.add('paged-row-handed-on')
+  // (the text after the table is on the next page with its last row: drawn here only as what the row keeps with, pageContent)
+  for (let after = block.nextElementSibling; after; after = after.nextElementSibling) after.classList.add('paged-row-handed-on')
 }
 
 /** The rows of a block's table, not those of a table in a cell. */

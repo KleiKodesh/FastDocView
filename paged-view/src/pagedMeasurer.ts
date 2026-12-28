@@ -72,6 +72,9 @@ export type MeasuredKind = typeof MeasuredKind[keyof typeof MeasuredKind]
  */
 export const NOTE_SPACE_LIMIT = '0px'
 
+/** The piece of a table that is nothing but its outer border (px): half of a collapsed one. */
+export const TABLE_EDGE = 1
+
 /**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
  * Chromium decides every break (orphans, widows, avoid, row splits). Blocks of a pass are added, laid out once, and the
@@ -261,6 +264,8 @@ export class PagedMeasurer {
       let first = Number.MAX_SAFE_INTEGER, last = -1, height = 0
       for (const rect of this.rectsOf(block)) {
         if (rect.width === 0 && rect.height === 0) continue
+        // half a table's border alone in a column (its first row did not fit under it, or its last one all but that): no page holds only that
+        if (rect.height <= TABLE_EDGE && this.rectsOf(block).length > 1 && block.querySelector(':scope > table')) { height += rect.height; continue }
         const c = columnOf(rect)
         if (c < first) first = c
         if (c > last) last = c
@@ -369,7 +374,9 @@ export class PagedMeasurer {
     let lastColumnUsed = isComplete ? bodyHeight : 0
     if (!isComplete) for (const block of flow) for (const rect of this.rectsOf(block))
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
-    const floatCut = cut !== null && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
+    // (a page that hands a row on ends there: the row went with the text after the table, and that text's object is on the next page too)
+    const isEndedByRow = handedOn !== null && cut === startColumns.at(-2)
+    const floatCut = cut !== null && !isEndedByRow && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
     const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
     if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
@@ -703,11 +710,10 @@ export class PagedMeasurer {
     const holds = (at: number) => [...this.rectsOf(rows[at]!)].some(isHere)
     let headers = 0
     while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-    split.lastFree ??= lastFreeRow(near?.rows ?? rows)
     // (asked only where its row is cut)
     return {
       headers, ...before, count: near?.rows.length ?? rows.length, isJoint: at => split.joints[at] === 1, holds, hasHeader: rest !== null || (headers > 0 && holds(0)),
-      get isPastFree() { const first = rows.findIndex((_, i) => i >= headers && holds(i)); return first >= 0 && split.lastFree! < split.placeOf(first) },
+      isPastFree: row => (near ? near.lastFree : split.lastFree ??= lastFreeRow(rows)) < split.placeOf(row),
       isCut: at => {
         // (the first line of a row an earlier page began stands above this one)
         const texts = split.textsOf(at), ranges = [...rows[at]!.cells].map(cell => textRange(texts, cell)).filter(range => range !== null)
@@ -785,8 +791,9 @@ export class PagedMeasurer {
         isWholeRow = isWhole
         if (isWhole && split.headersBefore(at) > 0) repeatsHeader = row
         else if (!isWhole) cutRow = row
+        // (nothing of the table is above its first row but half a border: the page begins with the table)
+        if (isWhole && split.headersBefore(at) === 0 && split.placeOf(at) === 0) { this.isFirstRow = true; return blockStart(index) }
         if (isHandedOn && split.headersBefore(at) === 0) {
-          if (split.placeOf(at) === 0) { this.isFirstRow = true; return blockStart(index) }
           const top = this.probeTop(block, index, sections, geometry, () => { const whole = this.probedRow(split, at); return whole ? this.rectOf(whole) : null }, 0) ?? 0
           if (ranges.length === 0) return { block: index, offset: placeOffset(textAboveRow(row), top), y0: top, cutsTable: true }
         }
@@ -800,6 +807,8 @@ export class PagedMeasurer {
     // whole): the rows under it, and the page's end, stand elsewhere then. (Also where the page starts at a cell without text.)
     const withTableCut = (start: PageStart): PageStart => {
       if (isHandedOn) return { ...start, cutsTable: true }
+      // (a row as high as the page: under the rows above it, which the page draws clipped, the browser may put it on the next one for half its border)
+      if (isWholeRow && [...this.rectsOf(rows[at]!)].some(rect => rect.height > bodyHeight - TABLE_EDGE)) return { ...start, cutsTable: true }
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
       const partHere = (part: Element) => [...this.rectsOf(part)].reduce((sum, rect) => inColumn(rect) ? sum + rect.height : sum, 0)
       if ([...this.rectsOf(block)].every(rect => rect.height === 0 || this.columnAt(rect, boxLeft, pitch) <= column))
@@ -1053,7 +1062,10 @@ export class PagedMeasurer {
       const middle = (low + high) >> 1, rect = this.characterRect(texts, middle) ?? this.characterRectBefore(texts, middle)
       if (rect && rect.bottom - top > y0 + 0.5) high = middle; else low = middle + 1
     }
+    // (nothing begins below it, only a picture's rest: the next block goes on)
+    const isLast = low >= (texts.at(-1)?.end ?? 0) && ![...clone.querySelectorAll<HTMLElement>(MEDIA)].some(one => this.rectOf(one).top - top > y0)
     this.clearProbe()
+    if (isLast) return { start: own, next: null }
     return { start: own, next: { block: item.index, offset: placeOffset(Math.max(low, textBeforeStart(start.offset) + 1), y0), y0 } }
   }
 
@@ -1205,7 +1217,7 @@ interface SplitBlock {
   textsOf: (at: number) => readonly TextRun[]
   placeOf: (at: number) => number
   headersBefore: (at: number) => number
-  /** lastFreeRow of the whole table, once asked for. */
+  /** lastFreeRow, once asked for (of a table whose rows are taken out: PagedTableRows.lastFree). */
   lastFree?: number
 }
 function splitBlock(block: HTMLElement, near: PagedTableRows | null): SplitBlock {

@@ -6,7 +6,7 @@ import { numberAfter } from './pagedNumbers'
 import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
-import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
+import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -525,7 +525,10 @@ export class PagedLayout {
         const middle = (low + high) >> 1
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
-      const pageIndex = Math.max(0, page - 1)
+      // (the edited block begins its page, and the page before it begins inside a block: that may be a table's last row, there only because this block did not fit under it. Another block may:
+      // measured from the page the row left; pagedFlow.ts movedRow)
+      const isMoved = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) > 0
+      const pageIndex = Math.max(0, page - (isMoved ? 2 : 1))
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
@@ -843,16 +846,20 @@ export class PagedLayout {
     if (stuck < 0) return pass
     // (the pages before it stand; it is laid out again as a pass's first)
     if (stuck > 0) { pass.next = pass.pages[stuck]!.start; pass.pages.length = stuck; return pass }
-    const page = pass.pages[0]!, [block] = await this.cache.get(page.start.block, 1)
+    const page = pass.pages[0]!, onward = pass.pages[1]?.start ?? pass.next!, [block] = await this.cache.get(page.start.block, 1)
     if (!block) return pass
+    // a row that fits but for half of its table's border was put on the next page, which began with it again: a page may be drawn that much lower than its text (lastLineGap)
+    const items = await this.cache.get(page.start.block, Math.min(this.blockCount, page.start.block + 3) - page.start.block), isEnd = page.start.block + items.length >= this.blockCount && this.source.isIndexComplete()
+    const lower = this.layOut(page.geometry, page.start, items, isEnd, page.bodyHeight + TABLE_EDGE, undefined, MeasuredKind.LastLineGap, 1), following = lower.starts[1] ?? null
+    if (following ? movesOn(page.start, following) : lower.isComplete && isEnd) return { ...pass, pages: [{ ...page, lastLineGap: TABLE_EDGE }], next: following && onward.carry ? { ...following, carry: onward.carry } : following }
     const below = this.measurer.startBelow({ index: block.index, html: block.html }, this.sections, page.geometry, page.start, page.bodyHeight)
     if (page.start.repeatsHeader) return this.measureOn(below.start, number, old, isInterrupted)
-    const place = `${page.start.block}:${page.start.offset} -> ${pass.next!.block}:${pass.next!.offset}`
+    const place = `${page.start.block}:${page.start.offset} -> ${onward.block}:${onward.offset}`
     this.endlessAt.push(place)
     console.error(`[paged] endless ${place}`)
     const after = below.next ?? (block.index + 1 < this.blockCount ? blockStart(block.index + 1) : null)
     pass.pages.length = 1
-    pass.next = after && pass.next!.carry ? { ...after, carry: pass.next!.carry } : after
+    pass.next = after && onward.carry ? { ...after, carry: onward.carry } : after
     return pass
   }
 

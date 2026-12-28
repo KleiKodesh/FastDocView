@@ -37,7 +37,10 @@ try {
     const linesOf = (lines, text) => Array.from({ length: lines }, (_, i) => `${text} ${i}`).join('<br>')
     /** `pageOf`: the page a bookmark is on, by its name. */
     const pageField = name => `<span class="field-page-placeholder" data-field="PAGEREF" data-bookmark="${name}">#</span>`
-    const htmlOf = ({ lines, text, note, pageOf }) => `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${linesOf(lines, text)}${pageOf ? pageField(pageOf) : ''}${note ? '<sup class="note-reference" data-note-kind="footnote" style="font-size:10px;line-height:0">1</sup>' : ''}</p>`
+    /** `rows`: a table of so many lines a row, `headers` header rows over them, those of `keeps` with a paragraph that keeps, those of `whole` that may not split. */
+    const tableOf = ({ rows, headers = 0, keeps = [], whole = [], text }) => `<table style="border-collapse:collapse;width:100%"><tbody>${rows.map((lines, i) => `<tr${i < headers ? ' data-header-row=""' : ''}${whole.includes(i) ? ' data-cant-split=""' : ''}>`
+      + `<td style="border:1px solid;padding:0;font:16px/20px Arial"><p${keeps.includes(i) ? ' data-keep-next=""' : ''} style="margin:0">${text}, row ${i}</p></td><td style="border:1px solid;padding:0;font:16px/20px Arial">${linesOf(lines, 'line')}</td></tr>`).join('')}</tbody></table>`
+    const htmlOf = ({ lines, text, note, pageOf, ...table }) => table.rows ? tableOf({ ...table, text }) : `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${linesOf(lines, text)}${pageOf ? pageField(pageOf) : ''}${note ? '<sup class="note-reference" data-note-kind="footnote" style="font-size:10px;line-height:0">1</sup>' : ''}</p>`
     const notesOf = ({ note, text }) => note ? [{ kind: 'footnote', number: 1, label: '1', html: `<p style="margin:0;font:12px/15px Arial">${linesOf(note, `note of ${text}`)}</p>` }] : undefined
     /**
      * A document of `blocks` in a view; every change of its layout is looked at: `problems`, `fewestRows`. `sectionAt`: another paper from that
@@ -332,6 +335,34 @@ try {
     return { seen, problems: doc.problems }
   }))
 
+  // an edit inside a table of many pages with header rows, one above it and one behind it: the pages are those of a layout from nothing, and so many are laid out as what changed reaches, however long the
+  // table is
+  for (const size of [400, 2000]) report(`edits in, above and behind a table of ${size} rows under header rows`, await page.evaluate(async size => {
+    const laidOut = [], problems = [], table = { lines: size, text: 'long', headers: 2, rows: Array.from({ length: size }, (_, i) => 1 + i % 4) }
+    const blocks = [...Array.from({ length: 30 }, (_, i) => ({ lines: 1 + i % 3, text: `${i} before` })), table, ...Array.from({ length: 300 }, (_, i) => ({ lines: 1 + i % 3, text: `${i} after` }))]
+    const at = Math.floor(size / 2), changed = (index, lines) => ({ ...table, rows: table.rows.map((one, i) => i === index ? lines : one) })
+    for (const [name, first, last, added] of [
+      ['a line more in the middle row', 30, 30, [changed(at, table.rows[at] + 1)]],
+      ['the same height, other words', 30, 30, [{ ...table, text: 'lonG' }]],
+      ['a header row a line higher', 30, 30, [changed(1, table.rows[1] + 1)]],
+      ['a row taken out', 30, 30, [{ ...table, rows: table.rows.filter((_, i) => i !== at) }]],
+      ['a line more above', 20, 20, [{ lines: 4, text: '20 before' }]],
+      ['a paragraph less above', 20, 21, [{ lines: 1, text: 'one of two' }]],
+      ['a line more behind', 31, 31, [{ lines: 2, text: '0 after' }]],
+    ]) {
+      const doc = await open(blocks), [, replaced] = await doc.firstChange(() => doc.edit(first, last, added))
+      laidOut.push(`${name} ${replaced}`)
+      await doc.settled()
+      const starts = doc.pages(), { blocks: now } = doc
+      problems.push(...doc.problems.slice(0, 2).map(problem => `${name}: ${problem}`))
+      doc.dispose()
+      const fresh = await open(now), wanted = fresh.pages(), off = wanted.findIndex((start, i) => start !== starts[i])
+      fresh.dispose()
+      if (off >= 0 || wanted.length !== starts.length) problems.push(`${name}: page ${off + 1} is ${starts[off]}, from nothing ${wanted[off]} (${starts.length} and ${wanted.length} pages)`)
+    }
+    return { laidOut, problems }
+  }, size))
+
   // random edits, one on the other before the layout has met the old pages, the reader anywhere
   report(`random edits, ${rounds} rounds from seed ${firstSeed}`, await page.evaluate(async ({ rounds, firstSeed }) => {
     const problems = []
@@ -340,9 +371,14 @@ try {
       let state = seed * 2654435761 >>> 0
       const random = n => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor(state / 4294967296 * n) }
       // some documents of even lines (nothing meets), some of long and short paragraphs (pages start inside them)
-      // - and of each: plain, two pages side by side, two papers, footnotes (some longer than a page), an index still growing
-      const kindOf = ['plain', 'spread', 'sections', 'notes', 'growing'][seed % 5]
-      const longest = [1, 3, 30][seed % 3], block = i => ({ lines: 1 + random(longest), text: `${i} text`, note: kindOf === 'notes' && random(12) === 0 ? 1 + random(random(4) === 0 ? 40 : 4) : 0 })
+      // - and of each: plain, two pages side by side, two papers, footnotes (some longer than a page), an index still growing, tables (some of many pages) with header rows, rows that keep and rows that may not split
+      const kindOf = ['plain', 'spread', 'sections', 'notes', 'growing', 'tables', 'tables'][seed % 7]
+      const longest = [1, 3, 30][seed % 3]
+      const table = i => {
+        const count = 2 + random(random(3) === 0 ? 200 : 20), some = share => Array.from({ length: count }, (_, k) => k).filter(() => random(100) < share)
+        return { lines: count, text: `${i} table`, headers: Math.min(random(3), count - 1), rows: Array.from({ length: count }, () => 1 + random(longest)), keeps: some([0, 10, 100][random(3)]), whole: some([0, 30, 100][random(3)]) }
+      }
+      const block = i => kindOf === 'tables' && random(25) === 0 ? table(i) : ({ lines: 1 + random(longest), text: `${i} text`, note: kindOf === 'notes' && random(12) === 0 ? 1 + random(random(4) === 0 ? 40 : 4) : 0 })
       const made = Array.from({ length: 300 + random(500) }, (_, i) => block(i))
       const doc = await open(made, { sectionAt: kindOf === 'sections' ? 1 + random(made.length - 1) : 0, spread: kindOf === 'spread' ? ['pair-first', 'single-first'][random(2)] : 'none',
         known: kindOf === 'growing' ? 60 + random(made.length) : Infinity }), { view } = doc
@@ -354,7 +390,15 @@ try {
         if (kind === 0) { const last = Math.min(count - 1, first + random(count)); log.push(`in place ${first}-${last}`); done = doc.changedInPlace(first, last, random(2) ? 'one edit' : '') }
         else if (kind === 1) { const last = Math.min(count - 2, first + random(4)); if (last < first) continue; log.push(`delete ${first}-${last}`); done = doc.edit(Math.max(0, first - 1), last, [block(first)]) }
         else if (kind === 2) { const added = Array.from({ length: 2 + random(60) }, (_, i) => block(first + i)); log.push(`paste ${added.length} at ${first}`); done = doc.edit(first, first, added) }
-        else { log.push(`Enter at ${first}`); done = doc.edit(first, first, [block(first), block(first + 1)]) }
+        else if (kindOf === 'tables' && kind === 3 && doc.blocks.slice(first, count).some(one => one.rows)) {
+          // inside a table: other lines in a row, a row more or a row less
+          const place = doc.blocks.findIndex((one, i) => i >= first && one.rows), old = doc.blocks[place], row = random(old.rows.length), rows = old.rows.slice(), how = rows.length < 5 ? 0 : random(3)
+          if (how === 0) rows[row] = 1 + random(longest)
+          else if (how === 1) rows.splice(row, 0, 1 + random(longest))
+          else rows.splice(row, 1)
+          log.push(`row ${row} of ${rows.length} in table ${place}`)
+          done = doc.edit(place, place, [{ ...old, lines: rows.length, rows }])
+        } else { log.push(`Enter at ${first}`); done = doc.edit(first, first, [block(first), block(first + 1)]) }
         edits++
         if (random(2)) await done
         if (random(3) === 0) await pause(random(40))

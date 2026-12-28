@@ -1,4 +1,4 @@
-import { HELD_COLUMNS, HELD_STYLE, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
@@ -104,6 +104,7 @@ export class PagedTableRows {
   private over: { header: HTMLElement; rest: HTMLElement; shifted: HTMLElement } | null = null
   private isOver = false
   private goesOn: HTMLTableRowElement | null = null
+  private free: number | undefined
   /** The height above and below what is laid out of the block. */
   leftOutAbove = 0
   leftOutBelow = 0
@@ -142,6 +143,9 @@ export class PagedTableRows {
     for (let at: Element | null = element; at && at !== this.block; at = at.parentElement) { const place = this.places.get(at); if (place !== undefined) return place }
     return -1
   }
+
+  /** pagedFlow.ts lastFreeRow, asked once for the table. */
+  get lastFree(): number { return this.free ??= lastFreeRow(this.rows) }
 
   /** Where the text of row `place` begins in the block's. */
   textStart(place: number): number { return this.texts[place]! }
