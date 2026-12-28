@@ -55,6 +55,7 @@ internal sealed partial class DocxLiveBody
     /// <paramref name="InsertedBlocks"/> the blocks it put in, when the index was brought up to date locally: its undo and redo
     /// do the same. 0: not known (the body is scanned again).</param>
     /// <param name="Texts">The change touched the texts of blocks only (Replace All), as it was made.</param>
+    /// <param name="Run">A Replace All that put blocks in or took some out, as it was made.</param>
     /// <param name="ChangedBlocks">The change kept the block count and changed only these blocks ([first, last] pairs, as
     /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
     /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
@@ -72,7 +73,7 @@ internal sealed partial class DocxLiveBody
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
                                            DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null,
-                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0, bool KeepsSections = false)
+                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0, bool KeepsSections = false, DocxReplacedRun? Run = null)
     {
         /// <summary>Where the change starts, from the start of the block it is in (whole blocks: of the first).</summary>
         public long BlockStart => Start - KeptFirst;
@@ -291,6 +292,9 @@ internal sealed partial class DocxLiveBody
 
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
+
+    /// <summary>The same for <see cref="Splice.Run"/>.</summary>
+    public void MarkLastRun(DocxReplacedRun run) => _undo.Push(_undo.Pop() with { Run = run });
 
     /// <summary>
     /// Records on the change on top of the undo stack the blocks it changed (<see cref="Splice.ChangedBlocks"/>). Only for an edit that

@@ -7410,10 +7410,44 @@ step keeps that the edit left the section breaks as they were (`Splice.KeepsSect
 
 (Two runs of six rounds each, in turns; the first rounds of the program left out.) Counted there: 56 and 154 of the 123,007 paragraphs made again, none read again. A paragraph is read again when a match goes over
 a whole batch, whose bytes are let go of by then. As many batches are held as before (`ReplaceBatches`, at most 6), and nothing after the step.
-Of what is left 250-330 ms is the index: the whole body scanned again, because paragraphs came or went (`ReindexLiveLocked`); so are undo and redo. The find stage still allocates 530-610 MB (plain Replace All: 150):
+The index after it: the next part. The find stage still allocates 530-610 MB (plain Replace All: 150):
 a paragraph's bytes read and made 146-176, its text and the joined text 115 and characters 45-55, its tags (`DocxEditXmlTag`) 42-53, .NET's matches and groups 14-50; pauses 28-175 ms.
 What the first search and the one from a match's end have in common is told by the first match both found: .NET's search goes on from its place and length alone. Batches of 1, 3 and 10 paragraphs give the bytes of
 one batch, with empty matches, looks behind over the edge, groups and changed case (`DocxExpressionFindTest.RunSearchedOnceCheck`).
+
+The index follows a Replace All that takes paragraphs out or puts some in, its undo and its redo, by what changed (`DocxReplacedRun`; before, the whole body was scanned for each of the three):
+
+| | VS Code | LibreOffice | Ours |
+| --- | --- | --- | --- |
+| Lines, blocks | pieces of the text with their line counts; an edit cuts them and adds up the sums on the way to the root (pieceTreeBase.ts `deleteNodes`, `createNewPieces`, `updateTreeMetadata`). From 1,000 changes on they are one, the text from the first to the last joined anew (pieceTreeTextBuffer.ts `_toSingleEditOperation`) | nodes, which know their place | block records in such a tree: texts by their numbers in one walk over the pieces, blank paragraphs that go as pieces taken out, the others in groups whose new blocks alone are scanned |
+| What went, for the undo | the old text in the step; the buffers of new text are never freed (`_buffers.push`) | the nodes themselves, moved to the undo's own (undobj.cxx `SwUndoSaveContent::MoveToUndoNds`, `MoveFromUndoNds`) | the records of the blank ones, by reference; the bytes are in the step as before |
+
+What the edit knows already is told and not read again: text and bytes before each place (`Known`), which an opened file's own records would find by reading up to 256 KB of the body each.
+
+The body is still scanned whole when: there are more groups than 64 and than the body has spans of 256 KB (a group taken back is read where it stands, up to a span each, so the body would be read more than once; the sample book,
+474 groups: undo 344 ms, by a scan 267; 13,527: 640); the groups hold half the body or more (`IsWorthLocal`); a group only takes blocks out or only puts some in; one of its blocks reaches others (a field over paragraphs, a
+section's end whose w:sectPr changed); blank paragraphs went and it is undone after a save, their records gone with the old tree; it is redone after a save and one of the index's anchors stands among them now. In the sample book
+`\n+` to `x\n` and `(.)\n(.)` to `$1x\n$2` need no scan in any of the three; `\n` to a space, which makes one paragraph of nearly all, needs one in each.
+
+The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
+
+| | Replace All | undo | redo |
+| --- | --- | --- | --- |
+| `\n+` to `x\n` | 778-883 / 583-793 | 262-362 / 91-177 | 238-348 / 95-315 |
+| `(.)\n(.)` to `$1x\n$2` | 832-964 / 613-704 | 264-271 / 47-52 | 267-297 / 48-51 |
+| 345 joins, `[א-ח]\n+` to `א ` | 509-548 / 231-281 | 268-358 / 124-177 | 271-273 / 121-122 |
+
+Counted (`--replaced-run`): 20 changes, undone and redone, scan 160,552 bytes in 1,000 paragraphs and 237,469 in 50,000 (one span more), cut the records into 21 pieces in both. The same run makes random documents (lists, notes,
+headings, bookmarks, fields, SEQ, sections, tables, tracked insertions, text boxes) and holds the index after every replace, undo, redo, save and replay of the journal against a fresh scan's. A step says that its section
+breaks stay as they were (`KeepsSections`); that is checked wherever the tests check the tree's bounds.
+
+Held after the step, the book: about 3 MB more than before (which blocks changed and by how much, 12 bytes a block; the blank ones' places; their records until a save). It is bounded by the paragraphs changed. The step as a whole
+holds 84-112 MB there, as before it: the new paragraphs' bytes. They stay when it is undone and another Replace All takes its place, until a save or the document closes, as VS Code's buffers do.
+
+A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
+
+A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
+A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
 
