@@ -51,8 +51,8 @@ internal static partial class DocxTableEditor
 {
     /// <summary>
     /// The text from <paramref name="offset"/> to <paramref name="endOffset"/> becomes <paramref name="lines"/>. Inside one cell as
-    /// in paragraphs (<see cref="DocxParagraphEditor.ReplaceRange"/>); over several cells each cell's part is deleted, the cells stay
-    /// (Word: deleting a selection of cells empties them), and the new text goes into the first.
+    /// in paragraphs (<see cref="DocxParagraphEditor.ReplaceRange"/>). Over several cells, for a range that comes from outside the table or goes on after it (cells selected in one
+    /// table: <see cref="ReplaceCells"/>): each cell's part is deleted, the cells stay, and the new text goes into the first.
     /// <paramref name="runsIn"/> / <paramref name="runsOut"/>: the range comes from a block before the table / goes on after it.
     /// <paramref name="formatNew"/>: the paragraphs the new text went into and the place of it in the first (a rich paste's formatting).
     /// <paramref name="afterEnd"/>: as there.
@@ -189,11 +189,21 @@ internal static partial class DocxTableEditor
     /// each is over the whole table, and the last one when the range goes on past the table (int.MaxValue; Word: scripts/word-header-ranges-probe.ps1, from the last cell out, bold) or takes
     /// all of it and comes from another cell (whole cells are then selected) - not an empty one the range merely comes to the start of, as a triple click in the cell before gives.
     /// </summary>
-    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<string, int, int, bool, string> edit)
+    /// <param name="cells">The range is a selection of cells of this table: their paragraphs whole, those merged away too (LibreOffice 24.2.7.2, run: bold and centred over a merged cell and the next).</param>
+    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, SelectedCells? cells, Func<string, int, int, bool, string> edit)
     {
         string tableXml = table.Xml;
         if (table.Paragraphs.Count == 0) return tableXml;
         var replacements = new List<(int start, int end, string xml)>();
+        if (cells is not null)
+        {
+            foreach ((int start, int end, _) in ParagraphsIn(table, cells))
+            {
+                string held = tableXml.Substring(start, end - start), edited = edit(held, 0, int.MaxValue, true);
+                if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((start, end, edited));
+            }
+            return Splice(tableXml, replacements);
+        }
         if (IsWhole(table, offset, endOffset))
         {
             foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
@@ -221,19 +231,19 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// The same for an edit of whole paragraphs over a table already read (keepsCodes). Each paragraph with its place in <see cref="DocxTableText.Paragraphs"/>;
-    /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one.
+    /// <paramref name="more"/>: changes outside the paragraphs, asked for after the last one. A paragraph of a cell merged away has no place there: -1.
     /// </summary>
-    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
+    public static string EditParagraphs(DocxTableText table, int offset, int endOffset, SelectedCells? cells, Func<int, string, string> edit, Func<List<(int Start, int End, string Xml)>> more)
     {
         if (table.Paragraphs.Count == 0) return table.Xml;
         bool isWhole = IsWhole(table, offset, endOffset);
         int first = isWhole ? 0 : table.ParagraphAt(offset);
         int last = isWhole || endOffset == int.MaxValue ? table.Paragraphs.Count - 1 : table.ParagraphAt(endOffset);
         var replacements = new List<(int start, int end, string xml)>();
-        for (int i = first; i <= last; i++)
+        foreach ((int start, int end, int i) in cells is not null ? ParagraphsIn(table, cells) : Enumerable.Range(first, last - first + 1).Select(i => (table.Paragraphs[i].Start, table.Paragraphs[i].End, i)))
         {
-            string held = table.XmlOf(table.Paragraphs[i]), edited = edit(i, held);
-            if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((table.Paragraphs[i].Start, table.Paragraphs[i].End, edited));
+            string held = table.Xml.Substring(start, end - start), edited = edit(i, held);
+            if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((start, end, edited));
         }
         List<(int, int, string)> besides = more();
         if (besides.Count > 0)

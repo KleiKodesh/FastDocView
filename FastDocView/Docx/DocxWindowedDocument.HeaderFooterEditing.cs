@@ -43,7 +43,7 @@ public sealed partial class DocxWindowedDocument
         }
         DocxNoteFields.RefuseNotEdited(storyXml, paragraph, style.EndBlock);
         DocxStylePut put = StylePutLocked(styleId, added);
-        return DocxNoteEditor.EditEach(storyXml, paragraph, style.EndBlock, paragraphs => paragraphs.Select(put.Apply).ToList());
+        return DocxNoteEditor.EditEach(storyXml, paragraph, style.EndBlock, TakenFrom(storyXml, paragraph, style.EndBlock).Paragraphs, paragraphs => paragraphs.Select(put.Apply).ToList());
     }
 
     /// <summary>The text of a header or footer part some section shows, as the edits left it.</summary>

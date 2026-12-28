@@ -131,6 +131,68 @@ internal sealed class DocxClipboardHtml
         }
     }
 
+    /// <summary>Selected cells as a table of them alone; where a row has none between the others an empty one (LibreOffice 24.2.7.2 copies them so, run).</summary>
+    public void AddCells(DocxTableText text, DocxTableEditor.SelectedCells cells) =>
+        AddTable(text, cells.Range.Table, cells.Range.Table.Rows.Skip(cells.Range.FirstRow).Take(cells.Range.LastRow - cells.Range.FirstRow + 1), [.. cells.Cells]);
+
+    private void AddTable(DocxTableText text, DocxTableText.Table table, IEnumerable<DocxTableText.Row> rows, HashSet<DocxTableText.Cell> taken)
+    {
+        while (_lists.Count > 0) CloseList();
+        List<(DocxTableText.Row Row, List<DocxTableText.Cell> Cells)> shown = [.. rows.Select(row => (row, row.Cells.FindAll(taken.Contains)))];
+        List<int> grid = DocxTableEditor.GridOf(table), edges = [.. shown.SelectMany(row => row.Cells).SelectMany(cell => new[] { cell.Column, cell.Column + cell.Span }).Distinct().OrderBy(edge => edge)];
+        bool rightToLeft = table.PropertiesStart >= 0 && Value(text.Xml.Substring(table.PropertiesStart, table.PropertiesEnd - table.PropertiesStart), text.Prefix, "bidiVisual", allowEmpty: true) is { } bidi && IsOn(bidi);
+        _html.Append("<table dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append("\" style=\"border-collapse:collapse;\">");
+        for (int row = 0; row < shown.Count; row++)
+        {
+            _html.Append("<tr>");
+            int at = edges.Count > 0 ? edges[0] : 0;
+            void Open(int to, int down)
+            {
+                int across = edges.IndexOf(to) - edges.IndexOf(at);
+                _html.Append("<td");
+                if (across > 1) _html.Append(" colspan=\"").Append(across).Append('"');
+                if (down > 1) _html.Append(" rowspan=\"").Append(down).Append('"');
+                _html.Append(" style=\"vertical-align:top;width:").Append((grid.Skip(at).Take(to - at).Sum() / 20.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;\">");
+                at = to;
+            }
+            foreach (DocxTableText.Cell cell in shown[row].Cells)
+            {
+                if (cell.Column > at) { Open(cell.Column, 1); _html.Append("</td>"); }
+                bool Goes(int down) => row + down < shown.Count && shown[row + down].Cells.Exists(below => below.Column == cell.Column && below.VerticalMerge == "continue");
+                if (cell.VerticalMerge == "continue" && row > 0 && shown[row - 1].Cells.Exists(above => above.Column == cell.Column && above.VerticalMerge.Length > 0)) { at = cell.Column + cell.Span; continue; }
+                int rowsDown = 1;
+                if (cell.VerticalMerge.Length > 0) while (Goes(rowsDown)) rowsDown++;
+                Open(cell.Column + cell.Span, rowsDown);
+                AddCellContent(text, cell);
+                _html.Append("</td>");
+            }
+            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1); _html.Append("</td>"); }
+            _html.Append("</tr>");
+        }
+        _html.Append("</table>");
+    }
+
+    private void AddCellContent(DocxTableText text, DocxTableText.Cell cell)
+    {
+        for (int i = text.FirstParagraphAfter(cell.Start); i < text.Paragraphs.Count && text.Paragraphs[i].Start < cell.End;)
+        {
+            DocxTableText.Paragraph paragraph = text.Paragraphs[i];
+            if (ReferenceEquals(paragraph.Cell, cell))
+            {
+                string xml = text.XmlOf(paragraph);
+                try { AddParagraph(xml, 0, int.MaxValue); }
+                catch (DocxEditRefusedException) { AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
+                i++;
+                continue;
+            }
+            DocxTableText.Table inner = paragraph.Cell.Row.Table;
+            while (!ReferenceEquals(inner.Parent, cell)) inner = inner.Parent!.Row.Table;
+            AddTable(text, inner, inner.Rows, [.. inner.Rows.SelectMany(row => row.Cells)]);
+            i = inner.LastParagraph + 1;
+        }
+        while (_lists.Count > 0) CloseList();
+    }
+
     /// <summary>The HTML so far, the open lists closed, as a fragment (the page wraps it for the clipboard).</summary>
     public override string ToString()
     {

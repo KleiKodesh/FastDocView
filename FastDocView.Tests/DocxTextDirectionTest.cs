@@ -409,7 +409,7 @@ public static class DocxTextDirectionTest
         string cell = P(true, "R:של 12 ועוד"), table = $"<w:tbl><w:tr><w:tc>{cell}</w:tc><w:tc>{P(true, "L:x", "R: ב ", "L:y")}</w:tc></w:tr></w:tbl><w:p/>";
         After("in a number in a cell", table, "R:של 192 ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(4, 0, "9"));
         After("Latin in a cell", table, "R:של 12|L:D|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceText(5, 0, "D"));
-        After("over two cells", table, "R:ש|L:z|R: |L:y", new DocxParagraphReplaceText(1, 13, "z"));
+        After("over two cells", table, "L:z", new DocxParagraphReplaceText(1, 13, "z"));
         After("lines pasted in a cell", table, "R:של 12|L:one|R:. |L:two|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplaceRange(5, 0, 5, ["one. ", "two"]));
         After("replaced in a cell", table, "R:של 19 ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("2", false, false), new DocxReplaceText("9", false, false)));
         After("replaced by Latin in a cell", table, "R:של |L:abc|R: ועוד|L:x|R: ב |L:y", new DocxParagraphReplacePlain(0, 1, int.MaxValue, new DocxPlainFind("12", false, false), new DocxReplaceText("abc", false, false)));

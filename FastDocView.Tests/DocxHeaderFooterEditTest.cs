@@ -485,15 +485,15 @@ public static class DocxHeaderFooterEditTest
         Make("headers-breaks", "<w:p><w:r><w:t>headA</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>firstB</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>evenB</w:t></w:r></w:p>", ["pages=2 main=m"],
             document => Switch(document, 0, FirstPage), "headA firstB evenB", "headA firstB evenB");
         // ranges over cells, out of a table and into a content control, and a new list over all of it: what is left, each paragraph with its number
-        Make("headers-ranges", Plain("headA gone") + Table(Plain("gone") + Plain("goneevenA"), Plain("gone"), Plain("gone"), Plain("firstA gone")) + Plain("gone") + Control(Plain("gonefirstB") + Plain("evenB")) + Plain("headB"),
+        Make("headers-ranges", Plain("headA gone") + Table(Plain("gone") + Plain("goneevenA"), Plain("gone"), Plain(""), Plain("gone"), Plain(""), Plain("firstA gone")) + Plain("gone") + Control(Plain("gonefirstB") + Plain("evenB")) + Plain("headB"),
             ["pages=1 main=m"], document =>
             {
-                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(5, 6, 7, 4, "")]));
-                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(3, 0, 4, 4, "")]));
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(7, 6, 9, 4, "")]));
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(3, 0, 5, 2, "")]));
                 document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 5, 2, 4, "")]));
-                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphSetFormat(8, new DocxParagraphFormat { List = "number:decimal:%1." }))]));
-                TestReport.Check(Short(document.PartTextForTest(Main)!) == "#headA|{#evenA/#/#/#firstA}|#|<#firstB,#evenB>|#headB", $"the ranges for Word ({Short(document.PartTextForTest(Main)!)})");
-            }, "1. headA 2. evenA 3. 4. 5. firstA 6. 7. firstB 8. evenB 9. headB");
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphSetFormat(10, new DocxParagraphFormat { List = "number:decimal:%1." }))]));
+                TestReport.Check(Short(document.PartTextForTest(Main)!) == "#headA|{#evenA/#/#/#/#/#firstA}|#|<#firstB,#evenB>|#headB", $"the ranges for Word ({Short(document.PartTextForTest(Main)!)})");
+            }, "1. headA 2. evenA 3. 4. 5. 6. 7. firstA 8. 9. firstB 10. evenB 11. headB");
         File.WriteAllLines(WordFolder("headers-expected.txt"), expected);
         TestReport.Check(expected.Count == 7, "files for Word and LibreOffice written");
     }
@@ -790,9 +790,9 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(Short($"<w:hdr {W}>{Blocks}</w:hdr>") == BlocksShort, "the header the ranges are in");
         foreach ((int from, int at, int to, int end, string deleted, string? typed) in new (int, int, int, int, string, string?)[]
         {
-            (1, 3, 3, 3, "first|{a o/ne/c one/d one}|middle|<k one,k two,k three>|last", "first|{a oQ/ne/c one/d one}|middle|<k one,k two,k three>|last"),
-            (3, 3, 4, 3, "first|{a one,a two/b o/ne/d one}|middle|<k one,k two,k three>|last", null),
-            (1, 0, 5, 5, "first|{///}|middle|<k one,k two,k three>|last", "first|{Q///}|middle|<k one,k two,k three>|last"),
+            (1, 3, 3, 3, "first|{//c one/d one}|middle|<k one,k two,k three>|last", "first|{/Q/c one/d one}|middle|<k one,k two,k three>|last"),
+            (3, 3, 4, 3, "first|{///}|middle|<k one,k two,k three>|last", null),
+            (1, 0, 5, 5, "first|{///}|middle|<k one,k two,k three>|last", "first|{///Q}|middle|<k one,k two,k three>|last"),
             (0, 2, 2, 3, "fi|{wo/b one/c one/d one}|middle|<k one,k two,k three>|last", "fiQ|{wo/b one/c one/d one}|middle|<k one,k two,k three>|last"),
             (0, 2, 4, 3, "fi|{//ne/d one}|middle|<k one,k two,k three>|last", null),
             (3, 3, 6, 3, "first|{a one,a two/b o//}|dle|<k one,k two,k three>|last", "first|{a one,a two/b oQ//}|dle|<k one,k two,k three>|last"),
@@ -812,8 +812,11 @@ public static class DocxHeaderFooterEditTest
             OneEdit(Blocks, $"from {from}:{at} to {to}:{end} deleted", deleted, Replace(from, at, to, end, ""));
             if (typed is not null) OneEdit(Blocks, "and typed over", typed, Replace(from, at, to, end, "Q"));
         }
-        OneEdit(Blocks, "two lines over cells: both in the first", "first|{a oQ,R/ne/c one/d one}|middle|<k one,k two,k three>|last", Replace(1, 3, 3, 3, "Q", "R"));
-        OneEdit(Blocks, "a page number over cells", "first|{a o(PAGE)1/ne/c one/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(1, new DocxInsertField(3, "PAGE", "1", 3, 3)));
+        OneEdit(Blocks, "two lines over cells: both where the selection was moved to", "first|{/Q,R/c one/d one}|middle|<k one,k two,k three>|last", Replace(1, 3, 3, 3, "Q", "R"));
+        OneEdit(Blocks, "a page number over cells", "first|{/(PAGE)1/c one/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(1, new DocxInsertField(3, "PAGE", "1", 3, 3)));
+        string held = Control(Plain("k") + Table(Plain("a"), Plain("b"), Plain("c"), Plain("d"), Plain("e"), Plain("f")));      // (paragraphs 0 k, 1-6 the cells)
+        OneEdit(held, "a column of a table in a control deleted", "<k,{a//c//e/}>", Replace(2, 0, 6, 1, ""));
+        OneEdit(held, "and bold", "<k,{a/**b/c/**d/e/**f}>", new DocxNoteStep(2, new DocxParagraphFormatRange(0, 6, 1, new DocxRunFormat { Bold = true })));
         OneEdit(Blocks, "bold from a cell into the control", "first|{a one,a two/b one/c one/*d *one}|**middle|<**k one,*k two,k three>|last", new DocxNoteStep(5, new DocxParagraphFormatRange(2, 8, 5, new DocxRunFormat { Bold = true })));
         OneEdit(Blocks, "centred from the first into the control", "^first|{^a one,^a two/^b one/^c one/^d one}|^middle|<^k one,k two,k three>|last", new DocxNoteStep(0, new DocxParagraphSetFormat(7, new DocxParagraphFormat { Alignment = "center" })));
     }

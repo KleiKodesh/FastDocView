@@ -57,7 +57,7 @@ public static class DocxParagraphMarkTest
             TestReport.Check(DocxParagraphMark.IsTakenBy(P(content), 0, DocxParagraphEditor.Text(P(content)).Length, bold) && !DocxParagraphMark.IsTakenBy(P(content), 1, DocxParagraphEditor.Text(P(content)).Length, bold),
                              "all of a text with a link takes the mark: " + content);
         string cell = $"<w:tbl {W}><w:tr><w:tc>{P(R("ab"))}</w:tc><w:tc>{P(R("cd") + link)}</w:tc></w:tr></w:tbl>";
-        int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(DocxTableText.Read(cell, keepsCodes: true), from, to, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
+        int Taken(DocxRunFormat format, int from, int to) { int marks = 0; DocxTableEditor.EditParagraphs(DocxTableText.Read(cell, keepsCodes: true), from, to, null, (xml, start, end, _) => { if (end == int.MaxValue || DocxParagraphMark.IsTakenBy(xml, start, end, format)) marks++; return xml; }); return marks; }
         TestReport.Check(Taken(bold, 0, 2) == 1 && Taken(new DocxRunFormat { GrowSteps = 1 }, 0, 2) == 0 && Taken(bold, 3, 5) == 0 && Taken(bold, 0, 5) == 1 && Taken(bold, 3, DocxTableText.Read(cell).Text.Length) == 1 && Taken(bold, 0, DocxTableText.Read(cell).Text.Length) == 2, "a cell's mark: all its text alone, not Grow Font, not up to a link; whole cells");
 
         const string Changed = "<w:pPrChange w:id=\"3\"><w:pPr/></w:pPrChange>";
@@ -251,13 +251,12 @@ public static class DocxParagraphMarkTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path);
         document.ScanAhead(int.MaxValue);
         string EmptyCell() => document.BlockXml(0).Substring(document.BlockXml(0).LastIndexOf("<w:tc>", StringComparison.Ordinal));
-        string before = EmptyCell();
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Clear: true), ResetParagraphs: true));
-        TestReport.Check(EmptyCell() == before, "clearing a cell's line to the start of an empty cell leaves that one: " + EmptyCell());
+        TestReport.Check(!EmptyCell().Contains("w:jc"), "a selection that ends at the start of the next cell is of both cells (LibreOffice too): clearing clears the empty one: " + EmptyCell());
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, 3, new DocxRunFormat(Bold: true)));
-        TestReport.Check(EmptyCell() == before && document.BlockXml(0).Contains("<w:b/>"), "bold the same: " + EmptyCell());
+        TestReport.Check(EmptyCell().Contains("<w:b/>") && Regex.Matches(document.BlockXml(0), "<w:b/>").Count > 1, "bold the same: " + EmptyCell());
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 0, int.MaxValue, new DocxRunFormat(Bold: true)));
-        TestReport.Check(EmptyCell() != before, "to the table's end it is taken");
+        TestReport.Check(EmptyCell().Contains("<w:b/>"), "to the table's end it is taken");
         string Made(int block, DocxParagraphEdit edit, string name)
         {
             document.ApplyParagraphEdit(block, edit);

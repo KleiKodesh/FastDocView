@@ -26,6 +26,12 @@ public abstract record DocxParagraphEdit
     /// <see cref="DocxParagraphSetFormat"/>.
     /// </summary>
     public bool OfSelection { get; init; }
+
+    /// <summary>
+    /// The selection was moved to its start: that is where its caret is, not at its end. Over cells of a table a delete, Enter, a paste and a field go there
+    /// (LibreOffice: the cursor's point; typed text goes into the last cell whichever it is), and an undo selects it again the same way round.
+    /// </summary>
+    public bool PointIsStart { get; init; }
 }
 
 /// <summary>

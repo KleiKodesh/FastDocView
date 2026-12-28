@@ -7829,17 +7829,20 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells: design (2026-12-28; no code yet)
+## Selecting table cells (2026-12-28; the library part is there, the page part is a design; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole. Today it is the text between the two places, so a drag down one column
-also takes the other columns, and the first and last cell only in part. The library part and the app part land together. LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
+also takes the other columns, and the first and last cell only in part. The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
 
 **State.** Only the two places, as now: where it was begun (M) and where it was moved to (P). Nothing says "cells": M and P in different cells of the same innermost table is cells, everywhere (page, service,
 undo, journal), as in `SwCursorShell::UpdateCursor` (crsrsh.cxx). So there is no second kind of selection to keep in step.
 
 **Which cells** (`SwTable::CreateSelection`, swnewtable.cxx:1708; `lcl_SearchSelBox`, 1646): rows from the upper end to the lower, a merged end down to its last row; across, from the leftmost to the rightmost edge
-of both ends; a cell belongs when about half of it lies inside. `DocxTableEditor.RangeOf` changes to this rule and stays the only one in the service (its rows are so already; across it takes no
-halves today). The table commands use it too; merging still grows to whole cells. Widths: `w:tblGrid`. LibreOffice has the widths its import made of them (not compared).
+of both ends. With lo and hi those edges, mid = (lo + hi) / 2 in whole twips, L and R a cell's: R <= lo no; R <= hi: L >= lo, or R >= mid, or R - lo > lo - L; R > hi: L <= mid, or R - hi < hi - L; nothing of
+the row after R >= hi. The two end cells always. `DocxTableEditor.CellsBetween`, the only place in the service. Widths: `w:tblGrid`. Against LibreOffice (test-data/cell-selection: fourteen tables, every two
+cells of each, what Delete emptied): the same in 1,102 of 1,116 pairs; in the other 14 an edge lies exactly on the line and LibreOffice's import rounds it its own way.
+The row and column commands take the same rows and columns as before (`RangeOf`), on uneven tables too; merging still grows to whole cells (`WholeCells`): in r1 = |a|bb| (b two columns wide), r2 = |cc|d| (c two wide),
+from a to c the cells are a, bb, cc and Merge takes a, bb, cc and d. The service refuses two places in two tables of which one is in the other's cell, or both in cells of a third, for the commands too.
 
 **Where P may stand** (`SwCursor::IsSelOvr`, swcrsr.cxx), one function for keys, mouse and touch handles, in the notebook only:
 
@@ -7860,17 +7863,22 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 | Shift+Up / Down | the cell above / below at the MIDDLE of the cell left (`SwCursor::UpDown`, trvlfrm.cxx `lcl_UpDown`); from the last row it stays | not asked |
 | Shift+click, drag | P is the place under the mouse, by the table above (`SwCursorShell::SetCursor`) | |
 | Ctrl+A | the cell's text, the table, the document; from an inner table its cell, it, the outer cell, the outer table, the document (`SwWrtShell::SelAll`; run) | not asked |
-| Delete, Backspace | every selected cell emptied, a table in one goes too; cells stay (`DeleteSel`, eddel.cxx) | the same (Delete); Backspace cannot be asked |
-| A letter, an IME's word | all emptied, the text into P's cell; one undo step (`SwWrtShell::Insert`) | only the first cell |
-| Enter | all emptied, then a new paragraph in P's cell (`SplitNode`) | only the first cell |
+| Delete, Backspace | every selected cell emptied, its first paragraph's properties left on the one empty paragraph; cells stay (`DeleteSel`, eddel.cxx; run). A table the cell BEGINS with stays, emptied, before that paragraph; one further on goes (run) | the same but for that table, which goes (Delete); Backspace cannot be asked |
+| A letter | all emptied, the text into the LATER cell of the two ends, whichever is P (`SwWrtShell::Insert`, wrtsh1.cxx: Push, DelRight, Pop, `NormalizePam(false)`; run both ways), with the look of its first text; one undo step. An IME's word: by its code at P, not run; ours as a letter | only the first cell |
+| Enter | all emptied, then a new paragraph in P's cell, both with its first paragraph's properties (`SplitNode`; run) | only the first cell |
 | Paste text | all emptied, put in once (`SwFEShell::Paste`) | into every cell |
-| Copy, cut | a table of the selected cells (`CopySelToDoc`); ours gives paragraphs today, never a table. Its plain text in LibreOffice: not checked, so it stays a line for each paragraph | the same (one column asked) |
-| Text and paragraph formats, lists | the selected cells whole, no others | not asked |
+| Copy, cut | a table of the selected cells (`CopySelToDoc`), an empty cell where a row has none of them between others; as plain text a line for each paragraph, no tabs (both run). Ours has no borders yet; the page has to take this table when it is pasted back | the same (one column asked) |
+| Text and paragraph formats, lists | the selected cells whole, no others; the cells merged away in them too (run: bold, centred) | not asked |
+| Ctrl+Shift+Home / End | the start / end of that cell's text, a table in it included (run) | not asked |
 | Tab | not over several cells, as now | |
 
 - A covered cell's hidden text (w:vMerge) goes with Delete when the rectangle spans it, as in both (probe scripts/word-covered-cell-probe.ps1); with only the merged cell selected Word deletes it, LibreOffice keeps it: ours keeps.
 - Protected cells are passed over by LibreOffice; .docx has no such mark on a cell. Rows inside a content control are refused, as every table command refuses them now.
-- Open, to be read or run before its code: pasting CELLS over cells, Ctrl+Shift+Home / End from a cell, find in a selection of cells, cells copied as plain text. Until then these stay as they are.
+- Our own choices, not run: text for a cell that begins with a table goes into that table's first cell (UNO could not put a selection's end there); a page number over cells goes where Enter does.
+- A cell with one end of a field whose other end is outside it: refused, as for whole paragraphs in the body.
+- A selection that ends at the start of the next cell is of both cells, as in LibreOffice. A triple click ends there in the browser: the page has to end it in its own cell.
+- Whole tables inside a selection of the body are still copied as paragraphs. Find in a selection of cells goes by the text between the places, as before (LibreOffice's: not read).
+- Open, to be read or run before its code: pasting CELLS over cells.
 
 **Page.** The target cell of Shift+Up / Down, the same function in the continuous and in the Pages view: `lineMoveHere` (`useFastDocViewEditor.ts`) -> `tableLineStep` -> `cellAcross` (`fastDocViewTableLines.ts`).
 Today they start from the caret's line and its x; with cells selected (or when the step leaves the cell while extending) they start from the cell, x its middle. In the Pages view a row on another page has no widths in this page's
@@ -7883,10 +7891,11 @@ in the row do not tell it (below a merged cell), and on the table its column wid
 - Reading view: the browser's own selection, not touched, no function of ours gives a cell. Its copy is the text between the two places in the table's order, as a table: from A2 to A4 also B2 and B3, the
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
-**Service.** The edits keep their form (`OfSelection`, two places); one new field says which end is P, for typing, Enter and paste. `ReplaceRange`, `EditParagraphs`, `SelectionText` and `SelectionHtml` take the rectangle's cells in place of the
-paragraphs between the places when both places are in different cells of one table. A range from the body into a table, and Replace All, stay by text. The old way over cells is deleted.
+**Service.** The edits keep their form (`OfSelection`, two places); `PointIsStart` says that P is the first of the two. `ReplaceTextInTableLocked`, `ReplaceRangeLocked`, `ReplaceParagraphsLocked`, `SelectionText` and `SelectionHtml`
+take the cells in place of the paragraphs between the places when both are in different cells of one table (`RowsOfSelectionLocked`), headers and footers, the tables in their content controls too, the same (`CellsBetween`; a control's text in the body is not edited). A range from the body into
+a table, and Replace All, stay by text.
 
-**Undo.** One step. Stored: the bytes of the rows from the first to the last selected, as for every edit in a table now, and `DocxStepCarets` (both places): undo gives back text and selection, redo the caret in P's cell. No list of cells is
+**Undo.** One step. Stored: the bytes of the rows from the first to the last selected, as for every edit in a table now, and `DocxStepCarets` (both places): undo gives back text and selection the way round it was (LibreOffice selects only the last cell's text again; Word and VS Code the whole selection), redo the caret where the edit left it. No list of cells is
 stored: the places give it. The journal has the new field, and an old record would now give another text: its version goes up (19; 18 is taken).
 
 **Cost**
@@ -7894,11 +7903,11 @@ stored: the places give it. The journal has the new field, and an old record wou
 | Action | Ours | LibreOffice |
 |---|---|---|
 | Extend by a key or the mouse | the rows between the old and the new P, and their cells' class; no call to the service | `CreateSelection` looks from the table's first row, all boxes made anew, the changed ones drawn |
-| Delete, typing, format | the rows of the rectangle read and written; not the table, not the document | box by box |
-| Copy | the rectangle's rows (today `SelectionText` and `SelectionHtml` read the whole table) | the selected boxes |
+| Delete, typing, format | the rows from one end to the other read and written, and one row at a time further down while an end cell is merged on; every row only when the table's grid does not give its columns | box by box |
+| Copy | the same rows; the whole table before the document's first edit, and when those rows hold a field drawn anew | the selected boxes |
 | Ctrl+A, the table's step | the class on every drawn cell of that table, once | every box |
 | Undo | the rows of the rectangle | the boxes |
 
 A column of a table of 20,000 rows is 20,000 cells changed: its size is what the user selected.
-**Checks.** Library `--cell-selection`: the cells chosen against a list from LibreOffice (merged, uneven, right-to-left, inner tables), each command, undo and redo with the selection, journal replay, rows read for 2 cells in 100 and in
-20,000 rows; the saved file in Word. App: each row of the two tables above in both views, a drag over a page's edge, cells classed per key in 100 and in 5,000 rows.
+**Checks.** Library `--cell-selection`: the cells against LibreOffice's list, each command in modes none, 12, 14 and 15, undo and redo with the selection both ways round, merged and inner tables, places in two tables, copy, journal, random
+edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows; the saved file in Word: scripts/word-cell-selection-check.ps1. App: each row of the two tables above in both views, a drag over a page's edge, cells classed per key in 100 and in 5,000 rows.

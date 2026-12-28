@@ -292,7 +292,7 @@ public static class DocxTableEditTest
         using (var zip = System.IO.Compression.ZipFile.OpenRead(copy))
         using (Stream part = zip.GetEntry("word/document.xml")!.Open())
             saved = string.Join("|", XDocument.Load(part).Descendants(W + "p").Select(paragraph => string.Concat(paragraph.Descendants(W + "t").Select(text => text.Value))));
-        const string expected = "bef|אב typed 700|aaaa|אב |aaaa|אב 80|aaaa|אב 860||אב 900|aaover|901|aaaa|אב 1999|last aaaa|after";
+        const string expected = "bef|אב typed 700|aaaa|אב |aaaa|אב 80|aaaa|אב 860||||over||אב 1999|last aaaa|after";
         TestReport.Check(saved == expected, $"the file changed outside: the rows changed and the paragraphs edited are saved whole ({saved})");
         TestReport.Check(held is > 0 and < 4000, $"{held} bytes of the table are held for it");
     }
@@ -415,6 +415,31 @@ public static class DocxTableEditTest
     }
 
     /// <summary>
+    /// The text after typing over cells, by the columns of <see cref="MixedTable"/> alone (each row a cell a column): every row between the two ends in the columns between them, the text in
+    /// the last. Null: refused, or with a table in one of the cells (<see cref="DocxCellSelectionTest"/>).
+    /// </summary>
+    private static string? OverCells(string xml, int from, int to, string typed)
+    {
+        DocxTableText table = DocxTableText.Read(xml);
+        DocxTableText.Cell first = table.Paragraphs[table.ParagraphAt(from)].Cell, last = table.Paragraphs[table.ParagraphAt(to)].Cell;
+        if (!ReferenceEquals(first.Row.Table, table.Root) || !ReferenceEquals(last.Row.Table, table.Root) || table.Root.HasWrappedRows) return null;
+        int top = table.Root.Rows.IndexOf(first.Row), bottom = table.Root.Rows.IndexOf(last.Row), left = Math.Min(first.Column, last.Column), right = Math.Max(first.Column, last.Column);
+        var text = new System.Text.StringBuilder();
+        DocxTableText.Cell? before = null;
+        foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
+        {
+            DocxTableText.Cell cell = paragraph.Cell;
+            bool isSelected = ReferenceEquals(cell.Row.Table, table.Root) && table.Root.Rows.IndexOf(cell.Row) is var row && row >= top && row <= bottom && cell.Column >= left && cell.Column <= right;
+            if (!ReferenceEquals(cell.Row.Table, table.Root) && table.Root.Rows.IndexOf(cell.Row.Table.Parent!.Row) is var outer && outer >= top && outer <= bottom && left == 0) return null;
+            if (isSelected && ReferenceEquals(cell, before)) continue;
+            if (before is not null) text.Append(ReferenceEquals(cell, before) ? '\r' : '\x07');
+            before = cell;
+            text.Append(!isSelected ? table.Text.Substring(paragraph.TextStart, paragraph.TextLength) : ReferenceEquals(cell, last) ? typed : "");
+        }
+        return text.ToString();
+    }
+
+    /// <summary>
     /// Random typing, deletes over cells and rows, undo and redo in a table with all that rows may hold (<see cref="MixedTable"/>): the text is a model's, the rows held what a
     /// fresh read gives, the index what a fresh scan gives.
     /// </summary>
@@ -431,15 +456,15 @@ public static class DocxTableEditTest
         {
             int choice = random.Next(10), tables = document.TablesReadForTest;
             if (choice >= 8 && !document.CanRedo || choice is 6 or 7 && !document.CanUndo) continue;
-            string text = states[at];
+            string text = states[at], made;
             if (choice < 6)
             {
                 // near the start as often as anywhere: the rows with page breaks before all text
                 int from = random.Next(random.Next(2) == 0 ? 12 : text.Length + 1), to = Math.Min(text.Length, from + random.Next(3) switch { 0 => 0, 1 => 1 + random.Next(4), _ => random.Next(40) });
                 string typed = random.Next(4) switch { 0 => "a", 1 => "ג", 2 => "&", _ => "" }, taken = text.Substring(from, to - from);
-                if (taken.Contains('\r') || typed.Length == 0 && taken.Trim('\x07').Length == 0) continue;       // (paragraphs joined, nothing changed: other tests)
-                // over cells each is emptied, the marks stay, the text goes into the first
-                string made = text.Substring(0, from) + typed + new string('\x07', taken.Count(c => c == '\x07')) + text.Substring(to);
+                if (taken.Contains('\r') && !taken.Contains('\x07')) continue;       // (paragraphs joined: other tests)
+                made = text.Substring(0, from) + typed + text.Substring(to);
+                if (taken.Contains('\x07') && OverCells(document.BlockXml(1), from, to, typed) is var overCells) { if (overCells is null) continue; made = overCells; }
                 if (made == text) continue;
                 document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(from, to - from, typed));
                 states.RemoveRange(at + 1, states.Count - at - 1);
@@ -727,7 +752,7 @@ public static class DocxTableEditTest
             document.ApplyParagraphEdit(1, new DocxParagraphFormatRange(0, 1, 6, new DocxRunFormat(Bold: true)));
             XElement[] cells = Table(document, 1).Descendants(W + "tc").ToArray();
             string BoldOf(XElement cell) => string.Concat(cell.Descendants(W + "r").Where(r => r.Element(W + "rPr")?.Element(W + "b") is not null).Select(r => r.Value));
-            TestReport.Check(BoldOf(cells[0]) == "אב" && BoldOf(cells[1]) == "one", $"bold over two cells: \"{BoldOf(cells[0])}\", \"{BoldOf(cells[1])}\"");
+            TestReport.Check(BoldOf(cells[0]) == "אב" && BoldOf(cells[1]) == "onetwocell two", $"bold over two cells, whole: \"{BoldOf(cells[0])}\", \"{BoldOf(cells[1])}\"");
             document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, Offset: 3, EndOffset: 3));
             TestReport.Check(document.ParagraphLooks(1, 3).Alignment == "center" && document.ParagraphLooks(1, 0).Alignment != "center" && document.ParagraphLooks(1, 10).Alignment != "center", "centered: the caret's paragraph only");
             document.ApplyParagraphEdit(1, new DocxParagraphSetStyle(1, "heading 1", null, Offset: 0, EndOffset: 1));
@@ -738,7 +763,7 @@ public static class DocxTableEditTest
             // each list's id is the same here and in the journal's replay
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "number:decimal:%1)" }));
             TestReport.Check(document.BlockXml(0).Contains("<w:numId w:val=\"2\"/>"), "the next list, of another kind, is number 2: " + document.BlockXml(0));
-            TestReport.Check(document.SelectionText(1, 1, 1, 6) == "ב\none", "copy of a range in a table: its part only: " + document.SelectionText(1, 1, 1, 6).Replace('\n', '/'));
+            TestReport.Check(document.SelectionText(1, 1, 1, 6) == "אב\nonetwo\ncell two", "copy of two cells: all of both: " + document.SelectionText(1, 1, 1, 6).Replace('\n', '/'));
             expected = Body(document);
             document.FlushJournalToDisk();
         }
@@ -871,7 +896,7 @@ public static class DocxTableEditTest
         document.Undo();
         int end = text.Length;
         document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(7, end - 7, "new"));
-        TestReport.Check(document.ParagraphText(1) == "merged\rnew\x07\x07\x07\x07\r" && DrawnText(document, 1) == document.ParagraphText(1), "typing over many cells: each emptied, the text in the first: " + document.ParagraphText(1).Replace('\r', '/').Replace('\x07', '|'));
+        TestReport.Check(document.ParagraphText(1) == "\x07\x07\x07\x07new" && DrawnText(document, 1) == document.ParagraphText(1), "typing over many cells: each emptied, the text in the last: " + document.ParagraphText(1).Replace('\r', '/').Replace('\x07', '|'));
         document.Undo();
         TestReport.Check(Body(document) == original, "undone to the same bytes");
         document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(0, 2, 4, new DocxRunFormat(Italic: true)));
@@ -923,11 +948,11 @@ public static class DocxTableEditTest
         TestReport.Check(document.SelectionText(0, 0, 0, 9) == "see link", "copy of a part of a table keeps the link's text: " + document.SelectionText(0, 0, 0, 9).Replace('\n', '/'));
         TestReport.Check(document.SelectionText(0, 2, 0, 40).Contains('b') && document.SelectionText(0, 30, 0, 40) == "", "places past the table's text are its end");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(8, 0, 11, [""]));
-        TestReport.Check(document.ParagraphText(0) == "see link\x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the note of a cell it runs through, not the one at its very end (as in the body): " + document.BlockXml(0));
+        TestReport.Check(document.ParagraphText(0) == "\x07\x07" && !document.BlockXml(0).Contains("w:id=\"3\"") && !document.BlockXml(0).Contains("w:id=\"2\""), "deleting over cells takes the notes of every cell of them: " + document.BlockXml(0));
         document.Undo();
         TestReport.Check(Body(document) == original, "undone");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 9, [""]));
-        TestReport.Check(document.BlockXml(0).Contains("w:id=\"2\"") && document.BlockXml(0).Contains("w:id=\"3\""), "a range that ends before a cell's text leaves its note");
+        TestReport.Check(document.BlockXml(0).Contains("w:id=\"2\"") && !document.BlockXml(0).Contains("w:id=\"3\""), "a range that ends before a cell's text takes that cell with its note, not the next one");
         document.Undo();
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(11, 1, 2, [""]));
         TestReport.Check(!document.BlockXml(1).Contains("footnoteReference") && document.ParagraphText(1) == "ter", "from a table into the text after it: the reference at that text's start goes too: " + document.BlockXml(1));
@@ -1156,7 +1181,7 @@ public static class DocxTableEditTest
         string oddPath = DocxFormatEditTest.WritePackage("table-merge-odd-v1.docx", RtlDefaults, odd.Replace("<w:vMerge/>", "") + P("after"));
         using DocxWindowedDocument held = DocxWindowedDocument.Open(oddPath, InMemory);
         held.ScanAhead(int.MaxValue);
-        held.ApplyParagraphEdit(0, new DocxTableEdit(0, 5, DocxTableCommand.MergeCells));
+        held.ApplyParagraphEdit(0, new DocxTableEdit(0, 7, DocxTableCommand.MergeCells));
         XElement one = Table(held, 0).Elements(W + "tr").Single().Elements(W + "tc").Single();
         string Line(string side) => (string)one.Element(W + "tcPr")!.Element(W + "tcBorders")!.Element(W + side)!.Attribute(W + "color")!;
         TestReport.Check(Line("top") == "111111" && Line("left") == "111111" && Line("right") == "333333" && Line("bottom") == "333333", "the merged cell's lines: the first cell's top and start, the last one's end and bottom");
@@ -1168,12 +1193,12 @@ public static class DocxTableEditTest
         using DocxWindowedDocument around = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-merge-nested-v1.docx", RtlDefaults, Comment.Replace("{0}", Nested) + P("after")), InMemory);
         around.ScanAhead(int.MaxValue);
         TestReport.Check(around.ParagraphText(0) == "n\x07\x07" + "b\x07" + "c\x07" + "d", "the nested table's text first: " + around.ParagraphText(0).Replace('\x07', '|'));
-        around.ApplyParagraphEdit(0, new DocxSplitCell(0, 3, 1, 2));
+        around.ApplyParagraphEdit(0, new DocxSplitCell(2, 3, 1, 2));
         XElement outer = Table(around, 0);
         TestReport.Check(outer.Elements(W + "tr").First().Elements(W + "tc").Count() == 2 && outer.Descendants(W + "tbl").Single().Elements(W + "tr").Single().Elements(W + "tc").Count() == 1, "cells starting with a nested table merged and split: the outer cell is split: " + outer);
         around.Undo();
         // a range from a cell between into a merged one: never backwards
-        around.ApplyParagraphEdit(0, new DocxTableEdit(1, 6, DocxTableCommand.MergeCells));
+        around.ApplyParagraphEdit(0, new DocxTableEdit(2, 6, DocxTableCommand.MergeCells));
         string ranged = around.BlockXml(0);
         TestReport.Check(ranged.Contains("bookmarkStart") && ranged.IndexOf("bookmarkStart", StringComparison.Ordinal) < ranged.IndexOf("bookmarkEnd", StringComparison.Ordinal), "a bookmark from the second cell into one merged into the first stays in order: " + ranged);
         held.ApplyParagraphEdit(0, new DocxSplitCell(0, 0, 3, 1));
