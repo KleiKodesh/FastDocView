@@ -1,0 +1,57 @@
+================ CASE B
+Word 16.0 build 16.0.17932, process 9908
+  BordersBottomWord: [ 0/0] -> [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [B 0/0] -> [B 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [B 0/0] [ 0/0] -> [B 0/0] [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [ 0/0] [B 0/0] -> [ 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [B 0/0] [B 0/0] -> [B 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [B 0/0] [ 0/0] [B 0/0] -> [B 0/0] [ 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BordersBottomWord: [ 0/0] [B 0/0] [B 0/0] -> [ 0/0] [B 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [ 0/0] -> [ 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [B 0/0] -> [B 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [B 0/0] [ 0/0] -> [B 0/0] [ 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [ 0/0] [B 0/0] -> [ 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [B 0/0] [B 0/0] -> [B 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [B 0/0] [ 0/0] [B 0/0] -> [B 0/0] [ 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+  BorderBottom: [ 0/0] [B 0/0] [B 0/0] -> [ 0/0] [B 0/0] [B 0/0] REFUSED: Value does not fall within the expected range.
+CASE B made
+================ CASE T
+  BordersTopWord: [ 0/0] -> [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [T 0/0] -> [T 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [T 0/0] [ 0/0] -> [T 0/0] [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [ 0/0] [T 0/0] -> [ 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [T 0/0] [T 0/0] -> [T 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [T 0/0] [ 0/0] [T 0/0] -> [T 0/0] [ 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BordersTopWord: [ 0/0] [T 0/0] [T 0/0] -> [ 0/0] [T 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [ 0/0] -> [ 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [T 0/0] -> [T 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [T 0/0] [ 0/0] -> [T 0/0] [ 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [ 0/0] [T 0/0] -> [ 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [T 0/0] [T 0/0] -> [T 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [T 0/0] [ 0/0] [T 0/0] -> [T 0/0] [ 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+  BorderTop: [ 0/0] [T 0/0] [T 0/0] -> [ 0/0] [T 0/0] [T 0/0] REFUSED: Value does not fall within the expected range.
+CASE T made
+================ CASE TLBR
+  BordersOutsideWord: [ 0/0] -> [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [TLBR 0/0] -> [TLBR 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [TLBR 0/0] [ 0/0] -> [TLBR 0/0] [ 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [ 0/0] [TLBR 0/0] -> [ 0/0] [TLBR 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [TLBR 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [TLBR 0/0] [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [ 0/0] [TLBR 0/0] REFUSED: Value does not fall within the expected range.
+  BordersOutsideWord: [ 0/0] [TLBR 0/0] [TLBR 0/0] -> [ 0/0] [TLBR 0/0] [TLBR 0/0] REFUSED: Value does not fall within the expected range.
+  BorderOutside: [ 0/0] -> [ 0/0]
+  BorderOutside: [TLBR 0/0] -> [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] [ 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] [TLBR 0/0] -> [ 0/0] [ 0/0]
+  BorderOutside: [TLBR 0/0] [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [ 0/0] [TLBR 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0] [TLBR 0/0]
+CASE TLBR made
+================ CASE space before
+  OpenOrCloseUp: [ 0/0] -> [ 0/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+  OpenOrCloseUp: [ 12/0] -> [ 12/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+  OpenOrCloseUp: [ 12/0] [ 0/0] -> [ 12/0] [ 0/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+  OpenOrCloseUp: [ 0/0] [ 12/0] -> [ 0/0] [ 12/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+  OpenOrCloseUp: [ 6/0] [ 12/0] -> [ 6/0] [ 12/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+  OpenOrCloseUp: [ 0/0] [ 6/0] -> [ 0/0] [ 6/0] REFUSED: Exception setting "OpenOrCloseUp": Cannot convert the "System.__ComObject" value of type "__ComObject" to type "".
+CASE space before made
