@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.Docx;
 using FastDocView.Html;
@@ -636,19 +637,58 @@ public sealed class DocxBlockHtmlRenderer
     /// On what is drawn of a thing that has a place of its own in the text but no length there (a picture, a symbol, a control, an insertion: <see cref="Docx.DocxRangeContent.Item.HasPlace"/>), nothing drawn too: the page
     /// counts these beside a caret. The attribute last in the tag of the one element drawn when that has others (a bare tag, a ruby's, is known by its literal), else what is drawn is in an element of this name, which has no look: a view that is not edited takes both out by a pattern
     /// (<c>&lt;/?fdv-place&gt;</c>, <c> data-place&gt;</c>) and has the HTML as it is without them, its text not cut (the app's censoring reads from tag to tag).
+    /// One that shows letters no press beside it takes (<see cref="Docx.DocxRangeContent.Item.IsKept"/>) says so: <c>&lt;fdv-place kept&gt;</c>, <c> data-place="kept"&gt;</c>.
     /// </summary>
     internal const string PlaceAttribute = "data-place", PlaceElement = "fdv-place";
 
-    private static void MarkPlace(XElement thing, StringBuilder html, int from)
+    /// <summary>Asked for (a key that deletes beside one): how many of the things drawn since show anything.</summary>
+    internal int? DrawnPlaces { get; set; }
+
+    private void MarkPlace(XElement thing, StringBuilder html, int from)
     {
-        if (thing.Attribute(Docx.DocxRangeContent.DrawnAttribute) is null) return;
+        if (thing.Attribute(Docx.DocxRangeContent.DrawnAttribute) is not { } marked) return;
         string drawn = html.ToString(from, html.Length - from);
+        bool isDrawn = (DrawnPlaces is not null || marked.Value == Docx.DocxRangeContent.DrawnKept) && !_openInline.Exists(around => around.open.Contains(HiddenCss)) && DrawsSomething(drawn);
+        if (isDrawn) DrawnPlaces++;
         // (not whole: its letters, which are none of the paragraph's as an edit counts it, keep the page from typing there)
         if (!Docx.DocxNoteFields.IsWholeElements(drawn, out bool isOne)) return;
+        bool isKept = marked.Value == Docx.DocxRangeContent.DrawnKept && isDrawn;
         int tagEnd = drawn.IndexOf('>');      // (the renderer writes no '>' in an attribute, nor "/>": WordHtmlText.Encode)
-        if (!isOne || drawn.IndexOf(' ', 0, tagEnd) < 0) { html.Insert(from, $"<{PlaceElement}>").Append($"</{PlaceElement}>"); return; }
-        html.Insert(from + tagEnd, " " + PlaceAttribute);
+        if (!isOne || drawn.IndexOf(' ', 0, tagEnd) < 0) { html.Insert(from, $"<{PlaceElement}{(isKept ? " kept" : "")}>").Append($"</{PlaceElement}>"); return; }
+        html.Insert(from + tagEnd, " " + PlaceAttribute + (isKept ? "=\"kept\"" : ""));
     }
+    /// <summary>
+    /// Whether anything of whole elements is seen: all is, but a hidden run's element, and one that only holds others (<see cref="HoldsOnly"/>) and has no letter in it - an empty control, a bookmark. An empty
+    /// text box, a line, a page break are seen without a letter. The page tells the same (notebookDomText.ts drawnIn).
+    /// </summary>
+    private static bool DrawsSomething(string html)
+    {
+        int depth = 0, hiddenAt = -1;
+        for (int at = 0; at < html.Length;)
+        {
+            if (html[at] != '<')
+            {
+                if (hiddenAt < 0) return true;
+                at = html.IndexOf('<', at);
+                if (at < 0) return false;
+            }
+            Match tag = DrawnTag.Match(html, at);
+            at += tag.Length;
+            if (tag.Groups["shut"].Success) { if (--depth == hiddenAt) hiddenAt = -1; continue; }
+            if (hiddenAt < 0 && tag.Value.IndexOf(HiddenCss, StringComparison.Ordinal) >= 0) hiddenAt = depth;
+            string name = tag.Groups["name"].Value;
+            if (hiddenAt < 0 && !HoldsOnly(name, tag.Value)) return true;
+            if (!tag.Groups["empty"].Success && name is not ("br" or "img" or "wbr" or "input" or "hr")) depth++;
+            else if (hiddenAt == depth) hiddenAt = -1;
+        }
+        return false;
+    }
+    /// <summary>An element that shows nothing by itself: a run's, a link's, a field's, a place's, a bookmark's.</summary>
+    private static bool HoldsOnly(string name, string tag) => name is "a" or PlaceElement or "wbr" || name == "span" && (tag.IndexOf(" class=\"", StringComparison.Ordinal) < 0 || HoldingClass.IsMatch(tag));
+    private static readonly Regex HoldingClass = new("\\sclass=\"(?:(?:bookmark|mark-line|(?:after-)?justified-lines|range-field|field-[\\w-]+)(?: |(?=\")))+\"", RegexOptions.CultureInvariant);
+    /// <summary>In the style of a hidden run (<see cref="WordRunFormatting.IsHidden"/>).</summary>
+    private const string HiddenCss = "display:none";
+    private static readonly Regex DrawnTag = new("\\G<(?<shut>/)?(?<name>[A-Za-z][\\w-]*)[^>]*?(?<empty>/)?>", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// In a paragraph that draws nothing, the element of the run its first letter goes into (DocxParagraphEditor.RunAt: the first one; without one the letter has the mark's look): a host that

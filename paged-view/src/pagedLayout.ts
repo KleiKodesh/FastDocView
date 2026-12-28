@@ -195,6 +195,13 @@ export class PagedLayout {
   }
 
   get sections() { return this.source.sections.length > 0 ? this.source.sections : [this.source.isRightToLeft ? { ...DEFAULT_SECTION, isRightToLeft: true } : DEFAULT_SECTION] }
+  private ownHeaders: { sections: unknown; has: boolean } | null = null
+  /** A section has a header or footer: the document says itself which pages show a number and where, so the view adds none of its own. Read once per sections array (index data, no story is fetched). */
+  get hasOwnHeaders(): boolean {
+    const { sections } = this.source
+    if (this.ownHeaders?.sections !== sections) this.ownHeaders = { sections, has: sections.some(({ headers }) => headers !== undefined && Object.values(headers).some(id => id > 0)) }
+    return this.ownHeaders.has
+  }
   get blockCount() { return this.source.knownBlockCount() }
   /** Blocks a pass may lay out: those whose section is final (PagedDocumentSource.settledBlockCount) while the index builds. */
   get settledBlockCount() {

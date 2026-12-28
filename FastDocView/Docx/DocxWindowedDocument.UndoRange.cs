@@ -7,6 +7,8 @@ public sealed partial class DocxWindowedDocument
 {
     /// <summary>What the last undo / redo changed (set under the lock, read by its caller there); null: nothing.</summary>
     private DocxBlocksChange? _undoRedoChange;
+    /// <summary>What it did to the text (set with <see cref="_undoRedoChange"/>).</summary>
+    private DocxStepText _undoRedoText;
     /// <summary>Where the last undo / redo leaves the caret (set with <see cref="_undoRedoChange"/>).</summary>
     private DocxCaret _undoRedoCaret;
     /// <summary>What it selects again starts here and ends at <see cref="_undoRedoCaret"/>; null: a bare caret.</summary>
@@ -17,8 +19,9 @@ public sealed partial class DocxWindowedDocument
     /// step's own bytes: the piece tree counts the blocks before them (O(log n)) and how many blocks the step added - whatever way
     /// the index follows, and for a step taken over from before a save too.
     /// </summary>
+    /// <param name="rows">The rows of a table it changes, where they were read.</param>
     /// <param name="tellsCaret">False for one change of a step of several: the step tells the caret once, for all of them.</param>
-    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply, bool tellsCaret = true)
+    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply, RowsUndone? rows = null, bool tellsCaret = true)
     {
         _undoRedoChange = null;
         _undoRedoChangedBlocks = null;
@@ -34,16 +37,29 @@ public sealed partial class DocxWindowedDocument
             // nothing taken out: the blocks go in before the one starting there (after the last at the body's end)
             if (now.Length == 0 && step.Start >= tree.Length) first = oldLast = Clamped(countBefore - 1, countBefore);
         }
+        string? before = first == oldLast && now.Length > 0 && then.Length > 0 ? ParagraphXmlLocked(first) : null;
         Telling telling = BeforeChangeLocked(live, step, now, then, undo, first, oldLast);
         string? textBefore = !tellsCaret || NamesPlace(step, undo) ? null : CaretTextLocked(step.CaretBlock);
         int? result = UndoOrRedoLocked(live, splice, undo, apply);
         if (result is not { } caretBlock) return null;
         if (tellsCaret) TellCaretLocked(step, undo, () => EndOfChange(caretBlock, textBefore, CaretTextLocked(caretBlock)));
         _undoRedoChange = AfterChangeLocked(live, telling, _undoRedoChangedBlocks);
+        _undoRedoText = now.Length == 0 && then.Length == 0 ? DocxStepText.None
+            : before is not null && live.Tree.BlockCount == countBefore && ParagraphXmlLocked(first) is { } after ? DocxStepText.Of(first, before, after, tellsCaret ? _undoRedoCaret : null)
+            : rows is not null && first == oldLast && live.Tree.BlockCount == countBefore ? DocxStepText.Of(first, rows.Before, rows.After, tellsCaret ? _undoRedoCaret : null, rows.TextStart)
+            : DocxStepText.IsAtOnePlace(step.Step.Kind) ? TextOfRuns() : live.Tree.BlockCount != countBefore ? DocxStepText.Unknown : DocxStepText.Of(step.Step.Kind);
         return result;
 
+        DocxStepText TextOfRuns()
+        {
+            DocxRunBlocks were = new(now), are = new(then);
+            return DocxStepText.OfParagraphs(first, were.Count, were.Xml, are.Count, are.Xml, tellsCaret ? _undoRedoCaret : null);
+        }
         static int Clamped(int block, int count) => Math.Max(0, Math.Min(block, count - 1));
     }
+
+    /// <summary>The XML of a block that is a paragraph; null: another kind.</summary>
+    private string? ParagraphXmlLocked(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block) : null;
 
     /// <summary>What a change of blocks is told by, taken before it is made: the change is told once it is (<see cref="AfterChangeLocked"/>).</summary>
     private readonly record struct Telling(Reach Reach, int CountBefore, int First, int OldLast, string? FieldsBefore, Fields.WordFieldSequenceCounters? CountersBefore, bool IsTextsOnly, int? Recounted);
@@ -229,11 +245,12 @@ public sealed partial class DocxWindowedDocument
     {
         _undoRedoChange = null;
         if (next is not { } block) return null;
-        string? textBefore = CaretTextLocked(block);
+        string? textBefore = CaretTextLocked(block), before = ParagraphXmlLocked(block);
         apply();
         int last = DrawnToLocked(block);
         _undoRedoChange = new DocxBlocksChange(block, last, last);
         (_undoRedoCaret, _undoRedoSelectedFrom) = (EndOfChange(block, textBefore, CaretTextLocked(block)), null);
+        _undoRedoText = before is not null && ParagraphXmlLocked(block) is { } after ? DocxStepText.Of(block, before, after, _undoRedoCaret) : DocxStepText.Unknown;
         return block;
     }
 

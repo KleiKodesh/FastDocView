@@ -461,7 +461,7 @@ public sealed partial class DocxWindowedDocument
     private static DocxBlocksChange WholeChange(int countBefore, int count) => new(0, Math.Max(0, countBefore - 1), Math.Max(0, count - 1)) { IsWhole = true };
 
     /// <summary>What a step of several changes, or of parts, undone or redone last told; null: <see cref="_undoRedoChange"/> alone has it.</summary>
-    private (DocxBlocksChange[] Blocks, string[] Parts, (DocxCaret Caret, DocxCaret? From)? InStory)? _undoneStep;
+    private (DocxBlocksChange[] Blocks, string[] Parts, (DocxCaret Caret, DocxCaret? From)? InStory, DocxStepText Text)? _undoneStep;
 
     /// <summary>What the last undo / redo did, for the host; null: there was nothing to do.</summary>
     private DocxUndoneChange? UndoneLocked()
@@ -469,10 +469,10 @@ public sealed partial class DocxWindowedDocument
         if (_undoneStep is not { } step)
         {
             if (_undoRedoChange is not { } made) return null;
-            step = ([made], [], null);
+            step = ([made], [], null, _undoRedoText);
         }
         bool isBesideText = step.Blocks.Length == 0 ? step.Parts.Length > 0 : step.Blocks.All(change => change.HasOtherHeaders && !change.IsWhole && change.NewLast == change.OldLast);
-        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = isBesideText ? null : _undoRedoSelectedFrom, KeepsCaret = isBesideText, InStory = step.InStory };
+        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = isBesideText ? null : _undoRedoSelectedFrom, KeepsCaret = isBesideText, InStory = step.InStory, Text = step.Text };
     }
 
     /// <summary>The next step undone or redone, all its changes; a failure on the way leaves the document as it was.</summary>
@@ -491,7 +491,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody.Splice[] step = undo ? live.NextUndoStep : live.NextRedoStep;
         if (step.Length == 0) return null;
         if (step.Length == 1 && !step[0].ChangesPartsOnly)
-            return UndoOrRedoInTableLocked(live, step[0], undo, Apply, out int? inTable) ? inTable : UndoOrRedoToldLocked(live, Next(), undo, Apply);
+            return UndoOrRedoInTableLocked(live, step[0], undo, Apply, out int? inTable, out RowsUndone? inRows) ? inTable : UndoOrRedoToldLocked(live, Next(), undo, Apply, inRows);
         // the caret: where the change that was named says, else at the first block changed
         static bool HasBlocks(DocxLiveBody.Splice change) => !change.ChangesNoBlocks && !change.ChangesStylesOnly;
         int caretAt = 0;
@@ -504,6 +504,7 @@ public sealed partial class DocxWindowedDocument
         string? textBefore = !HasBlocks(caretOf) || NamesPlace(caretOf, undo) ? null : CaretTextLocked(caretOf.CaretBlock);
         int countBefore = _blocks.BlockCount;
         var told = new List<DocxBlocksChange>();
+        DocxStepText text = DocxStepText.None;
         _storiesToFollow = [];
         try
         {
@@ -515,15 +516,18 @@ public sealed partial class DocxWindowedDocument
                 PartsChangedLocked(null);
                 ReindexLiveLocked();
                 told.Add(WholeChange(countBefore, _blocks.BlockCount));
+                text = DocxStepText.Unknown;
             }
             else
             {
                 foreach (DocxLiveBody.Splice change in step)
                 {
                     if (change.ChangesPartsOnly || change.ChangesStylesOnly) { UndoOrRedoLocked(live, change, undo, Apply); continue; }
-                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _)) UndoOrRedoToldLocked(live, Next(), undo, Apply, tellsCaret: false);
+                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _, out RowsUndone? rows)) UndoOrRedoToldLocked(live, Next(), undo, Apply, rows, tellsCaret: false);
                     // (set or cleared by both of the calls above: never the one of the change before)
-                    if (_undoRedoChange is { } made) DocxBlocksChange.Add(told, made);
+                    if (_undoRedoChange is not { } made) continue;
+                    DocxBlocksChange.Add(told, made);
+                    text = text.Then(_undoRedoText, told.All(one => one.NewLast == one.OldLast));
                 }
                 FollowStoriesLocked(_storiesToFollow);
             }
@@ -541,7 +545,7 @@ public sealed partial class DocxWindowedDocument
         }
         finally { _storiesToFollow = null; }
         TellCaretLocked(caretOf, undo, () => !HasBlocks(caretOf) ? new DocxCaret(caretOf.CaretBlock, 0) : EndOfChange(caretOf.CaretBlock, textBefore, CaretTextLocked(caretOf.CaretBlock)));
-        _undoneStep = (told.ToArray(), step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.Ordinal).ToArray(), CaretInStoryLocked(step, undo));
+        _undoneStep = (told.ToArray(), step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.Ordinal).ToArray(), CaretInStoryLocked(step, undo), text);
         return caretOf.CaretBlock;
     }
 

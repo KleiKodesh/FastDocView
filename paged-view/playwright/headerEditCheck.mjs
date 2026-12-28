@@ -48,6 +48,11 @@ const CASES = {
     ['the ids changed places', { 1: ['own', 10], 2: ['one', 1] }, [{ ids: [2, 0, 0, 0, 0, 0] }, { ids: [1, 0, 0, 0, 0, 0] }], null, false],
     ['none', { 2: ['one', 1] }, [{ ids: [2, 0, 0, 0, 0, 0] }, { ids: NONE }], null, true],
   ] },
+  // the document numbers its pages: its bare pages get no number of the view's own
+  'a bare title page and a bare first section': { sections: [0, 300], start: [{}, [{ ids: NONE }, { ids: NONE }]], steps: [
+    ['a footer in the second section', { 1: ['foot', 1] }, [{ ids: NONE }, { ids: [0, 0, 0, 1, 0, 0], hasTitlePage: true }], null, false],
+    ['none again', {}, [{ ids: NONE }, { ids: NONE }], null, false],
+  ] },
 }
 const waiting = Object.entries(CASES).flatMap(([name, one]) => [['shown at the top', 0], ['shown in the middle', 0.5], ['shown at the end', 1]].map(([where, scrolled]) => ({ name, one, where, scrolled })))
 // four side by side: nothing here is timed
@@ -90,7 +95,7 @@ async function check({ name, one, where, scrolled }) {
         if (drawn.length !== (text ? 1 : 0) || (text && drawn[0].textContent !== expected)) wrong.push(`page ${number} has ${drawn.length} ${part}s, "${drawn[0]?.textContent.slice(0, 20) ?? ''}", not "${expected.slice(0, 20)}"`)
         else if (text && drawn[0].dataset.story !== String(ids[kind + k])) wrong.push(`the ${part} of page ${number} is told as ${drawn[0].dataset.story}`)
       }
-      const markers = element.querySelectorAll('.paged-page-number').length, isBare = !ids[kind] && !ids[kind + 3]
+      const markers = element.querySelectorAll('.paged-page-number').length, isBare = given.every(section => section.ids.every(id => !id))
       if (markers !== (isBare ? 1 : 0)) wrong.push(`page ${number} has ${markers} page numbers of the view's own`)
       const header = element.querySelector('.paged-page-header'), footer = element.querySelector('.paged-page-footer')
       if (header && header.getBoundingClientRect().bottom > body.top + 1) wrong.push(`the header of page ${number} lies over its text`)
@@ -141,6 +146,48 @@ async function check({ name, one, where, scrolled }) {
   if (problems.length > 0) failures++
   console.log(`${problems.length === 0 ? 'PASS' : 'FAIL'} ${name}, ${where}: passes ${result.laid?.join(' ') ?? ''}${problems.slice(0, 6).map(problem => `\n  ${problem}`).join('')}`)
   await Promise.race([page.close(), new Promise(resolve => setTimeout(resolve, 2000))])
+}
+// the view's own number: in the section's format, the host's only where it names none, and gone from the pages shown once the growing index comes to the first header
+{
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+  await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
+  await page.goto(`${base}empty.html`)
+  const shown = await page.evaluate(async source => {
+    const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+    const host = document.getElementById('pages'), numbers = () => document.querySelector('.paged-page-number')?.textContent ?? null
+    const none = { headerDefault: 0, headerFirst: 0, headerEven: 0, footerDefault: 0, footerFirst: 0, footerEven: 0 }, results = {}
+    const open = more => {
+      host.replaceChildren()
+      let view = null
+      const own = Object.assign({ sections: [], knownBlockCount: () => 200, isIndexComplete: () => true, scan: async () => 200, stylesheet: 'p { margin: 0; font: 16px/20px Arial; }', isRightToLeft: false,
+        anchors: [], weights: new Int32Array(200).fill(8), renderHeaderFooter: async () => '<p>foot</p>',
+        renderBlocks: async (first, length) => Array.from({ length }, (_, i) => ({ index: first + i, html: `<p>line ${first + i}</p>` })) }, more)
+      view = new PagedView(host, own, { viewport: createDemoViewport(host, () => view), markerNumberFormat: 'hebrew1' })
+      return [view, own]
+    }
+    for (const format of ['lowerRoman', null]) {
+      const [view] = open({ sections: [{ ...DEFAULT_SECTION, pageNumberStart: 4, pageNumberFormat: format, headers: none }] })
+      do await wait(50); while (!view.state().isComplete)
+      results[format ?? 'none named'] = numbers()
+      view.dispose()
+    }
+    let isWhole = false, end = null
+    const whole = new Promise(resolve => { end = resolve })
+    const [view, own] = open({ sections: [{ ...DEFAULT_SECTION, headers: none }], knownBlockCount: () => 2000, weights: new Int32Array(2000).fill(8), isIndexComplete: () => isWhole, scan: () => whole })
+    for (let i = 0; i < 100 && numbers() === null; i++) await wait(50)
+    results.growing = numbers()
+    own.sections = [own.sections[0], { ...DEFAULT_SECTION, firstBlockIndex: 1500, headers: { ...none, footerDefault: 1 } }]
+    isWhole = true
+    end(2000)
+    do await wait(50); while (!view.state().isComplete)
+    results.whole = numbers()
+    view.dispose()
+    return results
+  }, source)
+  const isRight = JSON.stringify(shown) === JSON.stringify({ lowerRoman: 'iv', 'none named': 'ד', growing: 'א', whole: null })
+  if (!isRight) failures++
+  console.log(`${isRight ? 'PASS' : 'FAIL'} the view's own number: ${JSON.stringify(shown)}`)
+  await page.close()
 }
 // what a header's edit costs: typing in it reads, lays out and draws no text; one that grows lays out the pages shown at once, however long the document
 {

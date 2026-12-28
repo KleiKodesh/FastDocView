@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Text;
 
 namespace FastDocView.Docx;
 
@@ -125,6 +126,46 @@ internal sealed class DocxPieceRun
     }
 
     public bool Contains(ReadOnlySpan<byte> pattern) => IndexOf(pattern) >= 0;
+}
+
+/// <summary>The blocks of a run of whole blocks, each read when it is asked for.</summary>
+internal sealed class DocxRunBlocks
+{
+    private readonly DocxPieceRun _run;
+    /// <summary>Before each piece: the bytes, the block starts and the block ends.</summary>
+    private readonly long[] _bytes;
+    private readonly int[] _starts, _ends;
+
+    public DocxRunBlocks(DocxPieceRun run)
+    {
+        _run = run;
+        int count = run.Pieces.Length;
+        (_bytes, _starts, _ends) = (new long[count + 1], new int[count + 1], new int[count + 1]);
+        for (int i = 0; i < count; i++)
+            (_bytes[i + 1], _starts[i + 1], _ends[i + 1]) = (_bytes[i] + run.Pieces[i].Length, _starts[i] + run.Pieces[i].StartCount, _ends[i] + run.Pieces[i].EndCount);
+    }
+
+    public int Count => _starts[_starts.Length - 1];
+
+    public string Xml(int block)
+    {
+        long from = At(block, ends: false), to = At(block, ends: true);
+        return Encoding.UTF8.GetString(_run.Read(from, checked((int)(to - from))));
+    }
+
+    private long At(int block, bool ends)
+    {
+        int[] before = ends ? _ends : _starts;
+        int low = 0, high = _run.Pieces.Length - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (before[middle] <= block) low = middle; else high = middle - 1;
+        }
+        DocxPieceTree.Piece piece = _run.Pieces[low];
+        int ordinal = (ends ? piece.FirstEnd : piece.FirstStart) + block - before[low];
+        return _bytes[low] + (ends ? piece.Buffer.BlockEnd(ordinal) : piece.Buffer.BlockStart(ordinal)) - piece.Start;
+    }
 }
 
 /// <summary>

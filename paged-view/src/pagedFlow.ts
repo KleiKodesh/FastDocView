@@ -123,6 +123,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
 /* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
 .paged-block .paged-break-done { break-before: auto; }
+/* what draws nothing but has a place in the text (an edited page: DocxBlockHtmlRenderer.MarkPlace): no box, or the break after it breaks nothing (buildFlow) */
+.paged-block :is(fdv-place, span[data-place]:not(.page-break, .column-break)):empty { display: none; }
 /* a break after the whole paragraph (.odt fo:break-after): the next block starts the page (buildFlow), the mark draws nothing */
 .paged-block > .paged-break-after.paged-break-after { display: none; }
 /* before a break that begins a paragraph at a page's top (markBreaksWithoutText) */
@@ -378,7 +380,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
     for (const mark of marks) {
       const moved: Node[] = []
-      for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
+      for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling)
+        if (!(before instanceof Element) || !before.matches(PLACE_MARKS)) moved.unshift(before)      // (a place of the text stays before the break; it has no box: PAGED_FLOW_CSS)
       mark.after(...moved)                                                  // in their order
     }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
@@ -559,9 +562,10 @@ function beginsWithBreak(block: HTMLElement): boolean {
   return true
 }
 
-/** A paragraph with nothing in it that stands in a line: no text, at most its objects (and names: a bookmark's place). */
-const isWithoutLine = (root: HTMLElement) => /^(P|H[1-6])$/.test(root.tagName) && [...root.childNodes].every(node => node instanceof Element
-  ? node.matches('[style*="float:"]') || (node.childNodes.length === 0 && node.matches('a, span:not([class])')) : (node as CharacterData).data === '')
+/** A paragraph with nothing in it that stands in a line: no text, at most its objects (and names: a bookmark's place). Marked places round them (an edited page) change nothing. */
+const isWithoutLine = (root: HTMLElement) => /^(P|H[1-6])$/.test(root.tagName) && [...root.childNodes].every(takesNoLine)
+const takesNoLine = (node: Node): boolean => node instanceof Element
+  ? node.matches('[style*="float:"]') || (node.matches('fdv-place') ? [...node.childNodes].every(takesNoLine) : node.childNodes.length === 0 && node.matches('a, span:not([class])')) : (node as CharacterData).data === ''
 
 /** Beside an object the space after a paragraph is the block's own (PAGED_FLOW_CSS). */
 function keepSpaceOnBlock(root: HTMLElement): void {
@@ -883,7 +887,7 @@ const PAGE_CLASSES = ['paged-row-handed-on', 'paged-break-done', 'paged-break-in
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data === ''
-  return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && (node as Element).tagName === 'SPAN'
+  return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && /^(SPAN|FDV-PLACE)$/.test((node as Element).tagName)
     && !(node as Element).classList.contains('page-break') && !(node as Element).classList.contains('column-break')
     && !(node as Element).hasAttribute('data-field')                     // a page field filled later shows where it is
 }
@@ -1061,11 +1065,13 @@ function liftBreak(mark: Element, root: Element | null): void {
   for (let parent = mark.parentElement; parent && parent !== root && root?.contains(parent); parent = mark.parentElement) {
     if (!parent.matches(INLINE_ELEMENTS) || parent.matches(LINE_BOXES)) return
     if (parent.matches('a')) mark.setAttribute(IN_LINK_ATTRIBUTE, '')
+    if (parent.matches(PLACE_MARKS)) mark.setAttribute(OF_PLACE_ATTRIBUTE, '')
     // a note's mark or a field is counted by its place in the paragraph: it stays one, whole before the break
     if (mark.nextSibling && !parent.matches('.note-reference, .note-mark, [data-note-kind], [data-field]')) {
-      const rest = root.ownerDocument.createElement(parent.tagName)
+      const rest = root.ownerDocument.createElement(parent.matches('fdv-place') ? 'span' : parent.tagName)
       for (const name of ['class', 'style', 'lang', 'dir', 'href', 'title', 'data-app-link']) if (parent.hasAttribute(name)) rest.setAttribute(name, parent.getAttribute(name)!)
       if (parent.matches('a')) rest.setAttribute(LINK_GOES_ON_ATTRIBUTE, '')
+      if (mark.hasAttribute(OF_PLACE_ATTRIBUTE)) rest.setAttribute(OF_PLACE_ATTRIBUTE, '')
       while (mark.nextSibling) rest.append(mark.nextSibling)
       // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
       if (/border|padding|margin/.test(parent.getAttribute('style') ?? '')) {
@@ -1075,17 +1081,21 @@ function liftBreak(mark: Element, root: Element | null): void {
       parent.after(rest)
     }
     parent.after(mark)
-    if (!parent.hasChildNodes() && !parent.id) parent.remove()
+    if (!parent.hasChildNodes() && !parent.id && !parent.matches(PLACE_MARKS)) parent.remove()
   }
 }
 /** The breaks that break: not one joined to another (it stays in the page, one character of the paragraph's text to the editor). */
 export const BREAKING = '.page-break:not(.paged-break-joined), .column-break:not(.paged-break-joined)'
 /** The inline elements the renderers write around text (.docx, .doc, .rtf, .odt: grepped; a <ruby> is never cut). */
-const INLINE_ELEMENTS = 'span, a, sup'
+const INLINE_ELEMENTS = 'span, a, sup, fdv-place'
 /** Spans that are boxes of their own: a break in one breaks at its place. */
 const LINE_BOXES = '.justified-lines, .after-justified-lines, .text-box'
 /** On a break taken out of a link, and on the link's part after it: a reader of the page counts them as the one link they are. */
 export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 'data-paged-link-goes-on'
+/** What the library marks in an edited paragraph: a place of the text without letters of it (DocxBlockHtmlRenderer.MarkPlace), whatever it draws. */
+const PLACE_MARKS = 'fdv-place, [data-place]'
+/** On a break taken out of one of those, and on its part after the break: neither is a place or a character of its own. */
+export const OF_PLACE_ATTRIBUTE = 'data-paged-of-place'
 
 /**
  * The breaks of a .docx paragraph as LibreOffice's import takes them (`data-break-waits`; .doc and .rtf have their own import, where every break counts, and
