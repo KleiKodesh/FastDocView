@@ -7700,7 +7700,7 @@ A number was looked up by block, so a bookmark in a cell gave none and a field i
 the one referred to): `DocxBlockParagraphs`, `WordFieldContext.CurrentParagraph` / `BookmarkParagraph`; the search's two readers count the same paragraphs.
 
 - `\r` from a field outside the list was wrong in the body too: it showed the item's own level. Word and LibreOffice (SwNodeNum.cxx `GetPrecedingNodeNumOf`) take the list's last item before the field, and give the
-  full number when there is none. Asked: scripts/word-cell-refs-probe.ps1 (run 52205771908, Word 16.0.17932), 8 places with 20 references, all as here. In .doc and .rtf it still shows the own level: not done.
+  full number when there is none. Asked: scripts/word-cell-refs-probe.ps1 (run 52205771908, Word 16.0.17932), 8 places with 19 references, all as here. In .doc and .rtf it still shows the own level: not done.
 - A field in a note or a header: not asked, as before (a note's stands at its reference's block).
 - Work: a bookmark in a table reads that table once a reference, as its text does; the number before a field reads that field's span, and the spans before it by what they do to the list.
 
