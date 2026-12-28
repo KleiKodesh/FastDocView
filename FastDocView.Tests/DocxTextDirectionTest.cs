@@ -192,9 +192,6 @@ public static class DocxTextDirectionTest
         ["edit-first-space-keys"] = "R: של|L: abc",
         ["edit-over-stop-pasted"] = "R:של |L:(|R: ועוד",
         ["edit-over-stop-keys"] = "R:של |L:(|R: ועוד",
-        // a paragraph's first run keeps its look when its text goes (as at a caret after a deletion anywhere: LibreOffice)
-        ["edit-deleted-first-digit-keys"] = "L:5|R: של",
-        ["edit-deleted-first-digit-pasted"] = "L:5|R: של",
         // a space before a Hebrew letter after Hebrew in runs without w:rtl: Word was asked by keys only, where it stays; put in whole not measured, by the rule it is the paragraph's
         ["into-unflagged-after-keys"] = "L:שלום ועוד|R: עוד",
         // typed over a selection: into the run it begins in

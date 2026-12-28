@@ -7895,7 +7895,9 @@ together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <nam
 | --- | --- | --- |
 | `WordRunFormatting.ToCss` (order and names of a run's declarations), `DocxBlockHtmlRenderer.RenderRun` (which span is in which) | fastDocViewFormatDrawing.ts `read`, `write`, `drawRunFormat` | `format-drawing` |
 | `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
-| `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing`, `typeAt` | `join-at-key` |
+| `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing` | `join-at-key` |
+| `DocxParagraphEditor.LookAt` (text put over other text has the look of the first character it takes the place of) | notebookDomText.ts `inLookAt` | `join-at-key` |
+| `DocxLinks.WithoutEmptiedRuns` (a run a deletion empties goes), `AppendTypedLook` (the run a letter goes into in a paragraph without text) | fastDocViewFormatDrawing.ts `drawWithoutLook`, `drawOwnLines`; notebookDomText.ts `dropEmptyRuns`, `takeOwnLineOfTyped` | `empty-runs` |
 | `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
 
 ## A run that draws nothing has no element (2026-12-28)
@@ -7911,10 +7913,36 @@ so a deleted 20 pt word left its line of 11 pt text tall; and a paragraph with n
 
 Per format (`Html/WordEmptyRunHtml.cs`): .docx `RenderRun`; .odt an empty text:span (one that holds bookmarks alone leaves them). .doc and .rtf cannot have one: both open a span only for characters
 (`DocBinaryParagraphHtmlRenderer.AppendRunHtml` Flush, `RtfBlockHtmlRenderer.FlushRun`). Kept: a run opened again after the last break of a justified paragraph that ends there (that line is the run's), a span
-around a picture or a shape. The file keeps the run as it is; Word takes an emptied one away.
+around a picture or a shape. The file keeps an empty run nobody edits.
+
+One exception (.docx, `AppendTypedLook`): a paragraph that draws nothing at all has the empty element of the run its first letter goes into, or of its mark's look where it has no run. Such an element makes
+no line there, and the page draws a letter typed after "bold word, Enter" bold at the key; without it the letter was plain until the service answered.
 
 Corpus (931 documents, HTML before and after): 34 differ, in empty elements alone. Laid out with 28 more whose headers, footers or notes have such runs, page starts move in samples/dor-hamelaktim-shabbat.docx only
 (28 of 4,428 pages differ), and the body of tdf83309.docx is 9.2 px higher (its header's field marks were of a bigger size). Against LibreOffice's PDF: 56392.docx (two empty paragraphs, 13.8 pt each there; 0 and now 18.39 px),
 fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). The sample book was not compared with LibreOffice.
 
-Check: `--empty-runs`.
+Check: `--empty-runs`; the app's scenario `empty-runs`.
+
+### A run an edit empties is gone from the file (Word; 2026-12-28)
+
+Asked in Word 16.0.17932 (scripts/word-emptied-runs-probe.ps1, file: scripts/make-emptied-runs.py): 12 pt, a word of 20 pt, 14 pt; the paragraph's mark 11 pt. Size of the letter typed next, in points:
+
+| The word deleted | at the start | in the middle | at the end | alone |
+| --- | --- | --- | --- | --- |
+| Word: Delete, Backspace, letter by letter both ways, cut, Replace with nothing | 14 (text after) | 12 (text before) | 12 | 11 (the mark's; 30 where the mark is 30) |
+| here (`DocxParagraphEditor.ReplaceTextKeepingRuns`, `DocxLinks.WithoutEmptiedRuns`) | 14 | 12 | 12 | the mark's |
+| LibreOffice 24.2 (.uno:Delete, InsertText) | 20 | 20 | 11 | 11 |
+
+What is saved follows Word, so LibreOffice's 20 at the start and in the middle is a named difference. Text typed or pasted over a range, over several paragraphs too, has the look of the first character
+it takes the place of, on every line (`LookAt`, Word the same). A link emptied leaves no run. Undo gives the run back byte for byte, redo takes it.
+
+Word otherwise, not done yet: a bookmark goes when all the text it covers is deleted (`_Toc` and `_Ref` ones too; undo brings it back), and one that covers nothing when it stands inside what one deletion
+takes, not at its ends; of two paragraphs both emptied the last one's mark stays. (A letter typed beside a comment's mark has the look of the text before it, 12 pt, as here.)
+Track changes: Word keeps the run in a `w:del`; no edit here writes one.
+
+In the page at the key: a deletion that takes all of a look draws the paragraph again without it, its line heights by the sizes left (`deleteLookInPage`). Left to the service's answer, a frame later: a
+paragraph emptied whole (its mark's look is in no HTML), a letter at the start of text where the file has an empty run there, a letter of a composition, a run of another face in an empty paragraph,
+a big run in an empty list item (its label's line).
+
+Check: `--empty-runs`, `--editing` (DocxEmptiedRunsTest, DocxRangeDeleteTest, DocxLinkEditTest); the app's scenarios `empty-runs`, `join-at-key`.

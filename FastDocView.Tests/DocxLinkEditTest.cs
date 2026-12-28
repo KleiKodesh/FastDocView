@@ -276,7 +276,7 @@ internal static class DocxLinkEditTest
 
         string only = P(Link(T("LINK", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/></w:rPr>") + "<w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:bookmarkEnd w:id=\"1\"/>"));
         string emptied = DocxParagraphEditor.ReplaceText(only, 0, 4, "");
-        TestReport.Check(emptied == P("<w:r><w:rPr><w:b/></w:rPr></w:r><w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:bookmarkEnd w:id=\"1\"/>"), "a paragraph of a link alone emptied: its marks and one run's look stay: " + emptied);
+        TestReport.Check(emptied == P("<w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:bookmarkEnd w:id=\"1\"/>"), "a paragraph of a link alone emptied: its marks stay, no run (Word: word-emptied-runs-probe.ps1): " + emptied);
         string pictured = P(Link(T("LINK") + "<w:r><w:drawing/></w:r>") + T("z"));
         TestReport.Check(DocxParagraphEditor.ReplaceText(pictured, 0, 4, "").Contains("<w:hyperlink"), "a link that still holds a picture stays");
         Same(Shown(DocxParagraphEditor.ReplaceText(P(T("a") + Simple(T("link")) + T("z")), 1, 4, "")), "az", "an emptied simple HYPERLINK field goes");
@@ -306,14 +306,14 @@ internal static class DocxLinkEditTest
         Same(Shown(DocxParagraphEditor.Join(halves[0], halves[1])), "ab[LI_][NK_]cd", "joined again: the text is whole");
         string nested = P(Link(T("a") + Link(T("bc")) + T("d")));
         Same(string.Join("|", At(nested, 2).Select(Shown)), "[a[b]]|[[c]d]", "a link in a link split in both");
-        string emptyRun = DocxParagraphEditor.ReplaceText(P(Link(T("LI") + T("NK", "<w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/></w:rPr>"))), 2, 2, "");      // [LI][bold, empty]
+        string emptyRun = P(Link(T("LI") + "<w:r><w:rPr><w:rStyle w:val=\"Hyperlink\"/><w:b/></w:rPr></w:r>"));      // [LI][bold, empty]
         string[] afterIt = At(emptyRun, 2);
-        Same(string.Join("|", afterIt.Select(Shown)), "[LI]|**", "Enter at the end of a link whose last run was emptied: no link without text in the new paragraph");
+        Same(string.Join("|", afterIt.Select(Shown)), "[LI]|", "Enter at the end of a link whose last run is empty in the file: no link without text in the new paragraph");
         TestReport.Check(!afterIt[1].Contains("hyperlink", StringComparison.Ordinal), "nor an invisible one");
         const string PageBreak = "<w:lastRenderedPageBreak/>";      // where Word last broke the page: no content
         string broken = P(T("x") + Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>"));
         Same(DocxParagraphEditor.ReplaceText(broken, 1, 3, ""), P(T("x")), "a link's text deleted, Word's page break mark left: the link goes");
-        Same(DocxParagraphEditor.ReplaceText(P(Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>")), 0, 3, ""), P("<w:r></w:r>"), "alone in its paragraph: one empty run stays, without the mark");
+        Same(DocxParagraphEditor.ReplaceText(P(Link($"<w:r>{PageBreak}<w:t>abc</w:t></w:r>")), 0, 3, ""), P(""), "alone in its paragraph: no run stays");
         string emptyStart = DocxParagraphEditor.ReplaceText(P(T("a") + Link(T("LI", "<w:rPr><w:b/></w:rPr>") + T("NK"))), 1, 2, "");
         TestReport.Check(!At(emptyStart, 1)[0].Contains("hyperlink", StringComparison.Ordinal), "Enter before a link whose first run was emptied: none left behind");
         Same(string.Join("|", DocxParagraphEditor.ReplaceRange([link, P(T("next"))], 4, 2, [""]).Select(Shown)), "ab[LI_]xt", "deleted from inside a link into the next paragraph");

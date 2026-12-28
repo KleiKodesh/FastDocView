@@ -794,9 +794,14 @@ public sealed partial class DocxWindowedDocument
         bool runsIn = IsTableLocked(blockIndex), runsOut = IsTableLocked(endBlock);
         if (runsIn) offset = 0;
         if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
+        // text over a range that begins at a paragraph's end: the look is that of the first character after it, in a paragraph that goes
+        string? look = null;
+        if (lastParagraph > firstParagraph + 1 && !runsIn && lines.Any(line => line.Length > 0) && offset == DocxParagraphEditor.Text(paragraphs[0]).Length)
+            for (int block = firstParagraph + 1; block < lastParagraph && look is null; block++)
+                if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) look = DocxParagraphEditor.LookOfRange([LiveBlockLocked(live, block)], 0, int.MaxValue);
         List<string> replacedParagraphs;
         string gapsLeft = gaps.ToString();
-        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), ref gapsLeft, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null, items, noteMarksBefore: runsIn ? 0 : noteMarksBefore); }
+        try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), ref gapsLeft, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null, items, runsIn ? 0 : noteMarksBefore, look); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);

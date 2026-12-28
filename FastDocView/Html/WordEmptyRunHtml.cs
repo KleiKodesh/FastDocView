@@ -6,7 +6,7 @@ namespace FastDocView.Html;
 /// A run that draws nothing gets no element: an empty inline element is as high as its own size in the browser, and made the line it stands in as high as that. In LibreOffice it is
 /// no part of the line: the import adds text only for a w:t and what else is a character (writerfilter OOXMLFastContextHandler::text, DomainMapper_Impl::appendTextPortion), and a
 /// line is as high as its portions (porlay.cxx SwLineLayout::CalcLine; a bookmark's portion is passed over there). Word 16 gives the line no more height either (scripts/word-empty-runs-probe.ps1).
-/// The file keeps the run.
+/// The file keeps the run. (In a .docx paragraph that draws nothing one stays, for the page to type in: DocxBlockHtmlRenderer.AppendTypedLook.)
 /// </summary>
 internal static class WordEmptyRunHtml
 {
