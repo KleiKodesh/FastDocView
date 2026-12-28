@@ -2266,8 +2266,7 @@ EnhancedCustomShapeGeometry.cxx (default filling / stroking tables :6155-6213); 
   (binary segment encoding msdffimp.cxx:2267-2390, binary angle-ellipse rule).
 - **WordArt**: .doc gtextUNICODE / gtextFont / gtextSize (complex strings) and RTF gtext* are the shape's text, centred in
   its font and size, searched once; with the text-effect bit (.doc gtext booleans 0x4000, RTF fGtext) the outline is not drawn
-  and the text takes the fill colour (LibreOffice renders Fontwork instead of the outline). Fontwork's path warping (arches,
-  waves) is not drawn: the text sits straight in the box.
+  and the text takes the fill colour (LibreOffice renders Fontwork instead of the outline). Its layout: "Text effects on their outlines" below.
 - Checks: RtfShapesFidelityTest blocks 8-9; DocBinaryShapesFidelityTest (the RTF fixture and a Fontwork .fodt saved as .doc
   by LibreOffice).
 - **Tables inside text boxes** (both formats): .doc text-box story paragraphs in a table are grouped up to their row-end mark
@@ -2299,29 +2298,32 @@ EnhancedCustomShapeGeometry.cxx (default filling / stroking tables :6155-6213); 
   to the outline length (SVG textLength, lengthAdjust spacingAndGlyphs). Single-line: SVG textPath turns every glyph along the
   outline with its centre on it (several lines: the outline moved along its normals). Pairs: the text runs halfway between the
   two outlines (fraction-by-length), sized to their mean gap.
-- Known differences from LibreOffice, both because an HTML writer has no glyph outlines or advance widths: in pair mode the
-  glyph shapes are not bent between the two curves (they follow the curve), and in single-line mode the line height is not
-  multiplied by LibreOffice's fit factor (path length / text width at that height).
 - The text-effect shape draws only its text, filled with its fill (gradients too); the outline is not drawn. Search unchanged
   (.doc gtextUNICODE and RTF gtext text are still fed once).
-- `.docx`: VML WordArt (v:textpath on the same MSO shape types) and DrawingML prstTxWarp are not read by the .docx reader yet; the
-  shared `WordOfficeArtGeometry.Preset` + `WordOfficeArtFontwork.Apply` take an MSO type, its adjust values and the string.
-- **2026-11-04, the page finishes Fontwork with the browser's font metrics** (KitveiHakodesh vue-frontend
-  `features/fast-doc-view/fastDocViewFontwork.ts`, directive on the block HTML): the single-outline fit factor is applied with
-  measured text widths (SVG getComputedTextLength), as LibreOffice's CalculateHorizontalScalingFactor / GetFontWorkOutline do,
-  then the line is placed per gtextAlign (msdffimp.cxx:4466-4478); paired outlines are bent as FitTextOutlinesToShapeOutlines
-  does - the mapping is linear in fy for each fx, so the text is drawn once into a canvas and copied column by column (one
-  device pixel wide) between the two curves; the bent image replaces the paint, the text stays (transparent) for selection.
-  The writer marks each line with data-fontwork-* attributes (`WordShapeHtml.AppendTextOnPaths`); without the page's script the
-  midline layout above remains. Live check: `vue-demo/playwright/fontworkCheck.mjs`.
-- **2026-11-04, bent text keeps its paint and stays sharp**: the page bends a white coverage mask and paints a rectangle with
-  the text's own fill through it (a gradient / pattern paint is kept, as Fontwork fills its outlines with the shape's fill);
-  it bends again when the page zoom or the device pixel ratio changes. Fixture: `fidelity-v1-fontwork-curved.fodt` (inflate
-  with a gradient, wave) saved as .doc by LibreOffice (DocBinaryShapesFidelityTest); live:
-  `vue-demo/playwright/fontworkCheck.mjs <rtf fixture> <curved .doc>` (curved bending, gradient paint, pixel ratio 1 -> 2, Ctrl + =).
+- **2026-12-28, the page finishes text effects with the browser's font metrics: paged-view/src/fontwork.ts** (`layoutFontwork`, used by the Pages view's and the app's other view; it was
+  the app's fastDocViewFontwork.ts, which bent a picture of the text and had no line round the letters). The writer marks each line with data-fontwork-* attributes
+  (`WordShapeHtml.AppendTextOnPaths`); without the script the midline layout above remains. As EnhancedCustomShapeFontWork.cxx: the lines of a text area are set together at one size, aligned
+  within the widest, and every point of their letters goes between the two outlines (`GetTextAreaOutline`, `FitTextOutlinesToShapeOutlines`); all letters are one path with the shape's fill and
+  line (`CreateSdrObjectFromParagraphOutlines`). A browser gives no glyph outlines, so the lines are drawn once in a canvas of at most 200,000 pixels and their edges followed (marching
+  squares, a part of a pixel exact). Sharp at every zoom, so nothing is done again on zoom or on another screen.
+- **What fills the shape** (`WordTextEffectFit`; all measured in Word's prints, scripts/word-stamp-probe.ps1 and word-stamp-formats-probe.ps1):
+
+| In the file | Word | LibreOffice | Here |
+|---|---|---|---|
+| `trim="t"`, gtextFShrinkFit 1; DrawingML and ODF always | the letters fill the shape; lines a font line height apart | the letters fill it; lines one em apart (`GetTextAreaOutline`, nSingleLineHeight) | as LibreOffice |
+| no trim | the font's em fills it: one em less the descent above the first baseline to the descent below the last, as wide as the text runs on | the shape is made as high as the text's proportions ask (vmlformatting.cxx `TextpathModel::pushToPropMap`) | as Word: the size in the file stays |
+| `fitshape="f"`, gtextFStretch 0 | not stretched: the lines are shared out over the outlines, their em centred on them, at the one size at which the widest fills its outline | not read: as above | as Word |
+| gtextFStretch left out | the shape type's own: on for types 136 - 175, off for others (Word saves an inline text effect as type 100) | not read | as Word |
+| a narrower line | centred | VML: at the left (24.2.7 as run) | centred |
+
+- Not drawn as Word: an arch in the text that Word saved as .doc or .rtf comes as a shape of its own whose angles are formulas, and the whole ellipse is drawn; LibreOffice 24.2.7 draws
+  it so too. An inline text effect in .rtf is a metafile there, shown as a missing picture (LibreOffice shows nothing). Bold and italic of `v:textpath` are not read, nor by LibreOffice.
+- Work: once for each shape put in a page or read in the continuous view, by its own letters (about 5 ms between two outlines, 0.2 ms on a path); nothing on scrolling or zooming.
+- Checks: `--fidelity` (DocxWordArtFidelityTest, DocBinaryShapesFidelityTest with `fidelity-v1-fontwork-curved.fodt`, RtfShapesFidelityTest); paged-view/playwright/fontworkCheck.mjs on
+  scripts/make-fontwork-cases.py (19 cases against Word's print; `Pages view checks`, floats job).
 - **2026-11-04, the fill spans the text's own bounds**: LibreOffice puts all glyph outlines of a text effect into one path
   object with the shape's fill (EnhancedCustomShapeFontWork.cxx:1096-1130 CreateSdrObjectFromParagraphOutlines), so its
-  gradient spans the text, not the shape's box. The page copies the paint over the union of the bent ink and the single-line
+  gradient spans the text, not the shape's box. The page copies the paint over the union of the letters and the single-line
   text boxes (linear gradients laid out again at their angle, rectangular shades mapped, patterns keep their tile); live check
   on the inflate fixture (its gradient runs from the ink's top to its bottom).
 
@@ -7882,3 +7884,76 @@ in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
 Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).
 Marked too seldom: of 3,600 random paragraphs beside an object 3,308 had no mark, 2,499 of them rightly (a word wider than the line); of the other 809, 384 had their width taken too large, 275 held
 scaled text, 81 a list label, 69 framed letters. The random words are far longer than real ones: in the test files 3 of 385 had none.
+
+## Why more pages than Word (2026-12-28, measured; nothing changed)
+
+samples/dor-hamelaktim-shabbat.docx: 4,242 pages in the golden record, 2,973 in the file's app.xml. That number is no measure: Word's own page marks (`w:lastRenderedPageBreak`)
+stop at block 89,026 of 123,007, where Word had laid out when it saved. Real Word 16 lays out the whole document in **4,084 pages** (word-page-starts-probe.ps1), so we have 158 more, 3.9 %.
+Both sides there are Windows runners. Word's has Times New Roman, Arial, Calibri and SimSun of the document's fonts, not David, FrankRuehl, Guttman Rashi and HadasaNewLight; the golden runner
+installs Hebrew fonts, so part of these 158 can be fonts. Everything below has one font on all sides, Liberation Serif embedded in the file (make-page-count-slices.py).
+
+The whole document in one font: Word 4,340, ours 4,515 (+175). What it is made of, each measured by taking the cause away:
+
+| Cause | Pages | How measured | Word / LibreOffice |
+|---|---|---|---|
+| A framed paragraph in the header (`w:framePr`, the page number: 989 of 991 headers, 4,239 of the golden record's 4,242 pages) takes a line of its own; the body starts 13.8 pt lower | 86-87 | the frame taken out of the headers: 4,515 -> 4,429 (4,509 -> 4,422 with tabs) | both put the text beside it: body text begins at 45.75 pt in Word, 46.1 in LibreOffice 24.2.7, 59.4 with us |
+| Word squeezes the spaces of a justified line when one more word fits so | 59 in Word | Word on the document with no paragraph justified: 4,399 against 4,340 | 37 of 115 lines measured were wider than their paragraph, by up to 22.6 % of a space. Only from compatibility mode 15 (a slice of 3,000 paragraphs: 106 pages, 107 in mode 14). LibreOffice master has it: DomainMapper_Impl.cxx sets `JustifyLinesWithShrinking` from mode 15 on ("typesets the same text with less lines and pages"), portxt.cxx `SwTextPortion::Format_` shrinks to 75 % of a space |
+| Pages left nearly empty by footnotes | about 19 | 20 pages with a body under 300 px, in a part of the document with 209 of its 234 notes: 17 more than Word there. Slice 118686:1800: Word 61, LibreOffice 60, ours 77 | see below |
+| Right tabs in columns (the index: name, dots, page number) put the number on a line of its own | 6-7, **only in the demo** | the app's `layoutTabs` given to the demo: 4,515 -> 4,509; slice 60558:1150: 31 -> 27, as Word and LibreOffice | the app lays tabs out, the demo does not, and the golden record is made with the demo: its page starts are not the app's where tabs matter |
+| Left over | about 4 | 4,515 - 4,340 less the above | not looked for |
+
+Not a cause: page size, margins, line height (13.79 pt with us; 13.5 and 14.25 in Word, which rounds what it tells), lines a page once the frame is out.
+
+The footnotes: `footnoteFixpoint` (pagedLayout.ts) lays the page out at the full height, 1,019 px, and takes off the notes of every reference it finds there; many short paragraphs with a note each
+need 882 px of notes, so it tries 137. There one note is left, needing 37, so it tries 983, finds the 882 again, and a height tried before ends the search: the page stays 137 px high (block 1437
+of that slice; pages of 64 to 79 px after it, some without any note). The heights between the two are never tried.
+
+Ways to ask again: `scripts/make-page-count-slices.py <docx> <folder> first:count ...`; `node paged-view/playwright/pageLines.mjs <docx>...` (ours); `scripts/ask-word.sh scripts/word-page-count-probe.ps1
+--file <folder>/slices` (every line, for short documents) and `scripts/word-page-starts-probe.ps1` (page starts, long ones). Not checked: LibreOffice on the whole document (no result after 20 minutes),
+the other documents, the app itself on this one, what each cause makes of the 158 pages with the document's own fonts.
+
+## Framed paragraphs in headers and footers (2026-12-28; .docx, .doc, .rtf)
+
+A paragraph with `w:framePr` and no drop cap (a page number, mostly) took a line of its own, and every page's body began that much lower: 86-87 pages of the 4,515 above. Now it stands at its place.
+`WordParagraphFrame` holds what the frame says (.docx `DocxStyleCascade.FrameOf`; .doc `DocBinaryPropertyModifiers.ApplyParagraphSprms`; .rtf `RtfBlockHtmlRenderer.FrameOf`, from the parser's
+state) and `OfStory` tells for all three which paragraphs stand in one frame and what opens it. Nothing new in the Pages view: a header's floats and `placeStoryObjects` were there.
+
+| | Word 16 (scripts/make-frame-cases.py; word-frame-probe.ps1, word-frame-formats-probe.ps1) | LibreOffice, read | ours |
+|---|---|---|---|
+| Text beside it in a header | goes round it in compatibility mode 15 only; in modes 14, 12, 11, none, .doc and .rtf it keeps its whole width and runs under the frame | the same: txtfly.cxx `SwTextFly::InitAnchoredObjList`, `bWordCompatibility` (there: the paragraph it is anchored to alone) | as Word |
+| Height of the header | its paragraphs; a frame counts for nothing | the same: hffrm.cxx `SwHeadFootFrame::FormatSize` | the same, but for a frame that hangs lower than the text (below) |
+| A frame that is the story's last block | keeps its place, no empty line after it | - | as Word |
+| No width said | as wide as its text; the column with two paragraphs or more | the same: fly.cxx `lcl_CalcAutoWidth` | the same |
+| Paragraphs one after another | one frame when all their properties are the same | the same: DomainMapper_Impl.cxx `finishParagraph` | the same |
+| A place and an alignment on one axis | the place | OTHERWISE: the later one (DomainMapper.cxx `LN_CT_FramePr_x`, `_xAlign`) | the place: it is what the file says, so Word's |
+| No origin across the page's height | mode 15: the margin; older files: the text when no place is given, else the margin | OTHERWISE: the text, when no place or 0 is said (DomainMapper_Impl.cxx `MakeFrameProperties`); .doc as Word (ww8par6.cxx `WW8FlyPara::Read`) | data again, so Word's |
+| At the right of the page | beside the text, in the margin | .doc: the same (ww8par6.cxx `WW8SwFlyPara`); .docx: at the paper's edge | as Word |
+| `inside`, `outside` | change sides on every even page, mirrored margins or not | not checked | as Word where text does not go round the frame; else below |
+| Lines at its sides | hang out of it, its text at its place; text beside it 1.5 pt from the line | inside its width | as Word |
+| Text running down or up (`w:textDirection`, sprmPFrameTextFlow, \frmtxtbrl ...) | in a frame only | .docx: DomainMapper.cxx `LN_CT_PPrBase_textDirection`; .doc: not read (ww8par6.cxx, `PFrameTextFlow` without a function) | as Word in all three |
+| `inline`; a frame in a table cell | an ordinary paragraph (a frame in a table's first cell: Word moves the whole table there) | an ordinary paragraph: DomainMapper_Impl.cxx `CheckUnregisteredFrameConversion` | an ordinary paragraph |
+| A style's frame | counts; the paragraph's own values go over it | read so; 24.2.7 as run: at the left on a line of its own | as Word |
+
+Not as Word, told one by one in paged-view/playwright/frames-differ.json (42 of 208 .docx cases, 6 of 82 .doc and of .rtf; the others stand within 0.8 pt, the body too):
+- Mode 15, a frame centred or inside the line, or placed on the page over the text: CSS has text at one side of an object only, so it takes no room and long text runs under it.
+- A frame that hangs below the header's text: Word lets the body begin beside it, here the body begins under it. The same place when the frame is as wide as the column.
+- Mode 15, `inside` / `outside` with text beside: a float keeps the side of odd pages (the Pages view would have to change it per page).
+- Turned text without a height: Word makes the frame about 25 pt high, breaks its words and cuts them off; here it is as long as its text. Upward text needs Chromium 132 (`sideways-lr`, as in table cells).
+
+Text over text in real files (a search for its words and sprms found 234 test files with a frame's properties; 206 open; first 5 pages, in the demo page): 47 draw a frame in a header or footer, and
+text reaches it in two. testOuterShdw.docx: the frame holds a blank only, as in Word's print. forcepoint50-rows-1.doc: turned text in the right margin; on odd pages it stands at a right tab stop,
+which the demo page does not lay out, so its lines are twice as many and reach the table (in Word they stand at the frame's lower end); on even pages it is as in Word.
+Golden page starts (made without the page's tab layout) differ from the app where tabs matter.
+
+In the body (`WordParagraphFrame.BodyCss`) a framed paragraph stays a block of its own, in the text and editable as before; it has the frame's width, its side or distance in the column and at least
+its height. Two or more in one frame without a width are as wide as the column, so a paragraph asks the one above and the one below (.rtf: `FrameJoinedBlocks` of the index, FormatVersion 38), as
+borders do; an edit tells those two (`BesideFactsOf` holds w:framePr). Across the page as in Word in 41 of the 45 body cases, in .doc and .rtf too; told in frames-differ.json: a place outside the
+column is its edge, lines at the sides stand inside the width. Not as Word on purpose: a text higher than an exact height is shown, not cut; turned text runs across.
+
+Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more. The .rtf index holds 12 bytes more for each different state (FormatVersion 37).
+Checks: `--frames` (the boxes, modes none, 12, 14, 15); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job): all .docx
+cases, and 15 of the files Word saved as .doc and .rtf (test-data/word-frames).
+Open: text beside frames in the body and their place down the page (beside them the next block must not be a formatting context of its own; after the floats' work in paged-view/src),
+turned text there, tracked changes in a frame, tab stops in turned text (the app's
+tab layout was not checked with it).
+

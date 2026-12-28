@@ -187,6 +187,8 @@ internal sealed class RtfShapePlacement
     public string? WordArtText;
     /// <summary>gtextAlign (1 = centre when not given).</summary>
     public int WordArtAlign = 1;
+    /// <summary>gtextFShrinkFit, gtextFStretch: Word's trim and fitshape (<see cref="FastDocView.Html.WordTextEffectFit"/>); null = not given.</summary>
+    public bool? IsWordArtTrimmed, IsWordArtStretched;
     public string? WordArtFont;
     public double WordArtSizePt;
     public string? TextHtml;
@@ -327,6 +329,8 @@ internal sealed class RtfShapePlacement
             case "fillType": FillType = clamped; break;
             case "fGtext": IsTextEffect = number != 0; break;
             case "gtextAlign": WordArtAlign = clamped; break;
+            case "gtextFShrinkFit": IsWordArtTrimmed = number != 0; break;
+            case "gtextFStretch": IsWordArtStretched = number != 0; break;
             case "geoLeft": GeoLeft = clamped; break;
             case "geoTop": GeoTop = clamped; break;
             case "geoRight": GeoRight = clamped; break;

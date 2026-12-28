@@ -27,6 +27,7 @@ waits until that number is exact.
 | `src/pagedHeaders.ts` | Header / footer stories: fetched once, measured, the body they push down |
 | `src/pagedNumbers.ts` | Page numbers in Word's formats (decimal, roman, letters, Hebrew) |
 | `src/pagedEndnotes.ts` | Endnotes after the text, as blocks the paginator measures like text |
+| `src/fontwork.ts` | Text effects (WordArt / Fontwork) laid out with the fonts at hand: `layoutFontwork(root)`, for the host's `decorate` |
 
 A displayed page lays out the same blocks from the same start in a page-sized multicol box with its overflow clipped.
 What is shown is therefore what was measured. `verifyMountedPages()` checks this.

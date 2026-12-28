@@ -95,7 +95,9 @@ separate paged view, which is not built yet.
 7. ODT: the initial is the paragraph's first `style:length` characters (or its first word) wherever they run, across
    text nodes and spans, each piece in its span's look; a tab, a line break or a note ends it, as LibreOffice does.
 8. Torat Emet markup gives headings; plain .txt has none.
-9. Drop-cap frames are drawn; other frames flow as ordinary paragraphs (no positioning).
+9. Drop-cap frames are drawn. Other frames in headers and footers stand at their place, turned text too; the text goes round those at the left
+   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). A frame in
+   the body is a paragraph in the text with the frame's width and side, no text beside it.
 
 ## Lists
 
@@ -343,7 +345,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | VML shapes | yes | n.a. | n.a. | n.a. | n.a. | yes (19c) |
 | Groups, drawing canvas | yes | yes (20) | yes (20) | yes | n.a. | n.a. |
 | Text boxes (linked chains shown in the first box) | yes | yes (21) | yes (21) | yes | n.a. | n.a. |
-| WordArt / Fontwork (text on outlines) | yes | yes | yes | yes | n.a. | n.a. |
+| WordArt / Fontwork (text on outlines, its line round the letters; trimmed, not trimmed and not stretched as Word) | yes | yes | yes | yes | n.a. | n.a. |
 | Connectors | partial (22) | partial (22) | partial (22) | yes | n.a. | n.a. |
 | 3-D extrusion | yes (23a) | yes (23b) | yes (23b) | yes (23) | n.a. | n.a. |
 

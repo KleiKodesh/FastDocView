@@ -605,7 +605,9 @@ internal static class DocxShapeReader
             foreach (string declaration in ((string?)layout.Attribute("textpathStyle") ?? "").Split(';'))
                 if (declaration.IndexOf(':') is var colon and > 0 && declaration.Substring(0, colon).Trim() == "font-family")
                     font = declaration.Substring(colon + 1).Trim().Trim('"', '\'');
-            DocxWordArt.Apply(shape, wordArtType, DocxWordArt.VmlAdjust((string?)layout.Attribute("adj")), wordArt, font, shape.FillColor);
+            DocxWordArt.Apply(shape, wordArtType, DocxWordArt.VmlAdjust((string?)layout.Attribute("adj")), wordArt, font, shape.FillColor,
+                              IsOff((string?)layout.Attribute("textpathFitshape")) ? WordTextEffectFit.OnPath : (string?)layout.Attribute("textpathTrim") is { } trim && !IsOff(trim) ? WordTextEffectFit.Ink : WordTextEffectFit.Font,
+                              hasShapeLine: true);
             shape.LineColor = null;
         }
         if (style.TryGetValue("rotation", out string? rotation)) shape.RotationDegrees = VmlRotation(rotation);

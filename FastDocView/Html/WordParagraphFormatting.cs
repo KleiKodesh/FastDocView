@@ -178,6 +178,17 @@ public sealed class WordParagraphFormatting
     /// on the text paragraph itself (its first <see cref="DropCapCharacterCount"/> characters).
     /// </summary>
     public int DropCapLines;
+    /// <summary>The frame the paragraph stands in, null when it is in the text (a drop cap is told above).</summary>
+    public Html.WordParagraphFrame? Frame;
+
+    /// <summary>How the text of the paragraph's frame runs, a w:textDirection name (tbRl, btLr ...); without a frame it says nothing (Word, v-no-frame of scripts/make-frame-cases.py).</summary>
+    public string? FrameTextDirection;
+
+    /// <summary>Set by the renderer for a framed paragraph of the body, not of a header, a table or a text box.</summary>
+    public Html.WordParagraphFrame? BodyFrame;
+    /// <summary>The paragraph above or below stands in the same frame.</summary>
+    public bool SharesFrame;
+    public double BodyFrameTextLeftPt;
     /// <summary>The initial sits in the margin, not in the text (.docx dropCap="margin", .doc fdct 2, RTF \dropcapt2).</summary>
     public bool IsDropCapInMargin;
     /// <summary>The gap between the initial and the text, twips (.docx hSpace, .doc sprmPDxaFromText, ODT style:distance).</summary>
@@ -217,8 +228,13 @@ public sealed class WordParagraphFormatting
             }).Append(';');
         // Word's "left"/"right" indent are start/end in a bidi paragraph; CSS logical properties match.
         // A physical left indent is the end side of a bidi paragraph (LibreOffice ww8par6.cxx Read_LR swaps them the same way).
-        if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
-        if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
+        int startIndent = StartIndentTwips, endIndent = LeftIndentTwips + RightIndentTwips - startIndent;
+        if (BodyFrame?.BodyCss(SharesFrame, (IsRightToLeft ? endIndent : startIndent) / 20.0, (IsRightToLeft ? startIndent : endIndent) / 20.0, BodyFrameTextLeftPt) is { } frame) css.Append(frame);
+        else
+        {
+            if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
+            if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
+        }
         if (FirstLineIndentTwips != 0) css.Append("text-indent:").Append(TwipsToPt(FirstLineIndentTwips)).Append("pt;");
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.

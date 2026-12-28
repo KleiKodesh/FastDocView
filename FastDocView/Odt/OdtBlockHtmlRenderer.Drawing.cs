@@ -363,13 +363,10 @@ public sealed partial class OdtBlockHtmlRenderer
         int align = fit is "true" or "all" or "shape" ? 0 : d.Style.Get(OdtStyleCascade.Draw + "textarea-horizontal-align") switch { "center" => 1, "right" => 3, _ => 2 };
         WordShape shape = d.Shape;
         (string Definitions, string Paint)? paint = shape.FillPainter?.Invoke(0);
-        string? stroke = shape.LineColor;
-        double strokeWidth = shape.LineWidthPt;
         WordOfficeArtFontwork.Apply(shape, string.Join("\n", lines), font, align);
         if (paint is { } p) { shape.FillDefinitions = p.Definitions; shape.TextOnPathColor = p.Paint; }
         else if (shape.FillColor is null && shape.FillPictureId is null) shape.TextOnPathColor = "none";
         shape.FillPainter = null;
-        if (stroke is not null) { shape.TextOnPathStroke = stroke; shape.TextOnPathStrokeWidth = strokeWidth; }
     }
 
     /// <summary>A paragraph's text as the search sees it (spaces, tabs, line breaks as spaces, ruby text and hidden text left out).</summary>
