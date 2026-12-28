@@ -522,7 +522,7 @@ public static class WordFieldsFidelityTest
         TestReport.Check(Strip(html[5]).EndsWith("sub b i)"), $"REF \\r from inside 2)b): the shared levels left out (Word 16: i)): {Strip(html[5])}");
         TestReport.Check(html[0].Contains("href=\"#block-1\""), "TOC \\h: the entry links to its heading's block");
         TestReport.Check(html[8].Contains("aria-label=\"FIM A\"") && html[8].Split("<rect").Length - 1 == 5 + 6, "BARCODE \\f A / C: FIM A (5 bars, 110010011), FIM C (6 bars, 110101011)");
-        var hebrew = new WordFieldContext { IsRightToLeftText = true, CurrentBlock = 5, BookmarkBlock = _ => 2, ListLabelOfBlock = _ => "1." };
+        var hebrew = new WordFieldContext { IsRightToLeftText = true, CurrentBlock = 5, BookmarkBlock = _ => 2, ListLabelOfBlock = (_, _) => "1." };
         TestReport.Check(Field("REF x \\p", hebrew) == "מעל" && Field("REF x \\n \\p", hebrew) == "1 מעל", "\\p in Hebrew text: מעל (Word 16 wrote it for a Hebrew field)");
         hebrew.CurrentBlock = 1;
         TestReport.Check(Field("REF x \\p", hebrew) == "מתחת", "\\p in Hebrew text below: מתחת");

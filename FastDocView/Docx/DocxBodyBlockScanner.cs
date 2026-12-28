@@ -151,6 +151,13 @@ internal sealed class DocxBodyBlockScanner
     public DocxListLabelTable ListLabels { get; }
     public List<WordDocumentHeading> Headings { get; } = new();
     public List<DocxNoteReference> NoteReferences { get; } = new();
+    /// <summary><see cref="IDocxBlockTable.ListContextBefore"/> where this scan began at the body's start.</summary>
+    internal string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
+    {
+        int end = ListItemsEnd(item), id = ListLabels.IdAt(BlockListStarts[item], end, itemParagraph ?? 0);
+        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
+    }
+
     /// <summary>Bookmarks (w:bookmarkStart w:name) and the block each one is in - links, TOC entries and REF fields jump by them.</summary>
     public List<string> BookmarkNames { get; } = new();
     public List<int> BookmarkBlocks { get; } = new();

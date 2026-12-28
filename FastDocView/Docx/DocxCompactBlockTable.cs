@@ -350,6 +350,17 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return span.Scanner.ListLabels.LabelsOf(span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local), firstParagraph, endParagraph);
     }
 
+    /// <summary>Read: the item's span, the block's span up to it, and what the spans before do to the list (O(log spans)).</summary>
+    public string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
+    {
+        DocxListLabelTable items = EnsureFinished(item, out int local).Scanner.ListLabels;
+        DocxBodyBlockScanner of = EnsureFinished(item, out local).Scanner;
+        int end = of.ListItemsEnd(local), id = items.IdAt(of.BlockListStarts[local], end, itemParagraph ?? 0);
+        if (id == end) return null;
+        DocxBodyBlockScanner here = EnsureFinished(block, out local).Scanner;
+        return here.ListLabels.ContextBefore(items, id, here.ListLabels.IdAt(here.BlockListStarts[local], here.ListItemsEnd(local), paragraph ?? 0), list => _index.ListStartOf(_index.AnchorIndexOf(block)).CountersOf(list));
+    }
+
     public string? OpenFieldsAt(int blockIndex) => _index.OpenFieldsAt(blockIndex);
     public IEnumerable<(int Block, int Level)> HeadingsIn(int first, int end) => _index.HeadingsIn(first, end);
 

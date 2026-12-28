@@ -210,12 +210,17 @@ public static class WordDocumentQuickSearch
                 new FieldLookups(name => bookmarks is null ? NeedsIndex<int?>("bookmark") : FirstBookmarkBlock(bookmarks, name) is { } block ? Math.Min(block, Math.Max(0, bookmarks.BlockStartOffsets.Count - 1)) : null,
                                  () => bookmarks is not null || NeedsIndex<bool>("bookmark list"),
                                  // a block's list label as DocxWindowedDocument's lookup reads it (the scanner's labels are the index's)
-                                 block => bookmarks is null ? NeedsIndex<string?>("list label")
-                                        : ListLabelOf(bookmarks, block)?.Text is { } text && Html.WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : ListLabelOf(bookmarks, block)?.Text,
+                                 (block, paragraph) => bookmarks is null ? NeedsIndex<string?>("list label")
+                                        : ListLabelOf(bookmarks, block, paragraph)?.Text is { } text ? Html.WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : text : null,
                                  name => bookmarks is null ? NeedsIndex<string?>("note mark") : NoteMarkOfBookmark(bookmarks, name), (styleName, from, forward) => bookmarks is null || BlockXml is null ? NeedsIndex<(int block, string text)?>("style") : StyledParagraph(bookmarks, styleName, from, forward),
                                  () => bookmarks is not null ? bookmarks.Headings : NeedsIndex<IReadOnlyList<WordDocumentHeading>>("headings"),
                                  () => bookmarks is not null ? bookmarks.IndexEntries.Select(FieldLookups.ParseEntry).ToList() : NeedsIndex<IReadOnlyList<(int block, string code)>>("index entries"),
-                                 block => bookmarks is null ? NeedsIndex<string?>("list context") : ListLabelOf(bookmarks, block)?.Context));
+                                 (block, paragraph) => bookmarks is null ? NeedsIndex<string?>("list context") : ListLabelOf(bookmarks, block, paragraph)?.Context,
+                                 name => bookmarks is null || BlockXml is null ? NeedsIndex<int?>("bookmark's paragraph")
+                                         : FirstBookmarkBlock(bookmarks, name) is { } block && Math.Min(block, Math.Max(0, bookmarks.BlockStartOffsets.Count - 1)) is var at
+                                           && bookmarks.BlockKinds[at] != WordDocumentBlockKind.Paragraph && BlockXml(at) is { } element ? DocxHtml.DocxBlockParagraphs.OfBookmark(element, name) : null,
+                                 (item, itemParagraph, block, paragraph) => bookmarks is null || Math.Max(item, block) >= bookmarks.BlockListStarts.Count ? NeedsIndex<string?>("list before a field")
+                                         : bookmarks.ListContextBefore(item, itemParagraph, block, paragraph)));
             made.CounterAtBookmark = (counter, name) =>
             {
                 if (bookmarks is null || BlockXml is null) return NeedsIndex<int?>("counter at a bookmark");
@@ -286,12 +291,12 @@ public static class WordDocumentQuickSearch
         private string? BookmarkText(DocxBodyBlockScanner scanner, int block, string name, Fields.WordFieldContext? context)
             => BlockXml!(block) is { } element ? DocxWindowedDocument.BookmarkTextIn(element, name, block, scanner.OpenFieldsAt(block), context) : null;
 
-        private DocxListLabel? ListLabelOf(DocxBodyBlockScanner scanner, int block)
+        private DocxListLabel? ListLabelOf(DocxBodyBlockScanner scanner, int block, int? paragraph)
         {
             // (the evaluator swallows a throwing lookup: the need is noted instead and ends the read)
             if (block < 0 || block >= scanner.BlockListStarts.Count) { IndexNeed ??= "field reads the index (list label past the scanner)"; return null; }
-            int id = scanner.BlockListStarts[block];
-            return scanner.BlockKinds[block] == WordDocumentBlockKind.Paragraph && id < scanner.ListItemsEnd(block) ? scanner.ListLabels[id] : null;
+            if (paragraph is null && scanner.BlockKinds[block] != WordDocumentBlockKind.Paragraph) return null;
+            return scanner.ListLabels.LabelsOf(scanner.BlockListStarts[block], scanner.ListItemsEnd(block), paragraph ?? 0, (paragraph ?? 0) + 1) is { Length: > 0 } labels ? labels[0].Label : null;
         }
 
         private readonly Dictionary<string, int> _firstBookmarkBlocks = new(StringComparer.Ordinal);

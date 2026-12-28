@@ -98,6 +98,7 @@ public sealed class DocxBlockHtmlRenderer
         _fields.Restore(neighbours.OpenFields);
         _drawnFields.Clear();
         _drawnBlock = block;
+        if (FieldContext is { } context) context.CurrentParagraph = ParagraphBeingDrawn;
         // code notes per open field, as the RTF renderer: a restored field past its separator has none left, one in its code starts empty
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
@@ -106,7 +107,7 @@ public sealed class DocxBlockHtmlRenderer
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabels.Clear();
-        _drawnBlock = null;
+        (_drawnBlock, _drawnParagraph, _paragraphPlaces) = (null, null, null);
         _paragraphEndOf = null;                                    // keep no element of the rendered block alive
         _paragraphEndTexts.Clear();
         return html.ToString();
@@ -295,6 +296,7 @@ public sealed class DocxBlockHtmlRenderer
 
     private IEnumerable<RenderStep> RenderParagraph(XElement paragraph, StringBuilder html)
     {
+        _drawnParagraph = paragraph;
         XElement? pPr = paragraph.Element(W + "pPr");
         string? styleId = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
         DocxListLabel? listLabel = _listLabels.TryGetValue(paragraph, out DocxBlockListLabel counted) ? counted.Label : null;
@@ -607,6 +609,21 @@ public sealed class DocxBlockHtmlRenderer
     private readonly Stack<(int Start, string Class)> _drawnFields = new();
     /// <summary>The block <see cref="Render"/> draws (a paragraph joined to it by a deleted mark is another).</summary>
     private XElement? _drawnBlock;
+    /// <summary>The paragraph being drawn, and where each of the block's stands (made when a field asks first).</summary>
+    private XElement? _drawnParagraph;
+    private Dictionary<XElement, int>? _paragraphPlaces;
+
+    private int? ParagraphBeingDrawn()
+    {
+        if (_drawnBlock is not { } block || block.Name == W + "p") return null;
+        if (_paragraphPlaces is null)
+        {
+            _paragraphPlaces = new();
+            foreach ((XElement paragraph, _) in DocxBlockParagraphs.In(block)) _paragraphPlaces.Add(paragraph, _paragraphPlaces.Count);
+        }
+        for (XElement? at = _drawnParagraph; at is not null; at = at.Parent) if (_paragraphPlaces.TryGetValue(at, out int place)) return place;
+        return null;
+    }
     /// <summary>Asked for (a copy): gets the text each field of the block that is one character shows, in order; null for a page's number, which the page alone knows.</summary>
     internal List<string?>? ShownFields { get; set; }
 

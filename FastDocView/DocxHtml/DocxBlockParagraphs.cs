@@ -5,6 +5,34 @@ namespace FastDocView.DocxHtml;
 /// <summary>The paragraphs of a body block or a header's block, as <see cref="Docx.DocxBodyBlockScanner"/> numbers them.</summary>
 internal static class DocxBlockParagraphs
 {
+    /// <summary>Which of a table's or a content control's paragraphs holds <paramref name="node"/> (one in a text box: the paragraph the box is in); null: the block is a paragraph, or none does.</summary>
+    public static int? Of(XElement block, XElement? node)
+    {
+        if (node is null || block.Name == DocxStyleCascade.W + "p") return null;
+        var around = new HashSet<XElement>(node.AncestorsAndSelf());
+        int at = 0;
+        foreach ((XElement paragraph, _) in In(block))
+        {
+            if (around.Contains(paragraph)) return at;
+            at++;
+        }
+        return null;
+    }
+
+    /// <summary>Which paragraph the bookmark starts in; one that starts between paragraphs is the next one's.</summary>
+    public static int? OfBookmark(XElement block, string name)
+    {
+        if (block.Name == DocxStyleCascade.W + "p" || block.Descendants(DocxStyleCascade.W + "bookmarkStart").FirstOrDefault(one => (string?)one.Attribute(DocxStyleCascade.W + "name") == name) is not { } start) return null;
+        if (Of(block, start) is { } inside) return inside;
+        int at = 0;
+        foreach ((XElement paragraph, _) in In(block))
+        {
+            if (paragraph.IsAfter(start)) return at;
+            at++;
+        }
+        return null;
+    }
+
     /// <summary>
     /// The block's paragraphs in document order: those in cells and content controls, not those in text boxes or in an mc:Fallback beside its
     /// mc:Choice. <c>IsMergedAway</c>: in a cell merged away (w:vMerge without "restart"), out of its list's count.

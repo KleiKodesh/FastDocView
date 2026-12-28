@@ -232,8 +232,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         {
             RelatedPart = ReadRelatedPart, PictureSize = ReadPictureSize, PartPictureId = PartPictureId,
             FieldContext = DocxFieldProperties.Context(() => new DocxFieldProperties(parts.ReadPartXml, parts.PartNames.Settings), filePath, name => OfOtherBlocks(BookmarkText(name)),
-                                                       new FieldLookups(name => OfOtherBlocks(KnownBookmark(name)), () => _index is not null, block => OfOtherBlocks(_blocks.ParagraphLabelOf(block)?.Text is { } text ? WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : text : null), name => OfOtherBlocks(NoteMarkOfBookmark(name)),
-                                                                        (style, from, forward) => OfOtherBlocks(StyledParagraph(style, from, forward)), () => OfOtherBlocks(Headings), () => OfOtherBlocks(IndexEntries()), block => OfOtherBlocks(_blocks.ParagraphLabelOf(block)?.Context))),
+                                                       new FieldLookups(name => OfOtherBlocks(KnownBookmark(name)), () => _index is not null, (block, paragraph) => OfOtherBlocks(_blocks.ParagraphLabelOf(block, paragraph)?.Text is { } text ? WordListLabelHtml.PictureOf(text) is not null ? "\u2022" : text : null), name => OfOtherBlocks(NoteMarkOfBookmark(name)),
+                                                                        (style, from, forward) => OfOtherBlocks(StyledParagraph(style, from, forward)), () => OfOtherBlocks(Headings), () => OfOtherBlocks(IndexEntries()), (block, paragraph) => OfOtherBlocks(_blocks.ParagraphLabelOf(block, paragraph)?.Context), name => OfOtherBlocks(ParagraphOfBookmark(name)),
+                                                                        (item, itemParagraph, block, paragraph) => OfOtherBlocks(_blocks.ListContextBefore(item, itemParagraph, block, paragraph)))),
         };
         Decision = decision;
         IsRightToLeft = _styles.IsDocumentRightToLeft;
@@ -473,7 +474,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>What is drawn next stands at block <paramref name="blockIndex"/> (a note: its reference does): in its section's text column, its fields read from there.</summary>
     private void DrawAtBlockLocked(int blockIndex)
     {
-        if (_renderer.FieldContext is { } fieldContext) fieldContext.CurrentBlock = blockIndex;
+        if (_renderer.FieldContext is { } fieldContext) (fieldContext.CurrentBlock, fieldContext.CurrentParagraph) = (blockIndex, null);
         IReadOnlyList<WordDocumentSection> sections = Sections;
         _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(sections, blockIndex);
         _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(sections, blockIndex);
@@ -827,6 +828,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     /// <summary>A bookmark's block from what the index knows now - never scanning on (a lookup during a render).</summary>
     private int? KnownBookmark(string name) => _index is { } index ? index.BlockOfBookmark(name) : _builder!.FindKnownBookmark(name);
 
+    /// <summary>Which paragraph of its block the bookmark starts in (the block is read for it, as for its text); null: the block is a paragraph.</summary>
+    private int? ParagraphOfBookmark(string name)
+    {
+        if (KnownBookmark(name) is not { } block || _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) return null;
+        foreach ((int _, XElement read) in _blockReader.ReadBlocks(block, 1)) return DocxBlockParagraphs.OfBookmark(read, name);
+        return null;
+    }
+
     /// <summary>NOTEREF: the label of the first note referenced in the bookmark's block.</summary>
     private string? NoteMarkOfBookmark(string name)
     {
@@ -889,13 +898,15 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         fields?.Restore(openFields);
         bool isInside = false;
         int? drawnBlock = context?.CurrentBlock;
+        Func<int?>? drawnParagraph = context?.CurrentParagraph;
+        XElement? reading = null;                                  // where the field being ended stands
         context?.BookmarksRead.Add(name);
-        if (context is not null) context.CurrentBlock = block;
+        if (context is not null) (context.CurrentBlock, context.CurrentParagraph) = (block, () => DocxBlockParagraphs.Of(element, reading));
         try { Read(element); }
         finally
         {
             context?.BookmarksRead.RemoveAt(context.BookmarksRead.Count - 1);
-            if (context is not null) context.CurrentBlock = drawnBlock;
+            if (context is not null) (context.CurrentBlock, context.CurrentParagraph) = (drawnBlock, drawnParagraph);
         }
         counters = fields?.Counters;
         return text.ToString();
@@ -912,6 +923,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 if (node == start) { isInside = true; continue; }
                 if (isInside && node.Name == w + "bookmarkEnd" && (string?)node.Attribute(w + "id") == id) return false;
+                reading = node;
                 bool isWord = node.Name.Namespace == w;
                 switch (isWord ? node.Name.LocalName : "")
                 {

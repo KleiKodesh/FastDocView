@@ -112,6 +112,38 @@ public sealed class DocxListLabelTable
         return labels.ToArray();
     }
 
+    /// <summary>The first id from <paramref name="from"/> on that is at paragraph <paramref name="paragraph"/> of its block or after it; <paramref name="end"/>: none.</summary>
+    internal int IdAt(int from, int end, int paragraph)
+    {
+        for (int id = from; id < end; id = After(id))
+        {
+            int position = id;
+            ReadHead(ref position, out _, out _, out _, out int at);
+            if (at >= paragraph) return id;
+        }
+        return end;
+    }
+
+    /// <summary>
+    /// The number (<see cref="DocxListLabel.Context"/>) the item with id <paramref name="item"/> of <paramref name="table"/> would show had it the counters its list has after the last of its items
+    /// among the ids before <paramref name="end"/>; none of them there: <paramref name="before"/>, the counters where this table starts; null: the list was not used yet.
+    /// </summary>
+    internal string? ContextBefore(DocxListLabelTable table, int item, int end, Func<int, int[]?>? before)
+    {
+        table.ReadPlace(ref item, out int numId, out int level);
+        if (_labeller!.ListOf(numId) is not { } list) return null;
+        int last = -1;
+        for (int id = 0; id < end; id = After(id)) if (ListOf(id) == list) last = id;
+        int[]? counters = before is null || last >= 0 ? null : before(list);
+        if (last >= 0)
+        {
+            ReadHead(ref last, out _, out _, out int used, out _);
+            counters = new int[DocxHtml.DocxListCounter.MaxLevels];
+            for (int i = 0; i < used; i++) counters[i] = Unzigzag(Read(ref last));
+        }
+        return counters is null ? null : _labeller.LabelOf(numId, level, counters).Context;
+    }
+
     /// <summary>What the paragraphs with ids [<paramref name="from"/>, <paramref name="end"/>) do to their lists, wherever they stand (<see cref="DocxHtml.DocxListRun"/>).</summary>
     internal byte[] RunOf(int from, int end)
     {

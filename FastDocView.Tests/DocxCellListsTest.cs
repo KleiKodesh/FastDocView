@@ -38,6 +38,7 @@ public static class DocxCellListsTest
         RunCounted();
         RunCommands();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunKept(seed, 400);
+        RunReferences();
         RunNumbers(1000);
         RunCost();
     }
@@ -287,4 +288,34 @@ public static class DocxCellListsTest
         told.Append(looked);
         TestReport.Check(read[0] == read[1], $"rows read for a letter, Enter, list off and on in a cell, in 100 and in 20,000 rows: {read[0]} | {read[1]}{told}");
     }
+
+    private static string Marked(string item, string name, int id) => item.Replace("<w:r>", $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/><w:r>").Replace("</w:p>", $"<w:bookmarkEnd w:id=\"{id}\"/></w:p>");
+    private static string Reference(string code) => $"<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> {code} </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>saved</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+    private static string With(string item, params string[] codes) => item.Replace("</w:p>", string.Join("<w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>", codes.Select(Reference)) + "</w:p>");
+
+    /// <summary>REF \n \r \w to items in cells and controls, and from fields in them, as Word 16 gives them (scripts/word-cell-refs-probe.ps1): drawn, searched (both readers), before the index is there and after.</summary>
+    private static void RunReferences()
+    {
+        string[] all = ["REF deep \\n", "REF deep \\r", "REF deep \\w"];
+        string body = With(P("out "), all) + With(P("control "), "REF held \\n") + L("one") + L("two")
+            + Table(Row(Cell(P("plain") + L("under", 1)), Cell(With(L("beside ", 1), all))), $"<w:tr><w:trPr><w:del {By}/></w:trPr>{Cell(L("gone", 1))}{Cell(P("x"))}</w:tr>",
+                    Row(Cell(Box + Marked(L("target", 1), "deep", 5)), Cell(With(P("in a cell "), all) + With(L("above "), "REF deep \\r"))))
+            + With(P("after three "), all)
+            + Control(P("first") + Marked(L("held"), "held", 6)) + With(L("last ", 1), "REF held \\r", "REF deep \\r") + With(P("end "), all);
+        string path = DocxFormatEditTest.WritePackage("cell-lists-references.docx", Styles, body, Apart);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        string[] drawn = Regex.Matches(document.RenderBlocks(0, document.BlockCount).Aggregate("", (text, one) => text + one.Html), "<p[ >].*?</p>", RegexOptions.Singleline).Cast<Match>()
+            .Select(one => System.Net.WebUtility.HtmlDecode(Regex.Replace(one.Value, "<[^>]*>", "")).Trim()).Where(text => text.Contains('/') || text.StartsWith("control")).ToArray();
+        TestReport.Check(string.Join(" | ", drawn) == ExpectedReferences, $"list numbers referred to in cells and controls: {string.Join(" | ", drawn)}");
+        int[] Found(DocxWindowedDocument.DocxSearchTextMode mode, string text) => document.Search(text, WordDocumentSearchOptions.Default, 0, document.BlockCount, mode).HitBlocks.ToArray();
+        string[] sought = drawn.Select(text => text.Substring(text.IndexOf(' ') < 0 ? 0 : Regex.Match(text, "(out|control|beside|in a cell|after three|last|end) ").Index)).ToArray();
+        string[] missed = sought.Where(text => Found(DocxWindowedDocument.DocxSearchTextMode.Bytes, text).Length != 1 || Found(DocxWindowedDocument.DocxSearchTextMode.ReferenceXmlReader, text).Length != 1).ToArray();
+        TestReport.Check(missed.Length == 0, $"the search reads those numbers as drawn, both readers {string.Join(" | ", missed)}");
+    }
+
+    /// <summary>A list whose labels hold their own level only, so that \n, \r and \w differ.</summary>
+    private static readonly string Apart = "<w:abstractNum w:abstractNumId=\"1\"><w:multiLevelType w:val=\"multilevel\"/><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1)\"/><w:lvlJc w:val=\"left\"/></w:lvl>"
+        + "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/><w:lvlJc w:val=\"left\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/></w:num>";
+    private const string ExpectedReferences = "out d) / 2)d) / 2)d) | control 4) | b)beside d) / d) / 2)d) | in a cell d) / d) / 2)d) | after three d) / 2)d) / 2)d) | a)last 4) / 2)d) | end d) / 2)d) / 2)d)";
 }
