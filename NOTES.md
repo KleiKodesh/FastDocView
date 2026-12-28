@@ -5898,7 +5898,7 @@ lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which p
 Since the page library places the tabs (`placeTabs`), text was lost or drawn twice in two cases (FDO77715.docx 573 letters on no page, forcepoint50-rows-1.doc, ofz21385-1.doc, random documents of `breakWordsCheck`):
 
 - A tab was placed before the page number after it was known (`#`, then 25): the line went in two and the page was longer than measured. Page fields are filled before the host's decoration now, and where a reference's number comes or
-  changes later its paragraph is decorated again (pagedView.ts `decorateFilled`). LibreOffice: a field that changes has its line formatted again (txtfrm.cxx `SwTextFrame::SwClientNotify`, RES_TXTATR_FIELD).
+  changes later its paragraph is decorated again, or with several in one part of the page that part in one layout (pagedView.ts `decorateFilled`; `keptPagesCheck` counts each paragraph's decorations: none for nothing). LibreOffice: a field that changes has its line formatted again (txtfrm.cxx `SwTextFrame::SwClientNotify`, RES_TXTATR_FIELD).
   The measurer goes by `#`: a number that does not fit its line though the tab gives way would take a line more than measured (not seen).
 - In a paragraph over two columns the line's end was read from the box around both parts. A tab goes by the part its line stands in (tabs.ts `partOf`; LibreOffice: each part is a frame with its own width, txttab.cxx
   `SwTabPortion::PreFormat`).
@@ -7706,7 +7706,9 @@ which was then drawn on both pages. LibreOffice keeps it on its anchor's page: i
 `SwAnchoredObjectPosition::ImplAdjustVertRelPos`), and wraps the lines above around it. Here:
 - nothing shown above the object's line in its column (its paragraph's space before, an empty paragraph): lifted as there. One higher than the page is cut at the page's foot. Chromium 147 also
   moves an object on that fits, when a large margin above it puts it far below its line (at-char-image-copy.odt): it is placed there by an offset instead, the same room kept free;
-- **named difference:** with lines above it CSS cannot lift it (they would lie under it, not wrap), so the page ends before the object's line and the line goes to the next page with it. That line breaks in the flow itself
+- far below its line, and fitting right under it: lifted within that room, whatever stands above the line (`fitsUnderLine`; at-char-image-copy.odt: its first page ends at the same word as LibreOffice's, and was a third empty). The room
+  left above it stays free of text; LibreOffice's lines run through it;
+- **named difference:** with lines above it CSS cannot lift it over its own line (they would lie under it, not wrap), so the page ends before the object's line and the line goes to the next page with it. That line breaks in the flow itself
   (`breakLine`: at its beginning an element without width or text, too high for the room left, tied to its first letter by a generated word joiner), in the measurer and in the drawn page alike, so a letter cannot be on both pages or on none. The line before it ended there
   already: justified as before, no word cut, no offset moved; the element is taken out of what is copied or stored (`removePageDrawing`);
 - shown on a page before: nothing of it on the next one. A page that begins inside a paragraph with an object before that place begins the paragraph again there (pagedFlow.ts `goOnFrom`): what the pages

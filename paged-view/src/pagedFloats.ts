@@ -73,7 +73,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     if (at >= place || anchor.top >= bottom || anchor.bottom <= top) continue
     const page = Math.floor(at / area.count)
     if (page > 0) return page
-    const line = lineOf(float, block, anchor, area), isAbove = isShownAbove(container, block, line.before, float, area, at, top)
+    const line = lineOf(float, block, anchor, area),
+      // (it may stand far below its line: where it fits under the line itself it is lifted within that room, and the lines above it keep their place)
+      isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns.perPixel)
     if (!area.wrapper) {
       if (isAbove) { breakLine(container, { block, offset: line.offset }, height, columns); return 0 }
       lift(float, area, at, columns.perPixel)
@@ -373,6 +375,16 @@ function isShownAbove(container: HTMLElement, block: HTMLElement, before: DOMRec
 /** The object's height with its space below, all its pieces together. */
 const outerHeight = (float: HTMLElement, perPixel: number) => [...float.getClientRects()].reduce((sum, rect) => sum + rect.height, 0) / perPixel
   + (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginBottom) || 0)
+
+/** Whether the object, with an offset below its line, fits in its column right under the line's top. */
+function fitsUnderLine(float: HTMLElement, area: Area, at: number, perPixel: number): boolean {
+  if (!(parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginTop) > 0)) return false
+  const own = float.getAttribute('style'), tall = outerHeight(float, perPixel)
+  Object.assign(float.style, { width: `${float.getClientRects()[0]!.width / perPixel}px`, boxSizing: 'border-box', aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' })
+  const fits = placeOfFloat(float, area) === at && (float.getBoundingClientRect().top - area.top) / perPixel + tall <= area.height
+  if (own === null) float.removeAttribute('style'); else float.setAttribute('style', own)
+  return fits
+}
 
 /** The object moved up until it ends at the page's foot, not above its column's top; one higher than the column is cut at its foot. */
 function lift(float: HTMLElement, area: Area, at: number, perPixel: number): void {

@@ -2746,13 +2746,14 @@ export class PagedView {
 
   /**
    * The host's decoration again where a page field's text changed: the tab before a number is as much narrower as the number is wider (LibreOffice lays the field's line out anew,
-   * txtfrm.cxx SwTextFrame::SwClientNotify, RES_TXTATR_FIELD). Of one paragraph alone; of more, the page in one layout (44 lines of
-   * contents: 5 ms, 28 ms one by one).
+   * txtfrm.cxx SwTextFrame::SwClientNotify, RES_TXTATR_FIELD). Of one paragraph alone; of more in one part of the page (its text,
+   * notes, header or footer), that part in one layout (44 lines of contents: 5 ms, 28 ms one by one).
    */
   private decorateFilled(element: HTMLElement, fields: readonly HTMLElement[]): void {
-    const around = new Set(fields.map(field => field.closest(PARAGRAPH_SELECTOR)?.parentElement ?? field.parentElement!))
-    if (around.size === 1) this.decorate([...around][0]!)
-    else if (around.size > 1) this.decorate(element)
+    for (const part of [...element.children] as HTMLElement[]) {
+      const around = new Set(fields.filter(field => part.contains(field)).map(field => field.closest(PARAGRAPH_SELECTOR)?.parentElement ?? field.parentElement!))
+      if (around.size > 0) this.decorate(around.size === 1 ? [...around][0]! : part)
+    }
   }
 
   /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). Returns those whose text changed; the references' follow, decorated here. */

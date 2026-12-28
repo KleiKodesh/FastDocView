@@ -131,6 +131,7 @@ try {
       doc.viewport = viewport
       // (the layout behind an edit goes on at once: the checks wait for it)
       doc.view = new PagedView(host, documentSource, { viewport, quietMs: 0, ...options })
+      options.prepare?.(doc.view)                                    // before anything is drawn
       await doc.view.ready
       return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
         /** Blocks [first, oldLast] become `added`; the edit that takes it back is returned. `keep`: the page typed into. */
@@ -919,9 +920,33 @@ try {
         const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnLeftTwips: 2200, textWidthTwips: 7000 }, { columnLeftTwips: 2200, textWidthTwips: 7000, headers }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
           { pageBorders: { display: 'AllPages', isFromPageEdge: true, top: { style: 'single', widthEighths: 8, color: null, spacePoints: 24 } } }]
         // as tab stops are: by the text's width
-        const decorate = root => { const width = root.closest('.paged-page')?.querySelector('.paged-page-body')?.style.width; for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', (one.getAttribute('data-decorated') ?? '') + `${width} `) }
+        // and counted: a paragraph is decorated once for each time it is drawn, and once more only where the text of a page field changed since: its own field, or with
+        // fields in several paragraphs every one of that part of the page, its text or its notes (one layout for all: PagedView.decorateFilled)
+        const PARTS = '.paged-block > *, .paged-note > *', times = new WeakMap(), allowed = new WeakMap(), texts = new WeakMap(), needless = []
+        const decorate = root => {
+          const width = root.closest('.paged-page')?.querySelector('.paged-page-body')?.style.width
+          for (const one of root.querySelectorAll(PARTS)) {
+            one.setAttribute('data-decorated', `${width}`)
+            if (!one.closest('.paged-page')) continue
+            times.set(one, (times.get(one) ?? 0) + 1)
+            if (times.get(one) > 1 + (allowed.get(one) ?? 0)) needless.push({ times: times.get(one), allowed: 1 + (allowed.get(one) ?? 0), html: one.outerHTML.slice(0, 160) })
+          }
+        }
+        const countFilled = view => {
+          const { decorateFilled } = view
+          view.decorateFilled = (element, fields) => {
+            // (by the text itself, not by what the view says changed)
+            const changed = fields.filter(field => texts.get(field) !== field.textContent)
+            for (const field of element.querySelectorAll('.field-page-placeholder')) texts.set(field, field.textContent)
+            for (const part of element.children) {
+              const own = new Set(changed.filter(field => part.contains(field)).map(field => field.closest(PARTS)).filter(one => one !== null))
+              for (const one of own.size > 1 ? part.querySelectorAll(PARTS) : own) allowed.set(one, (allowed.get(one) ?? 0) + 1)
+            }
+            decorateFilled.call(view, element, fields)
+          }
+        }
         const doc = await openText(many(count), [{ ...plainSection, ...of(...setups) }, { ...plainSection, ...of(...setups), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...of(...setups), firstBlockIndex: 2 * third }],
-          { decorate, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
+          { decorate, prepare: countFilled, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
         await settled(doc.view)
         const log = [], undos = [], { view } = doc, wrong = []
         let pages = 0
@@ -944,7 +969,7 @@ try {
           }
           beside.remove()
         }
-        for (let step = 0; step < 14 && wrong.length === 0; step++) {
+        for (let step = 0; step < 14 && wrong.length === 0 && needless.length === 0; step++) {
           if (next() < 0.3) { await doc.viewport.showRow(Math.floor(next() * view.rowCount), 0); await new Promise(resolve => setTimeout(resolve, 30)) }
           const shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
           const at = Math.min(doc.blocks.length - 2, shown.length > 0 ? shown[Math.floor(next() * shown.length)] : 0), kind = next(), isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
@@ -959,10 +984,10 @@ try {
         }
         const { made, kept } = view.blocksDrawn
         doc.dispose()
-        return { pages, made, kept, wrong, log }
+        return { pages, made, kept, wrong, needless: needless.slice(0, 3), log }
       }, firstSeed + round)
       for (const key of Object.keys(sum)) sum[key] += result[key]
-      if (result.wrong.length > 0) bad.push({ seed: firstSeed + round, ...result })
+      if (result.wrong.length > 0 || result.needless.length > 0) bad.push({ seed: firstSeed + round, ...result })
     }
     tell(`drawn pages after random edits, each as a new drawing of it: ${JSON.stringify(sum)}`, bad.length === 0 && sum.pages > 10 * rounds && sum.kept > sum.made / 2 ? null : { count: bad.length, first: bad.slice(0, 3) })
   }
