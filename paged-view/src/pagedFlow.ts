@@ -124,7 +124,8 @@ export const PAGED_FLOW_CSS = `
 .paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 /* (in a table's cells nothing but the row keeps with what follows, and which row begins the next page is reckoned: movedRow; not in a section of columns, where the browser breaks) */
-.paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next] { break-after: auto; break-inside: auto; }
+.paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next], .paged-columns .paged-keep-next > table [data-keep-next] { break-after: auto; break-inside: auto; }
+/* (of a table all of whose rows keep: it stays in one piece, and one that does not fit is split as if none did: tabfrm.cxx MakeAll, bAllowSplitOfRow) */
 /* the rows a page hands on to the next one, and the text after their table (hideRowsHandedOn): the rows take no room, their columns stay as wide */
 .paged-row-handed-on { visibility: collapse; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }

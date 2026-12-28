@@ -927,6 +927,25 @@ try {
     tell(`pages that would begin again where they began end (pictures: ${told.ended} pages ended by the layout, ${told.unseen} words on no page: widow control puts the page's own first line on the next)`, told.wrong.length === 0 ? null : { count: told.wrong.length, first: told.wrong.slice(0, 30) })
   }
 
+  // a table all of whose rows keep, in a section of columns and higher than one: split as if none kept (tabfrm.cxx MakeAll, bAllowSplitOfRow); it filled page after page with the same column
+  if (only.test('rows that keep in columns')) {
+    const told = await page.evaluate(async () => {
+      const cell = text => `<td style="vertical-align:top;border:1px solid;font:16px/20px Arial">${text}</td>`
+      const row = (i, count) => `<tr data-cant-split="">${cell(`<p data-keep-next="" style="margin:0">r${i}x</p>`)}${cell(Array.from({ length: count }, (_, k) => `r${i}l${k}x`).join('<br>'))}</tr>`
+      const cases = { many: Array(60).fill(3), 'less than a page': [10, 40, 25, 20, 20], 'one row a column': [44, 44, 44, 44], 'one higher than a column': [10, 60, 10, 30] }, wrong = []
+      for (const [name, counts] of Object.entries(cases)) for (const [before, most] of [[5, 5], [300, 6], [1200, 16]]) {
+        const doc = await openText([{ words: 5 }, { words: before }, { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tr data-header-row="">${cell('h')}${cell('h')}</tr>${counts.map((count, i) => row(i, count)).join('')}</table>` }, { words: 5 }],
+          [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }])
+        await settled(doc.view)
+        const pages = doc.view.layout.regions[0].run.pages.length
+        if (pages > most) wrong.push(`${name} after ${before} words: ${pages} pages`)
+        doc.dispose()
+      }
+      return wrong
+    })
+    tell('tables whose rows all keep go on from column to column', told.length === 0 ? null : told)
+  }
+
   // tables whose pages begin where offsets are easily taken for one another: rows without text under a header row without any, and a row cut in cells of
   // other line heights (the cell that goes on highest is another one from page to page)
   if (only.test('table page starts')) {
