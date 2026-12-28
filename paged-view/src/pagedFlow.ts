@@ -86,6 +86,8 @@ export const PAGED_FLOW_CSS = `
    page, and the space after on the block itself (Chromium 131 lost it at a page's end where the box stood after it) */
 .paged-block.paged-beside:not(.paged-inline), .paged-paragraph.paged-beside { display: block; }
 .paged-block.paged-beside:not(.paged-inline)::before, .paged-paragraph.paged-beside::before { content: ''; display: table; break-after: avoid; }
+/* (nothing stands above one that begins with a break, and the box would stay on the page before, alone) */
+.paged-block.paged-beside.paged-after-break:not(.paged-inline)::before { display: none; }
 .paged-block.paged-beside:not(.paged-inline) > * { margin-bottom: 0 !important; }
 /* A paragraph without text goes below an object that leaves it no room (LibreOffice itrform2.cxx SwTextFormatter::CalcFlyWidth, bFullLine: "also empty lines need to avoid a Fly"; less than MINLAY,
    23 twips, is none). It has a height and no line, and would stand behind the object: a box of its own keeps clear of it, as high as before; the object's own paragraph gets a line. */
@@ -168,9 +170,11 @@ export const PAGED_FLOW_CSS = `
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
 /* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
 .paged-line-moves::after { content: '\\2060'; }
+/* its objects, not on this page (pagedFloats.ts putMover) */
+.paged-block .paged-line-object { display: none !important; }
 /* after a hyphen no line ends before the element by itself: a place for it */
 .paged-line-moves-mark::before { content: '\\200B'; white-space: normal; }
-.paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1; widows: 1; break-inside: auto; break-after: auto; }
+.paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1 !important; widows: 1 !important; break-inside: auto !important; break-after: auto !important; }
 /* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
    page view moves it onto the page where its anchor is (pagedView placeOnPage) */
 .paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
@@ -326,6 +330,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
         if (isPulled) { if (!start.repeatsHeader) old.element.style.marginTop = `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
+        if (isPageDue) columnsWrapper?.classList.add('paged-columns-unbalanced')       // as below, before a block made now
         columnsWrapper = paragraph = null
         columnsSection = -1
         previousBreakWaits = old.leaves.breakWaits
@@ -458,9 +463,10 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const spansColumns = section.columnCount > 1 && root?.hasAttribute('data-column-span') === true
     if (section.columnCount > 1 && !spansColumns) { if (!columnsWrapper || columnsSection !== sectionIndex) reach = { isOn: false, isNew: false } }
     else reach = pageReach
-    // a break at the block's beginning stays its own: the empty box before it would stay on the page before, alone
-    if (breaksPage || spansColumns || block.classList.contains('paged-break-before') || root?.hasAttribute('data-page-break-before') || beginsWithBreak(block)) reach.isOn = false
-    else if (item.html.includes('float:') && holdsObjectBesideText(block)) reach.isOn = true
+    // a break at the block's beginning ends the reach of the objects before it, and what it holds itself begins one
+    const isAfterBreak = breaksPage || spansColumns || block.classList.contains('paged-break-before') || root?.hasAttribute('data-page-break-before') === true || beginsWithBreak(block)
+    if (isAfterBreak) reach.isOn = false
+    if (!spansColumns && item.html.includes('float:') && holdsObjectBesideText(block)) { reach.isOn = true; if (isAfterBreak) block.classList.add('paged-after-break') }
     if (reach.isOn && !isInline) { block.classList.add('paged-beside'); if (root instanceof HTMLElement) { keepSpaceOnBlock(root); if (isWithoutLine(root)) root.classList.add('paged-empty-line') } }
     reach.isNew = true
 

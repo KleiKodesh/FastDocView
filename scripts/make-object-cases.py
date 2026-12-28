@@ -40,6 +40,7 @@ def table(*cells, heading=''):
 low, high = (8000, 8000), (11900, 15960)
 def cases():
     yield from full_cases()
+    yield from three_cases()
     for kind in ('front', 'behind'):
         for down, height in ((40, 60), (60, 100), (140, 60), (-400, 60)): yield f'{kind}-low-{down}', low, lines(0, 15) + paragraph('ANCHOR', thing(kind, down, height)) + lines(16, 50)
         for down in (0, 60, 100, -100, -200):
@@ -73,6 +74,17 @@ def full_cases():
     for height in (450, 150):
         for before in (20, 30, 35, 38, 40, 41, 42, 43, 44, 45): yield f'full-{before}-{height}', high, ''.join(FULL(i) for i in range(before // 5)) + lines(0, before % 5) + paragraph('ANCHOR', thing('pic', 0, height)) + lines(50, 60) + ''.join(FULL(i) for i in range(20, 30))
     yield 'full-two-300', high, ''.join(FULL(i) for i in range(6)) + paragraph('ANCHOR', thing('pic', 0, 300)) + lines(0, 8) + paragraph('SECOND', thing('pic', 0, 200, 250)) + lines(50, 60)      # two objects, the second one lower
+
+# three objects at the column's left, of three paragraphs one after the other: aligned to it (0: by an offset of 0), overlapping allowed or not. <name>: (width, height) of each
+BESIDE = 'text beside the object goes on here for a while and fills more than one line of the page, word after word. '
+def three_cases():
+    for name, sizes in {'room': ((80, 100),) * 3, 'justroom': ((160, 100),) * 3, 'noroom': ((180, 100),) * 3, 'firstended': ((200, 40), (180, 100), (180, 100)), 'secondshort': ((180, 120), (180, 20), (180, 60))}.items():
+        for aligned in (0, 1):
+            for overlap in (0, 1):
+                def one(size):
+                    made = thing('pic', 0, size[1], 0).replace(f'cx="{80 * 12700}"', f'cx="{size[0] * 12700}"').replace('allowOverlap="1"', f'allowOverlap="{overlap}"')
+                    return made.replace('<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset>', '<wp:positionH relativeFrom="column"><wp:align>left</wp:align>') if aligned else made
+                yield f'three-{name}-{"left" if aligned else "offset"}-overlap{overlap}', high, ''.join(paragraph(f'P{i} ' + BESIDE, before=one(size)) for i, size in enumerate(sizes)) + ''.join(paragraph('AFTER ' + BESIDE) for _ in range(9))
 
 # .rtf: what \\shpleft / \\shptop count from when the words (\\shpbx*, \\shpby*) and the properties (posrelh, posrelv) differ, and which of \\shpfblwtxt and fBehindDocument tells the layer
 def rtf_cases():

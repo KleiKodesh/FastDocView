@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
+import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -2184,6 +2184,8 @@ export class PagedView {
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
       const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
       const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
+      // drawn into: Chromium leaves an object where it stood at the page's old height (an 880 px picture stayed in one of 872.5), and what the decoration measures beside it
+      if (before && body.querySelector('.paged-beside')) forgetLayout(body)
       // (before the decoration: a tab's width goes by its cell's)
       if (page.start.repeatsHeader) {
         const key = this.measurer.columnsKey(geometry.bodyWidth, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)

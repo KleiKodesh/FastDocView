@@ -5,7 +5,7 @@ import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
+import { isObjectBesideText, BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -226,6 +226,8 @@ export class PagedMeasurer {
       this.clearProbe()
     }
     this.split = null
+    // (read before the flow is made: it stands where it stood, and a layout for this alone was one too many)
+    const boxLeft = this.columnsLeft(box), boxTop = this.rectOf(box).top
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
@@ -243,8 +245,6 @@ export class PagedMeasurer {
     const { tableRows } = this
     endPagesInColumns(box)
 
-    const boxLeft = this.columnsLeft(box)
-    const boxTop = this.rectOf(box).top
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom }
@@ -262,16 +262,19 @@ export class PagedMeasurer {
     const blocks = flow.filter((_, at) => !isKept(at))
     const spans = flow.map(block => {
       let first = Number.MAX_SAFE_INTEGER, last = -1, height = 0
+      const isBeside = block.classList.contains('paged-beside')
       for (const rect of this.rectsOf(block)) {
         if (rect.width === 0 && rect.height === 0) continue
         const c = columnOf(rect)
+        // (an empty piece left where an object of it stood before it was lifted: nothing of the block is there)
+        if (rect.height === 0 && last >= 0 && isBeside && !this.objects.some(one => one.block === block && one.column === c)) continue
         if (c < first) first = c
         if (c > last) last = c
         height += rect.height
       }
       if (tableRows?.block === block) height += tableRows.leftOutAbove + tableRows.leftOutBelow
       // (beside an object its space after is its own margin, outside its rectangle)
-      if (last >= 0 && block.classList.contains('paged-beside')) {
+      if (last >= 0 && isBeside) {
         height += parseFloat(getComputedStyle(block).marginBottom) || 0
         // (an object of its own that went on alone: Chromium 147 keeps an empty piece of the block there, 131 none)
         for (const one of this.objects) if (one.block === block && one.begins && one.column > last) last = one.column
@@ -282,8 +285,10 @@ export class PagedMeasurer {
     let undecidedAt: number | undefined, besideKept: MeasuredPass['besideKept']
     if (this.objects.length > 0) for (const [at, block] of flow.entries()) {
       if (!isKept(at)) continue
-      const top = this.rectOf(block).top, foot = Math.max(...this.objects.filter(one => one.parent === box && one.column === spans[at]!.first).map(one => one.bottom))
-      if (foot > top + 0.5) { besideKept = { index: Number(block.dataset.block), depth: foot - top }; break }
+      // (an object of a block after it is never above its own line)
+      const index = Number(block.dataset.block), top = this.rectOf(block).top
+      const foot = Math.max(...this.objects.filter(one => one.parent === box && one.column === spans[at]!.first && Number(one.block.dataset.block) < index).map(one => one.bottom))
+      if (foot > top + 0.5) { besideKept = { index, depth: foot - top }; break }
     }
     for (const [at, block] of flow.entries()) {
       if (starts.length > limit) break
@@ -370,11 +375,11 @@ export class PagedMeasurer {
   private isBesideObject(block: HTMLElement, last: number, geometry: PageGeometry, isOwnToo = true): boolean {
     // (by their places, not the mark of a block that goes round: an object that went on may stand beside the text after a page break too)
     if (this.objects.length === 0) return false
-    const boxLeft = this.columnsLeft(this.box), pitch = geometry.bodyWidth + COLUMN_GAP, parent = containerOf(block), pieces = [...this.rectsOf(block)].filter(piece => piece.height > 0)
+    const boxLeft = this.columnsLeft(this.box), pitch = geometry.bodyWidth + COLUMN_GAP, parent = containerOf(block), index = Number(block.dataset.block), pieces = [...this.rectsOf(block)].filter(piece => piece.height > 0)
     return this.objects.some(one => one.parent === parent && (one.block === block
       // (or stands alone in the next column: a page this pass does not decide)
       ? isOwnToo && (one.column > last || one.bottom > (pieces.at(-1)?.bottom ?? 0) + 0.5)
-      : one.column <= last && (one.block.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      : one.column <= last && Number(one.block.dataset.block) < index
         && pieces.some(piece => this.columnAt(piece, boxLeft, pitch) === one.column && one.bottom > piece.top + 0.5 && one.top < piece.bottom - 0.5)))
   }
 
@@ -777,6 +782,23 @@ export class PagedMeasurer {
         || !!letter && parseFloat(getComputedStyle(letter).lineHeight) > bodyHeight + 0.5
     }
     let best: PageStart | null = null, first = Infinity, firstOffset = 0, isFirstLater = false, isOnPage = false
+    // a page that shows only an object going on or standing alone, its text on a later one: named by the object's place, or this page and that one had the same start
+    if (rows.length === 0 && this.objects.some(one => one.block === block && one.column === column)) {
+      const objectsOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(isObjectBesideText)
+      const next = search(0, total), letter = next < total ? this.characterRect(texts, next) : null, objects = objectsOf(block)
+      const object = letter && (this.columnAt(letter, boxLeft, pitch) === column || isLineInPieces(letter, next)) ? -1 : objects.findIndex(one => [...this.rectsOf(one)].some(rect => rect.height > 0 && this.columnAt(rect, boxLeft, pitch) === column))
+      if (object >= 0 && !pictures(next).length) {
+        const pieces = [...this.rectsOf(objects[object]!)].filter(rect => rect.height > 0), at = pieces.findIndex(rect => this.columnAt(rect, boxLeft, pitch) === column)
+        const top = pieces[at]!.top - boxTop - pieces.slice(0, at).reduce((sum, rect) => sum + rect.height, 0)
+        const placeIn = (probe: HTMLElement) => { const one = objectsOf(probe)[object]; return one ? this.rectOf(one) : null }
+        const y0 = this.probeTop(block, index, sections, nextGeometry, placeIn, top)
+        if (y0 !== null) {
+          const offset = placeOffset(next, y0), isAnew = isOtherWidth || (index === this.passStart?.block && this.passStart.beginsAnew === true) || this.isBesideObject(block, column - 1, geometry, false)
+          const goOn = this.goOnTop(block, index, sections, nextGeometry, offset, isAnew, placeIn, top)
+          return { block: index, offset, y0: goOn ?? y0, ...(isAnew && goOn !== null ? { beginsAnew: true } : {}) }
+        }
+      }
+    }
     // an inline block (buildFlow): the page starts its paragraph again at the letter - no y0 (text hidden at the block's start
     // in this flow has no box: the search passes over it)
     if (block.classList.contains('paged-inline')) {

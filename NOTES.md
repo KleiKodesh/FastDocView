@@ -8782,6 +8782,52 @@ shown"). A pass through the document that an object ended aims the next one at t
 Saved layouts: a document without such an object has the same page starts (931 documents: 14 changed with this step). The version goes up for all of them, as a saved layout does not say which it is; they are
 laid out again once.
 
+### Objects nearly as high as the page, and higher (2026-12-28)
+
+Found by a reviewer and by random edits with real pictures and shapes up to 1,000 px high (a page 930.5), each a document that showed words twice, not at all, or never ended its layout:
+
+| what | cause | now |
+|---|---|---|
+| a page repeated | a page that shows only a piece of an object was named by the next letter, which stands a page further | named by the object's place (`splitStart`, `placeOffset`) |
+| other pages where a pass lays out one page | `beginWithText` decided for all paragraphs from one layout; the first to go on moves the others | one after the other, each from the layout after the one before |
+| a layout that never ends | the lines above go along with the object's line, get the page's whole width and take that line back | the line is sent on again after them; with nothing left above it the object is lifted, once: LibreOffice layouter.cxx `SwLayouter::InsertMovedFwdFrame`, objectformattertxtfrm.cxx `CheckMovedFwdCondition` |
+| up to 11 words on no page (Chromium 131) | with an object at the beginning of the line that goes, the browser ends a line between it and the first letter, and the mover stays above | such objects are not on that page at all (`paged-line-object`) |
+| words above the page's top (131) | a paragraph with a page break before was a context of its own, so what its object left over was a piece without lines | what a block holds after its own break begins a reach (`paged-after-break`) |
+| a kept page unlike a new one | drawn into at another height, Chromium leaves an object where it stood | the page is laid out from nothing before the decoration (`forgetLayout`) |
+
+Difference, until objects are moved up as LibreOffice does: an object lifted to the text area's foot lies over lines of its own page (three in the case tried); LibreOffice keeps it at its line, down to the paper's foot.
+Three objects at the column's left, of three paragraphs one after the other (scripts/make-object-cases.py `three-*`; Word 16.0.17932 through its API, LibreOffice 24.2.7, 2026-12-28). Aligned left or by an offset of 0: the same in both programs, only the mode decides:
+
+| | Word | LibreOffice | here |
+|---|---|---|---|
+| mode 14, or a file that names none | each right of those before it | the same: anchoredobjectposition.cxx `AdjustHoriRelPosForDrawAside`, `DrawAsideFly` | the same (the browser's floats) |
+| ... and no room for the third | under the first, right of the second | right of both, over the margin (while it is on the paper) | under both: a left float stands right of those before it or below them (CSS 2.2, 9.5.1, rule 2). Named |
+| mode 15 | over one another; with `allowOverlap="0"` as in mode 14 | over one another, `allowOverlap` or not | right of one another, no text covered. Named |
+
+What else decides which text goes round, read in LibreOffice's txtfly.cxx and tabfrm.cxx:
+
+- the text of a footnote goes round no object, but in a table or under the setting `USE_FORMER_TEXT_WRAPPING` (`SwTextFly::InitAnchoredObjList`, `bWrapAllowed`); a table in a footnote neither (`SwTabFrame::CalcFlyOffsets`). An object of the
+  footnote itself then covers its text. Word: the same in a file that names no mode, but round it in mode 15 (picture and shape). Here round it always: named, as nothing is covered. An object of the page's text never moves a note's lines here either: the notes are an area of their own;
+- an object higher than twice the page is left out (`InitAnchoredObjList`, `2 * GetHeight(page)`): here text goes round it. Named, not measured;
+- a side narrower than 360 twips gets no text where the other has that much (`SwTextFly::GetSurroundForTextWrap`, `WORD_TEXT_MIN`, in Word's files). Here an object with text on both sides stands at its nearer edge and all the text goes on the other
+  side (WordPictureHtml.cs `FloatsRight`), so a narrow side never gets any.
+
+Work, 1,500 one-line paragraphs on about 30 pages, Chromium 147, one machine, the median Enter at the top (the pages shown are up to date), beside master 6cf09ff3, where no text goes round:
+
+| objects on each page | master | before | now | whole layout, master | now |
+|---|---|---|---|---|---|
+| none | 10-12 ms | 11 | 11 | 107-111 ms | 106-118 |
+| 1, higher than its line | 10-12 | 30 | 21 | 95-105 | 167 |
+| 10, higher | 9-10 | 82 | 50 | 635 | 192 |
+| 50, higher | 11-13 | 110 | 61 | 185 | 594 |
+| 10 / 50, no higher than the line | 11-14 | 34 / 90 | 23 / 24 | 109-115 | 286 / 247 |
+| 1 / 2 pictures of 400 px | 10-11 | not measured | 23 / 18 | 524 / 1,060 | 487 / 517 |
+
+It follows the pages shown and the objects on them. What was done twice and is not any more: a layout only to read where the measuring box stands; a kept box counted beside an object that comes after it, so the same
+pages were laid out up to four times; an edit's pass aimed at several pages where each ends before an object, all but the first thrown away (`aimAfterObject` holds for an edit too).
+Check: keptPagesCheck "objects near the page's height" (11 documents, one page a pass and as many as fit) and "beside objects, random edits", 96 documents each from seed 101 and 501: Chromium 147 none fails, 131 one
+(seed 556: a table row that ends exactly at the page's foot, on both pages).
+
 ## Objects and pages of other heights (2026-12-28; Pages view)
 
 A page's own header and footer change its body's height and top alone (`pagedHeaders.ts` `bodyGeometry`), so what `splitStart` probes in the next page's width holds on every page. headerPagesCheck, test-data/paged-headers

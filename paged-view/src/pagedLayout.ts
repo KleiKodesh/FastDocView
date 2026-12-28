@@ -844,8 +844,9 @@ export class PagedLayout {
     const startSection = this.sections[sectionIndexAt(this.sections, start.block)]!
     if (startSection.hasEvenAndOddHeaders) await this.headers.prepare(startSection)
     const isOneByOne = this.isOneByOne(start)
-    const aim = isOneByOne ? 1 : Math.min(this.pagesPerPass, old?.aim ?? this.aimAfterObject)
+    const aim = isOneByOne ? 1 : Math.min(this.pagesPerPass, this.aimAfterObject, old?.aim ?? this.aimAfterObject)
     let wanted = (aim + 1) * this.weightPerPage
+    const before = this.weightBefore(start.block)                 // (once, not at every step to the pass's end)
     let isFirstTry = true
     // an edit: the pages laid out before it still say where the aimed-at pages end (as LibreOffice's
     // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
@@ -862,7 +863,7 @@ export class PagedLayout {
         const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
-      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weight(start.block, end) < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)) {
+      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weightBefore(end) - before < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
         end++
       }
@@ -901,7 +902,7 @@ export class PagedLayout {
         // over those, not over the whole pass (the fixpoint lays it out two or three times)
         const room = 2 * wanted / (aim + 1)
         let limit = start.block + 1
-        while (limit < end && this.weight(start.block, limit) < room) limit++
+        while (limit < end && this.weightBefore(limit) - before < room) limit++
         limit = Math.min(end, limit + 3)
         let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
         // the page held more than the estimate: laid out over the whole pass's blocks after all

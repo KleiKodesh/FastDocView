@@ -142,6 +142,30 @@ try {
           return keepNow => doc.edit(first, newLast, old, keepNow)
         } })
     }
+    /** The words (w…) of a document that are not on its pages once and in order: every page is drawn, one after the other. Null: all are. `inAnyOrder`: with columns or tables. */
+    window.wordsAstray = async (doc, inAnyOrder) => {
+      const { view } = doc, seen = [], body = document.createElement('div')
+      body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+      doc.viewport.box.append(body)
+      for (let entry = 0; entry < view.strip.length; entry++) {
+        if (!view.strip.isPage(entry)) continue
+        const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+        await element.filled
+        const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
+          range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
+          // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
+          const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
+          if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) seen.push(`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`)
+        }
+        element.remove()
+      }
+      body.remove()
+      const wanted = doc.blocks.flatMap((block, i) => [...(block.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+/g)].map(match => `${i}:${match[0]}`)), order = inAnyOrder ? (a => a.slice().sort()) : (a => a)
+      const [a, b] = [order(seen), order(wanted)], off = b.findIndex((one, i) => a[i] !== one)
+      return off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
+    }
     window.settled = async view => {
       for (let quiet = 0, k = 0; quiet < 3; k++) {
         if (k > 6000) throw new Error('not settled: ' + JSON.stringify(view.state()))
@@ -428,8 +452,12 @@ try {
       const result = await page.evaluate(async ([seed, hasTables]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = !hasTables && seed % 5 === 0
         let word = 0
-        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
-        const object = () => `<span class="word-picture" style="float:${of('left', 'right')};width:${of(90, 200, 330)}px;height:${of(30, 90, 200, 420, 800)}px;margin:${of('0', '0 12px 9px')};background:red"></span>`
+        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join(''), dot = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/%3E"
+        // a picture or a shape, as the reader writes them: some nearly as high as the page (930.5 px), and a shape higher than it
+        const object = () => {
+          const isPicture = next() < 0.5, style = `float:${of('left', 'right')};width:${of(90, 200, 330, 560)}px;height:${of(30, 90, 90, 200, 200, 420, 420, 700, 800, 880, 925, isPicture ? 925 : 1000)}px;margin:${of('0', '0 12px 9px', '40px 8px 6px 0')};background:red`
+          return isPicture ? `<img class="word-picture" src="${dot}" style="${style}">` : `<span class="word-shape" style="${style}"></span>`
+        }
         const table = () => {
           const count = next() < 0.12 ? 160 : 2 + Math.floor(next() * 40), headers = of(0, 0, 1, 2), isWide = next() < 0.8, cell = inner => `<td style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
           const row = i => i < headers ? `<tr data-header-row="">${cell('head ')}${cell('<p style="margin:0">head</p>'.repeat(of(1, 3)))}</tr>`
@@ -459,7 +487,7 @@ try {
         const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
         const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
         const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
-        if (hasTables && seed % 2) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
+        if (hasTables ? seed % 2 : seed % 5 === 1) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
         if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
         // tab stops as the host's: by where the line stands
         const decorate = root => { for (const tab of root.querySelectorAll('[data-tab]')) { tab.style.paddingInlineEnd = '0px'; const paragraph = tab.closest('p').getBoundingClientRect(), left = tab.getBoundingClientRect().right - paragraph.left; tab.style.paddingInlineEnd = `${(60 - left % 60).toFixed(1)}px` } }
@@ -481,7 +509,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            if (now === wanted) continue
+            // (the same but for a thousandth of a pixel: a scaled page's lengths)
+            const lengths = /-?\d+(?:\.\d+)?(?=px)/g, isLike = (a, b) => a.replace(lengths, '') === b.replace(lengths, '') && (ours => ours.every((one, i) => Math.abs(one - (b.match(lengths) ?? [])[i]) < 0.005))(a.match(lengths) ?? [])
+            if (now === wanted || isLike(now, wanted)) continue
             const at = [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
@@ -500,36 +530,46 @@ try {
           await settled(view)
           await compareDrawn(step)
         }
-        // every page, one after the other: its letters
-        const seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
-        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
-        doc.viewport.box.append(body)
-        for (let entry = 0; entry < view.strip.length; entry++) {
-          if (!view.strip.isPage(entry)) continue
-          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
-          await element.filled
-          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
-            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
-            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
-            // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
-            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
-            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) seen.push(`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`)
-          }
-          element.remove()
-        }
-        body.remove()
-        const wanted = doc.blocks.flatMap((block, i) => [...(block.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+/g)].map(match => `${i}:${match[0]}`)), order = hasColumns || /<table/.test(doc.blocks.map(block => block.html).join('')) ? (a => a.slice().sort()) : (a => a)
-        const [a, b] = [order(seen), order(wanted)], off = b.findIndex((one, i) => a[i] !== one)
-        const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
+        const anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
+        const lost = await wordsAstray(doc, hasColumns || /<table/.test(doc.blocks.map(block => block.html).join('')))
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
-        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, ...state, lost, difference, wrong, log }
+        return { edits: log.length, pages, made, kept, beside, anew, letters: doc.blocks.reduce((n, block) => n + (block.html ?? '').replace(/<[^>]*>/g, ' ').split(/\bw[0-9a-z]+/).length - 1, 0), ...state, lost, difference, wrong, log }
       }, [firstSeed + round, hasTables])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       if (result.wrong.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
     }
     tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 && sum.beside > 0 && sum.anew > 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
+  // objects nearly as high as the page, and higher: what random edits found, made small. Every word on one page, whether a pass lays out one page or as many as it does
+  await check('objects near the page\'s height', `
+    const p = (inner, style = '', at = '') => ({ html: '<p ' + at + ' style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;' + style + '">' + inner + '</p>' }), wrong = [], counts = {}
+    const object = (side, width, height, margin = '0 12px 9px') => '<span class="word-shape" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + ';background:red"></span>'
+    const table = rows => ({ html: '<table style="border-collapse:collapse;width:300px">' + rows.map(cells => '<tr>' + cells.map(words => '<td style="border:1px solid;font:12pt/1.15 Arial">' + words + '</td>').join('') + '</tr>').join('') + '</table>' })
+    let word = 0
+    const w = n => Array.from({ length: n }, () => 'w' + (word++).toString(36) + ' ').join(''), pageBreak = '<span class="page-break"></span>', two = 'orphans:2;widows:2'
+    const cases = {
+      'higher than the page, alone after a break': [p(w(1) + pageBreak + object('right', 560, 1000) + w(1)), p(w(30))],
+      'higher than the page, at the beginning': [p(object('right', 560, 1000) + w(1)), p(w(30))],
+      'two higher than the page, words between them': [p(w(5) + object('right', 560, 1000) + w(40) + object('right', 560, 1000) + w(20)), p(w(30))],
+      'two higher than the page, a page of words between them': [p(w(5) + object('right', 560, 1000) + w(900) + object('right', 560, 1000) + w(20)), p(w(30))],
+      'twice the page': [p(w(5) + object('right', 560, 2000) + w(40) + object('right', 200, 1000) + w(20)), p(w(30))],
+      'the line that goes begins with it': [p(w(300), two), p(w(66) + object('right', 560, 925, '0') + w(4), two), p(w(4) + object('right', 560, 90) + w(3), two), p(w(60))],
+      'the lines above go along with it': [p(w(200), two), p(object('left', 330, 800, '0') + w(5), two), p(w(61) + object('right', 560, 925, '0') + w(3), 'text-align:justify;' + two), p(w(30))],
+      'words between, another at its side': [p(w(30)), p(''), table(Array.from({ length: 12 }, () => [w(1), w(1)])), p(w(9)), p(w(21), 'line-height:1.5'), p(object('right', 330, 800, '40px 8px 6px 0') + object('right', 330, 90) + w(35)),
+        table(Array.from({ length: 13 }, () => [w(1), w(1)])), p(object('right', 330, 420, '0') + w(18), '', 'data-page-break-before=""'), p(w(63), 'line-height:1.5'), p(object('left', 200, 700) + object('right', 200, 90) + w(37)), p(w(49))],
+      'its paragraph breaks before': [p(w(20)), p(object('right', 90, 925) + w(60), two, 'data-page-break-before=""'), table(Array.from({ length: 7 }, () => [w(4), w(1)])), p(w(12)), p(w(200))],
+      'a break and it, the next beside it': [p(w(6)), p(object('left', 90, 925) + w(15), two, 'data-page-break-before=""'), p(object('left', 560, 420) + object('right', 90, 700) + w(24), 'margin:16px 0 13px'), p(w(10)), p(w(90))],
+      'alone in its paragraph': [p(w(12), '', 'data-keep-next=""'), p(object('right', 90, 925, '40px 8px 6px 0')), p(w(5)), p(w(3) + pageBreak + w(9)), p(object('left', 200, 1000)), p(w(13)), p(object('left', 330, 700) + w(3)), p(w(60))],
+    }
+    for (const [name, blocks] of Object.entries(cases)) for (const pagesPerPass of [undefined, 1]) {
+      const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; }' }, ...(pagesPerPass ? { pagesPerPass } : {}) })
+      const starts = await settled(doc.view), astray = await wordsAstray(doc, true)
+      ;(counts[name] ??= []).push(starts.length)
+      if (astray) wrong.push([name, pagesPerPass, astray, starts])
+      doc.dispose()
+    }
+    const uneven = Object.entries(counts).filter(([, [a, b]]) => a !== b)
+    return wrong.length === 0 && uneven.length === 0 ? null : { wrong, uneven }`)
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)

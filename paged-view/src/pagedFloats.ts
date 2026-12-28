@@ -91,7 +91,21 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       // (it may stand far below its line: where it fits under the line itself it is lifted within that room, and the lines above it keep their place)
       isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns.perPixel, settle)
     if (!area.wrapper) {
-      if (isAbove) { breakLine(container, { block, offset: line.offset }, height, columns); settle(); return 0 }
+      if (isAbove) {
+        for (let { offset } = line; ;) {
+          const mover = breakLine(container, { block, offset }, height, columns)
+          settle()
+          const moved = anchorRect(float, block), now = moved && lineOf(float, block, moved, area), isGone = !moved || area.of(moved) > at
+          if (now && isGone && isShownAbove(container, block, now.before, float, area, at, top)) return 0
+          removeMover(mover)
+          // the lines above are as wide as the page again without the object, and the one before took this one's words: that is its line now, and goes
+          if (now && !isGone && now.offset < offset && isShownAbove(container, block, now.before, float, area, at, top)) { offset = now.offset; continue }
+          // or they went along (the last two of a paragraph stay together): the next page would begin as this one does, and the one after it. Such a line is sent on once only
+          // (LibreOffice layouter.cxx SwLayouter::InsertMovedFwdFrame, objectformattertxtfrm.cxx CheckMovedFwdCondition)
+          settle()
+          break
+        }
+      }
       lift(float, area, at, columns.perPixel, settle)
       continue
     }
@@ -136,7 +150,7 @@ export const containerOf = (block: Element) => block.closest('.paged-columns') ?
  * stayed below the page's end when its paragraph moved down, and a heading and its paragraph came back from the next page to a place where the object does not fit. Which of them it asks
  * again goes by what was changed, so the measurer and the page, or a page typed in and the same page drawn new, differed. Nothing where every object stays within its block.
  */
-function forgetLayout(container: HTMLElement): void {
+export function forgetLayout(container: HTMLElement): void {
   const { display } = container.style
   container.style.display = 'none'
   void getComputedStyle(container).display                             // (the styles alone: what stood is forgotten)
@@ -197,48 +211,59 @@ function keepWordsWhole(container: HTMLElement): void {
  * though it draws them in the next column (a box at the text's start is told right by both).
  */
 function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns): void {
-  const begins = (block: HTMLElement) => [...block.getClientRects()].find(piece => piece.height > 0)!, objects = floats.flatMap(float => [...float.getClientRects()])
-  const marks: { block: HTMLElement; mark: HTMLElement }[] = []
-  for (const block of container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')) {
-    if ([...block.getClientRects()].filter(piece => piece.height > 0).length < 2) continue
-    const first = begins(block), text = block.querySelector<HTMLElement>(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
-    // (only an object in it takes a line's room)
-    if (!text || !objects.some(one => one.top < first.bottom && one.bottom > first.top && one.left < first.right && one.right > first.left)) continue
-    const mark = block.ownerDocument.createElement('span')
-    mark.style.cssText = 'position:absolute;width:0;height:0'
-    marks.push({ block, mark })
-    text.prepend(mark)
-  }
-  if (marks.length === 0) return
-  forgetLayout(container)
-  const heads = new Set<Element>()
-  for (const { block, mark } of marks) {
-    const { of } = areaOf(container, block, height, columns), at = of(begins(block))
-    if (of(mark.getBoundingClientRect()) <= at) continue
-    /** The block or kept room before `one` that ends in the same column. */
-    const before = (one: Element) => {
-      const previous = one.previousElementSibling, last = previous && [...previous.getClientRects()].filter(piece => piece.height > 0).at(-1)
-      return last && of(last) === at ? previous : null
+  const begins = (block: HTMLElement) => [...block.getClientRects()].find(piece => piece.height > 0)!
+  const blocks = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')]
+  // one after the other: where a paragraph stands goes by those before it that went on
+  for (let from = 0; ;) {
+    const objects = floats.flatMap(float => [...float.getClientRects()]), marks: { at: number; mark: HTMLElement }[] = []
+    for (let i = from; i < blocks.length; i++) {
+      const block = blocks[i]!
+      if ([...block.getClientRects()].filter(piece => piece.height > 0).length < 2) continue
+      const first = begins(block), text = block.querySelector<HTMLElement>(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
+      // (only an object in it takes a line's room)
+      if (!text || !objects.some(one => one.top < first.bottom && one.bottom > first.top && one.left < first.right && one.right > first.left)) continue
+      const mark = block.ownerDocument.createElement('span')
+      mark.style.cssText = 'position:absolute;width:0;height:0'
+      marks.push({ at: i, mark })
+      text.prepend(mark)
     }
-    if (!before(block)) continue
-    let head: Element = block
-    for (let previous = before(head); previous?.classList.contains('paged-keep-next'); previous = before(head)) head = previous
-    heads.add(before(head) ? head : block)
+    if (marks.length === 0) return
+    forgetLayout(container)
+    let head: Element | null = null
+    for (const { at: i, mark } of marks) {
+      const block = blocks[i]!, { of } = areaOf(container, block, height, columns), at = of(begins(block))
+      if (of(mark.getBoundingClientRect()) <= at) continue
+      /** The block or kept room before `one` that ends in the same column. */
+      const before = (one: Element) => {
+        const previous = one.previousElementSibling, last = previous && [...previous.getClientRects()].filter(piece => piece.height > 0).at(-1)
+        return last && of(last) === at ? previous : null
+      }
+      if (!before(block)) continue
+      head = block
+      for (let previous = before(head); previous?.classList.contains('paged-keep-next'); previous = before(head)) head = previous
+      if (!before(head)) head = block
+      from = i + 1
+      break
+    }
+    for (const { mark } of marks) mark.remove()
+    if (head) {
+      const end = head.ownerDocument.createElement('span')
+      end.className = 'paged-line-on paged-begins-on'
+      end.setAttribute('aria-hidden', 'true')
+      head.before(end)
+    }
+    forgetLayout(container)
+    if (!head) return
   }
-  for (const { mark } of marks) mark.remove()
-  for (const head of heads) {
-    const end = head.ownerDocument.createElement('span')
-    end.className = 'paged-line-on paged-begins-on'
-    end.setAttribute('aria-hidden', 'true')
-    head.before(end)
-  }
-  forgetLayout(container)
 }
 
 /** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. */
 export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null): void {
   const isInColumns = end !== null && end.block.parentElement!.closest('.paged-columns') !== null
-  if (end && !isInColumns) { end.block.classList.add('paged-ends-inside'); breakLine(container, end, height, columns) }
+  if (end && !isInColumns) {
+    end.block.classList.add('paged-ends-inside')
+    breakLine(container, end, height, columns)
+  }
   fitFloats(container, height, columns)
   if (!end || !isInColumns) return
   const area = areaOf(container, end.block, height, columns), first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block), at = first ? area.of(first) : area.count
@@ -249,11 +274,19 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
  * Makes the line that begins at `offset` go to the next column, whatever room there is: something too high for the room left, without width, stands at its beginning, tied to its first
  * letter. The line before it stays as it was: it ended there already, inside its paragraph, after the same letter. No text, so every offset in the block stays.
  */
-export function breakLine(container: HTMLElement, { block, offset }: LineBreak, height: number, columns: FlowColumns): void {
+export function breakLine(container: HTMLElement, { block, offset }: LineBreak, height: number, columns: FlowColumns): HTMLElement {
   const first = firstLetterFrom(block, offset), isHere = first !== null && columns.of(first) === 0
   const down = isHere ? (Math.min(first.top, endBefore(block, offset, rect => columns.of(rect) === 0) ?? first.top) - container.getBoundingClientRect().top) / columns.perPixel : 0
-  // higher than the room by half of what stands above: enough for a letter that begins below its line's top, and it fits on the next page whatever else its line holds
-  putMover(block, offset, height - Math.max(0, down) / 2)
+  return putMover(block, offset, heightPastRoom(first, height, down, columns.perPixel))
+}
+
+/**
+ * Higher than the room under `down`, by half a line: enough for a letter that begins below its line's top; at most by half of what stands above, so that it fits in the next column whatever
+ * else its line holds. (By a whole line or more, Chromium 131 took the line before along where the line held an object.)
+ */
+function heightPastRoom(letter: DOMRect | null, height: number, down: number, perPixel: number): number {
+  const above = Math.max(0, down)
+  return height - above + Math.min(above / 2, (letter ? letter.height / perPixel : above) / 2)
 }
 
 /**
@@ -272,12 +305,21 @@ function endBefore(block: HTMLElement, offset: number, isHere: (rect: DOMRect) =
   return [...block.getClientRects()].find(isHere)?.top ?? null
 }
 
+/** The objects that begin the line that goes: not on this page. Left there, Chromium 131 ends a line between them and the line's first letter, and the mover stays with the line before. */
+const GOES_ALONG = 'paged-line-object'
+
 function putMover(block: HTMLElement, offset: number, height: number): HTMLElement {
   const mover = block.ownerDocument.createElement('span')
   mover.className = 'paged-line-moves'
   mover.setAttribute('aria-hidden', 'true')
   mover.appendChild(block.ownerDocument.createElement('span')).style.height = `${height}px`
   const place = lineStart(block, textBeforeStart(offset))
+  // (a line without a letter is its object's alone: that names the next page's start)
+  if (place) for (const float of block.querySelectorAll('[style*="float:"]')) {
+    if (!isObjectBesideText(float)) continue
+    const isAfter = (place.node.compareDocumentPosition(float) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    if (isAfter && !shownBetween(block, place, float)) float.classList.add(GOES_ALONG)
+  }
   if (!place) { (block.querySelector('p, h1, h2, h3, h4, h5, h6') ?? block.firstElementChild ?? block).prepend(mover); return mover }
   if (/\p{P}/u.test(place.node.data[place.at - 1]!)) mover.classList.add('paged-line-moves-mark')
   if (place.at < place.node.data.length) place.node.splitText(place.at)
@@ -285,12 +327,29 @@ function putMover(block: HTMLElement, offset: number, height: number): HTMLEleme
   return mover
 }
 
+/** Whether a letter of the block's lines stands after `place` and before the object. */
+function shownBetween(block: HTMLElement, place: { node: Text; at: number }, float: Element): boolean {
+  for (const { node } of textOf(block)) {
+    if (!(node.compareDocumentPosition(float) & Node.DOCUMENT_POSITION_FOLLOWING)) return false
+    if (isIn(node.parentElement, block, OUT_OF_FLOW) || (node !== place.node && (place.node.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)) continue
+    if (SHOWN.test(node === place.node ? node.data.slice(place.at) : node.data)) return true
+  }
+  return false
+}
+
+/** Takes `putMover`'s mover out again. */
+function removeMover(mover: HTMLElement): void {
+  for (const object of mover.closest('.paged-block')!.querySelectorAll(`.${GOES_ALONG}`)) object.classList.remove(GOES_ALONG)
+  const parent = mover.parentNode!
+  mover.remove(); parent.normalize()
+}
+
 /**
  * What begins the next column when the line at `offset` goes there: that line, or what the browser takes along with it (a heading kept with it, a line that would stay alone).
  * Asked with `breakLine`'s mover, which then goes: it would make the line as high as itself, and here the column it comes to is on the same page.
  */
 function firstOfNext(block: HTMLElement, offset: number, line: DOMRect, area: Area, at: number, perPixel: number, settle: () => void): LineBreak {
-  const mover = putMover(block, offset, area.height - Math.max(0, (Math.min(line.top, endBefore(block, offset, rect => area.of(rect) === at) ?? line.top) - area.top) / perPixel) / 2)
+  const mover = putMover(block, offset, heightPastRoom(line, area.height, (Math.min(line.top, endBefore(block, offset, rect => area.of(rect) === at) ?? line.top) - area.top) / perPixel, perPixel))
   settle()
   let first: LineBreak = { block, offset }
   for (let one: HTMLElement | null = block; one?.classList.contains('paged-block'); one = one.previousElementSibling as HTMLElement | null) {
@@ -299,8 +358,7 @@ function firstOfNext(block: HTMLElement, offset: number, line: DOMRect, area: Ar
     first = { block: one, offset: begins }
     if (begins > 0) break
   }
-  const parent = mover.parentNode!
-  mover.remove(); parent.normalize()
+  removeMover(mover)
   return first
 }
 
@@ -401,7 +459,7 @@ export function moveAcross(object: HTMLElement, by: number): void {
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
-  for (const object of copy.querySelectorAll(`.${TOO_LOW}`)) object.classList.remove(TOO_LOW)
+  for (const object of copy.querySelectorAll(`.${TOO_LOW}, .${GOES_ALONG}`)) object.classList.remove(TOO_LOW, GOES_ALONG)
   for (const float of copy.querySelectorAll(`[${OWN_STYLE}]`)) { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 }
 
