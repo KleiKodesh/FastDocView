@@ -5249,6 +5249,9 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
     a taller header pushing the body down.
   - **Page numbers:** section restarts and number formats (decimal, roman, letters, hebrew1 / hebrew2). PAGE / NUMPAGES /
     SECTIONPAGES / SECTION / PAGEREF and TOC / index / TOA page numbers are filled from the page index.
+  - **The view's own number** (`.paged-page-number`) is drawn only in a document without any header or footer (`PagedLayout.hasOwnHeaders`; user, 2026-12-28:
+    a document that numbers its pages gets none of ours, a bare title page or section included). It takes the section's number format; the host's
+    `markerNumberFormat` is for a section that names none. A .docx's explicit `decimal` is read as none.
   - **Blank pages** before an odd / even section start that lands on the wrong side.
   - **Repeated table header rows** (.docx / .odt one-block tables).
   - **Footnotes:** continued across pages.
