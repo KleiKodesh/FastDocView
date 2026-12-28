@@ -8775,7 +8775,11 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 | a caret in a table in a cell | that table is the one pasted into |
 
 - A cell takes the copied content whole and keeps its own shading, width and merging. A cell merged into the one above uses up a copied cell and is not written. Which goes where: `Placed`, the one place of the rule.
-- Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection. A locked content control (w:lock) in a cell to be filled refuses all of it, and pasted text too.
+- Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection.
+- A locked content control in a cell whose whole content goes (Delete, typing, cells or text pasted over it, one way for all): `sdtLocked` and `sdtContentLocked` refuse all of it, `contentLocked` alone goes, as in
+  Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). Not looked at: a control around a whole cell, and a range over paragraphs in the body.
+- Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
+  A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): cells copied from a document that is still open (this one or another) go cell by cell too, from a caret on and over selected cells, again and again or cut, and add rows. Once the document they were copied
   from is closed, Word puts a table of its own at the caret and in every selected cell (scripts/word-paste-cells-from-probe.ps1; word-paste-cells-probe.ps1 always closes it first). Ours goes cell by cell always, as LibreOffice.
@@ -8799,13 +8803,23 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 | a paragraph's end | after it, nothing between it and the next paragraph; the caret at that one's start | same; its caret keeps the old index in the next paragraph (`CopyImplImpl`: `oInsContentIndex` takes `rPos.GetContentIndex()`, the copy's mark and `rPos` get it) | an empty paragraph stays after the table |
 | the end of the document's last paragraph, an empty document | after it, and always an empty paragraph after the table with the caret in it | same | same |
 | right after a table | an empty paragraph between the two | nothing between | one table of both |
-| `w:pageBreakBefore` on the paragraph | goes to the table's first paragraph, the page starts with the table | same (a page break of the table) | stays on the paragraph |
+| `w:pageBreakBefore` on the paragraph | goes to the table's first paragraph, the page starts with the table; in a cell only from the first thing of the outer table's first cell, whose break it is (ndtbl.cxx `lcl_transferTableBreaks`) | same (a page break of the table) | stays on the paragraph |
 | paragraphs around the table | the first joins the text before, the last the text after | same | same |
 
+- A table that is made new, in the text or in a cell, has at most 63 columns, Word's own limit: what the cells past it hold is joined into the 63rd, as Word does with a pasted table of 70 (scripts/word-paste-review-probe.ps1,
+  run). LibreOffice has no such limit. Before tables could be pasted, the text went in with tabs. Over cells nothing is joined: the surplus is left out and told, as LibreOffice.
+- Tables in cells of one another go in 32 deep; the text of those deeper stands as paragraphs in the 32nd's cell. Word made all 40 of the 40 asked (run); ours stops where the reader of tables does.
+- What the cells of a new table take of the paragraph the caret was in, in the text and in a cell alike: nothing when the copy brings styles (Word, Keep Source Formatting, run; LibreOffice `CopyImplImpl` copies the nodes with their own
+  attributes), its style, alignment, spacing and letters with Merge Formatting (Word, run). Never its list, its page break or its w14:paraId.
+- A copy of more than 100,000 cells goes in as its text, cells parted by tabs, and the user is told (`MOST_PASTED_CELLS` in fastDocViewPasteHtml.ts). OURS: neither Word nor LibreOffice has this limit. The page draws a table whole, in
+  a heap of 512 MB: 5,000 rows of 20 bordered cells answer after 17 s, 65,000 of 2 after 67 s, 10,000 of 20 not within a minute, and a FILE with 20,000 rows of 20 does not open either, before this paste existed too (Chromium, local,
+  one run each). It goes when a table's rows are drawn windowed. 1,048,576 rows of one cell: 31 s as text, the page alive (52 s before tables were pasted). For comparison: Word took 183 s to paste 32,768 rows of one cell (scripts/word-many-rows-probe.ps1, run).
 - Beside a picture, symbol or note mark, which have no length in the text, the table goes on the side the caret is on (`PlacesBefore`), as in LibreOffice, where each is a character; so do cells pasted as a table of their own in a cell.
 - Why the empty paragraph: two w:tbl one after another are one table for Word (run); the file must read as what the user sees.
 - The look: our own copy carries each w:tblPr, w:trPr, w:tcPr, the widths and the table style's definition in `data-word-` attributes beside plain CSS for other programs (`DocxCopiedTableLook`); the paste takes only what
-  `DocxPastedProperties` lists (names, value forms, schema order), the clipboard being anyone's to write. The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the
+  `DocxPastedProperties` lists, the clipboard being anyone's to write: names, schema order, and for each element's attributes the values wml.xsd has for it, within what Word reads as written
+  (scripts/word-table-limits-probe.ps1, run: a width past 32,767 comes back negative, a border's w:sz is a byte, w:space ends at 31, `tblpX="5%"` makes Word refuse the markup). A measure with a unit becomes whole twips; a border or margin with a bad
+  value goes, the rest of the cell's look stays. Checked by wml.xsd and the package check on TestOutput/package-save/pasted-properties.docx, which real Word opens and saves (run). The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the
   HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
 - Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have.
 - Word pastes OUR copy (run: scripts/word-paste-ours-check.ps1, `Selection.Paste` of the clipboard HTML `--cell-selection` writes, a left-to-right and a right-to-left table, 68 facts each beside the same table read from the file; Chromium's
@@ -8818,7 +8832,7 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 
-- Change tracking: the library writes no tracked changes for any edit, so none for a paste; a row that holds tracked text is refused, as by every table command.
+- Change tracking: the library writes no tracked changes for any edit, so none for a paste; tracked text in a cell pasted over goes with its content (above).
 
 **Page** (the app's `vue-frontend/src/features/fast-doc-view`): `fastDocViewTableGrid.ts` (cells by their place in the grid; which cells are between two, the twin of `CellsBetween`, checked against the same 1,116 pairs),
 `useFastDocViewCellSelection.ts` (where P may stand, where a key takes it, the cells drawn), called by `useFastDocViewEditor.ts` (`readSelection`, `cellMoveHere`). One way for the continuous view, the Pages view and a second window.
@@ -8836,7 +8850,8 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
 - Reading view: the browser's own selection, not touched, no function of ours gives a cell. Its copy is the text between the two places in the table's order, as a table: from A2 to A4 also B2 and B3, the
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
-- Pasting (`fastDocViewPasteHtml.ts pasteTableOf`): the HTML's first table by HTML's own grid (colspan, rowspan as cells merged into the one above); room marked `mso-cell-special:placeholder` is no cell. Where the caret is in no
+- Pasting (`fastDocViewPasteHtml.ts htmlToPasteBlocks`, read once; `pasteTableOf`: the table it begins with, for a place in a table; each look read and sent once a table): by HTML's own grid (colspan, rowspan as cells merged into the one
+  above, `rowspan=0` down to the end of its thead, tbody or tfoot and none past it; Word (run) and LibreOffice (htmltab.cxx `InsertCell`, read) take 0 as 1); room marked `mso-cell-special:placeholder` is no cell. Where the caret is in no
   table, `htmlToPasteBlocks` (all of it in order) is what goes (`pasteTables`); the lines and paragraphs are for a note. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
 - Another paste option: undo, then the other paste over the places the first one was put over, selected text and cells included (VS Code postEditWidget.ts does the edit anew over its own ranges).
 - A table of one cell: Ctrl+A twice selects it as a cell, as LibreOffice; a third time goes on outward.
@@ -8867,3 +8882,5 @@ three; keys with no wait between them; a table the browser made wider than its g
 A drag over a page's edge too. Not there yet: a finger's handles.
 Measured on this path (Chromium, 20,000 rows, one local run, only to find where the time goes): choosing and drawing the cells 39 ms, 38 of them the browser's own `extend`; but every change of ANY selection in such a table, one letter in one cell
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
+The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
+Shift+Left near the start 2.0 to 2.1 s and 2.0 to 2.1 s, near the end 4.2 to 4.7 s and 4.1 to 4.4 s.

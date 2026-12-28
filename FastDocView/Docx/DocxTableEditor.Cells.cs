@@ -89,7 +89,7 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>, or <paramref name="intoEach"/> of them
-    /// that is drawn (pasted text; none then holds a locked content control); the place after them in the target.
+    /// that is drawn (pasted text); the place after them in the target.
     /// One paragraph is left in a cell, with its first one's properties, and the look of its first text for what is typed there. A table the cell begins with stays, emptied the same way,
     /// before that paragraph; what else is in the cell goes. A cell merged into the one above is emptied with the rest.
     /// </summary>
@@ -97,7 +97,7 @@ internal static partial class DocxTableEditor
         Func<string, string>? afterEnd)
     {
         // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
-        List<CellContent> apart = [.. cells.Cells.Select(cell => TakenApart(ContentOf(table, cell), table.Prefix, keepsTable: true, refusesLocked: intoEach))];
+        List<CellContent> apart = [.. cells.Cells.Select(cell => TakenApart(ContentOf(table, cell), table.Prefix, keepsTable: true))];
         var replacements = new List<(int start, int end, string xml)>();
         int i = 0;
         foreach (DocxTableText.Cell cell in cells.Cells)
@@ -118,16 +118,19 @@ internal static partial class DocxTableEditor
     /// <param name="IsBlank">It is one paragraph that holds nothing.</param>
     private readonly record struct CellContent(string Paragraph, string? Table, List<string> Stays, bool IsBlank);
 
-    /// <summary>What a cell's content leaves when it goes.</summary>
-    private static CellContent TakenApart(string content, string prefix, bool keepsTable, bool refusesLocked)
+    /// <summary>
+    /// What a cell's content leaves when it goes: the marks alone. What a tracked change put in or took out goes with the rest, as in LibreOffice (tblcpy.cxx lcl_CpyBox deletes the box's nodes)
+    /// and in Word with tracking off, which also refuses, whatever is done with the cell, when a content control in it is not to be deleted (scripts/word-paste-review-probe.ps1); LibreOffice does not look at that.
+    /// </summary>
+    private static CellContent TakenApart(string content, string prefix, bool keepsTable)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(content);
         if (!DocxLinks.HoldsWholeFields(content, tags, -1, tags.Count))
             throw new DocxEditRefusedException("A cell holding one end of a field is not emptied: the field's other end would stay.", DocxEditRefusal.Field);
-        // ECMA-376 Part 1 17.5.2.23 w:lock: the control is not to be deleted, its content not to be changed, or both
-        if (refusesLocked && tags.Exists(tag => tag.LocalName == "lock" && tag.Prefix == prefix
-                                                && DocxParagraphPropertyXml.Attribute(content.Substring(tag.Start, tag.End - tag.Start), prefix + "val") is not (null or "unlocked")))
-            throw new DocxEditRefusedException("A selected cell holds a locked content control: nothing is pasted over it.");
+        // ECMA-376 Part 1 17.5.2.23 w:lock: the control is not to be deleted (one whose content alone is locked goes)
+        if (tags.Exists(tag => tag.LocalName == "lock" && tag.Prefix == prefix
+                               && DocxParagraphPropertyXml.Attribute(content.Substring(tag.Start, tag.End - tag.Start), prefix + "val") is "sdtLocked" or "sdtContentLocked"))
+            throw new DocxEditRefusedException("A selected cell holds a content control that is locked against deletion.");
         string? first = null, table = null;
         var stays = new List<string>();      // the marks whose other ends stand outside, in order
         int blocks = 0;
@@ -139,19 +142,20 @@ internal static partial class DocxTableEditor
             string xml = content.Substring(tags[i].Start, tags[close].End - tags[i].Start);
             i = close;
             if (name is "sdtPr" or "sdtEndPr") continue;
-            if (DocxTableText.IsEmptyMarkup(name)) { stays.Add(xml); continue; }
+            if (DocxTableText.IsEmptyMarkup(name)) { stays.Add(DocxRangeContent.MarksIn(xml, withComments: true)); continue; }
             blocks++;
             if (name == "p")
             {
                 first ??= xml;
-                stays.Add(DocxTakenOutParagraphs.WhatStays(xml));
+                stays.Add(DocxRangeContent.MarksIn(xml, withComments: true));
             }
             else if (name != "tbl") throw new DocxEditRefusedException("Content that is not a paragraph lies in the cell: it is not emptied.");
             // viscrs.cxx / swcrsr.cxx SwTableCursor::MakeBoxSels: the box is taken from its first text on, in the table it begins with: that table is not in the range as a whole
             else if (blocks == 1 && keepsTable) table = xml;
             else stays.Add(DocxRangeContent.MarksIn(xml, withComments: true));
         }
-        return new CellContent(first is null ? $"<{prefix}p><{prefix}r></{prefix}r></{prefix}p>" : WithoutContent(first), table, stays, blocks == 1 && first is not null && DocxParagraphEditor.HoldsNothing(first));
+        string? left = first is null ? null : WithoutTrackedMark(first);
+        return new CellContent(left is null ? $"<{prefix}p><{prefix}r></{prefix}r></{prefix}p>" : WithoutContent(left), table, stays, blocks == 1 && left is not null && left == first && DocxParagraphEditor.HoldsNothing(left));
     }
 
     /// <summary>What is left of a cell's content, and <paramref name="lines"/> in it.</summary>
@@ -177,12 +181,22 @@ internal static partial class DocxTableEditor
         var replacements = new List<(int start, int end, string xml)>();
         foreach (DocxTableText.Cell cell in table.Root.Rows.SelectMany(row => row.Cells))
         {
-            string held = ContentOf(table, cell), left = Emptied(held, TakenApart(held, table.Prefix, keepsTable: true, refusesLocked: false), lines, formatNew, afterEnd);
+            string held = ContentOf(table, cell), left = Emptied(held, TakenApart(held, table.Prefix, keepsTable: true), lines, formatNew, afterEnd);
             int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
             if (held != left) replacements.Add((start, start + held.Length, left));
             (lines, formatNew) = ([""], null);
         }
         return Splice(xml, replacements);
+    }
+
+    /// <summary>The paragraph without a tracked change of its mark (put in, taken out, moved).</summary>
+    private static string WithoutTrackedMark(string xml)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        List<int> Under(int parent, string name) => tags[parent].Kind != DocxEditXmlTagKind.Open ? [] : DocxEditXmlTags.ChildrenOf(tags, parent).FindAll(child => tags[child].LocalName == name);
+        var changes = Under(0, "pPr").SelectMany(properties => Under(properties, "rPr")).SelectMany(look => DocxEditXmlTags.ChildrenOf(tags, look)
+            .FindAll(child => tags[child].LocalName is "ins" or "del" or "moveFrom" or "moveTo")).Select(child => (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End, "")).ToList();
+        return changes.Count == 0 ? xml : Splice(xml, changes);
     }
 
     /// <summary>The paragraph with its properties and without content; the look of its first text on an empty run, for what is typed there.</summary>

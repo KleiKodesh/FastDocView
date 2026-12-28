@@ -148,6 +148,12 @@ jobs:
           dotnet run -c Release --no-build --project FastDocView.Tests -- --cell-selection
           if ($LASTEXITCODE -ne 0) { throw "cell selection harness failed: $LASTEXITCODE" }
 
+      - name: What cells were pasted with is valid (Open XML SDK)
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.SchemaCheck -- TestOutput/package-save/pasted-properties.docx TestOutput/package-save/cell-selection-saved.docx
+          if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
+
       - name: Harness - paragraph marks and text of two directions
         shell: pwsh
         run: |

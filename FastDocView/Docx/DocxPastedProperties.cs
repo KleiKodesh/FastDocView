@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -18,7 +19,7 @@ internal static class DocxPastedProperties
             "tblLayout", "tblCellMar", "tblLook", "tblCaption", "tblDescription"],
         ["trPr"] = ["cantSplit", "trHeight", "tblHeader", "tblCellSpacing", "jc", "hidden"],
         ["tcPr"] = ["tcW", "tcBorders", "shd", "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark"],
-        ["tblBorders"] = Sides, ["tcBorders"] = Sides, ["tblCellMar"] = Margins, ["tcMar"] = Margins,
+        ["tblBorders"] = [.. Sides.Take(8)], ["tcBorders"] = Sides, ["tblCellMar"] = Margins, ["tcMar"] = Margins,
         // what a table style has besides
         ["style"] = ["name", "basedOn", "uiPriority", "semiHidden", "unhideWhenUsed", "qFormat", "pPr", "rPr", "tblPr", "trPr", "tcPr", "tblStylePr"],
         ["tblStylePr"] = ["pPr", "rPr", "tblPr", "trPr", "tcPr"],
@@ -38,7 +39,7 @@ internal static class DocxPastedProperties
     public static string? Style(string? xml)
     {
         if (Tags(xml) is not { } tags || tags[0] is not { Prefix: "w:", LocalName: "style" }) return null;
-        string? made = Element(xml!, tags, 0, "w:", null);
+        string? made = Element(xml!, tags, 0, "", "w:", null);
         return made is null || !made.Contains(" w:type=\"table\"") || !made.Contains(" w:styleId=\"") || !made.Contains("<w:name ") ? null : made.Insert("<w:style".Length, $" xmlns:w=\"{DocxHtml.DocxStyleCascade.W}\"");
     }
 
@@ -61,19 +62,21 @@ internal static class DocxPastedProperties
     {
         var held = new List<(string Name, string Xml)>();
         if (tags[at].Kind != DocxEditXmlTagKind.Open) return held;
-        string[] names = Children[tags[at].LocalName];
+        string parent = tags[at].LocalName;
+        string[] names = Children[parent];
         foreach (int child in DocxEditXmlTags.ChildrenOf(tags, at))
         {
             string name = tags[child].LocalName;
             if (tags[child].Prefix != prefix || Array.IndexOf(names, name) < 0 || name != "tblStylePr" && held.Exists(one => one.Name == name)) continue;
-            if (Element(xml, tags, child, prefix, styleOf) is { } element && !(name == "tblStylePr" && held.Exists(one => TypeOf(one.Xml) == TypeOf(element)))) held.Add((name, element));
+            if (Element(xml, tags, child, parent, prefix, styleOf) is { } element && !(name == "tblStylePr" && held.Exists(one => TypeOf(one.Xml) == TypeOf(element)))) held.Add((name, element));
         }
         return [.. held.OrderBy(one => Array.IndexOf(names, one.Name))];
     }
 
     private static string TypeOf(string part) => part.Substring(0, part.IndexOf('>'));
 
-    private static string? Element(string xml, List<DocxEditXmlTag> tags, int at, string prefix, Func<string, string?>? styleOf)
+    /// <param name="parent">The element it is in, which says what it is: a side of a border or of the margins, the spacing of a paragraph or of letters.</param>
+    private static string? Element(string xml, List<DocxEditXmlTag> tags, int at, string parent, string prefix, Func<string, string?>? styleOf)
     {
         string name = tags[at].LocalName;
         var element = new StringBuilder("<w:").Append(name);
@@ -87,81 +90,118 @@ internal static class DocxPastedProperties
                 if (own != "val" || styleOf?.Invoke(value) is not { } style) return null;
                 value = style;
             }
-            else if (!IsValue(name, own, value)) { if (own is "val" or "type" or "hRule") return null; continue; }
+            // (an element is nothing without what it says first of all; without another word it is as if that were not written)
+            else if (!IsValue(parent, name, own, value = InWhole(name, value))) { if (own is "val" or "type" or "hRule" or "w") return null; continue; }
             if (!written.Add(own)) return null;
             element.Append(" w:").Append(own).Append("=\"").Append(DocxEditXmlText.EscapeAttribute(value)).Append('"');
         }
         if (!Children.ContainsKey(name))
-            return written.Contains("val") || IsToggle(name) || written.Count > 0 && !(name is "shd" or "u" or "color" || IsLine(name, tags, at)) ? element.Append("/>").ToString() : null;
+            return written.Contains("val") || IsToggle(name) || written.Count > 0 && !(name is "shd" or "u" or "color" || IsBorder(parent)) ? element.Append("/>").ToString() : null;
         if (name == "tblStylePr" && !written.Contains("type")) return null;
         List<(string Name, string Xml)> held = Held(xml, tags, at, prefix, styleOf);
         return held.Count == 0 ? null : element.Append('>').Append(string.Concat(held.Select(one => one.Xml))).Append("</w:").Append(name).Append('>').ToString();
     }
 
-    /// <summary>A side of a border, which has to say its line; a margin's names are the same.</summary>
-    private static bool IsLine(string name, List<DocxEditXmlTag> tags, int at)
-    {
-        if (Array.IndexOf(Sides, name) < 0) return false;
-        while (--at >= 0) if (tags[at].LocalName is "tblBorders" or "tcBorders" or "tblCellMar" or "tcMar") return tags[at].LocalName is "tblBorders" or "tcBorders";
-        return false;
-    }
+    private static bool IsBorder(string parent) => parent is "tblBorders" or "tcBorders";
 
     private static bool IsToggle(string name) => name is "semiHidden" or "unhideWhenUsed" or "qFormat" or "keepNext" or "keepLines" or "pageBreakBefore" or "widowControl" or "bidi" or "contextualSpacing"
         or "b" or "bCs" or "i" or "iCs" or "caps" or "smallCaps" or "strike" or "rtl" or "cs" or "bidiVisual" or "cantSplit" or "tblHeader" or "hidden" or "noWrap" or "tcFitText" or "hideMark";
 
-    private static readonly Regex Number = new(@"\A-?\d{1,7}\z", RegexOptions.Compiled), Width = new(@"\A-?\d{1,7}(\.\d{1,3})?(%|pt|cm|mm|in|pc|pi)?\z", RegexOptions.Compiled),
-        Hex = new(@"\A[0-9A-Fa-f]{1,8}\z", RegexOptions.Compiled), Color = new(@"\A(auto|[0-9A-Fa-f]{6})\z", RegexOptions.Compiled),
+    /// <summary>The most a width or a distance is here, 22 inches: the most Word's own dialogs and its layout take (scripts/word-table-limits-probe.ps1: past 32,767 a number comes back as another one).</summary>
+    internal const int MostTwips = 31680;
+
+    private static readonly Regex Number = new(@"\A-?\d{1,7}\z", RegexOptions.Compiled), Measure = new(@"\A(-?\d{1,7}(?:\.\d{1,3})?)(pt|cm|mm|in|pc|pi)\z", RegexOptions.Compiled), Percent = new(@"\A\d{1,3}(\.\d{1,3})?%\z", RegexOptions.Compiled),
+        Hex = new(@"\A[0-9A-Fa-f]+\z", RegexOptions.Compiled), Color = new(@"\A(auto|[0-9A-Fa-f]{6})\z", RegexOptions.Compiled),
         Pattern = new(@"\A(nil|clear|solid|pct(5|10|12|15|20|25|30|35|37|40|45|50|55|60|62|65|70|75|80|85|87|90|95)|(horz|vert|reverseDiag|diag|thinHorz|thinVert|thinReverseDiag|thinDiag)Stripe|(horz|diag|thinHorz|thinDiag)Cross)\z", RegexOptions.Compiled),
-        Underline = new(@"\A(single|double|thick|dotted|dottedHeavy|dash|dashedHeavy|dashLong|dashLongHeavy|dotDash|dashDotHeavy|dotDotDash|dashDotDotHeavy|wave|wavyHeavy|wavyDouble)\z", RegexOptions.Compiled),
+        Underline = new(@"\A(none|words|single|double|thick|dotted|dottedHeavy|dash|dashedHeavy|dashLong|dashLongHeavy|dotDash|dashDotHeavy|dotDotDash|dashDotDotHeavy|wave|wavyHeavy|wavyDouble)\z", RegexOptions.Compiled),
         Part = new(@"\A(wholeTable|firstRow|lastRow|firstCol|lastCol|band[12](Vert|Horz)|[ns][ew]Cell)\z", RegexOptions.Compiled), Font = new(@"\A(major|minor)(EastAsia|Bidi|Ascii|HAnsi)\z", RegexOptions.Compiled),
         // (the lines of ST_Border; its pictures, which are for a page's border, are none in a table)
         Line = new(@"\A(nil|none|single|thick|double|dotted|dashed|dotDash|dotDotDash|triple|(thinThick|thickThin|thinThickThin)(Small|Medium|Large)Gap|wave|doubleWave|dashSmallGap|dashDotStroked|threeDEmboss|threeDEngrave|outset|inset)\z", RegexOptions.Compiled);
 
-    /// <summary>Whether an attribute of that element may have the value (the simple types of wml.xsd).</summary>
-    private static bool IsValue(string element, string attribute, string value) => attribute switch
+    /// <summary>Whether an attribute of that element may have the value: element by element as wml.xsd has them (CT_TblWidth, CT_Border, CT_Shd, ...), within what Word reads as written.</summary>
+    private static bool IsValue(string parent, string element, string attribute, string value) => element switch
     {
-        "val" => element switch
+        "style" => attribute switch { "type" => value == "table", "styleId" => IsName(value), "customStyle" => IsOnOff(value), _ => false },
+        "tblStylePr" => attribute == "type" && Part.IsMatch(value),
+        "name" or "basedOn" => attribute == "val" && IsName(value),
+        "tblCaption" or "tblDescription" => attribute == "val" && value.Length <= 4096,
+        "uiPriority" => attribute == "val" && IsWhole(value, 0, 99),
+        "tblStyleRowBandSize" or "tblStyleColBandSize" => attribute == "val" && IsWhole(value, 0, 99),
+        "tblOverlap" => attribute == "val" && value is "never" or "overlap",
+        "tblLayout" => attribute == "type" && value is "fixed" or "autofit",
+        "vertAlign" => attribute == "val" && value is "baseline" or "superscript" or "subscript",
+        "vAlign" => attribute == "val" && value is "top" or "center" or "both" or "bottom",
+        "textDirection" => attribute == "val" && value is "lrTb" or "tbRl" or "btLr" or "lrTbV" or "tbRlV" or "tbLrV" or "tb" or "rl" or "lr" or "tbV" or "rlV" or "lrV",
+        // CT_JcTable; a paragraph's CT_Jc has more
+        "jc" => attribute == "val" && (value is "left" or "center" or "right" or "start" or "end"
+            || parent == "pPr" && value is "both" or "distribute" or "mediumKashida" or "highKashida" or "lowKashida" or "thaiDistribute"),
+        "tblW" or "tcW" => attribute == "w" ? IsTwips(value, 0) || Percent.IsMatch(value) && Decimal(value.TrimEnd('%')) * 50 <= MostTwips : attribute == "type" && IsWidthType(value),
+        "tblInd" => attribute == "w" ? IsTwips(value) : attribute == "type" && IsWidthType(value),
+        "tblCellSpacing" => attribute == "w" ? IsTwips(value, 0) : attribute == "type" && IsWidthType(value),
+        "trHeight" => attribute == "val" ? IsTwips(value, 0) : attribute == "hRule" && value is "auto" or "exact" or "atLeast",
+        "tblLook" => attribute switch
         {
-            "tblCaption" or "tblDescription" => value.Length <= 4096,
-            "tblOverlap" => value is "never" or "overlap",
-            "jc" => value is "left" or "center" or "right" or "start" or "end" || value == "both",
-            "name" or "basedOn" => value.Length is > 0 and <= 255,
-            "spacing" or "sz" or "szCs" => Width.IsMatch(value),
-            "uiPriority" => Number.IsMatch(value),
-            "color" => Color.IsMatch(value),
-            "u" => value is "none" or "words" || Underline.IsMatch(value),
-            "vertAlign" => value is "baseline" or "superscript" or "subscript",
-            "shd" => Pattern.IsMatch(value),
-            "trHeight" => Width.IsMatch(value),
-            "tblStyleRowBandSize" or "tblStyleColBandSize" => Number.IsMatch(value),
-            "tblLook" => Hex.IsMatch(value),
-            "textDirection" => value is "lrTb" or "tbRl" or "btLr" or "lrTbV" or "tbRlV" or "tbLrV" or "tb" or "rl" or "lr" or "tbV" or "rlV" or "lrV",
-            "vAlign" => value is "top" or "center" or "both" or "bottom",
-            _ when IsToggle(element) => IsOnOff(value),
-            _ => Line.IsMatch(value),
+            "val" => value.Length == 4 && Hex.IsMatch(value), "firstRow" or "lastRow" or "firstColumn" or "lastColumn" or "noHBand" or "noVBand" => IsOnOff(value), _ => false,
         },
-        "w" => Width.IsMatch(value),
-        "type" => element == "style" ? value == "table" : element == "tblStylePr" ? Part.IsMatch(value) : element == "tblLayout" ? value is "fixed" or "autofit" : value is "nil" or "pct" or "dxa" or "auto",
-        "hRule" => value is "auto" or "exact" or "atLeast",
-        "styleId" => element == "style" && value.Length is > 0 and <= 255,
-        "customStyle" => element == "style" && IsOnOff(value),
-        "before" or "after" or "line" or "left" or "right" or "start" or "end" or "firstLine" or "hanging" => element is "spacing" or "ind" && Width.IsMatch(value),
-        "beforeLines" or "afterLines" or "leftChars" or "rightChars" or "startChars" or "endChars" or "firstLineChars" or "hangingChars" => element is "spacing" or "ind" && Number.IsMatch(value),
-        "beforeAutospacing" or "afterAutospacing" => element == "spacing" && IsOnOff(value),
-        "lineRule" => value is "auto" or "exact" or "atLeast",
-        "ascii" or "hAnsi" or "eastAsia" or "cs" => element == "rFonts" && value.Length is > 0 and <= 64,
-        "asciiTheme" or "hAnsiTheme" or "eastAsiaTheme" or "cstheme" => element == "rFonts" && Font.IsMatch(value),
-        "sz" or "space" => Number.IsMatch(value) && value[0] != '-',
-        "color" or "fill" => Color.IsMatch(value),
-        "shadow" or "frame" or "firstRow" or "lastRow" or "firstColumn" or "lastColumn" or "noHBand" or "noVBand" => IsOnOff(value),
-        "themeTint" or "themeShade" or "themeFillTint" or "themeFillShade" => Hex.IsMatch(value) && value.Length <= 2,
-        "themeColor" or "themeFill" => value is "dark1" or "light1" or "dark2" or "light2" or "accent1" or "accent2" or "accent3" or "accent4" or "accent5" or "accent6" or "hyperlink" or "followedHyperlink"
-            or "none" or "background1" or "text1" or "background2" or "text2",
-        "leftFromText" or "rightFromText" or "topFromText" or "bottomFromText" or "tblpX" or "tblpY" => element == "tblpPr" && Width.IsMatch(value),
-        "horzAnchor" or "vertAnchor" => value is "margin" or "page" or "text",
-        "tblpXSpec" or "tblpYSpec" => value is "left" or "center" or "right" or "inside" or "outside" or "inline" or "top" or "bottom",
+        "tblpPr" => attribute switch
+        {
+            "leftFromText" or "rightFromText" or "topFromText" or "bottomFromText" => IsTwips(value, 0), "tblpX" or "tblpY" => IsTwips(value),
+            "horzAnchor" or "vertAnchor" => value is "margin" or "page" or "text", "tblpXSpec" => value is "left" or "center" or "right" or "inside" or "outside",
+            "tblpYSpec" => value is "inline" or "top" or "center" or "bottom" or "inside" or "outside", _ => false,
+        },
+        "spacing" when parent == "rPr" => attribute == "val" && IsTwips(value),
+        "spacing" => attribute switch
+        {
+            "before" or "after" => IsTwips(value, 0), "line" => IsTwips(value), "beforeLines" or "afterLines" => IsWhole(value, 0, MostTwips),
+            "beforeAutospacing" or "afterAutospacing" => IsOnOff(value), "lineRule" => value is "auto" or "exact" or "atLeast", _ => false,
+        },
+        "ind" => attribute switch
+        {
+            "left" or "right" or "start" or "end" => IsTwips(value), "firstLine" or "hanging" => IsTwips(value, 0),
+            "leftChars" or "rightChars" or "startChars" or "endChars" or "firstLineChars" or "hangingChars" => IsWhole(value, -MostTwips, MostTwips), _ => false,
+        },
+        // half points, up to Word's 1638 points
+        "sz" or "szCs" => attribute == "val" && IsWhole(value, 2, 3276),
+        "rFonts" => attribute switch
+        {
+            "ascii" or "hAnsi" or "eastAsia" or "cs" => value.Length is > 0 and <= 64, "asciiTheme" or "hAnsiTheme" or "eastAsiaTheme" or "cstheme" => Font.IsMatch(value), _ => false,
+        },
+        "color" => attribute == "val" ? Color.IsMatch(value) : IsThemeColor(attribute, value),
+        "u" => attribute switch { "val" => Underline.IsMatch(value), "color" => Color.IsMatch(value), _ => IsThemeColor(attribute, value) },
+        "shd" => attribute switch
+        {
+            "val" => Pattern.IsMatch(value), "color" or "fill" => Color.IsMatch(value),
+            "themeFill" or "themeFillTint" or "themeFillShade" => IsThemeColor(attribute == "themeFill" ? "themeColor" : attribute.Replace("Fill", ""), value), _ => IsThemeColor(attribute, value),
+        },
+        _ when IsToggle(element) => attribute == "val" && IsOnOff(value),
+        _ when IsBorder(parent) => attribute switch
+        {
+            // (Word reads a width's lowest byte, and a space past 31 points as none)
+            "val" => Line.IsMatch(value), "sz" => IsWhole(value, 0, 255), "space" => IsWhole(value, 0, 31), "color" => Color.IsMatch(value), "shadow" or "frame" => IsOnOff(value), _ => IsThemeColor(attribute, value),
+        },
+        _ when parent is "tblCellMar" or "tcMar" => attribute == "w" ? IsTwips(value, 0) : attribute == "type" && IsWidthType(value),
         _ => false,
     };
 
     private static bool IsOnOff(string value) => value is "0" or "1" or "true" or "false" or "on" or "off";
+    private static bool IsName(string value) => value.Length is > 0 and <= 255;
+    private static bool IsWidthType(string value) => value is "nil" or "pct" or "dxa" or "auto";
+    private static bool IsThemeColor(string attribute, string value) => attribute switch
+    {
+        "themeColor" => value is "dark1" or "light1" or "dark2" or "light2" or "accent1" or "accent2" or "accent3" or "accent4" or "accent5" or "accent6" or "hyperlink" or "followedHyperlink"
+            or "none" or "background1" or "text1" or "background2" or "text2",
+        "themeTint" or "themeShade" => value.Length == 2 && Hex.IsMatch(value),
+        _ => false,
+    };
+    private static bool IsWhole(string value, int least, int most) => Number.IsMatch(value) && int.Parse(value, CultureInfo.InvariantCulture) is var number && number >= least && number <= most;
+    private static double Decimal(string value) => double.Parse(value, CultureInfo.InvariantCulture);
+    private static bool IsTwips(string value, int least = -MostTwips) => IsWhole(value, least, MostTwips);
+
+    /// <summary>A measure with its unit (ST_UniversalMeasure) as the whole number Word writes, in twips, a letter's size in half points; anything else as it is.</summary>
+    private static string InWhole(string element, string value)
+    {
+        if (element is "name" or "basedOn" or "tblCaption" or "tblDescription" or "rFonts" or "style" || Measure.Match(value) is not { Success: true } match) return value;
+        double twips = Decimal(match.Groups[1].Value) * (match.Groups[2].Value switch { "pt" => 20, "in" => 1440, "cm" => 1440 / 2.54, "mm" => 1440 / 25.4, _ => 240 });
+        return Math.Round(element is "sz" or "szCs" ? twips / 10 : twips).ToString(CultureInfo.InvariantCulture);
+    }
 }

@@ -58,7 +58,7 @@ internal static class DocxPastedCellsTest
         return xml.Append("</w:tbl>").ToString();
     }
 
-    private static string Written(string xml) => Written(XElement.Parse(xml.Replace("<w:tbl>", $"<w:tbl xmlns:w=\"{W}\">")));
+    private static string Written(string xml) => Written(XElement.Parse(xml.Replace("<w:tbl>", $"<w:tbl xmlns:w=\"{W}\" xmlns:w14=\"w14\">")));
     private static string Written(XElement table) => string.Join("/", table.Elements(W + "tr").Select(row => string.Join("|", row.Elements(W + "tc").Select(cell =>
     {
         XElement given = cell.Element(W + "tcPr")!;
@@ -121,6 +121,13 @@ internal static class DocxPastedCellsTest
         RunLooks(body => open(body, null));
         RunTableLooks(body => open(body, null));
         RunRefused(body => open(body, null));
+        RunManyColumns(body => open(body, null));
+        RunInnerLook(body => open(body, null));
+        RunTracked(body => open(body, null));
+        RunLocks(body => open(body, null));
+        RunPageBreaks(body => open(body, null));
+        RunDeep(body => open(body, null));
+        RunValues(body => open(body, null));
         foreach (int seed in new[] { 1, 2, 3 }) RunBodyRandom(seed, body => open(body, null));
     }
 
@@ -297,6 +304,232 @@ internal static class DocxPastedCellsTest
         string clean = other.BlockXmlForTest(0);
         TestReport.Check(clean.StartsWith("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid><w:gridCol ", StringComparison.Ordinal) && Regex.IsMatch(clean, "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"\\d+\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\"/><w:hideMark/></w:tcPr>"),
             $"what is none of WordprocessingML's is left out ({clean})");
+    }
+
+    // ---- what stands in the way (Word: scripts/word-paste-review-probe.ps1, word-paste-review-probe2.ps1, run) ----
+
+    private static string Try(Action what) { try { what(); return ""; } catch (Exception e) { return $"{e.GetType().Name}: {e.Message}"; } }
+    private static DocxPastedRow Wide(int columns, string name) => new([.. Enumerable.Range(1, columns).Select(i => Text(name + i))]);
+
+    /// <summary>Word's tables have 63 columns: what a copy has past them goes into the last cell, its first paragraph joined to what is there.</summary>
+    private static void RunManyColumns(Func<string, DocxWindowedDocument> open)
+    {
+        static string Ends(DocxWindowedDocument document, int block) => string.Join(" / ", Written(document.BlockXmlForTest(block)).Trim('{', '}').Split('/').Select(row => row.Split('|')).Select(row => $"{row.Length}: {string.Join("|", row.Skip(row.Length - 2))}"));
+        using (DocxWindowedDocument document = open(BodyXml("x abcd y")))
+        {
+            string wrong = Try(() => document.ApplyParagraphEdit(1, new DocxPasteBlocks(2, 1, 2, [new DocxPastedBlock(null, Of(Wide(70, "a"), Wide(3, "b")) with { Widths = [.. Enumerable.Repeat(100, 70)] })])));
+            string made = wrong.Length > 0 ? wrong : Ends(document, 2);
+            TestReport.Check(made == "63: a62|a63a64a65a66a67a68a69a70 / 3: b2|b3" && Regex.Matches(document.BlockXmlForTest(2), "<w:gridCol ").Count == 63, $"70 columns pasted into the text are 63, the rest in the last cell ({made})");
+        }
+        using (DocxWindowedDocument document = open(BodyXml("x abcd y")))
+        {
+            DocxPastedCell[] many = [.. Enumerable.Range(1, 61).Select(i => Text("."))];
+            DocxPastedTable inner = Of(new DocxPastedRow([Text("in")]));
+            string wrong = Try(() => document.ApplyParagraphEdit(1, new DocxPasteBlocks(2, 1, 2, [new DocxPastedBlock(null, Of(
+                new DocxPastedRow([.. many, Text("c"), Text("d1", "d2"), Text("e1", "e2"), Text("f")]),
+                new DocxPastedRow([.. many, Text("c"), Text("d") with { Span = 3 }, Text("f"), new DocxPastedCell([])]),
+                new DocxPastedRow([.. many, Text("c"), Text("d"), new DocxPastedCell([.. Text("e").Content, new DocxPastedBlock(null, inner), .. Text("g").Content]), Text("f")])))])));
+            string made = wrong.Length > 0 ? wrong : Ends(document, 2);
+            TestReport.Check(made == "63: c|d1,d2e1,e2f / 63: c|df / 63: c|de,{in},gf", $"paragraphs, a cell over the edge and a table among them, as Word joins them ({made})");
+        }
+        using (DocxWindowedDocument document = open(TableXml("a,b|c") + "<w:p/>"))
+        {
+            string wrong = Try(() => document.ApplyParagraphEdit(0, new DocxPasteTable(2, 0, 2, Of(Wide(70, "a")))));
+            string made = wrong.Length > 0 ? wrong : Regex.Matches(document.BlockXmlForTest(0), "<w:t[ >]").Count + " " + Written(document.BlockXmlForTest(0));
+            TestReport.Check(made.StartsWith("66 a,{a1|", StringComparison.Ordinal) && made.EndsWith("|a63a64a65a66a67a68a69a70},b|c", StringComparison.Ordinal), $"the same in a cell's later paragraph ({made})");
+            document.Undo();
+            wrong = Try(() => document.ApplyParagraphEdit(0, new DocxPasteTable(0, 0, 0, Of(new DocxPastedRow([new DocxPastedCell([new DocxPastedBlock(null, Of(Wide(64, "a")))])])))));
+            made = wrong.Length > 0 ? wrong : Written(document.BlockXmlForTest(0));
+            TestReport.Check(made.EndsWith("|a63a64},|c", StringComparison.Ordinal), $"and of a table in a copied cell ({made})");
+            document.Undo();
+            int leftOut = 0;
+            wrong = Try(() => leftOut = document.ApplyParagraphEdit(0, new DocxPasteTable(0, 0, 0, Of(Wide(70, "a")))).CellsLeftOut);
+            TestReport.Check(wrong.Length == 0 && Written(document.BlockXmlForTest(0)) == "a1|a2" && leftOut == 68, $"cell by cell the others are left out and counted ({wrong}{leftOut})");
+        }
+    }
+
+    /// <summary>What the cells of a new table have of the paragraph they are put at: nothing where the copy has its own look, with Merge Formatting its style, alignment and letters (Word, run), no list, page break or id.</summary>
+    private static void RunInnerLook(Func<string, DocxWindowedDocument> open)
+    {
+        const string place = "<w:p w14:paraId=\"1A2B3C4D\" w14:textId=\"77777777\"><w:pPr><w:pStyle w:val=\"Normal\"/><w:keepNext/><w:pageBreakBefore/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>b</w:t></w:r></w:p>";
+        static DocxPastedTable Styled(string? style) => Of(new DocxPastedRow([.. new[] { "1", "2" }.Select(text => new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(text, null)], style))]))]));
+        foreach ((string where, string body, int offset) in new[] { ("a cell's later paragraph", TableXml("a|c").Replace("</w:tc><w:tc>", place + "</w:tc><w:tc>") + "<w:p/>", 2), ("a paragraph", place + "<w:p/>", 0) })
+            foreach (string? style in new[] { null, "Normal" })
+            {
+                using DocxWindowedDocument document = open(body);
+                string wrong = Try(() => document.ApplyParagraphEdit(0, offset > 0 ? new DocxPasteTable(offset, 0, offset, Styled(style)) : new DocxPasteBlocks(0, 0, 0, [new DocxPastedBlock(null, Styled(style))])));
+                string xml = document.BlockXmlForTest(0), table = wrong.Length > 0 ? wrong : xml.Substring(xml.LastIndexOf("<w:tbl>", StringComparison.Ordinal));
+                string[] cells = [.. Regex.Matches(table, "</w:tcPr>(.*?)</w:tc>").Cast<Match>().Select(match => match.Groups[1].Value).Take(2)];
+                bool isRight = cells.Length == 2 && !string.Concat(cells).Contains("numPr") && !string.Concat(cells).Contains("paraId") && !string.Concat(cells).Contains("textId")
+                    && !cells[1].Contains("pageBreakBefore") && (offset == 0 || !cells[0].Contains("pageBreakBefore")) && Regex.Matches(xml, "paraId").Count <= 1
+                    && cells.All(cell => cell.Contains("<w:jc w:val=\"center\"/>") == (style is null) && cell.Contains("<w:b/>") == (style is null));
+                TestReport.Check(isRight, $"a table at {where}, {(style is null ? "merged" : "its own look")}: no list, page break or id in its cells {(isRight ? "" : string.Join(" ", cells) + wrong)}");
+            }
+        // a copied table in a cell that is filled: the same
+        using DocxWindowedDocument filled = open(TableXml("a|c").Replace("<w:p><w:pPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>", place) + "<w:p/>");
+        string put = Try(() => filled.ApplyParagraphEdit(0, new DocxPasteTable(0, 0, 0, Of(new DocxPastedRow([new DocxPastedCell([new DocxPastedBlock(null, Styled(null)), .. Text("t").Content, new DocxPastedBlock(null, Styled(null))])])))));
+        string now = filled.BlockXmlForTest(0);
+        TestReport.Check(put.Length == 0 && Written(now) == "{_*1|_*2},_*t,{_*1|_*2},_|c" && Regex.Matches(now, "paraId").Count == 1 && Regex.Matches(now, "<w:tbl>((?!</?w:tbl>).)*</w:tbl>") is { Count: 2 } inner && !inner.Cast<Match>().Any(match => match.Value.Contains("numPr")), $"tables in a cell pasted over: one id, no list in them ({put}{Written(now)} {Regex.Matches(now, "paraId").Count})");
+    }
+
+    /// <summary>Tracked text in cells that are emptied or filled goes with the rest, change tracking being off (Word, run; LibreOffice tblcpy.cxx lcl_CpyBox deletes the box's nodes).</summary>
+    private static void RunTracked(Func<string, DocxWindowedDocument> open)
+    {
+        const string by = "w:id=\"9\" w:author=\"x\" w:date=\"2026-01-01T00:00:00Z\"";
+        string tracked = TableXml(Nine).Replace("<w:p><w:pPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>", $"<w:p><w:pPr><w:rPr><w:ins {by}/></w:rPr></w:pPr><w:r><w:t>a</w:t></w:r><w:ins {by}><w:r><w:t>zz</w:t></w:r></w:ins></w:p>")
+            .Replace("<w:p><w:pPr></w:pPr><w:r><w:t>b</w:t></w:r></w:p>", $"<w:p><w:r><w:t>b</w:t></w:r><w:del {by}><w:r><w:delText>gone</w:delText></w:r></w:del></w:p><w:p><w:moveFromRangeStart {by} w:name=\"m\"/><w:moveFrom {by}><w:r><w:t>yy</w:t></w:r></w:moveFrom><w:moveFromRangeEnd w:id=\"9\"/></w:p>") + "<w:p/>";
+        var edits = new (string Name, string Expected, Func<int, int, DocxParagraphEdit> Edit)[]
+        {
+            ("cells pasted over", "1|2|c/3|4|f/g|h|i", (from, to) => new DocxPasteTable(from, 0, to, Copied("1|2/3|4", "A1", "B2"))),
+            ("Delete", "||c/||f/g|h|i", (from, to) => new DocxParagraphReplaceRange(from, 0, to, [""])),
+            ("typing", "||c/|Q|f/g|h|i", (from, to) => new DocxParagraphReplaceText(from, to - from, "Q")),
+            ("text pasted", "Q|Q|c/Q|Q|f/g|h|i", (from, to) => new DocxParagraphReplaceRangeFormatted(from, 0, to, [new DocxPastedParagraph([new DocxPastedRun("Q", null)])])),
+        };
+        foreach ((string name, string expected, Func<int, int, DocxParagraphEdit> edit) in edits)
+        {
+            using DocxWindowedDocument document = open(tracked);
+            string text = document.ParagraphText(0), before = document.BlockXmlForTest(0);
+            int from = 0, to = text.IndexOf('e');
+            string wrong = Try(() => document.ApplyParagraphEdit(0, edit(from, to) with { OfSelection = true })), xml = document.BlockXmlForTest(0);
+            bool isRight = wrong.Length == 0 && Written(xml) == expected && !Regex.IsMatch(xml, "<w:(ins|del|moveFrom|delText|moveFromRange)");
+            document.Undo();
+            TestReport.Check(isRight && document.BlockXmlForTest(0) == before, $"{name} over tracked text: nothing of it stays, all back with undo ({wrong}{Written(xml)}{(Regex.IsMatch(xml, "<w:(ins|del|moveFrom)") ? ", marks stay" : "")})");
+        }
+    }
+
+    /// <summary>A content control that is not to be deleted (w:lock) refuses whatever would take it with its cell; one whose content alone is locked goes (Word, run).</summary>
+    private static void RunLocks(Func<string, DocxWindowedDocument> open)
+    {
+        var wrong = new List<string>();
+        foreach (bool isWhole in new[] { false, true })
+            foreach ((string? value, bool isRefused) in new (string?, bool)[] { (null, false), ("unlocked", false), ("contentLocked", false), ("sdtLocked", true), ("sdtContentLocked", true) })
+                foreach (string what in new[] { "Delete", "typing", "cells", "text" })
+                {
+                    string head = $"<w:sdt><w:sdtPr>{(value is null ? "" : $"<w:lock w:val=\"{value}\"/>")}</w:sdtPr><w:sdtContent>";
+                    using DocxWindowedDocument document = open(TableXml(Nine).Replace("<w:p><w:pPr></w:pPr><w:r><w:t>a</w:t></w:r></w:p>", isWhole ? head + "<w:p><w:r><w:t>a</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+                        : "<w:p>" + head + "<w:r><w:t>a</w:t></w:r></w:sdtContent></w:sdt></w:p>") + "<w:p/>");
+                    string before = document.BlockXmlForTest(0);
+                    int to = document.ParagraphText(0).IndexOf('e');
+                    DocxParagraphEdit edit = what switch
+                    {
+                        "Delete" => new DocxParagraphReplaceRange(0, 0, to, [""]), "typing" => new DocxParagraphReplaceText(0, to, "Q"), "cells" => new DocxPasteTable(0, 0, to, Copied("1|2/3|4", "A1", "B2")),
+                        _ => new DocxParagraphReplaceRange(0, 0, to, ["x", "y"]),
+                    };
+                    bool refused = false;
+                    string other = Try(() => { try { document.ApplyParagraphEdit(0, edit with { OfSelection = true }); } catch (DocxEditRefusedException) { refused = true; } });
+                    string xml = document.BlockXmlForTest(0);
+                    if (other.Length > 0 || refused != isRefused || (refused ? xml != before : xml.Contains("w:sdt"))) wrong.Add($"{value ?? "none"}{(isWhole ? " around the paragraph" : "")}, {what}: {(refused ? "refused" : "made")} {other}");
+                }
+        TestReport.Check(wrong.Count == 0, $"locked content controls in selected cells, 40 cases as Word's{string.Concat(wrong.Select(one => "\n      " + one))}");
+    }
+
+    private static void RunPageBreaks(Func<string, DocxWindowedDocument> open)
+    {
+        const string head = "<w:p w:rsidR=\"00AB12CD\" w:rsidRDefault=\"00AB12CD\"><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>text</w:t></w:r></w:p>";
+        DocxPastedBlock[] pasted = [new DocxPastedBlock(null, Copied("1|2", "A1", "B1"))];
+        static string Breaks(string xml) => string.Join(" ", Regex.Matches(xml, "<w:p[ >].*?</w:p>").Cast<Match>().Select(match => (match.Value.Contains("pageBreakBefore") ? "^" : "") + Regex.Replace(match.Value, "<[^>]*>", "")));
+        using (DocxWindowedDocument document = open(head + "<w:p/>"))
+        {
+            string wrong = Try(() => document.ApplyParagraphEdit(0, new DocxPasteBlocks(0, 0, 0, pasted)));
+            TestReport.Check(wrong.Length == 0 && Breaks(document.BlockXmlForTest(0)) == "^1 2" && Breaks(document.BlockXmlForTest(1)) == "text", $"a page break of a paragraph with attributes goes to the table before it ({wrong}{Breaks(document.BlockXmlForTest(0))})");
+            document.Undo();
+            wrong = Try(() => document.ApplyParagraphEdit(0, new DocxInsertTable(0, 1, 2)));
+            TestReport.Check(wrong.Length == 0 && Breaks(document.BlockXmlForTest(0)).StartsWith("^", StringComparison.Ordinal) && Breaks(document.BlockXmlForTest(1)) == "text", $"to a new table too ({wrong}{Breaks(document.BlockXmlForTest(0))})");
+        }
+        // ndtbl.cxx lcl_transferTableBreaks: a table in a table has the break of the one around it when it is the first thing in its first cell, and no paragraph's
+        foreach ((string cell, string expected) in new[] { ("a", "^  text c"), ("c", "a   ^text") })
+        {
+            using DocxWindowedDocument document = open(TableXml("a|c").Replace($"<w:p><w:pPr></w:pPr><w:r><w:t>{cell}</w:t></w:r></w:p>", head) + "<w:p/>");
+            string wrong = Try(() => document.ApplyParagraphEdit(0, new DocxInsertTable(cell == "a" ? 0 : 2, 1, 2)));
+            TestReport.Check(wrong.Length == 0 && Breaks(document.BlockXmlForTest(0)) == expected, $"a new table in the {(cell == "a" ? "first" : "second")} cell, before a paragraph with a page break ({wrong}{Breaks(document.BlockXmlForTest(0))})");
+        }
+        using DocxWindowedDocument pastedIn = open(TableXml("a|c").Replace("<w:p><w:pPr></w:pPr><w:r><w:t>c</w:t></w:r></w:p>", head) + "<w:p/>");
+        string put = Try(() => pastedIn.ApplyParagraphEdit(0, new DocxPasteBlocks(2, 0, 2, [.. pasted, .. Text("e").Content])));
+        TestReport.Check(put.Length == 0 && Breaks(pastedIn.BlockXmlForTest(0)) == "a 1 2 ^etext", $"and a pasted one ({put}{Breaks(pastedIn.BlockXmlForTest(0))})");
+    }
+
+    /// <summary>Tables in one another past what is written: the text of the inner ones goes into the last one's cell.</summary>
+    private static void RunDeep(Func<string, DocxWindowedDocument> open)
+    {
+        DocxPastedTable deep = Of(new DocxPastedRow([Text("t60"), Text("u60")]));
+        for (int i = 59; i > 0; i--) deep = Of(new DocxPastedRow([new DocxPastedCell([.. Text("t" + i).Content, new DocxPastedBlock(null, deep)])]));
+        foreach (bool isInTable in new[] { false, true })
+        {
+            using DocxWindowedDocument document = open((isInTable ? TableXml("a|b") : "") + "<w:p/>");
+            string wrong = Try(() => document.ApplyParagraphEdit(0, isInTable ? new DocxPasteTable(0, 0, 0, deep) : new DocxPasteBlocks(0, 0, 0, [new DocxPastedBlock(null, deep)]))), xml = document.BlockXmlForTest(0);
+            string[] texts = [.. Regex.Matches(xml, "<w:t[^>]*>([tu]\\d+)</w:t>").Cast<Match>().Select(match => match.Groups[1].Value)];
+            TestReport.Check(wrong.Length == 0 && texts.SequenceEqual([.. Enumerable.Range(1, 60).Select(i => "t" + i), "u60"]) && Regex.Matches(xml, "<w:tbl>").Count == 32, $"60 tables in one another: 32 tables, all of the text ({wrong}{texts.Length} texts, {Regex.Matches(xml, "<w:tbl>").Count} tables)");
+        }
+    }
+
+    /// <summary>
+    /// Values at and past the edge of what the schema (ECMA-376 wml.xsd, element by element) and Word (scripts/word-table-limits-probe.ps1, run) take. All that are taken are written to one file, which
+    /// the schema check goes over (docx-package-save.yml: FastDocView.SchemaCheck).
+    /// </summary>
+    private static void RunValues(Func<string, DocxWindowedDocument> open)
+    {
+        // (in which properties; the element; what is taken; what is not)
+        const string width = "0 5 31680 5%", noWidth = "-5 31681 1e3 5px 700% 0x5 -5%";
+        (string In, string Element, string Taken, string LeftOut)[] values =
+        [
+            ("tblPr", "<w:tblW w:w=\"#\" w:type=\"dxa\"/>", width, noWidth), ("tblPr", "<w:tblW w:w=\"5\" w:type=\"#\"/>", "nil pct dxa auto", "px 5"),
+            ("tblPr", "<w:tblInd w:w=\"#\" w:type=\"dxa\"/>", "-31680 -5 0 31680", "-31681 31681"), ("tblPr", "<w:tblCellSpacing w:w=\"#\" w:type=\"dxa\"/>", "0 20", "-20 31681"),
+            ("tblPr", "<w:jc w:val=\"#\"/>", "left center right start end", "both distribute middle"), ("trPr", "<w:jc w:val=\"#\"/>", "left center right start end", "both"),
+            ("tblPr", "<w:tblLook w:val=\"#\"/>", "04A0 0000 ffff", "A 4A0 004A0 000004A0 04G0"), ("tblPr", "<w:tblLayout w:type=\"#\"/>", "fixed autofit", "auto"),
+            ("tblPr", "<w:tblOverlap w:val=\"#\"/>", "never overlap", "always"), ("tblPr", "<w:bidiVisual w:val=\"#\"/>", "0 1 true false on off", "yes 2"),
+            ("tblPr", "<w:tblpPr w:tblpX=\"#\"/>", "-31680 5", "5% 31681 -31681"), ("tblPr", "<w:tblpPr w:leftFromText=\"#\"/>", "0 180", "-5 5% 31681"),
+            ("tblPr", "<w:tblpPr w:tblpXSpec=\"#\"/>", "left center right inside outside", "top inline"), ("tblPr", "<w:tblpPr w:tblpYSpec=\"#\"/>", "inline top center bottom inside outside", "left"),
+            ("tblPr", "<w:tblpPr w:horzAnchor=\"#\"/>", "text margin page", "cell"), ("tblPr", "<w:tblStyleRowBandSize w:val=\"#\"/>", "1 3", "-1 1.5 5%"),
+            ("tblPr", "<w:tblCellMar><w:left w:w=\"#\" w:type=\"dxa\"/></w:tblCellMar>", "0 108 31680", "-100 31681"),
+            ("tblPr", "<w:tblBorders><w:top w:val=\"#\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders>", "nil none single thinThickThinSmallGap dashSmallGap inset", "apples solid"),
+            ("trPr", "<w:trHeight w:val=\"#\"/>", "0 5 31680", "-5 5% 31681"), ("trPr", "<w:trHeight w:val=\"5\" w:hRule=\"#\"/>", "auto exact atLeast", "least"), ("trPr", "<w:cantSplit w:val=\"#\"/>", "0 on", "-1"),
+            ("tcPr", "<w:tcW w:w=\"#\" w:type=\"dxa\"/>", width, noWidth), ("tcPr", "<w:tcMar><w:left w:w=\"#\" w:type=\"dxa\"/></w:tcMar>", "0 108", "-100 31681"),
+            ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:sz=\"#\" w:space=\"0\" w:color=\"auto\"/></w:tcBorders>", "0 2 96 255", "-1 256 5pt 1.5"),
+            ("tcPr", "<w:tcBorders><w:tl2br w:val=\"single\" w:space=\"#\"/></w:tcBorders>", "0 31", "-1 32"), ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:color=\"#\"/></w:tcBorders>", "auto 00ff00", "red 0F0 #00FF00"),
+            ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:themeColor=\"#\"/></w:tcBorders>", "accent1 text2", "accent9"), ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:themeColor=\"accent1\" w:themeTint=\"#\"/></w:tcBorders>", "99 0f", "9 099 G0"),
+            ("tcPr", "<w:shd w:val=\"#\" w:color=\"auto\" w:fill=\"00FF00\"/>", "nil clear pct12 thinDiagCross", "pct11 grey"), ("tcPr", "<w:shd w:val=\"clear\" w:fill=\"#\"/>", "auto AABBCC", "red"),
+            ("tcPr", "<w:shd w:val=\"clear\" w:themeFill=\"accent1\" w:themeFillTint=\"#\"/>", "33", "9"), ("tcPr", "<w:vAlign w:val=\"#\"/>", "top center both bottom", "middle"),
+            ("tcPr", "<w:textDirection w:val=\"#\"/>", "lrTb tbRl btLr lrTbV tbRlV tbLrV", "sideways"),
+            ("pPr", "<w:jc w:val=\"#\"/>", "left center right start end both", "middle"), ("pPr", "<w:spacing w:before=\"#\"/>", "0 240", "-5 5% 31681"), ("pPr", "<w:spacing w:line=\"#\" w:lineRule=\"auto\"/>", "240 -240", "5% 31681"),
+            ("pPr", "<w:spacing w:beforeLines=\"#\"/>", "0 100", "1.5 5%"), ("pPr", "<w:ind w:left=\"#\"/>", "-720 720", "5% 31681"), ("pPr", "<w:ind w:hanging=\"#\"/>", "0 360", "-360 5%"), ("pPr", "<w:ind w:leftChars=\"#\"/>", "-100 100", "1.5"),
+            ("rPr", "<w:sz w:val=\"#\"/>", "2 24 3276", "-2 0 5% 3277 1.5"), ("rPr", "<w:spacing w:val=\"#\"/>", "-20 20", "5% 31681"), ("rPr", "<w:color w:val=\"#\"/>", "auto 00FF00", "red"),
+            ("rPr", "<w:u w:val=\"#\"/>", "single words none wavyDouble", "line"), ("rPr", "<w:vertAlign w:val=\"#\"/>", "baseline superscript subscript", "sub"),
+            ("rPr", "<w:rFonts w:asciiTheme=\"#\"/>", "minorHAnsi majorBidi", "minor"), ("rPr", "<w:b w:val=\"#\"/>", "0 1", "yes"),
+        ];
+        var wrong = new List<string>();
+        foreach ((string given, string expected) in new[] { ("<w:tcPr><w:tcW w:w=\"12.5pt\" w:type=\"dxa\"/></w:tcPr>", "<w:tcW w:w=\"250\" w:type=\"dxa\"/>"), ("<w:trPr><w:trHeight w:val=\"1in\"/></w:trPr>", "<w:trHeight w:val=\"1440\"/>"),
+            ("<w:tblPr><w:tblInd w:w=\"-1cm\" w:type=\"dxa\"/><w:tblCaption w:val=\"5cm\"/></w:tblPr>", "<w:tblInd w:w=\"-567\" w:type=\"dxa\"/><w:tblCaption w:val=\"5cm\"/>"), ("<w:tcPr><w:tcW w:w=\"900in\" w:type=\"dxa\"/></w:tcPr>", "") })
+            if (string.Concat(DocxPastedProperties.Read(given, "w:").Select(one => one.Xml)) is var measured && measured != expected) wrong.Add($"{given}: {measured}");
+        var taken = new List<DocxPastedBlock>();
+        var styles = new List<string>();
+        foreach ((string within, string element, string good, string bad) in values)
+        {
+            Match own = Regex.Match(element, "w:(\\w+)=\"#\"");
+            foreach (string value in (good + " " + bad).Split(' '))
+            {
+                string xml = $"<w:{within}>{element.Replace("#", value)}</w:{within}>", made;
+                bool isGood = good.Split(' ').Contains(value);
+                if (within is "pPr" or "rPr") made = DocxPastedProperties.Style($"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"V{styles.Count}\"><w:name w:val=\"V{styles.Count}\"/>{xml}</w:style>") ?? "";
+                else made = string.Concat(DocxPastedProperties.Read(xml, "w:").Select(one => one.Xml));
+                // (what is not taken goes with its element or alone; what is taken stands as it came)
+                if (made.Contains($"w:{own.Groups[1].Value}=\"{value}\"") != isGood) { wrong.Add($"{within} {element.Replace("#", value)}: {(isGood ? "left out" : "taken")}"); }
+                // (the schema has them, the Open XML SDK's validator does not: older)
+                if (isGood && (element.Contains("bidiVisual") || element.Contains("cantSplit")) && value is not ("on" or "off") || element.Contains("BandSize") || within != "pPr" && value is "start" or "end" || element.Contains("vAlign") && value == "both") continue;
+                if (within is "pPr" or "rPr") { styles.Add(made); continue; }
+                DocxPastedTable table = Of(new DocxPastedRow([Text("v") with { Properties = within == "tcPr" ? xml : null }]) { Properties = within == "trPr" ? xml : null }) with { Properties = within == "tblPr" ? xml : "<w:tblPr></w:tblPr>" };
+                taken.Add(new DocxPastedBlock(null, table));
+            }
+        }
+        for (int i = 0; i < styles.Count; i++) taken.Add(new DocxPastedBlock(null, Of(new DocxPastedRow([Text("s")])) with { Properties = $"<w:tblPr><w:tblStyle w:val=\"V{i}\"/></w:tblPr>", Styles = [styles[i]] }));
+        TestReport.Check(wrong.Count == 0, $"{values.Sum(one => (one.Taken + " " + one.LeftOut).Split(' ').Length)} values of a table's properties, each taken or left out as the schema and Word have it{string.Concat(wrong.Select(one => "\n      " + one))}");
+        string path = DocxFormatEditTest.WritePackage("pasted-properties.docx", "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>", "<w:p/>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxPasteBlocks(0, 0, 0, [.. taken]));
+            document.SaveEdits();
+        }
+        TestReport.Check(new FileInfo(path).Length > 0, $"all {taken.Count} pasted into one file, for the schema check: {path}");
     }
 
     private static DocxPastedCell Text(params string[] lines) => new([.. lines.Select(line => new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(line, null)])))]);

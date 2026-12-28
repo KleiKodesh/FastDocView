@@ -306,9 +306,10 @@ internal static partial class DocxTableEditor
     {
         string p = prefix;
         int columns = source.Columns;
-        if (columns > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table of {columns} columns is not put into a cell.");
         var xml = new StringBuilder(NewTableHead(p, columns, widthTwips, styleId, isRightToLeft, 0, out int[] widths,
             source.Properties is null ? null : DocxPastedProperties.Read(source.Properties, "w:", styleOf), source.Widths is { } own && own.Length == columns ? own : null));
+        // (the many cells of a spreadsheet have few looks)
+        var looks = new Dictionary<string, List<(string Name, string Xml)>>();
         for (int i = 0; i < source.Rows.Length; i++)
         {
             DocxPastedRow row = source.Rows[i];
@@ -324,7 +325,7 @@ internal static partial class DocxTableEditor
             {
                 int width = widths.Skip(column).Take(cell.Span).Sum();
                 string merge = cell.IsCovered && IsAt(i - 1, column, covered: null) ? $"<{p}vMerge/>" : IsAt(i + 1, column, covered: true) ? $"<{p}vMerge {p}val=\"restart\"/>" : "";
-                List<(string Name, string Xml)> look = DocxPastedProperties.Read(cell.Properties, "w:");
+                if (!looks.TryGetValue(cell.Properties ?? "", out List<(string Name, string Xml)>? look)) looks[cell.Properties ?? ""] = look = DocxPastedProperties.Read(cell.Properties, "w:");
                 string ownWidth = look.Find(property => property.Name == "tcW").Xml ?? $"<{p}tcW {p}w=\"{Number(width)}\" {p}type=\"dxa\"/>";
                 xml.Append($"<{p}tc><{p}tcPr>{ownWidth}{(cell.Span > 1 ? $"<{p}gridSpan {p}val=\"{Number(cell.Span)}\"/>" : "")}{merge}{string.Concat(look.Where(property => property.Name != "tcW").Select(property => property.Xml))}</{p}tcPr>{contentOf(cell, Math.Max(0, width - 2 * CellMarginTwips))}</{p}tc>");
                 column += cell.Span;
@@ -367,7 +368,7 @@ internal static partial class DocxTableEditor
         for (int column = 0; column < columns; column++)
         {
             // the twips left over by the division spread over the columns: their sum is the width
-            widths[column] = ownWidths is not null ? Math.Max(1, ownWidths[column]) : Math.Max(1, (int)((long)widthTwips * (column + 1) / columns - (long)widthTwips * column / columns));
+            widths[column] = ownWidths is not null ? Math.Min(DocxPastedProperties.MostTwips, Math.Max(1, ownWidths[column])) : Math.Max(1, (int)((long)widthTwips * (column + 1) / columns - (long)widthTwips * column / columns));
             xml.Append($"<{p}gridCol {p}w=\"{Number(widths[column])}\"/>");
         }
         return xml.Append($"</{p}tblGrid>").ToString();
@@ -386,17 +387,24 @@ internal static partial class DocxTableEditor
     /// <summary>
     /// The paragraph's own page break before moves to the table put before it (LibreOffice, sw/source/core/docnode/ndtbl.cxx SwDoc::InsertTable: "Move the hard
     /// PageDesc/PageBreak Attributes if needed"), and a table's is written on its first paragraph (sw/source/filter/ww8/wrtw8nds.cxx MSWordExportBase::OutputTextNode, isFirstInTable).
-    /// Word leaves it on the paragraph and puts it in every cell too: each row on a page of its own.
+    /// Word leaves it on the paragraph and puts it in every cell too: each row on a page of its own. In a cell only what is <see cref="IsFirstInTable"/> has one to move: the break of the table around it
+    /// (ndtbl.cxx lcl_transferTableBreaks), which the file has on the same paragraph; another paragraph there keeps its own.
     /// </summary>
     public static (string Table, string Paragraph) WithPageBreakOf(string paragraphXml, string tableXml)
     {
         string xml = paragraphXml.TrimStart(), prefix = DocxParagraphPropertyXml.PrefixOf(xml);      // the body's whitespace before a block stays before the paragraph
         if (DocxParagraphPropertyXml.Child(xml, "pageBreakBefore") is not { } pageBreak
             || DocxParagraphPropertyXml.Attribute(pageBreak, prefix + "val") is { } value && !DocxOnOff.IsOn(value)) return (tableXml, paragraphXml);
-        int start = tableXml.IndexOf($"<{prefix}p>", StringComparison.Ordinal), end = tableXml.IndexOf($"</{prefix}p>", start, StringComparison.Ordinal) + prefix.Length + 4;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(tableXml);
+        int open = tags.FindIndex(tag => tag.LocalName == "p" && tag.Prefix == prefix), start = tags[open].Start, end = tags[DocxEditXmlTags.CloseOf(tags, open)].End;
         string first = DocxParagraphPropertyXml.SetChild(tableXml.Substring(start, end - start), "pageBreakBefore", $"<{prefix}pageBreakBefore/>");
         return (tableXml.Substring(0, start) + first + tableXml.Substring(end), paragraphXml.Substring(0, paragraphXml.Length - xml.Length) + DocxParagraphPropertyXml.SetChild(xml, "pageBreakBefore", null));
     }
+
+    /// <summary>Whether the paragraph is the first thing in the first cell of its table.</summary>
+    public static bool IsFirstInTable(DocxTableText table, DocxTableText.Paragraph paragraph) =>
+        IsFirstCell(paragraph.Cell) && ReferenceEquals(table.Paragraphs[paragraph.Cell.Row.Table.FirstParagraph], paragraph);
+    public static bool IsFirstCell(DocxTableText.Cell cell) => cell.Row.Table is { RowsBefore: 0 } own && ReferenceEquals(own.Rows[0], cell.Row) && ReferenceEquals(cell.Row.Cells[0], cell);
 
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -411,15 +419,16 @@ internal static partial class DocxTableEditor
     /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML and where its first cell's text starts.</summary>
     /// <param name="newTable">The table's XML for the width its cell leaves (twips; 0 when the cell's width is not known) and the paragraph it goes into.</param>
     /// <param name="isCaretAfter">The place is in the paragraph after the table instead.</param>
-    public static (string Xml, int CaretOffset) InsertNested(string tableXml, int offset, Func<int, string, int, string> newTable, int? places = null, bool isCaretAfter = false)
+    public static (string Xml, int CaretOffset) InsertNested(DocxTableText table, int offset, Func<int, string, int, string> newTable, int? places = null, bool isCaretAfter = false)
     {
-        DocxTableText table = DocxTableText.Read(tableXml);
         DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(offset)];
         string held = table.XmlOf(paragraph);
         DocxTableText.Cell cell = paragraph.Cell;
         bool followsTable = FollowsTable(table, paragraph);
-        string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(InnerWidthOf(cell), held, offset - paragraph.TextStart), followsTable, out int tableAt, places);
-        string xml = Splice(tableXml, [(paragraph.Start, paragraph.End, inserted)]);
+        string put = newTable(InnerWidthOf(cell), held, offset - paragraph.TextStart);
+        if (IsFirstInTable(table, paragraph) && IsAtStart(held, offset - paragraph.TextStart, places)) (put, held) = WithPageBreakOf(held, put);
+        string inserted = AtPlace(held, offset - paragraph.TextStart, put, followsTable, out int tableAt, places);
+        string xml = Splice(table.Xml, [(paragraph.Start, paragraph.End, inserted)]);
         int tableStart = paragraph.Start + tableAt;
         DocxTableText edited = DocxTableText.Read(xml);
         _ = edited.Text;

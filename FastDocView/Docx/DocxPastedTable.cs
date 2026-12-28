@@ -38,17 +38,75 @@ public sealed record DocxPastedTable(DocxPastedRow[] Rows)
     /// <param name="isPlain">Without styles and lists, which a header or footer does not take.</param>
     internal DocxPastedTable Checked(bool isPlain, int depth = 0)
     {
-        if (depth > MaxDepth) throw new ArgumentException($"Tables in one another past {MaxDepth}.");
         if (Array.TrueForAll(Rows, row => row.Cells.Length == 0)) throw new ArgumentException("A pasted table without cells.");
-        if (depth > 0 && Columns > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table of {Columns} columns is not put into a cell.");
         return this with { Styles = Styles?.ToArray(), Rows = [.. Rows.Select(row => row.Before < 0 ? throw new ArgumentException($"A row {row.Before} columns in.") : row with
         {
             Cells = [.. row.Cells.Select(cell => cell.Span < 1 ? throw new ArgumentException($"A cell over {cell.Span} columns.") : cell with
             {
-                Content = [.. cell.Content.Select(block => block.Table is { } inner ? new DocxPastedBlock(null, inner.Checked(isPlain, depth + 1))
+                Content = [.. cell.Content.SelectMany(block => block.Table is not { } inner ? [block]
+                    // (past that depth the text alone goes in)
+                    : depth < MaxDepth ? [new DocxPastedBlock(null, inner.Checked(isPlain, depth + 1) is var held && depth > 0 ? held.AsNew() : held)] : inner.Paragraphs().Select(paragraph => new DocxPastedBlock(paragraph)))
+                    .Select(block => block.Table is not null ? block
                     : block.Paragraph is { } paragraph ? new DocxPastedBlock(isPlain ? new DocxPastedParagraph(paragraph.Runs) : paragraph) : throw new ArgumentException("A pasted block that is nothing."))],
             })],
         })] };
+    }
+
+    /// <summary>
+    /// The table as it is put where none is: with the columns a table of Word's may have. What a row has past them goes into its last cell, the first paragraph of each cell joined to what is
+    /// there, one mark for the two, the later one's (Word 16.0.17932, run: scripts/word-paste-review-probe2.ps1). LibreOffice has no such limit; a file with more is none Word opens (not run).
+    /// </summary>
+    internal DocxPastedTable AsNew()
+    {
+        const int most = DocxInsertTable.MaxColumns;
+        if (Columns <= most) return this;
+        return this with { Widths = Widths?.Length == Columns ? [.. Widths.Take(most)] : null, Rows = [.. Rows.Select(row =>
+        {
+            int column = Math.Min(row.Before, most - 1);
+            var cells = new List<DocxPastedCell>();
+            var past = new List<DocxPastedCell>();
+            foreach (DocxPastedCell cell in row.Cells)
+            {
+                if (column >= most) { if (!cell.IsCovered && cell.Content.Length > 0) past.Add(cell); continue; }
+                cells.Add(cell.Span > most - column ? cell with { Span = most - column } : cell);
+                column += cells[cells.Count - 1].Span;
+            }
+            if (past.Count > 0)
+            {
+                DocxPastedCell last = cells[cells.Count - 1];
+                cells[cells.Count - 1] = last with { IsCovered = false, Content = Joined([.. last.IsCovered ? [] : last.Content, null, .. past.SelectMany(cell => cell.Content.Append(null))]) };
+            }
+            return row with { Before = Math.Min(row.Before, most - 1), Cells = [.. cells] };
+        })] };
+    }
+
+    /// <summary>The blocks of cells put into one; null: a cell ends.</summary>
+    private static DocxPastedBlock[] Joined(IReadOnlyList<DocxPastedBlock?> blocks)
+    {
+        var joined = new List<DocxPastedBlock>();
+        var runs = new List<DocxPastedRun>();
+        DocxPastedParagraph? open = null;      // the last paragraph, whose runs these are
+        bool isNewCell = false;
+        void Close()
+        {
+            if (open is not null) joined.Add(new DocxPastedBlock(open with { Runs = [.. runs] }));
+            open = null;
+            runs.Clear();
+        }
+        foreach (DocxPastedBlock? block in blocks)
+        {
+            if (block is null) { isNewCell = true; continue; }
+            if (block.Paragraph is not { } paragraph) { Close(); joined.Add(block); }
+            else
+            {
+                if (!isNewCell) Close();
+                if (open is null || paragraph.Runs.Length > 0) open = paragraph;
+                runs.AddRange(paragraph.Runs);
+            }
+            isNewCell = false;
+        }
+        Close();
+        return [.. joined];
     }
 
     /// <summary>Its paragraphs, those of tables in it too.</summary>

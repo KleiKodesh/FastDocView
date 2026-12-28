@@ -9,13 +9,14 @@ internal static partial class DocxTableEditor
     internal interface IPastedLook
     {
         void Format(DocxTableText? table, DocxTableText.Cell? cell, List<string> made, DocxPastedParagraph[] paragraphs);
-        string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf);
+        string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, DocxTableText? table, DocxTableText.Cell? cell);
     }
 
     /// <param name="Caret">The start of the cell the caret was in, or of the one the selection was moved to; after a table put into a cell.</param>
     /// <param name="From">The start of the cell at the selection's other end; -1: none was selected.</param>
     /// <param name="LeftOut">Pasted cells past the table's last column.</param>
-    internal readonly record struct PastedCells(string Xml, int Caret, int From = -1, int LeftOut = 0);
+    /// <param name="AsNew">The table as it went in, when it did as one of its own (<see cref="DocxPastedTable.AsNew"/>).</param>
+    internal readonly record struct PastedCells(string Xml, int Caret, int From = -1, int LeftOut = 0, DocxPastedTable? AsNew = null);
 
     /// <summary>
     /// The cell whose content pasted cells replace: the one the place is in, when that is in its first paragraph (fecopy.cxx SwFEShell::Paste: the paragraph right after the cell's start
@@ -39,7 +40,7 @@ internal static partial class DocxTableEditor
         var placed = new List<(DocxTableText.Cell, DocxPastedCell)>();
         leftOut = 0;
         List<int> edges = from is null ? [] : EdgesOf(rows.Select(row => (row.Row.GridBefore, row.Row.Cells.Select(cell => cell.Column + cell.Span)))),
-            sourceEdges = from is null ? [] : EdgesOf(source.Rows.Select(row => (row.Before, row.Cells.Select((_, i) => row.Before + row.Cells.Take(i + 1).Sum(cell => cell.Span)))));
+            sourceEdges = from is null ? [] : EdgesOf(source.Rows.Select(row => (row.Before, EndsOf(row))));
         for (int i = 0; i < rows.Count; i++)
         {
             DocxPastedRow pasted = source.Rows[i % source.Rows.Length];
@@ -57,6 +58,12 @@ internal static partial class DocxTableEditor
         }
         placed.RemoveAll(place => !place.Item1.IsDrawn);
         return placed;
+    }
+
+    private static IEnumerable<int> EndsOf(DocxPastedRow row)
+    {
+        int at = row.Before;
+        foreach (DocxPastedCell cell in row.Cells) yield return at += cell.Span;
     }
 
     /// <summary>The columns at which a cell of these rows begins or ends, in order: the edges TableStructure::addBox gathers.</summary>
@@ -103,10 +110,10 @@ internal static partial class DocxTableEditor
     /// <summary>The pasted table put into the cell at a place of its text; the caret after it.</summary>
     public static PastedCells PasteInto(DocxTableText table, int offset, DocxPastedTable source, IPastedLook look, int? places = null)
     {
+        source = source.AsNew();
         DocxTableText.Cell cell = table.Paragraphs[table.ParagraphAt(offset)].Cell;
-        string paragraph = WithoutContent(table.XmlOf(table.Paragraphs[table.ParagraphAt(offset)]));
-        (string edited, int caret) = InsertNested(table.Xml, offset, (width, held, _) => look.InnerTable(width, held, source, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)), places, isCaretAfter: true);
-        return new PastedCells(edited, caret);
+        (string edited, int caret) = InsertNested(table, offset, (width, held, _) => look.InnerTable(width, WithoutContent(held), source, table, cell), places, isCaretAfter: true);
+        return new PastedCells(edited, caret, AsNew: source);
     }
 
     /// <summary>Whether a table stands right before the paragraph in its cell.</summary>
@@ -121,7 +128,7 @@ internal static partial class DocxTableEditor
     private static string Filled(DocxTableText table, List<(DocxTableText.Cell Cell, DocxPastedCell Source)> placed, IPastedLook look)
     {
         // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
-        List<CellContent> apart = placed.ConvertAll(place => TakenApart(ContentOf(table, place.Cell), table.Prefix, keepsTable: false, refusesLocked: true));
+        List<CellContent> apart = placed.ConvertAll(place => TakenApart(ContentOf(table, place.Cell), table.Prefix, keepsTable: false));
         var replacements = new List<(int start, int end, string xml)>();
         for (int i = 0; i < placed.Count; i++)
         {
@@ -137,13 +144,18 @@ internal static partial class DocxTableEditor
     public static string PastedContent(DocxTableText? table, DocxTableText.Cell? cell, string paragraph, IReadOnlyList<string> stays, DocxPastedCell source, int width, IPastedLook look)
     {
         var content = new StringBuilder();
+        bool isRepeated = false;
         void Put(DocxPastedParagraph[] paragraphs)
         {
-            string gaps = "";
-            List<string> made = DocxParagraphEditor.ReplaceRange([paragraph], stays, ref gaps, 0, 0, [.. paragraphs.Select(one => one.Text)], runsIn: true, runsOut: true, afterEnd: null);
+            // (an empty paragraph that parts two tables is no item of a list)
+            string gaps = "", place = isRepeated && paragraphs.Length == 1 && paragraphs[0].Runs.Length == 0 ? DocxParagraphPropertyXml.SetChild(paragraph, "numPr", null) : paragraph;
+            List<string> made = DocxParagraphEditor.ReplaceRange([place], stays, ref gaps, 0, 0, [.. paragraphs.Select(one => one.Text)], runsIn: true, runsOut: true, afterEnd: null);
             look.Format(table, cell, made, paragraphs);
             foreach (string one in made) content.Append(one);
             stays = [];
+            // (what the paragraph has once - its id, a page break before - is with the first)
+            if (!isRepeated) paragraph = DocxParagraphPropertyXml.SetChild(EmptyParagraphLike(paragraph), "pageBreakBefore", null);
+            isRepeated = true;
         }
         DocxPastedBlock[] blocks = source.IsCovered ? [] : source.Content;
         bool needsParagraph = false;
@@ -152,7 +164,7 @@ internal static partial class DocxTableEditor
             if (blocks[i].Table is { } inner)
             {
                 if (needsParagraph) Put([new DocxPastedParagraph([])]);
-                content.Append(look.InnerTable(width, paragraph, inner, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)));
+                content.Append(look.InnerTable(width, paragraph, inner, table, cell));
                 needsParagraph = true;
                 i++;
                 continue;
