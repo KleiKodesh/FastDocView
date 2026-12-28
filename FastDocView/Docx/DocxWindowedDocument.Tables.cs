@@ -26,10 +26,10 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
-    /// <summary>A paragraph, a table or a content control of the body: what a format of whole paragraphs reaches.</summary>
+    /// <summary>A paragraph, a table or an end of a content control: where a range of whole paragraphs that is formatted may begin and end.</summary>
     private void ThrowUnlessHoldsParagraphs(int blockIndex)
     {
-        if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.ContentControl) ThrowUnlessParagraphOrTable(blockIndex);
+        if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount || !_blocks.BlockKindOf(blockIndex).IsControlEdge()) ThrowUnlessParagraphOrTable(blockIndex);
     }
 
     /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's or a content control's (<see cref="DocxTableText"/>).</summary>
@@ -676,7 +676,7 @@ public sealed partial class DocxWindowedDocument
         if (done.CaretOffset != DocxTableEditor.NoCell) return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + done.CaretOffset };
         // under the table: past bookmarks and the like that stand between blocks
         int under = blockIndex + 1;
-        while (under < _blocks.BlockCount && _blocks.BlockKindOf(under) == WordDocumentBlockKind.Other) under++;
+        while (under < _blocks.BlockCount && _blocks.BlockKindOf(under).DrawsNothing()) under++;
         return new DocxEditOutcome(true) { CaretBlock = under < _blocks.BlockCount ? under : blockIndex, CaretOffset = 0 };
     }
 

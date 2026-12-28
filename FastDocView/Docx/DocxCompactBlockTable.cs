@@ -37,7 +37,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         public DocxListLabelTable? PassedItems;     // of a table whose rows are not held, when they were asked for
     }
 
-    /// <summary>The big tables and content controls scans of this body read; goes on to the next index's table (<see cref="FollowKnown"/>).</summary>
+    /// <summary>The big tables scans of this body read; goes on to the next index's table (<see cref="FollowKnown"/>).</summary>
     private DocxKnownTables _knownTables = new();
     internal DocxKnownTables KnownTablesForTest => _knownTables;
 
@@ -56,15 +56,15 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return _knownTables.LongestIn(first, end) is { } longest && !(longest.Bytes <= held?.Bytes) ? longest : held;
     }
 
-    /// <summary>The span is scanned to its end: the tables and content controls in it longer than a span are known from here on.</summary>
+    /// <summary>The span is scanned to its end: the tables in it longer than a span are known from here on.</summary>
     private void RememberTables(Span span)
     {
         DocxBodyBlockScanner scanner = span.Scanner;
         for (int local = 0; local < scanner.BlockStartOffsets.Count; local++)
         {
             long bytes = (local + 1 < scanner.BlockStartOffsets.Count ? scanner.BlockStartOffsets[local + 1] : SpanEnd(span.Anchor)) - scanner.BlockStartOffsets[local];
-            if (bytes <= DocxRandomAccessIndex.AnchorSpanBytes || scanner.BlockKinds[local] is not (WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl) || IsPassed(span, local)) continue;
-            _knownTables.Add(AnchorAt(span.Anchor).FirstBlock + local, scanner.BlockKinds[local], bytes, scanner.BlockTextLengths[local], scanner.ListLabels.RunOf(scanner.BlockListStarts[local], scanner.ListItemsEnd(local)));
+            if (bytes <= DocxRandomAccessIndex.AnchorSpanBytes || scanner.BlockKinds[local] != WordDocumentBlockKind.Table || IsPassed(span, local)) continue;
+            _knownTables.Add(AnchorAt(span.Anchor).FirstBlock + local, bytes, scanner.BlockTextLengths[local], scanner.ListLabels.RunOf(scanner.BlockListStarts[local], scanner.ListItemsEnd(local)));
         }
     }
 
@@ -290,7 +290,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             else if (span.ScannedTo == start)
             {
                 (span.Passed, span.PassedBlock, span.PassedItem) = (table, table.Block - AnchorAt(span.Anchor).FirstBlock, span.Scanner.ListLabels.End);
-                span.Scanner.PassTable(table.Kind, table.Bytes, table.ScannedTextLength, table.ItemsRun);
+                span.Scanner.PassTable(table.Bytes, table.ScannedTextLength, table.ItemsRun);
                 span.ScannedTo += table.Bytes;
                 if (span.ScannedTo >= end) Complete(span);
                 return;
@@ -411,7 +411,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     {
         if (IsAnchorPredecessor(blockIndex, out DocxIndexAnchor anchor)) return anchor.PreviousBlockKind;
         Span span = EnsureStarted(blockIndex, out int local);
-        return span.Scanner.BlockKinds[local];
+        // (where a content control's content begins is not read yet when only its start is)
+        return span.Scanner.BlockKinds[local] is var kind && kind == WordDocumentBlockKind.Other && _index.ControlEdgeAt(blockIndex) == true ? WordDocumentBlockKind.ContentControlStart : kind;
     }
 
     public int BlockTextLengthOf(int blockIndex)

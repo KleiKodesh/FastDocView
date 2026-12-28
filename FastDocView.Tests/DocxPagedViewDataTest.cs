@@ -221,7 +221,7 @@ public static class DocxPagedViewDataTest
             TestReport.Check(blocks.All(block => !block.Html.Contains("lastRendered") && !block.Html.Contains("page-break")),
                              "docx saved page breaks draw nothing in the HTML");
         });
-        WordDocumentPageAnchor[] expected = [new(1, true, 1), new(2, false, 2), new(3, false, 3), new(4, true, 4), new(6, true, 5)];
+        WordDocumentPageAnchor[] expected = [new(1, true, 1), new(2, false, 2), new(3, false, 3), new(4, true, 4), new(7, true, 5)];
         TestReport.Check(anchors.SequenceEqual(expected),
                          $"docx w:lastRenderedPageBreak anchors: at a block start, mid-paragraph, in a table after its text, at a table's start, in a content control; not in a text box ({string.Join(" ", anchors)})");
     }

@@ -428,10 +428,16 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
             return element is not null && element.Name == DocxStyleCascade.W + "p" ? element : null;
         }
+        // the block above (-1) or below (1), past the ends of content controls
+        int Over(int blockIndex, int direction)
+        {
+            do blockIndex += direction; while (blockIndex >= 0 && blockIndex < _blocks.BlockCount && _blocks.BlockKindOf(blockIndex).IsControlEdge());
+            return blockIndex;
+        }
         // While the index is built: the block drawn goes by the one after it, not read yet. It is told provisional, so the host draws it again once the index is complete.
         bool awaitsNext = false;
         IReadOnlyList<WordDocumentSection>? sections = null;                                    // (a list made anew by each call while the index is built)
-        // the paragraph drawn above or below that contextual spacing goes by: a bookmark between the two draws nothing, a content control's edge paragraph alone is read
+        // the paragraph drawn above or below that contextual spacing goes by: a bookmark or an end of a content control between the two draws nothing
         XElement? BlockBeside(int blockIndex, int direction)
         {
             for (blockIndex += direction; blockIndex >= 0 && blockIndex < _blocks.BlockCount; blockIndex += direction)
@@ -440,8 +446,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 // how a section starts stands at its end
                 _usedUnknownSection |= _builder is { } builder && IsSectionKnown(builder, lower - 1) && !IsSectionKnown(builder, lower);
                 if (WordDocumentPageSetup.StartsOnSamePage(sections ??= Sections, lower)) return null;
-                if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Other) continue;
-                if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.ContentControl) return _blockReader.ReadEdgeParagraph(blockIndex, ofLast: direction < 0);
+                if (_blocks.BlockKindOf(blockIndex).DrawsNothing()) continue;
                 if (elements.TryGetValue(blockIndex, out XElement? element) || _blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table) return element;
                 foreach ((int index, XElement read) in _blockReader.ReadBlocks(blockIndex, 1)) elements[index] = element = read;
                 return element;
@@ -451,11 +456,12 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         }
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
         {
-            int groupStart = blockIndex;
-            while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
+            // (a control's ends are none for its paragraphs' drawing: LibreOffice reads them as any others, DomainMapper.cxx LN_CT_SdtBlock_sdtContent)
+            int groupStart = blockIndex, above = Over(blockIndex, -1);
+            while (ParagraphAt(above) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) (groupStart, above) = (above, Over(above, -1));
             XElement[]? mergedBefore = groupStart < blockIndex && element.Name == DocxStyleCascade.W + "p"
-                ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
-            var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
+                ? Enumerable.Range(groupStart, blockIndex - groupStart).Where(index => !_blocks.BlockKindOf(index).IsControlEdge()).Select(index => elements[index]).ToArray() : null;
+            var neighbours = new DocxBlockNeighbours(ParagraphAt(above), ParagraphAt(Over(blockIndex, 1)), mergedBefore, IsFirstInContainer: above < 0);
             int drawnBlock = blockIndex;                                  // the closure's own: the loop's moves on
             Func<int, XElement?> beside = direction => BlockBeside(direction < 0 ? groupStart : drawnBlock, direction);
             if (_renderer.FieldContext is { } fieldContext) (fieldContext.UsedIncompleteIndex, fieldContext.HasCounted) = (false, false);

@@ -143,6 +143,7 @@ internal sealed class DocxSearchTextScanner
         bool rubyGuideHasComma = false; // the last guide had a comma: Word's Find reads the guide as written and not its base
         int rubyBaseDepth = -1;        // depth of the open w:rubyBase (its ")" are not drawn)
         int rowDepth = -1, rowPropertiesDepth = -1;      // the last w:tr begun, its w:trPr while open
+        bool isInControl = false;      // the block under way is a content control of the body, its content not begun: what that holds are blocks of the body (DocxBodyBlockScanner)
         int apartDepth = -1;           // depth of the open w:txbxContent or mc:Fallback: its paragraphs are not the block's (DocxBlockParagraphs)
         if (fields is not null) fields.Paragraph = -1;
         stoppedAt = 0;
@@ -210,6 +211,22 @@ internal sealed class DocxSearchTextScanner
                 int nameStart = position + 2;
                 int close = xml.Slice(nameStart).IndexOf((byte)'>');
                 if (close < 0) return Fail(block, out stoppedAt);
+                if (segmented && depth == 0 && xml.Slice(nameStart, close).StartsWith("w:sdtContent"u8) && (close == 12 || IsSpace(xml[nameStart + 12])))
+                {
+                    // the end of a control, a block of its own
+                    if (blockStarted)
+                    {
+                        blockEnded!(block);
+                        block++;
+                        if (StopRequested || block == stopBlock) { stoppedAt = position; return WordSearchBlocksResult.Stopped; }
+                    }
+                    blockStarted = true;
+                    CurrentBlockStart = position;
+                    if (fields is not null) fields.Paragraph = -1;
+                    position = nameStart + close + 1;
+                    depth = 1;
+                    continue;
+                }
                 position = nameStart + close + 1;
                 depth--;
                 if (depth == apartDepth) apartDepth = -1;
@@ -453,6 +470,12 @@ internal sealed class DocxSearchTextScanner
             {
                 SetMathKind(elementDepth, skipDepth >= 0 && skipDepth != elementDepth ? MathKind.Other : Resolve(PrefixOf(xml.Slice(elementNameStart, elementNameEnd - elementNameStart), out ReadOnlySpan<byte> openedLocal)) != NamespaceKind.Math ? MathKind.Other
                     : Is(openedLocal, "r") ? MathKind.Run : Is(openedLocal, "e") ? MathKind.Argument : Is(openedLocal, "eqArr") ? MathKind.EquationArray : MathKind.Other);
+                if (segmented && elementDepth <= 1 && xml[elementNameStart] == (byte)'w')
+                {
+                    ReadOnlySpan<byte> written = xml.Slice(elementNameStart, elementNameEnd - elementNameStart);
+                    if (elementDepth == 0) isInControl = !hasAttributes && written.SequenceEqual("w:sdt"u8);
+                    else if (isInControl && !hasAttributes && written.SequenceEqual("w:sdtContent"u8)) { depth = 0; continue; }
+                }
                 depth++;
             }
         }

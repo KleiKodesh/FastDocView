@@ -32,9 +32,20 @@ public enum WordDocumentBlockKind : byte
 {
     Paragraph = 0,
     Table = 1,
-    ContentControl = 2,
+    /// <summary>Where a content control round paragraphs of the body begins: no text and nothing drawn. What it holds are blocks of their own, up to its <see cref="ContentControlEnd"/>.</summary>
+    ContentControlStart = 2,
     Other = 3,
     TableRow = 4,
+    ContentControlEnd = 5,
+}
+
+internal static class WordDocumentBlockKinds
+{
+    /// <summary>One of the two ends of a content control round blocks of the body.</summary>
+    public static bool IsControlEdge(this WordDocumentBlockKind kind) => kind is WordDocumentBlockKind.ContentControlStart or WordDocumentBlockKind.ContentControlEnd;
+
+    /// <summary>A block that draws nothing: what stands on its two sides is drawn one under the other.</summary>
+    public static bool DrawsNothing(this WordDocumentBlockKind kind) => kind == WordDocumentBlockKind.Other || kind.IsControlEdge();
 }
 
 public enum WordDocumentNoteKind : byte

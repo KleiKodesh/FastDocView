@@ -1,10 +1,9 @@
 namespace FastDocView.Docx;
 
-/// <summary>What a scan of the body takes from a table or a content control, known without reading it (<see cref="DocxBodyBlockScanner.PassTable"/>).</summary>
+/// <summary>What a scan of the body takes from a table, known without reading it (<see cref="DocxBodyBlockScanner.PassTable"/>).</summary>
 internal interface IDocxKnownTable
 {
     int Block { get; }
-    WordDocumentBlockKind Kind { get; }
     long Bytes { get; }
     /// <summary>As a scan counts it (<see cref="DocxBodyBlockScanner.BlockTextLengths"/>).</summary>
     int ScannedTextLength { get; }
@@ -13,19 +12,19 @@ internal interface IDocxKnownTable
 }
 
 /// <summary>
-/// The tables and content controls longer than a span is meant to be (<see cref="DocxRandomAccessIndex.AnchorSpanBytes"/>) that a scan of the edited body read: four numbers and what each does
+/// The tables longer than a span is meant to be (<see cref="DocxRandomAccessIndex.AnchorSpanBytes"/>) that a scan of the edited body read: four numbers and what each does
 /// to its lists, so that an edit of the paragraph beside one does not read it again. Nothing of its rows, paragraphs, items or labels. An edit lets go of those in its range; the others move with their blocks.
 /// </summary>
 internal sealed class DocxKnownTables
 {
-    private sealed record Known(int Block, WordDocumentBlockKind Kind, long Bytes, int ScannedTextLength, byte[] ItemsRun) : IDocxKnownTable;
+    private sealed record Known(int Block, long Bytes, int ScannedTextLength, byte[] ItemsRun) : IDocxKnownTable;
 
     private readonly List<Known> _tables = [];
 
-    public void Add(int block, WordDocumentBlockKind kind, long bytes, int scannedTextLength, byte[] itemsRun)
+    public void Add(int block, long bytes, int scannedTextLength, byte[] itemsRun)
     {
         _tables.RemoveAll(table => table.Block == block);
-        _tables.Add(new Known(block, kind, bytes, scannedTextLength, itemsRun));
+        _tables.Add(new Known(block, bytes, scannedTextLength, itemsRun));
     }
 
     /// <summary>The longest of blocks [<paramref name="first"/>, <paramref name="end"/>); null: none known.</summary>

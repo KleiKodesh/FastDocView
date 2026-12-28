@@ -16,13 +16,18 @@ public static class WordDocumentIndexing
     /// or places by block number (a full-text index, a search's results) stores this number with them; with an older one stored, it
     /// reads again the files whose <see cref="TextVersionOf"/> is larger, and only those. Unlike an index's own format version it does
     /// not move when an index only holds more than before, which would send a host through every file for nothing.
-    /// 1: the title of a table of contents or index in an OpenDocument file is a block.
+    /// 1: the title of a table of contents or index in an OpenDocument file is a block. 2: the paragraphs and tables in a content control of a Word document's body are blocks of their own, between two empty ones for its ends.
     /// </summary>
-    public const int TextVersion = 1;
+    public const int TextVersion = 2;
 
     /// <summary>The last of those changes (<see cref="TextVersion"/>) for files named like this one; 0 = none.</summary>
     public static int TextVersionOf(string filePath) =>
-        Path.GetExtension(filePath).ToLowerInvariant() is ".odt" or ".ott" or ".fodt" ? 1 : 0;
+        Path.GetExtension(filePath).ToLowerInvariant() switch
+        {
+            ".odt" or ".ott" or ".fodt" => 1,
+            ".docx" or ".docm" or ".dotx" or ".dotm" => 2,
+            _ => 0,
+        };
 
     /// <summary>Harness: what the last run on this thread read after its pass - provisional blocks, notes captured in the pass, notes read after it.</summary>
     [ThreadStatic] internal static (int provisionalBlocks, int capturedNotes, int notesReadAfter, long passFileBytes, long rereadFileBytes, long rereadInflatedBytes, long structureFileBytes) LastRun;

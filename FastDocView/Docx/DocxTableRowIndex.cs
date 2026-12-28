@@ -35,7 +35,6 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
 
     /// <summary>Moves when blocks before the table come or go.</summary>
     public int Block { get; set; }
-    public WordDocumentBlockKind Kind => WordDocumentBlockKind.Table;
     /// <summary>Whether a scan finds in the table what is held of it here: rows that start where these do, and no paragraph before the first. Else a scan reads it.</summary>
     public bool IsKnownToScan { get; private set; }
     /// <summary>False: made for an edit that puts another table in this one's place, which asks where its texts are and nothing of a scan.</summary>

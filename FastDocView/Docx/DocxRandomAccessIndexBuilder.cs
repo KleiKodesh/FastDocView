@@ -174,6 +174,7 @@ public static class DocxRandomAccessIndexBuilder
                                         .WithBookmarks(scanner.BookmarkNames.ToArray(), scanner.BookmarkBlocks.ToArray())
                                         .WithIndexEntries(scanner.IndexEntries.ToArray())
                                         .WithCounts(scanner.CountBlocks.ToArray(), scanner.Counts.ToArray())
+                                        .WithControlEdges(scanner.ControlEdges.ToArray())
                                         .WithBlockStarts(new DocxChunkedBlockStarts(scanner.BlockStartOffsets.ToArray()));
     }
 }

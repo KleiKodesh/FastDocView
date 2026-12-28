@@ -397,7 +397,7 @@ public static class WordDocumentQuickSearch
             Stream view = fileParts.OwnView(entry, prescan.Checkpoints);
             fileParts.BlockXml = block =>
             {
-                if (block < 0 || block >= scanned.BlockStartOffsets.Count) return null;
+                if (block < 0 || block >= scanned.BlockStartOffsets.Count || scanned.BlockKinds[block].IsControlEdge()) return null;
                 long start = scanned.BlockStartOffsets[block];
                 long end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : scanned.BodyEndOffset;
                 byte[] bytes = DocxXmlFragment.ReadRange(view, start, end);

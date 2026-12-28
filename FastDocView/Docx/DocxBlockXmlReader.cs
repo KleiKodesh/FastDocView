@@ -98,6 +98,8 @@ public sealed class DocxBlockXmlReader : IDisposable
         (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = ReadBlockBytes(firstBlockIndex, count);
         foreach ((int blockIndex, int start, int length) in blocks)
         {
+            // half of a content control: no XML of its own, and nothing in it to show or to look up
+            if (table.BlockKindOf(blockIndex).IsControlEdge()) { result.Add((blockIndex, new XElement(DocxHtml.DocxStyleCascade.W + "sdt"))); continue; }
             (byte[] Bytes, int Start, int Length) drawn = (bytes, start, length);
             // a block with a field, a picture, a control, an insertion...: marked for the renderer, so that the page counts them as an edit does
             if (DocxRangeContent.MayBeMarkedForDrawing(bytes.AsSpan(start, length)) && table.BlockKindOf(blockIndex) is WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)
@@ -117,18 +119,6 @@ public sealed class DocxBlockXmlReader : IDisposable
         if (_rootOpenTagBytes is not null) return;
         _rootOpenTagBytes = Encoding.UTF8.GetBytes(table.RootOpenTag);
         _rootElementName = DocxXmlFragment.RootElementName(table.RootOpenTag);
-    }
-
-    /// <summary>The first or last paragraph of a content control, its properties alone (<see cref="DocxContentControlEdge"/>): the rest of the control is not read.</summary>
-    public XElement? ReadEdgeParagraph(int blockIndex, bool ofLast)
-    {
-        IDocxBlockTable table = Table;
-        ReadRootTag(table);
-        long start = table.BlockStartOffset(blockIndex), length = table.BlockEndOffset(blockIndex) - start;
-        byte[]? edited = Edits?.EditedBlock(blockIndex);
-        byte[]? paragraph = DocxContentControlEdge.Read((from, count) => edited is null ? DocxXmlFragment.ReadRange(_documentXml, start + from, start + from + count) : edited.AsSpan((int)from, count).ToArray(),
-                                                        edited?.Length ?? length, ofLast);
-        return paragraph is null ? null : DocxXmlFragment.Parse(_rootOpenTagBytes!, _rootElementName!, paragraph, 0, paragraph.Length, $"Body block {blockIndex}");
     }
 
     /// <summary>

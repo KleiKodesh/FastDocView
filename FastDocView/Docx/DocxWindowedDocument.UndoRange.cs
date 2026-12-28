@@ -61,10 +61,10 @@ public sealed partial class DocxWindowedDocument
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
     }
 
-    /// <summary>The block drawn above (-1) or below (1) a block: a bookmark or other markup between the two draws nothing. -1 or the block count: none.</summary>
+    /// <summary>The block drawn above (-1) or below (1) a block: a bookmark, other markup or an end of a content control between the two draws nothing. -1 or the block count: none.</summary>
     private int BesideLocked(int block, int direction)
     {
-        do block += direction; while (block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Other);
+        do block += direction; while (block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block).DrawsNothing());
         return block;
     }
 
@@ -77,7 +77,13 @@ public sealed partial class DocxWindowedDocument
     /// <param name="xml">The block's XML when the caller has it.</param>
     private int DrawnToLocked(int block, string? xml = null)
     {
-        while (block + 1 < _blocks.BlockCount && DrawsInNextLocked(block, xml)) (block, xml) = (block + 1, null);
+        while (block + 1 < _blocks.BlockCount && DrawsInNextLocked(block, xml))
+        {
+            int next = block + 1;
+            while (next < _blocks.BlockCount && _blocks.BlockKindOf(next).IsControlEdge()) next++;
+            if (next == _blocks.BlockCount) break;
+            (block, xml) = (next, null);
+        }
         return block;
     }
 
@@ -420,24 +426,11 @@ public sealed partial class DocxWindowedDocument
     {
         long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
         WordDocumentBlockKind kind = scanned.BlockKinds[block];
-        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.ContentControl)) return ("block:" + kind, false);
-        if (kind == WordDocumentBlockKind.ContentControl) return ($"block:{EdgeFactsOf(run, start, end, ofLast: false)}/{EdgeFactsOf(run, start, end, ofLast: true)}", false);
+        if (kind != WordDocumentBlockKind.Paragraph) return ("block:" + kind, false);
         string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
         string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
         (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
         return ("p:" + style + facts, drawsInNext);
-    }
-
-    /// <summary>
-    /// The style of a content control's first or last paragraph and what the paragraph beside it draws by, the contextual spacing setting among it
-    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at that edge has none. The rest of the control is not read.
-    /// </summary>
-    private string EdgeFactsOf(DocxPieceRun run, long start, long end, bool ofLast)
-    {
-        if (DocxContentControlEdge.Read((from, count) => run.Read(start + from, count), end - start, ofLast) is not { } edge) return "none";
-        string paragraph = System.Text.Encoding.UTF8.GetString(edge);
-        string? style = DocxParagraphStyles.StyleIdOf(paragraph);
-        return "p:" + style + BesideFactsOf(paragraph, style).Facts;
     }
 
     /// <summary>

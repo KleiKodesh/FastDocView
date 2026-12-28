@@ -690,7 +690,7 @@ public sealed partial class DocxWindowedDocument
 
     private static DocxFindBlock FindTextOf(WordDocumentBlockKind kind, byte[] bytes, int start, int length)
     {
-        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl)) return new(null, null, IsMarkupBlock(bytes.AsSpan(start, length)) ? DocxFindEdges.Markup : DocxFindEdges.None);
+        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)) return new(null, null, IsMarkupBlock(bytes.AsSpan(start, length)) ? DocxFindEdges.Markup : DocxFindEdges.None);
         try
         {
             if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain, out int[]? breaks)) return new(plain, breaks, DocxFindEdges.Paragraph);
@@ -1131,7 +1131,7 @@ public sealed partial class DocxWindowedDocument
             }
             var heldBytes = new List<byte[]> { bytes };
             List<string> made;
-            if (IsTableBlock(bytes) || (IsContentControlBlock(bytes) && here[here.Length - 1].EndBlock == block))
+            if (IsTableBlock(bytes))
             {
                 if (lastBlock != block) throw new DocxEditRefusedException("A match running from a table into the text after it is not replaced.", block: block);
                 try
@@ -1168,7 +1168,7 @@ public sealed partial class DocxWindowedDocument
                 if (Find is not null && !MayMatchAgain)
                 {
                     // its notes, fields and cells as they are now, which the worker's new text did not have
-                    (string? text, int[]? marks, _) = FindTextOf(IsTableBlock(now) ? WordDocumentBlockKind.Table : IsContentControlBlock(now) ? WordDocumentBlockKind.ContentControl : WordDocumentBlockKind.Paragraph, made[i]);
+                    (string? text, int[]? marks, _) = FindTextOf(IsTableBlock(now) ? WordDocumentBlockKind.Table : WordDocumentBlockKind.Paragraph, made[i]);
                     if (text is not null) WaitFor(BlockSearch.Again(Find, text, marks, Again, Stop), Stop);
                 }
             }
@@ -2129,7 +2129,7 @@ public sealed partial class DocxWindowedDocument
         List<int> children = DocxEditXmlTags.ChildrenOf(tags, 1);
         return [.. children.Select((child, i) => whole.Substring(tags[child].Start, (i + 1 < children.Count ? tags[children[i + 1]].Start : whole.Length - Close.Length) - tags[child].Start))];
 
-        int LengthOf(int block) => FindTextOf(IsParagraphBlock(blocks[block - firstBlock]) ? WordDocumentBlockKind.Paragraph : WordDocumentBlockKind.ContentControl, blocks[block - firstBlock], 0, blocks[block - firstBlock].Length).Text?.Length ?? -1;
+        int LengthOf(int block) => FindTextOf(IsParagraphBlock(blocks[block - firstBlock]) ? WordDocumentBlockKind.Paragraph : WordDocumentBlockKind.Table, blocks[block - firstBlock], 0, blocks[block - firstBlock].Length).Text?.Length ?? -1;
     }
 
     /// <summary>

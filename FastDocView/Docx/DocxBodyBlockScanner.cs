@@ -17,7 +17,7 @@ internal sealed class DocxBodyBlockScanner
 {
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
-    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
+    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, ContentControlContent, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
                                   HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties, TableCell, VerticalMerge }
 
@@ -41,6 +41,7 @@ internal sealed class DocxBodyBlockScanner
     private long _tagStartOffset;
     private int _depth;
     private int _bodyDepth = -1;                // depth inside <w:body>; -1 before/after the body
+    private bool _isInBodyControl;              // the block open now is a w:sdt of the body, its content not begun
     private bool _isClosingTag;
     private bool _previousWasSlash;
     private byte _quoteChar;
@@ -195,14 +196,14 @@ internal sealed class DocxBodyBlockScanner
     internal int ParagraphsInBlock => _paragraphInBlock + 1;
 
     /// <summary>
-    /// The table or content control that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
+    /// The table that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
     /// <see cref="DocxCompactBlockTable"/>) and all that goes on after it: the block, its kind, its length of text, no style, and what it does to the lists.
     /// Nothing else of a block outlives it here but fields left open, which a span's scan does not know from before it either, and is not asked for.
     /// </summary>
-    internal void PassTable(WordDocumentBlockKind kind, long length, int textLength, byte[] listRun)
+    internal void PassTable(long length, int textLength, byte[] listRun)
     {
-        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table or a control is passed where a block starts.");
-        (_tag, _tagStartOffset, _closedChoiceDepth) = (kind == WordDocumentBlockKind.Table ? KnownTag.Table : KnownTag.ContentControl, _offset, -1);
+        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table is passed where a block starts.");
+        (_tag, _tagStartOffset, _closedChoiceDepth) = (KnownTag.Table, _offset, -1);
         OnBodyChildStarted();
         BlockTextLengths[BlockTextLengths.Count - 1] = textLength;
         _listLabeller?.Pass(listRun);
@@ -476,6 +477,8 @@ internal sealed class DocxBodyBlockScanner
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.Text => _isCountPutOff && _depth > _bodyDepth,      // its xml:space (DocxTextContent)
             KnownTag.Other => _isInPutOffDeletedText,
+            KnownTag.ContentControl => _depth == _bodyDepth,
+            KnownTag.ContentControlContent => _depth == _bodyDepth + 1,
             KnownTag.BookmarkStart => _depth >= _bodyDepth,      // also between paragraphs (a body child of its own)
             KnownTag.PageSize or KnownTag.PageMargins or KnownTag.RightToLeftGutter or KnownTag.SectionColumns or KnownTag.SectionType or KnownTag.SectionRightToLeft
                 or KnownTag.SectionTitlePage or KnownTag.SectionVerticalAlignment or KnownTag.PageNumberType or KnownTag.HeaderReference or KnownTag.FooterReference => _sectionDepth >= 0 && _depth == _sectionDepth + 1,
@@ -525,7 +528,7 @@ internal sealed class DocxBodyBlockScanner
             case 10: return name.SequenceEqual("w:moveFrom"u8) ? KnownTag.DeletedContent : name.SequenceEqual("w:numStart"u8) ? KnownTag.NoteNumberStart : KnownTag.Other;
             case 11: return name.SequenceEqual("w:instrText"u8) ? KnownTag.FieldInstruction : name.SequenceEqual("w:fldSimple"u8) ? KnownTag.SimpleField
                           : name.SequenceEqual("w:rtlGutter"u8) ? KnownTag.RightToLeftGutter : name.SequenceEqual("w:endnotePr"u8) ? KnownTag.EndnoteProperties : KnownTag.Other;
-            case 12: return name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart : KnownTag.Other;
+            case 12: return name.SequenceEqual("w:sdtContent"u8) ? KnownTag.ContentControlContent : name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart : KnownTag.Other;
             case 13: return name.SequenceEqual("w:txbxContent"u8) ? KnownTag.TextBoxContent : KnownTag.Other;
             case 15: return name.SequenceEqual("w:bookmarkStart"u8) ? KnownTag.BookmarkStart : KnownTag.Other;
             case 23: return name.SequenceEqual("w:lastRenderedPageBreak"u8) ? KnownTag.LastRenderedPageBreak : KnownTag.Other;
@@ -559,6 +562,15 @@ internal sealed class DocxBodyBlockScanner
 
         if (_isClosingTag)
         {
+            if (_tag == KnownTag.ContentControlContent && _bodyDepth >= 0 && _depth == _bodyDepth)
+            {
+                // the end of a control whose content stood at the body's depth: a block of its own, from here to its </w:sdt>
+                _closedChoiceDepth = -1;
+                OnBodyChildStarted();
+                ControlEdges.Add((BlockKinds.Count - 1, false));
+                _depth++;
+                return;
+            }
             if (_tag == KnownTag.Text) _isInsideTextRun = false;
             _isInPutOffDeletedText = false;
             if (_tag == KnownTag.FieldInstruction) _isInsideFieldInstruction = false;
@@ -660,9 +672,25 @@ internal sealed class DocxBodyBlockScanner
         }
         if (_tag == KnownTag.AlternativeFallback && !isSelfClosing && _bodyDepth >= 0 && (_fallbackDepth > 0 || _closedChoiceDepth == _depth)) _fallbackDepth++;
         if (_tag == KnownTag.AlternativeChoice || _tag == KnownTag.AlternativeFallback) { } else if (_depth <= _closedChoiceDepth) _closedChoiceDepth = -1;
-        if (!isSelfClosing) _depth++;
+        if (!isSelfClosing)
+        {
+            // What a content control of the body holds are the body's own paragraphs and tables (LibreOffice, DomainMapper.cxx LN_CT_SdtBlock_sdtContent: read as any other):
+            // from here to its end the scan stands at the body's depth again, so a scan that begins in it (an anchor) needs to know nothing of it.
+            // With attributes (Word writes none: CT_SdtBlock has none) it stays one block of kind Other: a namespace they name would be unknown to the blocks in it.
+            if (_tag == KnownTag.ContentControl && _depth == _bodyDepth) _isInBodyControl = !HasAttributes();
+            if (_tag == KnownTag.ContentControlContent && _bodyDepth >= 0 && _depth == _bodyDepth + 1 && _isInBodyControl && !HasAttributes())
+            {
+                BlockKinds[BlockKinds.Count - 1] = WordDocumentBlockKind.ContentControlStart;
+                ControlEdges.Add((BlockKinds.Count - 1, true));
+                _depth = _bodyDepth;
+            }
+            else _depth++;
+        }
         _isCapturingAttributes = false;
     }
+
+    /// <summary>Whether the captured tag has any.</summary>
+    private bool HasAttributes() => _tagAttributes.Length > 0 && _tagAttributes.GetBuffer().AsSpan(0, (int)_tagAttributes.Length).IndexOfAny((byte)'"', (byte)'\'') >= 0;
 
     private void OnBodyChildStarted()
     {
@@ -672,9 +700,10 @@ internal sealed class DocxBodyBlockScanner
         {
             KnownTag.Paragraph => WordDocumentBlockKind.Paragraph,
             KnownTag.Table => WordDocumentBlockKind.Table,
-            KnownTag.ContentControl => WordDocumentBlockKind.ContentControl,
+            KnownTag.ContentControlContent => WordDocumentBlockKind.ContentControlEnd,
             _ => WordDocumentBlockKind.Other,
         });
+        _isInBodyControl = false;
         BlockTextLengths.Add(0);
         BlockStyleIds.Add(-1);
         BlockListStarts.Add(ListLabels.End);
@@ -1032,6 +1061,9 @@ internal sealed class DocxBodyBlockScanner
     /// </summary>
     public List<int> CountBlocks { get; } = new();
     public List<Fields.WordFieldCount> Counts { get; } = new();
+
+    /// <summary>The blocks that are the two ends of the content controls round blocks of the body, in order.</summary>
+    public List<(int Block, bool IsStart)> ControlEdges { get; } = new();
     private readonly Dictionary<Fields.WordFieldCount, Fields.WordFieldCount> _distinctCounts = new();
 
     private void AddCount(Fields.WordFieldCount count)

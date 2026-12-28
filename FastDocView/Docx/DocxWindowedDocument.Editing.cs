@@ -895,17 +895,8 @@ public sealed partial class DocxWindowedDocument
         WordDocumentBlockKind kind = _blocks.BlockKindOf(block);
         string xml = LiveBlockLocked(live, block);
         if (kind == WordDocumentBlockKind.Paragraph) { between.Add(xml); return; }
-        // a table goes, and a content control over paragraphs (docedt.cxx DelFullPara takes its nodes like any others): the marks in it that have their other end outside stay
+        // a table goes: the marks in it that have their other end outside stay
         if (kind == WordDocumentBlockKind.Table) { between.AddMarks(DocxRangeContent.MarksIn(xml, withComments: false)); return; }
-        if (kind == WordDocumentBlockKind.ContentControl)
-        {
-            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
-            if (tags.Any(tag => tag.LocalName == "sectPr")) throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
-            if (!DocxLinks.HoldsWholeFields(xml, tags, 0, DocxEditXmlTags.CloseOf(tags, 0)))
-                throw new DocxEditRefusedException("A content control holding one end of a field is not deleted: the field's other end would stay.", DocxEditRefusal.Field);
-            between.AddMarks(DocxRangeContent.MarksIn(xml, withComments: true));
-            return;
-        }
         if (kind != WordDocumentBlockKind.Other || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
             throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
         if (!string.IsNullOrWhiteSpace(xml)) gaps.Append(xml);
@@ -1859,7 +1850,7 @@ public sealed partial class DocxWindowedDocument
             // the live body holds every block as it stands: its bytes, not a read through the block reader
             byte[] bytes = live.Read(blockStart, blockEnd - blockStart);
             bool paragraph = IsParagraphBlock(bytes);
-            bool table = !paragraph && countTable is not null && (IsTableBlock(bytes) || takesControls && IsContentControlBlock(bytes));
+            bool table = !paragraph && countTable is not null && IsTableBlock(bytes);
             if (table && editTable is null)
             {
                 if (firstBlock == lastBlock) throw new DocxEditRefusedException("This is not done in table cells yet.");
@@ -2092,6 +2083,7 @@ public sealed partial class DocxWindowedDocument
                 || scanned.BookmarkNames.Any(name => scanned.BlockOfBookmark(name) != _index.BlockOfBookmark(name)))
             { problem = $"bookmarks {string.Join(",", _index.BookmarkBlocks)}, a fresh scan {string.Join(",", scanned.BookmarkBlocks)}"; return false; }
             if (!scanned.CountBlocks.SequenceEqual(_index.CountBlocks) || !scanned.Counts.SequenceEqual(_index.Counts)) { problem = "counted fields differ from a fresh scan's"; return false; }
+            if (!scanned.ControlEdges.SequenceEqual(_index.ControlEdges)) { problem = $"ends of content controls {string.Join(" ", _index.ControlEdges)}, a fresh scan {string.Join(" ", scanned.ControlEdges)}"; return false; }
             if (!scanned.IndexEntries.SequenceEqual(_index.IndexEntries)) { problem = "index entries differ from a fresh scan's"; return false; }
             if (!scanned.SectionLastBlocks.SequenceEqual(_index.SectionLastBlocks)
                 || !scanned.SectionFootnoteRules.SequenceEqual(_index.SectionFootnoteRules) || !scanned.SectionEndnoteRules.SequenceEqual(_index.SectionEndnoteRules))
@@ -2583,7 +2575,7 @@ public sealed partial class DocxWindowedDocument
                 alone.NoteReferences.Where(n => n.BlockIndex == 0).Select(n => new DocxBlockRecordTree.NoteRecord(0, n.Kind, n.NoteId, n.Number > 0)), [],
                 alone.BookmarkNames.Select(name => (0, name)), alone.IndexEntries.Select(FieldLookups.ParseEntry).Select(e => (0, e.code)),
                 records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null,
-                Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count))));
+                Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count)), ControlEdges: alone.ControlEdges));
             shifted = shifted.WithRecords(records);
             UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts, _blockReader), (blockIndex, 1, 1));
             return;

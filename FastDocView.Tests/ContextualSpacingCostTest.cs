@@ -135,50 +135,6 @@ public static class ContextualSpacingCostTest
         }
     }
 
-    /// <summary>The edge paragraph found from the bytes, against the one the parsed control has there; and no more read than the edge.</summary>
-    public static void RunEdges()
-    {
-        TestReport.Step("A content control's edge paragraph");
-        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-        var random = new Random(5);
-        string Paragraph(int depth) => random.Next(7) switch
-        {
-            0 => "<w:p/>",
-            1 => "<w:p w:rsidR=\"a&gt;b>\"/>",
-            2 => $"<w:p><w:r><w:t>{new string('x', random.Next(9000))}</w:t></w:r></w:p>",
-            3 => $"<w:p>\n <w:pPr><w:pStyle w:val=\"S{random.Next(9)}\"/><w:pPrChange w:id=\"1\"><w:pPr><w:pStyle w:val=\"Old\"/></w:pPr></w:pPrChange></w:pPr></w:p>",
-            4 => $"<w:p><w:pPr/><w:r><w:t>a</w:t></w:r></w:p>",
-            5 when depth < 2 => $"<w:p><w:pPr><w:pStyle w:val=\"S{random.Next(9)}\"/></w:pPr><w:r><w:pict><w:txbxContent>{Paragraph(depth + 1)}{Paragraph(depth + 1)}</w:txbxContent></w:pict></w:r></w:p>",
-            _ => $"<w:p w:x='1'><w:pPr><w:pStyle w:val=\"S{random.Next(9)}\"/><w:contextualSpacing/></w:pPr><w:proofErr/><w:r><w:t>text</w:t></w:r></w:p>",
-        };
-        string Control(int depth) => "<w:sdt><w:sdtPr><w:alias w:val=\"p\"/></w:sdtPr><w:sdtContent>" + string.Concat(Enumerable.Range(0, random.Next(4)).Select(_ => random.Next(8) switch
-        {
-            0 when depth < 3 => Control(depth + 1),
-            1 => $"<w:tbl><w:tblPr/><w:tr><w:tc>{Paragraph(0)}</w:tc></w:tr></w:tbl>",
-            2 => "<w:bookmarkStart w:id=\"1\" w:name=\"n\"/>",
-            _ => Paragraph(0),
-        })) + "</w:sdtContent></w:sdt>";
-        string? wrong = null;
-        int found = 0, tables = 0;
-        for (int i = 0; i < 4000 && wrong is null; i++)
-        {
-            string xml = Control(0);
-            byte[] bytes = Encoding.UTF8.GetBytes(xml);
-            XElement[] blocks = XElement.Parse($"<r {W}>{xml}</r>").Elements().Single().Descendants().Where(one => (one.Name == w + "p" || one.Name == w + "tbl")
-                                    && one.Ancestors().All(outer => outer.Name == "r" || outer.Name == w + "sdt" || outer.Name == w + "sdtContent")).ToArray();
-            foreach (bool ofLast in new[] { false, true })
-            {
-                XElement? expected = ofLast ? blocks.LastOrDefault() : blocks.FirstOrDefault();
-                byte[]? edge = DocxContentControlEdge.Read((from, count) => bytes.AsSpan((int)from, count).ToArray(), bytes.Length, ofLast);
-                if (expected is null || expected.Name == w + "tbl") { tables++; if (edge is not null) wrong = $"no paragraph at the edge of {xml}"; continue; }
-                XElement? properties = expected.Element(w + "pPr"), read = edge is null ? null : XElement.Parse($"<r {W}>{Encoding.UTF8.GetString(edge)}</r>").Elements().Single();
-                if (read is null || !XNode.DeepEquals(properties, read.Element(w + "pPr"))) wrong = $"{(ofLast ? "last" : "first")} of {xml}: {read}";
-                found++;
-            }
-        }
-        TestReport.Check(wrong is null && found > 3000 && tables > 1000, $"{found} edges as the parsed control has them, {tables} without a paragraph {wrong}");
-    }
-
     private static string Listed(int i) => $"<w:p><w:pPr><w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>item {i} of the list</w:t></w:r></w:p>";
 
     internal static string Write(string name, Action<StringBuilder> fill, string settings = "")

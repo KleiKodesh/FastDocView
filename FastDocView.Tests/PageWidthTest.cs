@@ -180,7 +180,7 @@ public static class PageWidthTest
                DocxSections("sdt", "<w:sdt><w:sdtContent>" + P("a", "<w:sectPr><w:pgSz w:w=\"12240\"/><w:pgMar w:left=\"1800\" w:right=\"1800\"/></w:sectPr>") + "</w:sdtContent></w:sdt>"
                                    + "<w:tbl><w:tr><w:tc>" + P("x", "<w:sectPr><w:pgSz w:w=\"30000\"/></w:sectPr>") + "</w:tc></w:tr></w:tbl>" + P("b")
                                    + "<w:sectPr><w:pgSz w:w=\"11906\"/><w:pgMar w:left=\"1440\" w:right=\"1440\"/></w:sectPr>"),
-               (0, 8640), (1, 9026));
+               (0, 8640), (2, 9026));
         Expect("docx a w:sectPrChange's old values are ignored",
                DocxSections("change", P("a") + "<w:sectPr><w:pgSz w:w=\"11906\"/><w:pgMar w:left=\"1440\" w:right=\"1440\"/><w:sectPrChange w:id=\"1\"><w:sectPr><w:pgSz w:w=\"20000\"/></w:sectPr></w:sectPrChange></w:sectPr>"),
                (0, 9026));
