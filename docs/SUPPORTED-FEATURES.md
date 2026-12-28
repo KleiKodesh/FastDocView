@@ -96,8 +96,8 @@ separate paged view, which is not built yet.
    text nodes and spans, each piece in its span's look; a tab, a line break or a note ends it, as LibreOffice does.
 8. Torat Emet markup gives headings; plain .txt has none.
 9. Drop-cap frames are drawn. Other frames in headers and footers stand at their place, turned text too; the text goes round those at the left
-   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). Frames in
-   the body flow as ordinary paragraphs (no positioning).
+   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). A frame in
+   the body is a paragraph in the text with the frame's width and side, no text beside it.
 
 ## Lists
 

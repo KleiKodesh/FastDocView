@@ -123,6 +123,9 @@ public sealed class DocBinaryParagraphHtmlRenderer
             DocBinaryPropertyModifiers.ApplyParagraphSprms(formatting, level.ParagraphGrpprl, 0, level.ParagraphGrpprl.Length);
             ApplyDirect(formatting);
         }
+        // sprmPWr or sprmPPc makes a frame (ww8par.hxx ApoTestResults::HasFrame), and one that says nothing else is none (ww8par6.cxx WW8FlyPara::IsEmpty)
+        if (formatting is { Frame: { Wrap: null, OriginY: null } or { Wrap: null or "auto" or "around", OriginX: "text", OriginY: null or "margin", X: null, AlignX: null or "left", Y: null, AlignY: null, Width: 0, Height: 0, SpaceX: 0, SpaceY: 0 } }
+            or { DropCapLines: > 0 }) formatting.Frame = null;
         return (formatting, styleIndex);
     }
 
@@ -407,6 +410,12 @@ public sealed class DocBinaryParagraphHtmlRenderer
         if (formatting.IsContextualSpacing)
             formatting.ResolveContextualSpacing(above is { } upper && StyleIndexOf(upper) == styleIndex, below is { } lower && StyleIndexOf(lower) == styleIndex, UsesLargerParagraphSpacing,
                                                 () => ResolveParagraph(above!.Value.start, above.Value.end).formatting.IsContextualSpacing);
+        if (formatting.Frame is { } frame && IsBodyAt(cpStart))
+        {
+            formatting.BodyFrame = frame;
+            formatting.SharesFrame = above is { } before && frame.Equals(ResolveParagraph(before.start, before.end).formatting.Frame) || below is { } after && frame.Equals(ResolveParagraph(after.start, after.end).formatting.Frame);
+            formatting.BodyFrameTextLeftPt = PageBox.TextLeftPt;
+        }
         formatting.DefaultTabStopTwips = DefaultTabStopTwips;
         int headingLevel = _styles.HeadingLevelOf(styleIndex);
         string tag = _textBoxDepth > 0 ? "span" : headingLevel is >= 1 and <= 6 ? "h" + headingLevel : "p";
@@ -1238,9 +1247,6 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 if (text[i] is not ('\r' or CellOrRowMark) && i != text.Length - 1) continue;
                 (int start, int end) = (range.start + from, range.start + i + 1);
                 WordParagraphFormatting? formatting = ReadTableInfo(start, end).IsInTable ? null : ResolveParagraph(start, end).formatting;
-                // sprmPWr or sprmPPc makes a frame (ww8par.hxx ApoTestResults::HasFrame), and one that says nothing else is none (ww8par6.cxx WW8FlyPara::IsEmpty)
-                if (formatting is { Frame: { Wrap: null, OriginY: null } or { Wrap: null or "auto" or "around", OriginX: "text", OriginY: null or "margin", X: null, AlignX: null or "left", Y: null, AlignY: null, Width: 0, Height: 0, SpaceX: 0, SpaceY: 0 } }
-                    or { DropCapLines: > 0 }) formatting.Frame = null;
                 paragraphs.Add((start, formatting, i > from));
                 from = i + 1;
             }

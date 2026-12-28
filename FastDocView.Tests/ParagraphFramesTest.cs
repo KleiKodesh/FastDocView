@@ -63,6 +63,34 @@ public static class ParagraphFramesTest
             Check("no origin and no place: in the text", mode, Framed("a", "w:wrap=\"around\" w:hAnchor=\"margin\"") + Text, ["a"], ["-100% 0 0;"], ["--story-top"]);
             Check("no origin, a place: from the margin", mode, Framed("a", "w:wrap=\"around\" w:hAnchor=\"margin\" w:y=\"600\"") + Text, ["a"], ["--story-top:page 80;"], []);
         }
+        Body();
+    }
+
+    /// <summary>In the body every framed paragraph stays a block of its own, in the text, with the frame's width and side.</summary>
+    private static void Body()
+    {
+        static string Framed2(string attributes, string properties = "") => Framed("a", attributes, properties);
+        (string What, string Body, string[] First, string[] Not)[] cases =
+        [
+            ("no width: as wide as its text", Framed2(Around), ["width:fit-content;margin-left:0pt;margin-right:auto;"], []),
+            ("at the right", Framed2(Around + " w:xAlign=\"right\" w:w=\"3000\""), ["width:150pt;margin-left:auto;margin-right:0pt;"], []),
+            ("centred", Framed2(Around + " w:xAlign=\"center\""), ["margin-left:auto;margin-right:auto;"], []),
+            ("a distance", Framed2(Around + " w:x=\"2000\" w:w=\"3000\""), ["margin-left:calc(0pt + max(0px,min(100pt,100% - 150pt)))"], []),
+            ("from the page: less the margin", Framed2("w:hAnchor=\"page\" w:vAnchor=\"page\" w:x=\"2440\" w:y=\"3000\" w:w=\"3000\""), ["min(50pt,100% - 150pt)"], ["--story"]),
+            ("left of the column: its edge", Framed2(Around + " w:x=\"-300\""), ["margin-left:0pt;"], []),
+            ("indents inside it", Framed2(Around + " w:w=\"3000\"", "<w:ind w:left=\"400\" w:right=\"200\"/>"), ["width:120pt;margin-left:20pt;"], ["margin-inline"]),
+            ("a height: at least that", Framed2(Around + " w:w=\"3000\" w:h=\"900\" w:hRule=\"exact\""), ["min-height:45pt"], ["overflow"]),
+            ("two in one frame without a width: as wide as the column", Framed2(Around + " w:xAlign=\"right\"") + Framed2(Around + " w:xAlign=\"right\""), [], ["width:", "margin-left"]),
+            ("two in one frame with a width", Framed2(Around + " w:xAlign=\"right\" w:w=\"3000\"") + Framed2(Around + " w:xAlign=\"right\" w:w=\"3000\""), ["width:150pt;margin-left:auto;"], []),
+            ("inline: an ordinary paragraph", Framed2("w:vAnchor=\"margin\" w:yAlign=\"inline\" w:w=\"3000\""), [], ["width:"]),
+            ("in a table: an ordinary paragraph", $"<w:tbl><w:tr><w:tc>{Framed2(Around + " w:w=\"3000\"")}</w:tc></w:tr></w:tbl>", [], ["fit-content", "width:150pt"]),
+        ];
+        foreach ((string what, string body, string[] first, string[] not) in cases)
+        {
+            string html = Render(Text, 15, body + Text);
+            string style = Regex.Match(html, "<p[^>]*style=\"([^\"]*)\"").Groups[1].Value;
+            TestReport.Check(first.All(style.Contains) && !not.Any(style.Contains) && !html.Contains("text-box") && (first.Length == 0 || html.Contains("data-enter-read=\"always\"")), $"body, {what}: {style}");
+        }
     }
 
     private static void Check(string what, int mode, string story, string[] boxes, string[] style, string[] not)
@@ -77,7 +105,7 @@ public static class ParagraphFramesTest
 
     private static string Plain(string html) => Regex.Replace(html, "<[^>]*>", "");
 
-    private static string Render(string story, int mode)
+    private static string Render(string story, int mode, string? body = null)
     {
         const string names = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
         const string relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", package = "http://schemas.openxmlformats.org/package/2006";
@@ -93,10 +121,11 @@ public static class ParagraphFramesTest
             Part("word/settings.xml", $"<w:settings {names}>" + (mode == 0 ? "" : $"<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{mode}\"/></w:compat>") + "</w:settings>");
             Part("word/styles.xml", $"<w:styles {names}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"Framed\"><w:name w:val=\"Framed\"/><w:pPr><w:framePr {Around} w:xAlign=\"right\"/></w:pPr></w:style></w:styles>");
             Part("word/header1.xml", $"<w:hdr {names}>{story}</w:hdr>");
-            Part("word/document.xml", $"<w:document {names}><w:body><w:p/><w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId2\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1000\" w:right=\"1440\" w:bottom=\"1000\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
+            Part("word/document.xml", $"<w:document {names}><w:body>{body ?? "<w:p/>"}<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId2\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1000\" w:right=\"1440\" w:bottom=\"1000\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
         }
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
+        if (body is not null) return string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
         return document.RenderHeaderFooter(document.Sections[0].Headers.HeaderDefault)?.Html ?? "";
     }
 }

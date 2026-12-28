@@ -58,5 +58,13 @@
  ],
  "a table's cell has room around its text here": [
   "h-before-table"
+ ],
+ "in the body a frame stands inside the column: a place outside it is its edge": [
+  "b-page-right",
+  "b-x-outside"
+ ],
+ "in the body a paragraph's lines at its sides stand inside its width, as all paragraphs' do": [
+  "b-boxed",
+  "b-boxed-wide"
  ]
 }

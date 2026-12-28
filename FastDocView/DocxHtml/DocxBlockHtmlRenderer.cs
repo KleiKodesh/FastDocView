@@ -294,6 +294,12 @@ public sealed class DocxBlockHtmlRenderer
     /// </summary>
     private bool IsDropCapJoiningNext(XElement paragraph, XElement next) => DropCapOf(paragraph) is not null && DropCapOf(next) is null;
 
+    private WordParagraphFrame? FrameOf(XElement? paragraph)
+    {
+        XElement? pPr = paragraph?.Element(W + "pPr");
+        return paragraph is null ? null : _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions).Frame;
+    }
+
     /// <summary>The border group key of a neighbouring paragraph (resolved in the same table context), or null.</summary>
     private string? BorderGroupKeyOf(XElement? paragraph)
     {
@@ -370,6 +376,12 @@ public sealed class DocxBlockHtmlRenderer
         {
             formatting.IsBorderJoinedAbove = BorderGroupKeyOf(neighbours.Previous) == borderGroup;
             formatting.IsBorderJoinedBelow = BorderGroupKeyOf(neighbours.Next) == borderGroup;
+        }
+        if (formatting.Frame is { IsInline: false } frame && _storyFrames is null && _cellDepth == 0 && _textBoxDepth == 0)
+        {
+            formatting.BodyFrame = frame;
+            formatting.SharesFrame = frame.Equals(FrameOf(neighbours.Previous)) || frame.Equals(FrameOf(neighbours.Next));
+            formatting.BodyFrameTextLeftPt = PageBox.TextLeftPt;
         }
         if (formatting.IsContextualSpacing)
             ResolveContextualSpacing(formatting, neighbours);
@@ -479,12 +491,12 @@ public sealed class DocxBlockHtmlRenderer
     /// What the second half of the paragraph has otherwise after an Enter (DocxParagraphEditor.Split), for a host that draws the Enter itself before the file has it: data-enter-pagination -
     /// its pagination attributes without the "data-" (what the paragraph says itself stays with the first half); data-enter-space="none" -
     /// no space between the halves (contextual spacing): the first has no margin-bottom, the second no margin-top, everything else of the two margins stays; not where the empty second half gets another style ("end");
-    /// data-enter-read - only the file tells how the halves look: "always" (a box joined over both, automatic spacing, an initial), "end" (an empty second half gets the style's next one).
+    /// data-enter-read - only the file tells how the halves look: "always" (a box or a frame joined over both, automatic spacing, an initial), "end" (an empty second half gets the style's next one).
     /// Null: a copy of the paragraph is right.
     /// </summary>
     private string? AfterEnterAttributes(WordParagraphFormatting formatting, string? styleId, XElement? pPr, XElement? levelProperties, bool hasInitial)
     {
-        if (formatting.BorderGroupKey is not null || formatting.IsSpaceBeforeAuto || formatting.IsSpaceAfterAuto || formatting.DropCapLines > 0 || hasInitial) return "data-enter-read=\"always\"";
+        if (formatting.BorderGroupKey is not null || formatting.BodyFrame is not null || formatting.IsSpaceBeforeAuto || formatting.IsSpaceAfterAuto || formatting.DropCapLines > 0 || hasInitial) return "data-enter-read=\"always\"";
         string? attributes = _styles.NextStyleOf(styleId) is null ? null : "data-enter-read=\"end\"";
         void Add(string attribute) => attributes = attributes is null ? attribute : attributes + " " + attribute;
         if (pPr is not null && (pPr.Element(W + "pageBreakBefore") ?? pPr.Element(W + "keepNext") ?? pPr.Element(W + "keepLines")) is not null)

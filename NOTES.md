@@ -7900,9 +7900,15 @@ text reaches it in two. testOuterShdw.docx: the frame holds a blank only, as in 
 which the demo page does not lay out, so its lines are twice as many and reach the table (in Word they stand at the frame's lower end); on even pages it is as in Word.
 Golden page starts (made without the page's tab layout) differ from the app where tabs matter.
 
+In the body (`WordParagraphFrame.BodyCss`) a framed paragraph stays a block of its own, in the text and editable as before; it has the frame's width, its side or distance in the column and at least
+its height. Two or more in one frame without a width are as wide as the column, so a paragraph asks the one above and the one below (.rtf: `FrameJoinedBlocks` of the index, FormatVersion 38), as
+borders do; an edit tells those two (`BesideFactsOf` holds w:framePr). Across the page as in Word in 41 of the 45 body cases, in .doc and .rtf too; told in frames-differ.json: a place outside the
+column is its edge, lines at the sides stand inside the width. Not as Word on purpose: a text higher than an exact height is shown, not cut; turned text runs across.
+
 Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more. The .rtf index holds 12 bytes more for each different state (FormatVersion 37).
 Checks: `--frames` (the boxes, modes none, 12, 14, 15); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job): all .docx
 cases, and 15 of the files Word saved as .doc and .rtf (test-data/word-frames).
-Open: frames in the body (they stay ordinary paragraphs; beside them the next block must not be a formatting context of its own), tracked changes in a frame, tab stops in turned text (the app's
+Open: text beside frames in the body and their place down the page (beside them the next block must not be a formatting context of its own; after the floats' work in paged-view/src),
+turned text there, tracked changes in a frame, tab stops in turned text (the app's
 tab layout was not checked with it).
 

@@ -434,7 +434,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What the drawing of the paragraphs beside this one may ask of it: its paragraph properties without those that stay its own
-    /// (<see cref="OwnParagraphProperties"/>) - borders join by border and indents, automatic spacing by the list, contextual spacing by
+    /// (<see cref="OwnParagraphProperties"/>) - borders join by border and indents, frames by w:framePr, automatic spacing by the list, contextual spacing by
     /// the style. DrawsInNext: its text is drawn in the paragraph after it (its mark a tracked deletion, or it is a drop cap's frame).
     /// </summary>
     private (string Facts, bool DrawsInNext) BesideFactsOf(string paragraph, string? styleId)
