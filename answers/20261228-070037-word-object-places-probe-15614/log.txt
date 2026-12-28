@@ -1,0 +1,14 @@
+================ CASE box-second-0
+Word 16.0 build 16.0.17932, process 1160
+  anchor on page 1, 3 pages; top 0 from 2
+  anchor on page 1, 3 pages; top 0 from 2
+CASE box-second-0 made
+================ CASE pic-second-0
+  anchor on page 1, 3 pages; top 0 from 2
+  anchor on page 1, 3 pages; top 0 from 2
+CASE pic-second-0 made
+================ CASE shape-second-0
+  anchor on page 1, 3 pages; top 0 from 2
+  anchor on page 1, 3 pages; top 0 from 2
+CASE shape-second-0 made
+CASES made 3 of 3
