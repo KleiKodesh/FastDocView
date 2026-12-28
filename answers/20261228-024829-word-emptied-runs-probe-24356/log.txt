@@ -1,0 +1,155 @@
+================ CASE selected, Delete
+Word 16.0 build 16.0.17932, process 5568
+  start: caret 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE selected, Delete made
+================ CASE selected, Backspace
+  start: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE selected, Backspace made
+================ CASE Backspace letter by letter
+  start: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE Backspace letter by letter made
+================ CASE Delete letter by letter
+  start: caret 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE Delete letter by letter made
+================ CASE cut
+  start: caret 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE cut made
+================ CASE deleted, the caret gone away and back
+  start: caret 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 14  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>xcd</w:t></w:r></w:p>
+  middle: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  alone: caret 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr></w:p>
+      typed: 11  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  alone, mark 30: caret 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+CASE deleted, the caret gone away and back made
+================ CASE typed over the selected word
+  start: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  middle: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r></w:p>
+  alone: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r></w:p>
+  alone, mark 30: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r></w:p>
+CASE typed over the selected word made
+================ CASE plain text pasted over the selected word
+  start: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t xml:space="preserve">next </w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:bookmarkStart w:id="0" w:name="_Hlk249318542"/><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t xml:space="preserve">next </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+  middle: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t xml:space="preserve">next </w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:bookmarkStart w:id="0" w:name="_Hlk249318543"/><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t xml:space="preserve">next </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+  end: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:bookmarkStart w:id="0" w:name="_Hlk249318544"/><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+  alone: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:bookmarkStart w:id="0" w:name="_Hlk249318545"/><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+  alone, mark 30: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:bookmarkStart w:id="0" w:name="_Hlk249318546"/><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>next</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+CASE plain text pasted over the selected word made
+================ CASE over two paragraphs
+  the end of one and the start of the next: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="28"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r></w:p>
+  all of both: caret 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr></w:p>
+      typed: 30  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="60"/></w:rPr><w:t>x</w:t></w:r></w:p>
+  typed over: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>new</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>newx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+CASE over two paragraphs made
+================ CASE beside the text
+  a bookmark around it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a bookmark around it, Backspace letter by letter: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a comment on it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 8  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+CASE beside the text try 1 FAILED: Parameter type passed or expected is wrong line 48
+Word 16.0 build 16.0.17932, process 496
+  a bookmark around it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a bookmark around it, Backspace letter by letter: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a comment on it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 8  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+CASE beside the text try 2 FAILED: Parameter type passed or expected is wrong line 48
+Word 16.0 build 16.0.17932, process 5600
+  a bookmark around it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a bookmark around it, Backspace letter by letter: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>abx</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  a comment on it: caret 12  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 8  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+CASE beside the text try 3 FAILED: Parameter type passed or expected is wrong line 48
+================ CASE track changes on
+Word 16.0 build 16.0.17932, process 8236
+  start: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:ins w:id="1" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r></w:ins><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  middle: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:ins w:id="1" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r></w:ins><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  end: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:ins w:id="1" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r></w:ins></w:p>
+  alone: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:ins w:id="1" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r></w:ins></w:p>
+  alone, mark 30: caret 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del></w:p>
+      typed: 20  <w:p><w:pPr><w:rPr><w:sz w:val="60"/></w:rPr></w:pPr><w:del w:id="0" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:delText>BIG</w:delText></w:r></w:del><w:ins w:id="1" w:author="runneradmin" w:date="2026-12-28T02:48:00Z"><w:r><w:rPr><w:sz w:val="40"/></w:rPr><w:t>x</w:t></w:r></w:ins></w:p>
+CASE track changes on made
+================ CASE undo and redo
+  start: undo gives it back True, redo takes it True
+  middle: undo gives it back True, redo takes it True
+  end: undo gives it back True, redo takes it True
+  alone: undo gives it back True, redo takes it True
+  alone, mark 30: undo gives it back True, redo takes it True
+CASE undo and redo made
+CASES made 11 of 12
+Exception: D:\a\_temp\word-open\work\20261228-024829-word-emptied-runs-probe-24356\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (beside the text)
