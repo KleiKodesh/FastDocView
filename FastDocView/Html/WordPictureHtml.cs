@@ -45,7 +45,7 @@ public readonly record struct WordPictureLayout(double WidthPt, double HeightPt,
                                                 bool FromParagraphTop = false, WordPictureEffects? Effects = null,
                                                 double PageLeftPt = double.NaN, bool PageLeftFromMargin = false,
                                                 double PageTopPt = double.NaN, bool PageTopFromMargin = false,
-                                                WordStoryPlace? StoryLeft = null, WordStoryPlace? StoryTop = null, bool? IsBehindText = null);
+                                                WordStoryPlace? StoryLeft = null, WordStoryPlace? StoryTop = null, bool? IsBehindText = null, bool IsKeptOnPage = false);
 
 /// <summary>
 /// Where an object of a header / footer stands on one axis of the page, for the paged view: the area it is placed against
@@ -207,7 +207,7 @@ public static class WordPictureHtml
     /// <summary>
     /// What the paged view needs to draw a header's / footer's object that the text runs through (a page background, a
     /// watermark) on the page instead of in the story's flow: --text-through (behind / front of the story's text), --story-left
-    /// and --story-top (area, then alignment or points). The body and the flow view ignore them. Where a reader does
+    /// and --story-top (area, then alignment or points), --kept-on-page (one past the page's edge is moved in; else it is cut there, or on no page). The body and the flow view ignore them. Where a reader does
     /// not say which (null), behind - the story's text is never hidden.
     /// </summary>
     private static void AppendStoryPlace(StringBuilder css, WordPictureLayout layout)
@@ -218,6 +218,7 @@ public static class WordPictureHtml
             css.Append(property).Append(known.Origin).Append(' ').Append(known.Align ?? Signed(known.OffsetPt)).Append(';');
         }
         css.Append("--text-through:").Append(layout.IsBehindText == false ? "front;" : "behind;");
+        if (layout.IsKeptOnPage) css.Append("--kept-on-page:1;");
         Place("--story-left:", layout.StoryLeft, layout.PageLeftPt, layout.PageLeftFromMargin);
         Place("--story-top:", layout.StoryTop, layout.PageTopPt, layout.PageTopFromMargin);
     }

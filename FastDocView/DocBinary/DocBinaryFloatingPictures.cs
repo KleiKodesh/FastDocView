@@ -120,7 +120,7 @@ internal sealed class DocBinaryFloatingPictures
                                                   : WordPictureTextSides.Both;
         return new WordPictureLayout(widthPt, heightPt, wrap, side, 0, 0, 0, 0, offsetPt, sides,
                                      OffsetOrigin: pageRelative ? WordPictureOffsetOrigin.Page : WordPictureOffsetOrigin.Column,
-                                     IsBehindText: (fspa.flags & 0x4000) != 0);   // fBelowText
+                                     IsBehindText: (fspa.flags & 0x4000) != 0, IsKeptOnPage: true);   // fBelowText
     }
 
     /// <summary>
