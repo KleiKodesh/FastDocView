@@ -128,7 +128,7 @@ export interface PagedViewOptions {
   onPageFilled?: (page: HTMLElement) => void
   /** Called before a page's text is drawn, what it takes the place of still standing: what the reader selected in it is there for the last time. */
   onBeforePageFilled?: () => void
-  /** The format of the view's own page-number marker (formatPageNumber), over the section's; null = the section's. */
+  /** The format of the view's own page-number marker (formatPageNumber) in a section that names none; null = decimal. */
   markerNumberFormat?: string | null
   /**
    * Columns that end a few lines apart on a drawn page are levelled: a short column gains a line (a paragraph's word spaces
@@ -845,8 +845,12 @@ export class PagedView {
     return this.edits.then(() => this.cleanShown())
   }
 
+  /** PagedLayout.hasOwnHeaders as the pages in the DOM were last drawn by. */
+  private drawnWithOwnHeaders = false
+
   /** The headers and footers of the pages in the DOM as they are now, the text under them left alone; a page whose body is another now is laid out again. */
   private redrawHeaders(): void {
+    this.drawnWithOwnHeaders = this.layout.hasOwnHeaders
     for (const [container, row] of [...this.attached]) {
       if (row >= this.strip.rowCount) continue
       // (an empty page has nothing but its header and footer)
@@ -1262,6 +1266,8 @@ export class PagedView {
           continue
         }
         this.rebuildStrip()
+        // (the growing index came to the document's first header: the pages shown lose the view's own numbers)
+        if (this.drawnWithOwnHeaders !== this.layout.hasOwnHeaders) this.redrawHeaders()
         const task = this.isStalled ? null : this.nextTask()
         this.reportLayout()
         if (this.layout.regions[0]?.kind === 'run') this.resolveReady()
@@ -2797,7 +2803,7 @@ export class PagedView {
     const { pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight } = geometry
     // (the marker's number, and the fields' texts, are filled again without it)
     const html = [this.layout.headers.storyHtml(stories.header), this.layout.headers.storyHtml(stories.footer)]
-    const of = JSON.stringify([decoratedBy, pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, section.pageBorders ?? null, placement.headerTop, placement.footerBottom, stories.header, stories.footer,
+    const of = JSON.stringify([decoratedBy, pageWidth, pageHeight, bodyLeft, bodyTop, bodyWidth, bodyHeight, isFirst, number % 2, this.layout.hasOwnHeaders, section.pageBorders ?? null, placement.headerTop, placement.footerBottom, stories.header, stories.footer,
       stories.footer ? this.layout.headers.height(stories.footer, bodyWidth, pageHeight) : 0])
     const same = samePart(before, of, html)
     if (same) return same
@@ -2821,8 +2827,8 @@ export class PagedView {
     make(stories.header, 'paged-page-header', { top: `${placement.headerTop}px` }, () => placement.headerTop)
     make(stories.footer, 'paged-page-footer', { bottom: `${placement.footerBottom}px` },
       () => geometry.pageHeight - placement.footerBottom - this.layout.headers.height(stories.footer, geometry.bodyWidth, geometry.pageHeight))
-    if (!stories.header && !stories.footer) {
-      // a page without a header or footer: the page number under the body, as the view's own marker
+    if (!this.layout.hasOwnHeaders) {
+      // a document without any header or footer: the page number under the body, as the view's own marker (one that has them leaves a page bare on purpose)
       const marker = this.document.createElement('div')
       marker.className = 'paged-page-number'
       // the footer spot by default; the host's CSS may move it to the header (--paged-number-header-top) and to either
@@ -3018,7 +3024,7 @@ export class PagedView {
 
   private updateNumber(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
     const section = this.layout.sections[sectionIndex]
-    const text = formatPageNumber(number, this.markerNumberFormat ?? section?.pageNumberFormat ?? null)
+    const text = formatPageNumber(number, section?.pageNumberFormat ?? this.markerNumberFormat)
     // the number in its own bidi isolate (FSI…PDI), so a Hebrew number's geresh and the ≈ do not reorder around it
     const label = isExact ? text : `≈⁨${text}⁩`
     const marker = element.querySelector<HTMLElement>('.paged-page-number')
