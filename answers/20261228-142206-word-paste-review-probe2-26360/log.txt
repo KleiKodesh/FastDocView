@@ -1,0 +1,25 @@
+Word 16.0 16.0.17932
+== how the columns past 63 are joined (the last three cells of each row)
+two paragraphs in each :: .|[NormalWeb]c1,[NormalWeb]c2|[NormalWeb]d1,[NormalWeb]d2e1,[NormalWeb]e2,f :: end rmalWeb]c2|[NormalWeb]d1,[NormalWeb]d2e1,[NormalWeb]e2,f}  y
+centred, heading :: .|c|[Heading1]de,f :: end .|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|c|[Heading1]de,f}  y
+an empty one among them :: .|c|df :: end .|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|c|df}  y
+one over the edge :: .|c|df :: end .|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|c|df}  y
+a table in one of them :: .|c|de,{in},gf :: end .|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|.|c|de,{in},gf}  y
+a short row after :: .|c|de / || :: end ||||||||||||||||||||||||||||||||||||||||||||||||||||||||}  y
+== merge formatting (20) and keep source (16): a table put where the paragraph has properties
+   cell: colour -16777216 bold 0 size 12 style Normal alignment 0
+16, word, Heading 1, the body :: x [Heading1]ab {n11|[center]n12/n21|n22} [Heading1]cd y :: revisions 0 controls 0
+   cell: colour -16777216 bold 0 size 12 style Normal alignment 0
+16, html, Heading 1, the body :: x [Heading1]ab {[spacing]1.1|[spacing]1.2/[spacing]2.1|[spacing]2.2} [Heading1]cd y :: revisions 0 controls 0
+   cell: colour -16777216 bold 0 size 12 style Normal alignment 0
+16, word, centred red bold, the body :: x [center,spacing]ab {n11|[center]n12/n21|n22} [center,spacing]cd y :: revisions 0 controls 0
+   cell: colour -16777216 bold 0 size 12 style Normal alignment 0
+16, html, centred red bold, the body :: x [center,spacing]ab {[spacing]1.1|[spacing]1.2/[spacing]2.1|[spacing]2.2} [center,spacing]cd y :: revisions 0 controls 0
+   cell: colour -738148353 bold 0 size 20 style Heading 1 alignment 0
+20, word, Heading 1, the body :: x [Heading1]ab {[Heading1]n11|[Heading1]n12/[Heading1]n21|[Heading1]n22} [Heading1]cd y :: revisions 0 controls 0
+   cell: colour -738148353 bold 0 size 20 style Heading 1 alignment 0
+20, html, Heading 1, the body :: x [Heading1]ab {[Heading1]1.1|[Heading1]1.2/[Heading1]2.1|[Heading1]2.2} [Heading1]cd y :: revisions 0 controls 0
+   cell: colour 255 bold -1 size 12 style Normal alignment 1
+20, word, centred red bold, the body :: x [center,spacing]ab {[center,spacing]n11|[center,spacing]n12/[center,spacing]n21|[center,spacing]n22} [center,spacing]cd y :: revisions 0 controls 0
+   cell: colour 255 bold -1 size 12 style Normal alignment 1
+20, html, centred red bold, the body :: x [center,spacing]ab {[center,spacing]1.1|[center,spacing]1.2/[center,spacing]2.1|[center,spacing]2.2} [center,spacing]cd y :: revisions 0 controls 0
