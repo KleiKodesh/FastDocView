@@ -1,0 +1,17 @@
+{
+  "id": "20261228-073935-word-caret-places-probe-1034",
+  "script": "scripts/word-caret-places-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 22.4,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52233794087",
+  "at": "2026-12-28T07:39:46Z",
+  "args": [
+    "-How",
+    "backspace"
+  ],
+  "commit": "937b0f16731d007ffb5e0dd2e97136a0325fdf10",
+  "scriptSeconds": 22.2,
+  "files": [],
+  "leftOut": []
+}

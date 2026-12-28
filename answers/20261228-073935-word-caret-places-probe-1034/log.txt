@@ -1,0 +1,219 @@
+================ CASE picture
+Word 16.0 build 16.0.17932, process 7332
+  right 0, at 2 of 3: <p>a<picture/></p><p>next</p>
+  right 1, at 3 of 3: <p>ab<picture/></p><p>next</p>
+  left 0, at 3 of 3: <p>ab<picture/></p><p>next</p>
+  left 1, at 2 of 3: <p>a<picture/></p><p>next</p>
+CASE picture made
+================ CASE anchor
+  right 0, at 2 of 3: <p>a<anchor/></p><p>next</p>
+  left 0, at 3 of 3: <p>a<anchor/></p><p>next</p>
+CASE anchor made
+================ CASE note
+  right 0, at 2 of 3: <p>a<footnoteReference/></p><p>next</p>
+  right 1, at 3 of 3: <p>ab<footnoteReference/></p><p>next</p>
+  left 0, at 3 of 3: <p>ab<footnoteReference/></p><p>next</p>
+  left 1, at 2 of 3: <p>a<footnoteReference/></p><p>next</p>
+CASE note made
+================ CASE control
+  right 0, at 2 of 5: <p>a<sdt>Z</sdt></p><p>next</p>
+  right 1, at 3 of 5: <p>ab<sdt>Z</sdt></p><p>next</p>
+  right 2, at 4 of 5: <p>ab<sdt>     </sdt></p><p>next</p>
+  right 3, at 5 of 5: <p>ab<sdt>Z</sdt></p><p>next</p>
+  left 0, at 5 of 5: <p>ab<sdt>Z</sdt></p><p>next</p>
+  left 1, at 4 of 5: <p>ab<sdt>     </sdt></p><p>next</p>
+  left 2, at 3 of 5: <p>ab<sdt>Z</sdt></p><p>next</p>
+  left 3, at 2 of 5: <p>a<sdt>Z</sdt></p><p>next</p>
+CASE control made
+================ CASE inserted
+  right 0, at 2 of 3: <p>a<ins>Z</ins></p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>a<ins>Z</ins></p><p>next</p>
+CASE inserted made
+================ CASE deleted
+  right 0, at 2 of 3: <p>a<del><delText>Z</delText></del></p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>a<del><delText>Z</delText></del></p><p>next</p>
+CASE deleted made
+================ CASE link
+  right 0, at 2 of 26: <p>a<hyperlink>Z</hyperlink></p><p>next</p>
+  right 1, at 26 of 26: <p>ab<hyperlink>Z</hyperlink></p><p>next</p>
+  left 0, at 26 of 26: <p>ab<hyperlink>Z</hyperlink></p><p>next</p>
+  left 1, at 2 of 26: <p>a<hyperlink>Z</hyperlink></p><p>next</p>
+CASE link made
+================ CASE simple field
+  right 0, at 2 of 15: <p>a<fldChar/><instrText> QUOTE Z </instrText><fldChar/>Z<fldChar/></p><p>next</p>
+  right 1, at 15 of 15: <p>ab<fldChar/><instrText> QUOTE Z </instrText><fldChar/>Z<fldChar/></p><p>next</p>
+  left 0, at 15 of 15: <p>ab<fldChar/><instrText> QUOTE Z </instrText><fldChar/>Z<fldChar/></p><p>next</p>
+  left 1, at 2 of 15: <p>a<fldChar/><instrText> QUOTE Z </instrText><fldChar/>Z<fldChar/></p><p>next</p>
+CASE simple field made
+================ CASE comment
+  right 0, at 2 of 4: <p>a<commentRangeStart/>Z<commentRangeEnd/><commentReference/></p><p>next</p>
+  right 1, at 3 of 4: <p>ab<commentRangeStart/><commentRangeEnd/><commentReference/></p><p>next</p>
+  left 0, at 4 of 4: <p>ab<commentRangeStart/>Z<commentRangeEnd/><commentReference/></p><p>next</p>
+  left 1, at 2 of 4: <p>a<commentRangeStart/>Z<commentRangeEnd/><commentReference/></p><p>next</p>
+CASE comment made
+================ CASE bookmark over Z
+  right 0, at 2 of 3: <p>a<bookmarkStart/>Z<bookmarkEnd/></p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>a<bookmarkStart/>Z<bookmarkEnd/></p><p>next</p>
+CASE bookmark over Z made
+================ CASE bookmark, a point
+  right 0, at 2 of 2: <p>a<bookmarkStart/><bookmarkEnd/></p><p>next</p>
+  left 0, at 2 of 2: <p>a<bookmarkStart/><bookmarkEnd/></p><p>next</p>
+CASE bookmark, a point made
+================ CASE symbol
+  right 0, at 2 of 3: <p>a<sym/></p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>a<sym/></p><p>next</p>
+CASE symbol made
+================ CASE hyphen
+  right 0, at 2 of 3: <p>a<noBreakHyphen/></p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>a<noBreakHyphen/></p><p>next</p>
+CASE hyphen made
+================ CASE formula
+  right 0, at 2 of 4: <p>a<m:oMath><m:r><m:t>Z</m:t></m:r></m:oMath></p><p>next</p>
+  right 1, at 2 of 4: <p>a<m:oMath><m:r><m:t>Z</m:t></m:r></m:oMath></p><p>next</p>
+  right 2, at 4 of 4: <p>ab<sdt><m:oMath><m:r><m:t>Type equation here.</m:t></m:r></m:oMath></sdt></p><p>next</p>
+  right 3, at 4 of 4: <p>ab<sdt><m:oMath><m:r><m:t>Type equation here.</m:t></m:r></m:oMath></sdt></p><p>next</p>
+  left 0, at 4 of 4: <p>ab<sdt><m:oMath><m:r><m:t>Type equation here.</m:t></m:r></m:oMath></sdt></p><p>next</p>
+  left 1, at 2 of 4: <p>a<m:oMath><m:r><m:t>Z</m:t></m:r></m:oMath></p><p>next</p>
+  left 2, at 2 of 4: <p>a<m:oMath><m:r><m:t>Z</m:t></m:r></m:oMath></p><p>next</p>
+CASE formula made
+================ CASE ruby
+  right 0, at 2 of 55: <p>a<ruby><rt>r</rt><rubyBase>Z</rubyBase></ruby></p><p>next</p>
+  right 1, at 55 of 55: <p>ab<ruby><rt>r</rt><rubyBase>Z</rubyBase></ruby></p><p>next</p>
+  left 0, at 55 of 55: <p>ab<ruby><rt>r</rt><rubyBase>Z</rubyBase></ruby></p><p>next</p>
+  left 1, at 2 of 55: <p>a<ruby><rt>r</rt><rubyBase>Z</rubyBase></ruby></p><p>next</p>
+CASE ruby made
+================ CASE dir
+  right 0, at 2 of 5: <p>a<dir>Z‬</dir></p><p>next</p>
+  right 1, at 3 of 5: <p>abZ‬</p><p>next</p>
+  right 2, at 4 of 5: <p>ab<dir>‬</dir></p><p>next</p>
+  right 3, at 5 of 5: <p>ab<dir>Z</dir></p><p>next</p>
+  left 0, at 5 of 5: <p>ab<dir>Z</dir></p><p>next</p>
+  left 1, at 4 of 5: <p>ab<dir>‬</dir></p><p>next</p>
+  left 2, at 3 of 5: <p>abZ‬</p><p>next</p>
+  left 3, at 2 of 5: <p>a<dir>Z‬</dir></p><p>next</p>
+CASE dir made
+================ CASE smart tag
+  right 0, at 2 of 3: <p>aZ</p><p>next</p>
+  right 1, at 3 of 3: <p>ab</p><p>next</p>
+  left 0, at 3 of 3: <p>ab</p><p>next</p>
+  left 1, at 2 of 3: <p>aZ</p><p>next</p>
+CASE smart tag made
+================ CASE picture, note, picture
+  right 0, at 2 of 5: <p>a<picture/><footnoteReference/><picture/></p><p>next</p>
+  right 1, at 3 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  right 2, at 4 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  right 3, at 5 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  left 0, at 5 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  left 1, at 4 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  left 2, at 3 of 5: <p>ab<picture/><footnoteReference/><picture/></p><p>next</p>
+  left 3, at 2 of 5: <p>a<picture/><footnoteReference/><picture/></p><p>next</p>
+CASE picture, note, picture made
+================ CASE anchor, picture
+  right 0, at 2 of 4: <p>a<anchor/><picture/></p><p>next</p>
+  right 1, at 4 of 4: <p>ab<anchor/><picture/></p><p>next</p>
+  left 0, at 4 of 4: <p>ab<anchor/><picture/></p><p>next</p>
+  left 1, at 2 of 4: <p>a<anchor/><picture/></p><p>next</p>
+CASE anchor, picture made
+================ CASE picture, anchor
+  right 0, at 2 of 4: <p>a<picture/><anchor/></p><p>next</p>
+  right 1, at 3 of 4: <p>ab<picture/><anchor/></p><p>next</p>
+  left 0, at 4 of 4: <p>ab<picture/><anchor/></p><p>next</p>
+  left 1, at 2 of 4: <p>a<picture/><anchor/></p><p>next</p>
+CASE picture, anchor made
+================ CASE two controls
+  right 0, at 2 of 8: <p>a<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  right 1, at 3 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  right 2, at 4 of 8: <p>ab<sdt>     </sdt><sdt>Y</sdt></p><p>next</p>
+  right 3, at 5 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  right 4, at 6 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  right 5, at 7 of 8: <p>ab<sdt>Z</sdt><sdt>     </sdt></p><p>next</p>
+  right 6, at 8 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  left 0, at 8 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  left 1, at 7 of 8: <p>ab<sdt>Z</sdt><sdt>     </sdt></p><p>next</p>
+  left 2, at 6 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  left 3, at 5 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  left 4, at 4 of 8: <p>ab<sdt>     </sdt><sdt>Y</sdt></p><p>next</p>
+  left 5, at 3 of 8: <p>ab<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+  left 6, at 2 of 8: <p>a<sdt>Z</sdt><sdt>Y</sdt></p><p>next</p>
+CASE two controls made
+================ CASE control, picture
+  right 0, at 2 of 6: <p>a<sdt>Z</sdt><picture/></p><p>next</p>
+  right 1, at 3 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  right 2, at 4 of 6: <p>ab<sdt>     </sdt><picture/></p><p>next</p>
+  right 3, at 5 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  right 4, at 6 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  left 0, at 6 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  left 1, at 5 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  left 2, at 4 of 6: <p>ab<sdt>     </sdt><picture/></p><p>next</p>
+  left 3, at 3 of 6: <p>ab<sdt>Z</sdt><picture/></p><p>next</p>
+  left 4, at 2 of 6: <p>a<sdt>Z</sdt><picture/></p><p>next</p>
+CASE control, picture made
+================ CASE control of a picture
+  right 0, at 2 of 5: <p>a<sdt><picture/></sdt></p><p>next</p>
+  right 1, at 3 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  right 2, at 4 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  right 3, at 5 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  left 0, at 5 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  left 1, at 4 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  left 2, at 3 of 5: <p>ab<sdt><picture/></sdt></p><p>next</p>
+  left 3, at 2 of 5: <p>a<sdt><picture/></sdt></p><p>next</p>
+CASE control of a picture made
+================ CASE inserted picture
+  right 0, at 2 of 3: <p>a<ins><picture/></ins></p><p>next</p>
+  right 1, at 3 of 3: <p>ab<ins><picture/></ins></p><p>next</p>
+  left 0, at 3 of 3: <p>ab<ins><picture/></ins></p><p>next</p>
+  left 1, at 2 of 3: <p>a<ins><picture/></ins></p><p>next</p>
+CASE inserted picture made
+================ CASE picture, then text
+  right 0, at 2 of 5: <p>a<picture/>cd</p><p>next</p>
+  right 1, at 3 of 5: <p>ab<picture/>cd</p><p>next</p>
+  right 2, at 4 of 5: <p>ab<picture/>d</p><p>next</p>
+  right 3, at 5 of 5: <p>ab<picture/>c</p><p>next</p>
+  left 0, at 5 of 5: <p>ab<picture/>c</p><p>next</p>
+  left 1, at 4 of 5: <p>ab<picture/>d</p><p>next</p>
+  left 2, at 3 of 5: <p>ab<picture/>cd</p><p>next</p>
+  left 3, at 2 of 5: <p>a<picture/>cd</p><p>next</p>
+CASE picture, then text made
+================ CASE control, then text
+  right 0, at 2 of 7: <p>a<sdt>Z</sdt>cd</p><p>next</p>
+  right 1, at 3 of 7: <p>ab<sdt>Z</sdt>cd</p><p>next</p>
+  right 2, at 4 of 7: <p>ab<sdt>     </sdt>cd</p><p>next</p>
+  right 3, at 5 of 7: <p>ab<sdt>Z</sdt>cd</p><p>next</p>
+  right 4, at 6 of 7: <p>ab<sdt>Z</sdt>d</p><p>next</p>
+  right 5, at 7 of 7: <p>ab<sdt>Z</sdt>c</p><p>next</p>
+  left 0, at 7 of 7: <p>ab<sdt>Z</sdt>c</p><p>next</p>
+  left 1, at 6 of 7: <p>ab<sdt>Z</sdt>d</p><p>next</p>
+  left 2, at 5 of 7: <p>ab<sdt>Z</sdt>cd</p><p>next</p>
+  left 3, at 4 of 7: <p>ab<sdt>     </sdt>cd</p><p>next</p>
+  left 4, at 3 of 7: <p>ab<sdt>Z</sdt>cd</p><p>next</p>
+  left 5, at 2 of 7: <p>a<sdt>Z</sdt>cd</p><p>next</p>
+CASE control, then text made
+================ CASE inserted, then text
+  right 0, at 2 of 5: <p>a<ins>Z</ins>cd</p><p>next</p>
+  right 1, at 3 of 5: <p>abcd</p><p>next</p>
+  right 2, at 4 of 5: <p>ab<ins>Z</ins>d</p><p>next</p>
+  right 3, at 5 of 5: <p>ab<ins>Z</ins>c</p><p>next</p>
+  left 0, at 5 of 5: <p>ab<ins>Z</ins>c</p><p>next</p>
+  left 1, at 4 of 5: <p>ab<ins>Z</ins>d</p><p>next</p>
+  left 2, at 3 of 5: <p>abcd</p><p>next</p>
+  left 3, at 2 of 5: <p>a<ins>Z</ins>cd</p><p>next</p>
+CASE inserted, then text made
+================ CASE picture, bookmark, picture
+  right 0, at 2 of 4: <p>a<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+  right 1, at 3 of 4: <p>ab<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+  right 2, at 4 of 4: <p>ab<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+  left 0, at 4 of 4: <p>ab<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+  left 1, at 3 of 4: <p>ab<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+  left 2, at 2 of 4: <p>a<picture/><bookmarkStart/><bookmarkEnd/><picture/></p><p>next</p>
+CASE picture, bookmark, picture made
+CASES made 28 of 28
