@@ -1,0 +1,7 @@
+.: D:\a\_temp\word-open\work\20261228-124717-fid-26245\scripts\fid.ps1:6
+Line |
+   6 |  . ./word-edit-fidelity.ps1 @rest
+     |    ~~~~~~~~~~~~~~~~~~~~~~~~
+     | The term './word-edit-fidelity.ps1' is not recognized as a name of a cmdlet, function, script file, or
+     | executable program. Check the spelling of the name, or if a path was included, verify that the path is correct
+     | and try again.

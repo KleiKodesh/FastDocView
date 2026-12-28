@@ -1,0 +1,19 @@
+{
+  "id": "20261228-124717-fid-26245",
+  "script": "scripts/fid.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 1.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52290146042",
+  "at": "2026-12-28T12:47:24Z",
+  "args": [
+    "-Step",
+    "sources",
+    "-Only",
+    "."
+  ],
+  "commit": "62d3b4ea2f6a6901996eb8cfad7dc6d20b7f0187",
+  "scriptSeconds": 1.0,
+  "files": [],
+  "leftOut": []
+}
