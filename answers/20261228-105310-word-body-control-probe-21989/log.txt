@@ -1,0 +1,137 @@
+================ CASE three paragraphs
+Word 16.0 build 16.0.17932, process 6928
+  typed at the first's start: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 3 of 22)
+  typed at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>threeX</p></sdt><p>(centred)cd</p> (caret 18 of 23)
+  Enter in the middle one: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)t</p><p>(centred)wo</p><p>three</p></sdt><p>(centred)cd</p> (caret 10 of 23)
+  Enter at the first's start: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 4 of 23)
+  Enter at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p><p/></sdt><p>(centred)cd</p> (caret 18 of 23)
+  Enter at the last's end, and X: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p><p>X</p></sdt><p>(centred)cd</p> (caret 19 of 24)
+  Enter at the end of the one before: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 3 of 23)
+  Enter at the start of the one after: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)</p><p>(centred)cd</p> (caret 20 of 23)
+  Backspace at the middle one's start: <p>ab</p><sdt><sdtEndPr/><p>onetwo</p><p>three</p></sdt><p>(centred)cd</p> (caret 7 of 21)
+  Backspace at the first's start: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 2 of 22)
+  Backspace at the first's start, twice: <p>a</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 1 of 21)
+  Backspace at the start of the one after: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>cd</p> (caret 17 of 22)
+  Backspace at the start of the one after, three times: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>thr</p></sdt><p>cd</p> (caret 15 of 20)
+  Delete at the end of the one before: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 3 of 22)
+  Delete at the end of the one before, twice: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 4 of 22)
+  Delete at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 17 of 22)
+  Delete at the last's end, twice: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 17 of 22)
+  deleted inside, over two: <p>ab</p><sdt><sdtEndPr/><p/><p>(centred)wo</p><p>three</p></sdt><p>(centred)cd</p> (caret 4 of 18)
+  typed over inside, over two: <p>ab</p><sdt><sdtEndPr/><p>Xwo</p><p>three</p></sdt><p>(centred)cd</p> (caret 5 of 18)
+  deleted from before into the first: <p>a</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 2 of 21)
+  typed over from before into the first: <p>a</p><p>X</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 3 of 22)
+  deleted from before into the last: <p>a</p><p><sdt><sdtEndPr/>hree</sdt></p><p>(centred)cd</p> (caret 1 of 12)
+  deleted from the last to behind: <p>ab</p><sdt><p>one</p><p>(centred)two</p><p>t</p></sdt><p>(centred)d</p> (caret 13 of 17)
+  typed over from the last to behind: <p>ab</p><sdt><p>one</p><p>(centred)two</p><p>tX</p></sdt><p>(centred)d</p> (caret 14 of 18)
+  deleted from the first to behind: <p>ab</p><p><sdt>(prompt)     </sdt>d</p> (caret 4 of 12)
+  deleted from before to behind: <p>a</p><p>(centred)d</p> (caret 1 of 4)
+  typed over from before to behind: <p>aXd</p> (caret 2 of 4)
+  all its text deleted: <p>ab</p><sdt><sdtEndPr/><p/><p/></sdt><p>(centred)cd</p> (caret 4 of 10)
+  all its text typed over: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt><p>(centred)cd</p> (caret 5 of 10)
+  all its text deleted, and X: <p>ab</p><sdt><sdtEndPr/><p>X</p><p/></sdt><p>(centred)cd</p> (caret 5 of 11)
+  two paragraphs pasted in the middle one: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p><p>tab</p><p>(centred)wo</p><p>three</p></sdt><p>(centred)cd</p> (caret 13 of 26)
+  bold from before into the middle one: <p>a*b*</p><sdt><p>*one*</p><p>(centred)*t*wo</p><p>three</p></sdt><p>(centred)cd</p> (caret 1 of 22)
+  centred from the last to behind: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>(centred)three</p></sdt><p>(centred)cd</p> (caret 13 of 22)
+  Replace All ^p, u: <p>abuuuuuuuuuuuuuuuuuuuu</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt><p>(centred)cd</p> (caret 0 of 42)
+CASE three paragraphs made
+================ CASE plain text control
+  typed at the first's start: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><p>cd</p> (caret 3 of 12)
+  Enter at the first's start: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p></sdt><p>cd</p> (caret 4 of 13)
+  Enter at the end of the one before: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p></sdt><p>cd</p> (caret 3 of 13)
+  Enter at the start of the one after: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><p/><p>cd</p> (caret 10 of 13)
+  Backspace at the first's start: <p>ab<sdt><sdtEndPr/>one</sdt></p><p>cd</p> (caret 2 of 11)
+  Backspace at the start of the one after: <p>ab</p><p><sdt><sdtEndPr/>one</sdt>cd</p> (caret 8 of 11)
+  Delete at the end of the one before: <p>ab<sdt><sdtEndPr/>one</sdt></p><p>cd</p> (caret 2 of 11)
+  deleted from before into the first: <p>a</p><p><sdt><sdtEndPr/>one</sdt></p><p>cd</p> (caret 1 of 11)
+  deleted from before into the last: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><p>cd</p> (caret 0 of 12) [Word refuses: no paragraph three]
+  deleted from before to behind: <p>a</p><p>d</p> (caret 1 of 4)
+  all its text deleted: <p>ab</p><sdt>(prompt)<sdtEndPr/><p>     </p></sdt><p>cd</p> (caret 4 of 14)
+  all its text typed over: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt><p>cd</p> (caret 5 of 10)
+  all its text deleted, and X: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt><p>cd</p> (caret 5 of 10)
+CASE plain text control made
+================ CASE an empty paragraph alone
+  Enter at the end of the one before: <p>ab</p><p/><sdt><sdtEndPr/><p/></sdt><p>cd</p> (caret 3 of 10)
+  Enter at the start of the one after: <p>ab</p><sdt><sdtEndPr/><p/></sdt><p/><p>cd</p> (caret 7 of 10)
+  Backspace at the start of the one after: <p>ab</p><p><sdt><sdtEndPr/><sdtContent/></sdt>cd</p> (caret 5 of 8)
+  Backspace at the start of the one after, three times: <p>ab</p><p>cd</p> (caret 3 of 6)
+  Delete at the end of the one before: <p>ab<sdt><sdtEndPr/><sdtContent/></sdt></p><p>cd</p> (caret 2 of 8)
+  Delete at the end of the one before, twice: <p>ab<sdt>(prompt)<sdtEndPr/>     </sdt></p><p>cd</p> (caret 3 of 13)
+  deleted from the last to behind: <p>ab</p><sdt><sdtEndPr/><p/></sdt><p>cd</p> (caret 0 of 9) [Word refuses: no paragraph three]
+  typed over from the last to behind: <p>ab</p><sdt><sdtEndPr/><p/></sdt><p>cd</p> (caret 0 of 9) [Word refuses: no paragraph three]
+  deleted from the first to behind: <p>ab</p><sdt><sdtEndPr/><p/></sdt><p>cd</p> (caret 0 of 9) [Word refuses: no paragraph one]
+  deleted from before to behind: <p>a</p><p>d</p> (caret 1 of 4)
+  typed over from before to behind: <p>aXd</p> (caret 2 of 4)
+  all its text deleted: <p>ab</p><sdt>(prompt)<sdtEndPr/><p>     </p></sdt><p>cd</p> (caret 4 of 14)
+  all its text typed over: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt><p>cd</p> (caret 5 of 10)
+  all its text deleted, and X: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt><p>cd</p> (caret 5 of 10)
+  centred from the last to behind: <p>ab</p><sdt><sdtEndPr/><p/></sdt><p>cd</p> (caret 0 of 9) [Word refuses: no paragraph three]
+CASE an empty paragraph alone made
+================ CASE a table at both its ends
+  Enter at the end of the one before: <p>ab</p><p/><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 3 of 25)
+  Enter at the start of the one after: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p/><p>cd</p> (caret 22 of 25)
+  Backspace at the start of the one after: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 21 of 24)
+  Backspace at the start of the one after, three times: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 21 of 24)
+  Delete at the end of the one before: <tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>abcell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>cd</p> (caret 2 of 21)
+  Delete at the end of the one before, twice: <tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>abell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>cd</p> (caret 2 of 20)
+  deleted from the last to behind: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 0 of 24) [Word refuses: no paragraph three]
+  typed over from the last to behind: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 0 of 24) [Word refuses: no paragraph three]
+  deleted from the first to behind: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 0 of 24) [Word refuses: no paragraph one]
+  deleted from before to behind: <p>a</p><p>d</p> (caret 1 of 4)
+  typed over from before to behind: <p>aXd</p> (caret 2 of 4)
+  centred from the last to behind: <p>ab</p><sdt><sdtEndPr/><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl><p>mid</p><tbl><tr><tblPrEx><tblCellMar><top/><bottom/></tblCellMar></tblPrEx><tc><p>cell</p></tc></tr></tbl></sdt><p>cd</p> (caret 0 of 24) [Word refuses: no paragraph three]
+CASE a table at both its ends made
+================ CASE two controls beside each other
+  typed at the first's start: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 3 of 18)
+  Enter in the middle one: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p/><p>two</p></sdt><p>cd</p> (caret 11 of 19)
+  Enter at the first's start: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 4 of 19)
+  Backspace at the middle one's start: <p>ab</p><p><sdt><sdtEndPr/>one</sdt><sdt><sdtEndPr/>two</sdt></p><p>cd</p> (caret 8 of 17)
+  Backspace at the first's start: <p>ab<sdt><sdtEndPr/>one</sdt></p><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 2 of 17)
+  deleted inside, over two: <p>ab</p><sdt><sdtEndPr/><p><sdt>(prompt)     </sdt>two</p></sdt><p>cd</p> (caret 5 of 19)
+  typed over inside, over two: <p>ab</p><sdt><sdtEndPr/><p><sdt>(prompt)     </sdt>two</p></sdt><p>cd</p> (caret 5 of 19)
+  deleted from the last to behind: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 0 of 18) [Word refuses: no paragraph three]
+  typed over from the last to behind: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 0 of 18) [Word refuses: no paragraph three]
+  deleted from the first to behind: <p>ab</p><p><sdt>(prompt)     </sdt>d</p> (caret 4 of 12)
+  deleted from before to behind: <p>a</p><p>d</p> (caret 1 of 4)
+  typed over from before to behind: <p>aXd</p> (caret 2 of 4)
+  two paragraphs pasted in the middle one: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>ab</p><p>two</p></sdt><p>cd</p> (caret 14 of 22)
+  bold from before into the middle one: <p>a*b*</p><sdt><sdtEndPr/><p>*one*</p></sdt><sdt><p>two</p></sdt><p>cd</p> (caret 1 of 18)
+  centred from the last to behind: <p>ab</p><sdt><sdtEndPr/><p>one</p></sdt><sdt><sdtEndPr/><p>two</p></sdt><p>cd</p> (caret 0 of 18) [Word refuses: no paragraph three]
+CASE two controls beside each other made
+================ CASE one in another
+  typed at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>threeX</p></sdt><p>cd</p> (caret 20 of 25)
+  Enter in the middle one: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 10 of 25)
+  Enter at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p><p/></sdt><p>cd</p> (caret 20 of 25)
+  Enter at the last's end, and X: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p><p>X</p></sdt><p>cd</p> (caret 21 of 26)
+  Backspace at the middle one's start: <p>ab</p><sdt><sdtEndPr/><p>one<sdt><sdtEndPr/>two</sdt></p><p>three</p></sdt><p>cd</p> (caret 7 of 23)
+  Delete at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 19 of 24)
+  Delete at the last's end, twice: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 19 of 24)
+  deleted inside, over two: <p>ab</p><sdt><sdtEndPr/><p/><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 4 of 21)
+  typed over inside, over two: <p>ab</p><sdt><sdtEndPr/><p>X</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 5 of 21)
+  deleted from before into the first: <p>a</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 2 of 23)
+  typed over from before into the first: <p>a</p><p>X</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 3 of 24)
+  deleted from before into the last: <p>a</p><p><sdt><sdtEndPr/>hree</sdt></p><p>cd</p> (caret 1 of 12)
+  deleted from the last to behind: <p>ab</p><sdt><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>t</p></sdt><p>d</p> (caret 15 of 19)
+  typed over from the last to behind: <p>ab</p><sdt><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>tX</p></sdt><p>d</p> (caret 16 of 20)
+  deleted from the first to behind: <p>ab</p><p><sdt>(prompt)     </sdt>d</p> (caret 4 of 12)
+  deleted from before to behind: <p>a</p><p>d</p> (caret 1 of 4)
+  typed over from before to behind: <p>aXd</p> (caret 2 of 4)
+  two paragraphs pasted in the middle one: <p>ab</p><p/><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>ab</p><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 13 of 28)
+  bold from before into the middle one: <p>a*b*</p><sdt><p>*one*</p><sdt><p>two</p></sdt><p>three</p></sdt><p>cd</p> (caret 1 of 24)
+  centred from the last to behind: <p>ab</p><sdt><sdtEndPr/><p>one</p><sdt><sdtEndPr/><p>two</p></sdt><p>(centred)three</p></sdt><p>(centred)cd</p> (caret 15 of 24)
+CASE one in another made
+================ CASE the document's last
+  typed at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>threeX</p></sdt> (caret 18 of 20)
+  Enter at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p><p/></sdt> (caret 18 of 20)
+  Enter at the last's end, and X: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p><p>X</p></sdt> (caret 19 of 21)
+  Delete at the last's end: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt> (caret 17 of 19)
+  Delete at the last's end, twice: <p>ab</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt> (caret 17 of 19)
+  deleted from before into the first: <p>a</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt> (caret 2 of 18)
+  typed over from before into the first: <p>a</p><p>X</p><sdt><sdtEndPr/><p>one</p><p>(centred)two</p><p>three</p></sdt> (caret 3 of 19)
+  deleted from before into the last: <p>a</p><p><sdt><sdtEndPr/>hree</sdt></p> (caret 1 of 9)
+  all its text deleted: <p>ab</p><sdt><sdtEndPr/><p/><p/></sdt> (caret 4 of 7)
+  all its text typed over: <p>ab</p><sdt><sdtEndPr/><p>X</p></sdt> (caret 5 of 7)
+  all its text deleted, and X: <p>ab</p><sdt><sdtEndPr/><p>X</p><p/></sdt> (caret 5 of 8)
+  bold from before into the middle one: <p>a*b*</p><sdt><p>*one*</p><p>(centred)*t*wo</p><p>three</p></sdt> (caret 1 of 19)
+CASE the document's last made
+CASES made 7 of 7
