@@ -8360,12 +8360,35 @@ from run 51456381298.
   blocks, the same in 1,000 paragraphs and in 50,000. `RunManySections`, 2,000 sections: a footer on in ONE of them made 71 ms, undone 13 ms (every section's w:sectPr read once,
   one changed); in all of them, 2,000 new parts, made 1.6 s, undone 1.0 s (19.4 s and 5.1 s before the stories and relationships were read once a step).
 - The journal keeps the command (paragraph kind 81).
-- Not yet: the page itself.
+- The page itself: next section.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
   run 52205771908 (2026-12-28, Word 16.0.17932), 15 of 15 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages; ranges
   over cells and a control with a new list, then without the cells: its expected text changed with "Lists in table cells and content controls", to be run again).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
+## Headers and footers on the page (2026-12-28)
+
+`paged-view`: each page has the room its own header and footer leave it, and an edited header is drawn where it is shown. LibreOffice at 9360d142:
+
+| | LibreOffice | Ours |
+|---|---|---|
+| which header a page has | its page style's right, left or first format (pagechg.cxx SwFrame::CheckPageDescs, WannaRightPage; hffrm.cxx SwPageFrame::PrepareHeader / PrepareFooter) | the section's default, even or first story, by the page's number (`PagedHeaderFooters.stories`) |
+| the text's room | what the page's own header leaves (hffrm.cxx SwHeadFootFrame::FormatSize, GrowFrame / ShrinkFrame) | the same (`bodyGeometry`); before: the smaller of the odd and even pages' on both |
+| a page comes to the other side | gets the other format and is formatted again, then those after it (CheckPageDescs, case 5) | the run is cut there (`cutBefore`) and laid out on until a page starts where a kept one does and has the right room (`joinFollowing`, `isKeptStart`) |
+| a header of another height | the body gets the difference, the visible pages first (layact.cxx SwLayAction::InternalAction) | the pages shown at once (`relaidIfOther`), the rest by the layout as it goes on |
+| the same height | no body changes | nothing is laid out |
+
+- A page's number is the strip's (`PagedStrip`), counted nowhere else; a pass counts on from it by the same rule (`numberAfter`). A page on the wrong side is found by the slices of 16 pages, each read once a side (`firstWrongBody`).
+- While a page waits for its layout it shows the header it was laid out for (`isEvenPage`), so none stands over the text.
+- Where odd and even pages have different room, each page is a layout of its own: as many as fit in a pass's 25 ms. A long table of plain text stays in the measuring box from page to page and is only pulled up (`isPulledOnly`); one with
+  header rows, objects or breaks is laid out anew for each page.
+- `PagedView.headersChanged(stories, refresh)`: `stories` = the ones typed in; null = any (a command, an undo): every story the laid-out sections show is read again, so its cost grows with the number of sections that have their own.
+- Cost (`headerEditCheck`), 1,000 and 50,000 paragraphs alike: a word typed in a header 0 passes, 0 blocks read, 0 drawn; nine lines more 3 passes for the pages shown.
+- A jump to the end, this tree against 94449644 taking turns (`jumpSpeed.mjs`, Linux, local, median of 3): a table of 2,000 rows and 6,000 paragraphs without headers or with headers of one height: the same. Two heights: 6,000 paragraphs
+  403 ms against 440; the table 2.2 s against 0.7, its longest frame 238 ms against 692. The base laid the table out once, with the wrong room on every second page. **Slower, open.**
+- LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
+Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`.
 
 ## A run that draws nothing has no element (2026-12-28)
 

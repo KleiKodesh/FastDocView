@@ -1,3 +1,4 @@
+import type { PagedSection } from './pagedDocumentSource'
 // Page numbers as Word writes them in a format: a section's ST_NumberFormat (decimal, upperRoman, lowerRoman, upperLetter,
 // lowerLetter, hebrew1, hebrew2; ECMA-376 17.18.59) or a field's \* switch (Arabic, roman, ROMAN, alphabetic, ALPHABETIC,
 // Hebrew1, Hebrew2; 17.16.4.3). The library formats list labels the same way (Html/WordListNumberFormats in FastDocView);
@@ -62,4 +63,14 @@ export function formatPageNumber(n: number, format: string | null | undefined): 
     case 'chicago': return chicago(n)
     default: return String(n)
   }
+}
+
+/** True when a section that begins on an odd (even) page falls on number `number`, of the other side: Word prints a blank page first (ECMA-376 17.18.77). */
+export const needsBlankForSide = (section: PagedSection, number: number): boolean =>
+  section.start === 'OddPage' ? number % 2 === 0 : section.start === 'EvenPage' && number % 2 !== 0
+
+/** The printed number of the page after page `previous`, with `blanks` empty pages between them; `begun`: the section the page begins, which may number its pages anew. */
+export function numberAfter(previous: number, blanks: number, begun: PagedSection | null): number {
+  const number = begun && begun.pageNumberStart >= 0 ? begun.pageNumberStart : previous + blanks + 1
+  return begun && needsBlankForSide(begun, number) ? number + 1 : number
 }

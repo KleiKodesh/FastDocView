@@ -3,7 +3,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, spanningCells, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -187,25 +187,37 @@ export class PagedMeasurer {
    */
   private probed: { block: HTMLElement; clone: HTMLElement } | null = null
 
+  /** The first block of the box, when the next page may begin inside it and find it standing (measure `pages`). */
+  private standing: DrawnBlock | null = null
+
   /** The probe emptied: what it held is laid out no more. */
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
   /**
    * Measures pages from `start` over `items` (consecutive blocks from start.block) at one page geometry. Some may stand as kept boxes: a page start is
-   * taken only where the blocks from the one before it to two after it are laid out themselves (undecidedAt). `learn` is told each block's height.
+   * taken only where the blocks from the one before it to two after it are laid out themselves (undecidedAt). `learn` is told each block's height. `pages`: no more are looked for
+   * (pages of different heights, each of which begins a flow of its own); the block such a page begins in, a long table, stays as it stands and is only pulled up.
    */
   measure(geometry: PageGeometry, sections: PagedSection[], start: PageStart, items: readonly FlowItem[], isLastItemTheEnd: boolean,
-          bodyHeight = geometry.bodyHeight, previousHtml?: string, learn?: (index: number, height: BlockHeight) => void): MeasuredPass {
+          bodyHeight = geometry.bodyHeight, previousHtml?: string, learn?: (index: number, height: BlockHeight) => void, pages = Number.MAX_SAFE_INTEGER): MeasuredPass {
     const began = performance.now()
     const box = this.box
     this.readZoom(box)
-    this.clearProbe()
+    const { standing } = this, isShort = pages < Number.MAX_SAFE_INTEGER, isStanding = isShort && standing !== null && standing.index === start.block
+    this.standing = null
+    if (!isStanding || this.probed?.block !== standing.element || !this.probed.clone.isConnected) this.clearProbe()
     box.style.width = `${geometry.bodyWidth}px`
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
     for (const part of [box, this.probe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
-    buildFlow(box, items, sections, start, previousHtml)
-    this.decorate(box)
+    const drawn = buildFlow(box, items, sections, start, previousHtml, isShort ? isStanding ? [standing] : [] : undefined, isShort ? this.decorationKey(geometry.bodyWidth) : '')
+    if (isStanding && drawn[0] === standing) for (const part of [...box.children].slice(1)) this.decorate(part as HTMLElement)
+    else { if (isStanding) this.clearProbe(); this.decorate(box) }
+    if (isShort && drawn[0]?.index === start.block && (drawn[0].isPulledOnly ??= isPulledOnly(drawn[0].element, drawn[0].html))) {
+      this.standing = drawn[0]
+      // nothing in it goes by the page's height: with a value of its own the browser does not style it again for another height
+      this.standing.element.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
+    }
     endPagesInColumns(box)
 
     const boxLeft = this.columnsLeft(box)
@@ -235,6 +247,7 @@ export class PagedMeasurer {
     if (learn) this.learnHeights(geometry, sections, start, flow, spans, learn)
     let undecidedAt: number | undefined
     for (const [at, block] of flow.entries()) {
+      if (starts.length > pages) break
       const { first, last } = spans[at]!
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
       // a paragraph holding only a page or column break starts no page itself: the columns it leaves empty are blank pages,
@@ -257,7 +270,7 @@ export class PagedMeasurer {
       }
       // a kept break-only block starts its first page only; the pages after its break start at the next block with content
       if (breakOnly) { column = Math.max(column, first + 1); continue }
-      while (column <= last) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
+      while (column <= last && starts.length <= pages) { starts.push(this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0)); startColumns.push(column++) }
     }
     // footnote references, per page of `starts` (by its place in the list: after an empty page it is not its column), with their line
     const footnotes = new Map<number, MeasuredNoteReference[]>()
@@ -267,7 +280,7 @@ export class PagedMeasurer {
         const rect = this.rectOf(reference)
         if (rect.width === 0 && rect.height === 0) return
         const c = columnOf(rect)
-        if (undecidedAt !== undefined && c >= column) return
+        if ((undecidedAt !== undefined || starts.length > pages) && c >= column) return
         const page = startColumns.filter(column => column <= c).length - 1
         const list = footnotes.get(page) ?? []
         // (in a row that may not be split its line ends where the row does: txtftn.cxx lcl_GetFootnoteLower)
@@ -293,7 +306,7 @@ export class PagedMeasurer {
       const rect = this.rectOf(mark)
       lastBreakColumn = Math.max(lastBreakColumn, columnOf(rect))
     }
-    const isComplete = isLastItemTheEnd && undecidedAt === undefined
+    const isComplete = isLastItemTheEnd && undecidedAt === undefined && starts.length <= pages
     const trailingBlanks = isComplete ? Math.max(0, lastBreakColumn + 1 - column) : 0
     // the last column's content: down to the lowest bottom of a block's piece in it (a pass to the end keeps it: whole)
     let lastColumnUsed = isComplete ? bodyHeight : 0
