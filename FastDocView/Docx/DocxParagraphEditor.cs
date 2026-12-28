@@ -7,10 +7,20 @@ namespace FastDocView.Docx;
 public abstract record DocxParagraphEdit
 {
     /// <summary>
-    /// Text put in (typed, pasted, Enter) at a place where notes' marks stand: how many of them are before it. A mark has no length in the text, so the offset alone
-    /// means the place before them all (0).
+    /// How many of the things that have a place of their own in the paragraph and no length in its text (a picture in the line, a note's mark, a symbol, a content control ...:
+    /// <see cref="DocxRangeContent.Item.HasPlace"/>) and stand at the edit's offset are before the caret, or before the start of the range it replaces: text put in goes right behind
+    /// that one, a deletion begins there. In LibreOffice each is a character, so its index says the side (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText). More than there are: all of them.
+    /// Null: not told (Find and Replace, which know letters only): text goes before all of them, a deletion leaves them. Read of
+    /// <see cref="DocxParagraphReplaceText"/>, <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphEnter"/>,
+    /// <see cref="DocxParagraphInsertNote"/>, <see cref="DocxInsertTable"/>, <see cref="DocxInsertField"/>, <see cref="DocxPasteTable"/> and <see cref="DocxPasteBlocks"/>.
     /// </summary>
-    public int NoteMarksBefore { get; init; }
+    public int? PlacesBefore { get; init; }
+
+    /// <summary>
+    /// The same count at the end of the range the edit replaces: how many of the things there are in it. Null: none. A selected picture is a range from its offset to the same offset with
+    /// <see cref="PlacesBefore"/> its place among them and this one more.
+    /// </summary>
+    public int? EndPlacesBefore { get; init; }
 
     /// <summary>
     /// Typed text: how many characters right before it were typed since the caret was last put elsewhere. The document counts them itself (<see cref="DocxWindowedDocument"/> TypedOnLocked) and its journal
@@ -74,11 +84,7 @@ public sealed record DocxParagraphJoinNext : DocxParagraphEdit;
 /// the text before, the last the text after). One change of the body: one undo step, one journal record. Body-level
 /// markup between the paragraphs (kind Other, no content) is kept, after the new paragraphs.
 /// </summary>
-/// <param name="StartItems">Pictures, symbols, content controls and note references count no text (<see cref="DocxRangeContent"/>): how many of those that stand at
-/// <paramref name="Offset"/> come before the range. Null: all of them.</param>
-/// <param name="EndItems">How many of those at <paramref name="EndOffset"/> come before the range's end. Null: none. A selected picture is a range from Offset to the same
-/// Offset with StartItems its place among them and EndItems one more.</param>
-public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines, int? StartItems = null, int? EndItems = null) : DocxParagraphEdit
+public sealed record DocxParagraphReplaceRange(int Offset, int EndBlock, int EndOffset, string[] Lines) : DocxParagraphEdit
 {
     /// <summary>
     /// As Offset, the document's start; as EndOffset, its end (select all, Ctrl+Shift+Home / End; <see cref="DocxParagraphReplaceRangeFormatted"/> too): what stands
@@ -515,15 +521,15 @@ public static class DocxParagraphEditor
     /// <param name="afterEnd">A paragraph split off at the end of the one before it, as that one's style has it go on (its next style): asked at each split,
     /// as each line is put in and split after (LibreOffice, sw/source/filter/ascii/parasc.cxx SwASCIIParser::ReadChars; ndtxt.cxx SwTextNode::SplitContentNode, nSplitPos == nTextLen).
     /// It answers the same for the same paragraph.</param>
-    /// <param name="noteMarksBefore"><see cref="DocxParagraphEdit.NoteMarksBefore"/>.</param>
+    /// <param name="places"><see cref="DocxParagraphEdit.PlacesBefore"/>.</param>
     public static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn = false, bool runsOut = false,
-        Func<string, string>? afterEnd = null, int noteMarksBefore = 0)
+        Func<string, string>? afterEnd = null, DocxRangePlaces places = default)
     {
         string gaps = "";
-        return ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, noteMarksBefore: noteMarksBefore);
+        return ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, places);
     }
 
-    /// <summary>A paragraph as <see cref="ReplaceRange(IReadOnlyList{string}, int, int, IReadOnlyList{string}, bool, bool, Func{string, string}?, int)"/> trims it, a find's match, before it is joined: the first one's end, or the last one's start.</summary>
+    /// <summary>A paragraph as <see cref="ReplaceRange(IReadOnlyList{string}, int, int, IReadOnlyList{string}, bool, bool, Func{string, string}?, DocxRangePlaces)"/> trims it, a find's match, before it is joined: the first one's end, or the last one's start.</summary>
     internal static string TrimmedForJoin(string paragraphXml, int from, int to, int length, bool isFirst) =>
         // no text to go, and none of what goes without a text (DocxRangeContent.ItemKind: a note's reference, a link; an object and a control stay): most joins
         from == to && !(paragraphXml.Contains("eference", StringComparison.Ordinal) || paragraphXml.Contains("hyperlink", StringComparison.Ordinal) || paragraphXml.Contains("fld", StringComparison.Ordinal)) ? paragraphXml
@@ -534,26 +540,26 @@ public static class DocxParagraphEditor
 
     /// <summary>The same with the markup <paramref name="gaps"/> that lay between the paragraphs: what of it stays.</summary>
     internal static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, ref string gaps, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn, bool runsOut,
-        Func<string, string>? afterEnd, DocxRangeItems items = default, int noteMarksBefore = 0)
+        Func<string, string>? afterEnd, DocxRangePlaces places = default)
     {
-        if (paragraphs.Count <= 2) return ReplaceRange(paragraphs, [], ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, items, noteMarksBefore);
+        if (paragraphs.Count <= 2) return ReplaceRange(paragraphs, [], ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, places);
         int last = paragraphs.Count - 1;
         IEnumerable<string> between = paragraphs.Skip(1).Take(last - 1).Select(paragraph => DocxTakenOutParagraphs.WhatStays(paragraph));
-        try { return ReplaceRange([paragraphs[0], paragraphs[last]], between, ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, items, noteMarksBefore); }
+        try { return ReplaceRange([paragraphs[0], paragraphs[last]], between, ref gaps, offset, endOffset, lines, runsIn, runsOut, afterEnd, places); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Paragraph == 1) { throw new DocxPlaceOutsideParagraphException(exception.ParamName ?? "", exception.Detail, last, exception.Block); }
     }
 
     /// <summary>The same over the range's first and last paragraph (one: it is both), with what stays of those between, in order (<see cref="DocxTakenOutParagraphs"/>).</summary>
     internal static List<string> ReplaceRange(IReadOnlyList<string> paragraphs, IEnumerable<string> between, ref string gaps, int offset, int endOffset, IReadOnlyList<string> lines, bool runsIn, bool runsOut,
-        Func<string, string>? afterEnd, DocxRangeItems items = default, int noteMarksBefore = 0)
+        Func<string, string>? afterEnd, DocxRangePlaces places = default)
     {
         // the fields out of the range's paragraphs, those between with their own (WhatStays); the text of a second replacement goes where the first deleted
         string leftGaps = gaps;
         bool isDeleted = false;
         if (DocxNoteFields.Replaced(paragraphs, offset, endOffset, lines, runsIn, runsOut, (stands, from, to, with) =>
             {
-                List<string> made = isDeleted ? ReplaceRange(stands, [], ref leftGaps, from, to, with, false, false, afterEnd, default, noteMarksBefore)
-                    : ReplaceRange(stands, between, ref leftGaps, from, to, with, runsIn, runsOut, afterEnd, items, noteMarksBefore);
+                List<string> made = isDeleted ? ReplaceRange(stands, [], ref leftGaps, from, to, with, false, false, afterEnd, places.AtStart)
+                    : ReplaceRange(stands, between, ref leftGaps, from, to, with, runsIn, runsOut, afterEnd, places);
                 isDeleted = true;
                 return made;
             }) is { } withFields)
@@ -561,32 +567,44 @@ public static class DocxParagraphEditor
             gaps = leftGaps;
             return withFields;
         }
-        if (noteMarksBefore > 0 && paragraphs.Count > 0)
-        {
-            string left = gaps;
-            // the items the marks' place has behind it count from there on
-            int passed = items == default ? 0 : DocxRangeContent.ItemsUpToNoteMark(paragraphs[0], offset, noteMarksBefore);
-            var after = new DocxRangeItems(items.Start - passed is < 0 ? 0 : items.Start - passed, paragraphs.Count == 1 && endOffset == offset ? items.End - passed : items.End);
-            if (DocxPlaceMarks.BehindNoteMarks(paragraphs[0], offset, noteMarksBefore, marked => ReplaceRange([marked, .. paragraphs.Skip(1)], between, ref left, offset + 1,
-                    paragraphs.Count == 1 ? endOffset + 1 : endOffset, lines, runsIn, runsOut, afterEnd, after)) is { } behind)
-            {
-                gaps = left;
-                return behind;
-            }
-        }
         if (paragraphs.Count == 0) throw new ArgumentException("No paragraphs to replace.", nameof(paragraphs));
         if (lines.Count == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(lines));
         int last = paragraphs.Count - 1;
+        if (places.Start is { } told && (lines.Count > 1 || lines[0].Length > 0))
+        {
+            // (a range that comes in from before the paragraph has all that stands at its start in it)
+            if (runsIn) told = 0;
+            string none = "";
+            if (lines.Count > 1 && (last > 0 || endOffset != offset || runsIn || runsOut || places.End > told))
+                // first what goes, then the lines at the place: what stood at the range's end stands at it then
+                return ReplaceRange(ReplaceRange(paragraphs, between, ref gaps, offset, endOffset, [""], runsIn, runsOut, null, places), [], ref none, offset, offset, lines, false, false, afterEnd, new(told, told));
+            if ((told > 0 || lines.Count > 1) && DocxPlaceMarks.At(paragraphs[0], offset, told, splits: lines.Count > 1) is { } marked)
+            {
+                if (marked.Marks == 2) return DocxPlaceMarks.Removed(ReplaceRange([marked.Xml], [], ref none, offset + 1, offset + 1, lines, false, false, afterEnd), offset, lines[lines.Count - 1].Length);
+                // the things behind the place count from there on
+                List<string> behind = ReplaceRange([marked.Xml, .. paragraphs.Skip(1)], between, ref gaps, offset + 1, last == 0 ? endOffset + 1 : endOffset, lines, runsIn, runsOut, afterEnd,
+                    new(0, last == 0 && endOffset == offset ? places.End - marked.Before : places.End));
+                return DocxPlaceMarks.Removed(behind, offset);
+            }
+        }
         DocxRangePart Part(int i, int from, int to, int length) => new(from, to)
         {
-            IsOpenBefore = i > 0 || runsIn, IsOpenAfter = i < last || runsOut, StartItems = i == 0 ? items.Start : null, EndItems = i == last ? items.End : null,
-            TakesAnchoredAtStart = last > 0 && from == 0, TakesAnchoredAtEnd = last > 0 && to == length,
+            IsOpenBefore = i > 0 || runsIn, IsOpenAfter = i < last || runsOut, StartPlaces = i == 0 ? places.Start : null, EndPlaces = i == last ? places.End : null,
+            // (told of something in the line there, on the other side of the edge: that is not the paragraph's start or end)
+            TakesAnchoredAtStart = last > 0 && from == 0 && places.Start is not > 0,
+            TakesAnchoredAtEnd = last > 0 && to == length && (places.End is not { } taken || i < last || taken >= DocxRangeContent.PlacesAt(paragraphs[i], to).Count),
         };
         // typed over a selection inside a paragraph: one replacement, so the new text has the look of the old (LibreOffice: wrtsh1.cxx SwWrtShell::Insert, DelRight as a
         // replacement, then Insert2 with its hints expanded; Word's too: note-type-over-look), and a link whose text all goes takes it
         if (paragraphs.Count == 1 && lines.Count == 1 && lines[0].Length > 0 && offset >= 0 && endOffset > offset && !runsIn && !runsOut
             && endOffset <= Text(paragraphs[0]).Length)
-            return [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], Part(0, offset, endOffset, Text(paragraphs[0]).Length))];
+        {
+            DocxRangePart over = Part(0, offset, endOffset, Text(paragraphs[0]).Length);
+            // (what stands right behind the range is kept behind the text)
+            return places != default && DocxPlaceMarks.At(paragraphs[0], endOffset, places.End ?? 0, splits: false) is { } behindRange
+                ? DocxPlaceMarks.Removed([ReplaceText(behindRange.Xml, offset, endOffset - offset, lines[0], over)], offset + lines[0].Length)
+                : [ReplaceText(paragraphs[0], offset, endOffset - offset, lines[0], over)];
+        }
         // The two ends lose their part of the range, each on its own, and are joined with what stays between them.
         bool isWholeParagraphs = true;
         string Trimmed(int i, List<DocxRangeContent.Mark> marks)
@@ -622,7 +640,8 @@ public static class DocxParagraphEditor
             current = WithMarkOf(JoinContents(current, stays.Skip(1).Select((stay, i) => i == stays.Count - 2 ? JoinedContent(stay.Xml) : stay.Xml), lastTrimmed), lastTrimmed);
         }
         else if (stays.Count > 1) current = JoinContents(current, stays.Skip(1).Select(stay => stay.Xml), current);
-        if (lines[0].Length > 0) current = ReplaceText(current, offset, 0, lines[0], null, typedOver: lines.Count == 1 && (last > 0 || endOffset > offset));
+        bool isTypedOver = lines.Count == 1 && (last > 0 || endOffset > offset);
+        if (lines[0].Length > 0) current = places.Start is null ? ReplaceText(current, offset, 0, lines[0], null, typedOver: isTypedOver) : DocxPlaceMarks.TypedBefore(current, offset, lines[0], isTypedOver);
         var result = new List<string>();
         if (lines.Count == 1) { result.Add(current); return result; }
         (int firstRun, int firstRunOffset) = RunAt(current, offset + lines[0].Length);
@@ -783,17 +802,28 @@ public static class DocxParagraphEditor
     {
         List<DocxEditXmlTag> tags = ParagraphTags(paragraphXml);
         string prefix = tags[0].Prefix;
+        int last = LastRunBefore(paragraphXml, tags, paragraphXml.Length);
+        string? look = last < 0 ? DocxParagraphMark.LookOf(paragraphXml, tags) : LookOfRun(paragraphXml, tags, last);
+        return $"<{prefix}r>{look}{DocxRunEditor.Pieces(prefix, text)}</{prefix}r>";
+    }
+
+    /// <summary>The run's own properties, whole; null: it has none.</summary>
+    internal static string? LookOfRun(string paragraphXml, List<DocxEditXmlTag> tags, int run) => DocxEditXmlTags.ChildrenOf(tags, run) is { Count: > 0 } children && tags[children[0]].LocalName == "rPr"
+        ? paragraphXml.Substring(tags[children[0]].Start, tags[DocxEditXmlTags.CloseOf(tags, children[0])].End - tags[children[0]].Start) : null;
+
+    /// <summary>The last run before <paramref name="end"/> with a character (<see cref="HoldsCharacter"/>), in a link or a content control too; with none, the last one; -1: no run is there.</summary>
+    internal static int LastRunBefore(string paragraphXml, List<DocxEditXmlTag> tags, int end)
+    {
+        string prefix = tags[0].Prefix;
         int last = -1;
         bool isWithText = false;
-        for (int i = 1; i < tags.Count; i++)
+        for (int i = 1; i < tags.Count && tags[i].Start < end; i++)
         {
             // (a text box has paragraphs of its own)
             if (tags[i].Kind == DocxEditXmlTagKind.Open && tags[i].LocalName is "drawing" or "pict" or "object" or "AlternateContent") i = DocxEditXmlTags.CloseOf(tags, i);
             else if (tags[i].LocalName == "r" && tags[i].Prefix == prefix && tags[i].Kind == DocxEditXmlTagKind.Open && (HoldsCharacter(paragraphXml, tags, i) is var holds && (holds || !isWithText))) (last, isWithText) = (i, holds);
         }
-        string? look = last < 0 ? DocxParagraphMark.LookOf(paragraphXml, tags)
-            : DocxEditXmlTags.ChildrenOf(tags, last) is { Count: > 0 } children && tags[children[0]].LocalName == "rPr" ? paragraphXml.Substring(tags[children[0]].Start, tags[DocxEditXmlTags.CloseOf(tags, children[0])].End - tags[children[0]].Start) : null;
-        return $"<{prefix}r>{look}{DocxRunEditor.Pieces(prefix, text)}</{prefix}r>";
+        return last;
     }
 
     /// <summary>

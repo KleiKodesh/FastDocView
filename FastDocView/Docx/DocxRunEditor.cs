@@ -201,6 +201,15 @@ public static class DocxRunEditor
     /// <summary>Whether the run holds one text and nothing beside it but its properties.</summary>
     internal static bool IsOneText(string run) => Segments(run, out _, out _) is { Count: 1 } segments && segments[0].Kind == SegmentKind.Text;
 
+    /// <summary><paramref name="run"/> with the text of <paramref name="next"/> behind its own, when the two hold one text each and have the same tag and properties; null: they stay two.</summary>
+    internal static string? Joined(string run, string next)
+    {
+        List<Segment> segments = Segments(run, out _, out int start), added = Segments(next, out _, out int nextStart);
+        if (start != nextStart || string.CompareOrdinal(run, 0, next, 0, start) != 0) return null;
+        if (segments.Count != 1 || added.Count != 1 || segments[0].Kind != SegmentKind.Text || added[0].Kind != SegmentKind.Text) return null;
+        return ReplaceText(run, segments[0], segments[0].Text + added[0].Text);
+    }
+
     /// <summary>One run's XML split at each of <paramref name="places"/> of its text (ascending): a run of one text in one reading, another halved each time, so many places do not each read all of it.</summary>
     internal static List<string> SplitAtEach(string run, IReadOnlyList<int> places)
     {

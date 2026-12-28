@@ -101,11 +101,11 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The pasted table put into the cell at a place of its text; the caret after it.</summary>
-    public static PastedCells PasteInto(DocxTableText table, int offset, DocxPastedTable source, IPastedLook look)
+    public static PastedCells PasteInto(DocxTableText table, int offset, DocxPastedTable source, IPastedLook look, int? places = null)
     {
         DocxTableText.Cell cell = table.Paragraphs[table.ParagraphAt(offset)].Cell;
         string paragraph = WithoutContent(table.XmlOf(table.Paragraphs[table.ParagraphAt(offset)]));
-        (string edited, int caret) = InsertNested(table.Xml, offset, (width, held, _) => look.InnerTable(width, held, source, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)), isCaretAfter: true);
+        (string edited, int caret) = InsertNested(table.Xml, offset, (width, held, _) => look.InnerTable(width, held, source, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)), places, isCaretAfter: true);
         return new PastedCells(edited, caret);
     }
 

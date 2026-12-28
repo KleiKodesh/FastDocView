@@ -16,6 +16,11 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
     /// section the step was made from.
     /// </summary>
     public bool KeepsCaret { get; init; }
+    /// <summary>
+    /// The place in the header's or footer's own text the last step names, Block: its paragraph (<see cref="DocxWindowedDocument.HeaderFooterForEditing"/>); From: what it selects
+    /// again starts there, null: a bare caret. Null: no header's text was undone, or it names no place.
+    /// </summary>
+    public (DocxCaret Caret, DocxCaret? From)? InStory { get; init; }
 
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
     public DocxUndoneChange Then(DocxUndoneChange next)
@@ -25,6 +30,7 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
         return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray())
         {
             Caret = next.KeepsCaret && !KeepsCaret ? Caret : next.Caret, SelectedFrom = next.KeepsCaret ? SelectedFrom : next.SelectedFrom, KeepsCaret = KeepsCaret && next.KeepsCaret,
+            InStory = next.InStory,
         };
     }
 }

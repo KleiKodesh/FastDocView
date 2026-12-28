@@ -43,6 +43,8 @@ const draw = async isHidden => {
       if (box.width > 0) places.push([node.data.slice(i, i + 12), box.left - left, box.top - top])
     }
     for (const object of sheet.querySelectorAll('img, svg, table, .text-box, .word-shape')) { const box = object.getBoundingClientRect(); places.push([object.tagName, box.left - left, box.top - top, box.height]) }
+    // (a page's own attributes come in another order when it is filled at once)
+    for (const page of sheet.querySelectorAll('.paged-page')) for (const name of page.getAttributeNames().sort()) { const value = page.getAttribute(name); page.removeAttribute(name); page.setAttribute(name, value) }
     pages.push({ html: sheet.innerHTML, places, unnumbered: sheet.querySelectorAll('.field-page-placeholder[data-bookmark]:not(.paged-field)').length })
   }
   root.remove()

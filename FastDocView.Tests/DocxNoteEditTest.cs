@@ -40,7 +40,7 @@ public static class DocxNoteEditTest
     }
 
     /// <summary>
-    /// Typing, Enter and pasting behind a note's mark (<see cref="DocxParagraphEdit.NoteMarksBefore"/>): the mark, or the first of two, stays before the place, as the character
+    /// Typing, Enter and pasting behind a note's mark (<see cref="DocxParagraphEdit.PlacesBefore"/>): the mark, or the first of two, stays before the place, as the character
     /// it is in LibreOffice (ndtxt.cxx SwTextNode::InsertText); in a cell too, and in the journal.
     /// </summary>
     private static void RunBehindMarkCheck()
@@ -63,12 +63,12 @@ public static class DocxNoteEditTest
         {
             document.ScanAhead(int.MaxValue);
             document.AttachJournal(journals);
-            document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
-            document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
-            document.ApplyParagraphEdit(3, new DocxParagraphEnter(3, new DocxRunFormat(Bold: true)) { NoteMarksBefore = 1 });
-            document.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(3, 2, 3, ["X", "Y"]) { NoteMarksBefore = 1 });
-            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
-            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 });
+            document.ApplyParagraphEdit(5, new DocxParagraphReplaceText(3, 0, "X") { PlacesBefore = 1 });
+            document.ApplyParagraphEdit(4, new DocxParagraphReplaceText(3, 0, "X") { PlacesBefore = 1 });
+            document.ApplyParagraphEdit(3, new DocxParagraphEnter(3, new DocxRunFormat(Bold: true)) { PlacesBefore = 1 });
+            document.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(3, 2, 3, ["X", "Y"]) { PlacesBefore = 1 });
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(3, 0, "X") { PlacesBefore = 1 });
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 0, "X") { PlacesBefore = 1 });
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(4, 0, "Z", ContinuesUndoStep: true));
             made = Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).ToArray();
             string[] order = made.Select(Order).Where(line => line.Length > 0).ToArray();      // (the last block is the section)

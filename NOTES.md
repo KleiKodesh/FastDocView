@@ -5484,7 +5484,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - A page that starts inside a table row cut by the page before (or inside a merged cell running on), after the table's
   header rows, repeats them on top, as LibreOffice over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470). The start
   is repeatsHeader with y0 > 0; buildFlow (repeatHeaderOverCut) puts a copy of the table with only its header rows
-  (.paged-repeated-header, ids / names removed) above div.paged-cut-rest (flow-root, overflow-y clip) holding the block
+  (.paged-repeated-header, ids / names removed, its columns held at the table's: `alignColumns`) above div.paged-cut-rest (flow-root, overflow-y clip) holding the block
   shifted up by y0, so the part shown on the page before is clipped under the header.
 - The copy is not the block's text: textNodes, the measurer's rows / leaves and footnote references, and the view's
   footnote numbering skip it; probeTop measures the plain block.
@@ -7522,12 +7522,52 @@ LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the o
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
-An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
-edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).
+A selected picture is a range of one place at one offset.
 Find and replace leaves what its match runs over: the match does not show it.
 Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
+
+## The caret beside what counts no text (2026-12-28, journal 18)
+
+A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
+`DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
+pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
+Design, Word's answers and what is left (the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+
+**In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
+nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
+any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What the marks may not do:
+- change what is drawn: taken out by a pattern the HTML is the one drawn without them (2,109 sample files compared, 6,000 random paragraphs in `--caret-places`; the empty line after a last break looks through them, `WordLastLineHtml`);
+- cut a word: the app's censoring reads from tag to tag, so a view that is not edited takes them out first, and so does a copy. **An app that does not must not take this version.**
+- stand in a bare tag: a ruby's `<ruby>` is known by its literal (the app's search marks), so that gets the element around it.
+Something whose drawing is not whole elements (a justified paragraph's last break inside an insertion) gets none, as a field's drawing: the page is not to type in that paragraph.
+Sizes: +0.09% HTML over the sample files, up to +20% in a paragraph with one after every word; drawn in the same time (12.5-14.3 s both, 2,109 files).
+**The Pages view does not know them yet** (`paged-view`): an empty run before a page break is an empty `<span>` to it (`pagedFlow.ts` isEmptyInline), a break is lifted out of `span, a, sup` only (`INLINE_ELEMENTS`). It gets its HTML
+without marks till both know `<fdv-place>`. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
+too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at most where looked at (33 of 50 pages; read as rounding at an element's edge, not established).
+
+- How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
+  (in a table the row's); where nothing of the kind stands at the offset, no such step is made.
+- No place of their own: floating objects, ends of bookmarks and permissions, comments' marks. A floating object between two places taken goes with them; at the range's edge only as before
+  (undobj.cxx `IsDestroyFrameAnchoredAtChar`). So a floating object alone can no longer be told by a count (only tests did): it needs a field of its own when the app has that command.
+- A tracked insertion has a place and is never taken by a deletion, as before.
+- Text put in with a look of its own (a caret look, a rich paste, Enter with a look) gives it to nothing beside it (`DocxParagraphFormatter.FormatTyped`; lcl_InsAttr sets it from the first new character to the
+  last). Before, a picture or a note's mark at the paragraph's start or end took the typed text's look, told of a place or not. The paragraph's mark takes a caret look only when nothing stands behind the text.
+
+| | LibreOffice does | Ours |
+|---|---|---|
+| text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
+| Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
+| a control or an insertion beside | the control's own characters: not read yet | `DocxThingBeside.Kept`: the key takes nothing, no text lost by a guess |
+| a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
+| a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
+| a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
+
+Check: `--caret-places`: every kind alone, in pairs and in threes, sharing a run, in a link, beside a field: 81,690 edits at every place against a plain walk; then random edits in a document (paragraphs, cells, a
+note, a header), the index against a fresh scan, all undone, redone, replayed from the journal and saved.
+Not covered: a place inside a control, a formula or an insertion (their letters have no offset); typed text with the count 0 at a bookmark's end in the middle of a paragraph goes on in the run before it, as plain typing.
 
 ## The notes an undo past a save brings back, after a crash (2026-12-24)
 
@@ -7978,8 +8018,11 @@ read may be 512 KB, not 64. The work of a key: the span it stands in, scanned ag
 | full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
 | a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
 
-The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
-(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60 in 10,000 keys (2026-12-28, in 7 of 8 runs). Not the young objects: 252 MB gather on this machine before a collection, 0.4 to 0.7 MB of them live on (what the undo steps and the
+pieces keep), and that takes 2.5 to 4 ms. The 57 to 73 ms are the one collection of generation 1 among them, with 2.5 MB kept. Why it takes that long is not known: not a system call (strace: none over 5 ms), and `GCRetainVM` changes nothing.
+How much gathers first follows the processor's third-level cache: .NET's gc.cpp `get_gen0_min_size` takes 4/5 of it, then 5/8 of that, so half of it (504 MB here; 12 MB: 6), and `init_static_data` lets it grow to 6 MB or to that half,
+if more. With 6 MB and the service's own settings (workstation, concurrent, `ConserveMemory` 9, no size of its own in KitveiHakodeshService.csproj): about 112 collections in 10,000 keys, 0.4 to 0.5 ms each, the longest letter 2.0 to 6.6 ms.
+On Windows, and in the service as it is compiled: not measured.
 
 The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
 first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
@@ -7998,6 +8041,24 @@ A batch is searched again when a match of the one before ended in it: `(.)\n(.)`
 The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find` did not know it: the last batches of every find, and all of a small document's, were asked of the index, which after an edit first reads again the
 spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
 not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
+
+Tried and not taken (2026-12-28), to make a run's work for the collector less: its buffers allocated not cleared and not moved, groups of paragraphs made several in a task, a match alone keeping its worker's array.
+Turns on a Linux machine gave the first one some of `\n+` (566 and 491 ms, wide spread), the others nothing. In one Windows run beside master (52280481450, six rounds in turned order, EditSpeed) it gave nothing: 50,000 words 190.7 and
+193.8 ms, 30,000 matches over paragraph ends 77.8 and 77.7. (That book is smaller than the Linux one: 50,000 and 60,000 paragraphs, not 123,007.)
+
+Beside Monaco, the same text on the same machine (0.58, its own find widget's Replace All, a CPU profile of it): it shows the change after 470 ms, about 40 of them to find and make the text (`_largeReplaceAll`), 190 for the edit
+(`pushEditOperations`), 110 to write the undo step (`pushStackElement`), 40 for the view, 40 to search again. Ours, without the page: 566. We write each changed paragraph's XML whole, 99 MB in all, and the step holds it.
+
+Tried and dropped (2026-12-28): a changed paragraph keeps its old bytes by reference, only what is new is written. The same bytes after 1 and 10 runs; on the book, Linux, two runs each, today's way and that one:
+`\n+` 351 to 398 and 475 to 534 ms, at the tenth run after one another 308 to 397 and 1,327 to 1,354, its undo 15 and 380, pieces 1,768 and 1,140,047; held after the first 91 and 44 MB, after the tenth 974 and 686. A word: 185 and 215 ms,
+undo 11 and 37, 46 and 21 MB a run. The pieces pile up, and each run, undo and redo walks them. VS Code does not let them: past 1,000 edits the whole span is written anew as one (pieceTreeTextBuffer.ts `_reduceOperations`,
+`_toSingleEditOperation`), in chunks of 65,535 (`createNewPieces`). So does ours.
+
+What an undo step holds. VS Code: the old text and the new of the whole span, two bytes a character each (textChange.ts `write`; `applyEdits` makes the undo from the reduced operation): for this book's 15.9 million characters about 64 MB,
+by count, not measured. No limit on an open file's steps or bytes (undoRedoService.ts `ResourceEditStack.pushElement`; editStack.ts): the 20 MB of modelService.ts `MAX_MEMORY_FOR_CLOSED_FILES_UNDO_STACK` are closed files' (`_onWillDispose`), and
+textModel.ts' large-file limits (20 MB, 300,000 lines) turn off tokens, not undo. Ours: 46 MB for a word, 97 for `\n+` (the new paragraphs' XML, UTF-8; the old ones are the file's or the step's before), no limit either.
+
+**Fault, not mended yet: the page asks for all weights (435 KB) and all sections (735 KB) again after a Replace All** (run 52255853309), work by the size of the document, beside the rows it waits for.
 
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
@@ -8455,6 +8516,11 @@ caret where it is. LibreOffice: SwUndoPageDesc.cxx `UndoImpl` / `RedoImpl` give 
 section's properties, its last one. `Caret` then names a block of the section the step was made from: a header's text undone goes to that header
 (unins.cxx `SwUndoInsert::UndoImpl`), which the host opens there. Several steps undone at once: the place of the last one that has one.
 
+**And its caret in the header.** `DocxUndoneChange.InStory`: the place in the header's own text (its paragraph, an offset), kept by the step as the body's is (`DocxStepCarets`,
+`InStory`), so a journal's replay gives the same. LibreOffice: the header's nodes are the document's, so its undo's cursor goes there: what was typed taken out, where it began
+(unins.cxx `SwUndoInsert::UndoImpl`); what was deleted back, its end (undobj.cxx `SwUndRng::SetPaM`); a look, its range selected both ways (unattr.cxx `SwUndoAttr`). Differs: deleted
+text that comes back is not selected, as the edit does not say that it was selected (`OfSelection`, which the body's edits have). Test: `--header-edit`, RunUndoneCaret.
+
 **For the host:** `HeaderFooterId(partName)` tells which story a changed part is; each page element has `data-header-kind` (`default`, `first`, `odd`, `even`),
 which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::SetOffset` names it so).
 
@@ -8472,17 +8538,38 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
 
 - A page's number is the strip's (`PagedStrip`), counted nowhere else; a pass counts on from it by the same rule (`numberAfter`). A page on the wrong side is found by the slices of 16 pages, each read once a side (`firstWrongBody`).
 - While a page waits for its layout it shows the header it was laid out for (`isEvenPage`), so none stands over the text.
-- Where odd and even pages have different room, each page is a layout of its own: as many as fit in a pass's 25 ms. A long table of plain text stays in the measuring box from page to page and is only pulled up (`isPulledOnly`); one with
-  header rows, objects or breaks is laid out anew for each page.
-- `PagedView.headersChanged(stories, refresh)`: `stories` = the ones typed in; null = any (a command, an undo): every story the laid-out sections show is read again, so its cost grows with the number of sections that have their own.
+- Where odd and even pages have different room, each page is a layout of its own: as many as fit in a pass's 25 ms. A long table of plain text stays in the measuring box from page to page and is only pulled up (`isPulledOnly`), also with
+  header rows (below); one with objects or breaks is laid out anew for each page.
+- `PagedView.headersChanged(stories, refresh)`: `stories` = those whose text changed; null = any may have. With `refresh` (a command, an undo) the sections are read again, and of the stories only those told and those a section shows for the first time. The service tells them: `DocxEditOutcome.Parts` / `DocxUndoneChange.Parts` through `HeaderFootersOf` (null when a changed part is none of the headers', such as the styles).
 - Cost (`headerEditCheck`), 1,000 and 50,000 paragraphs alike: a word typed in a header 0 passes, 0 blocks read, 0 drawn; nine lines more 3 passes for the pages shown.
-- A jump to the end, this tree against 94449644 taking turns (`jumpSpeed.mjs`, Linux, local, median of 3): a table of 2,000 rows and 6,000 paragraphs without headers or with headers of one height: the same. Two heights: 6,000 paragraphs
-  403 ms against 440; the table 2.2 s against 0.7, its longest frame 238 ms against 692. The base laid the table out once, with the wrong room on every second page. **Slower, open.**
-  A table with header rows, two heights: 3.1 s against 8.1 (one round); without headers 5.9 both.
+- A jump to the end, this tree against 94449644 taking turns (`jumpSpeed.mjs`, Linux, local, median of 3). One height or no headers: the same. Two heights: 6,000 paragraphs 402 ms against 440. A table of 2,000 rows 831 against 659 (longest frame 203 against 657);
+  a picture in every row 1,227 against 901 (199 against 901); a page break in every 100th row 811 against 507. The base laid a table out once, with the wrong room on every second page (62 pages; 57 now, as LibreOffice).
+  LibreOffice 24.2.7 on the same machine, .docx of the same rows, two heights: 0.4 s to read, then 1.2 s to lay out to the last page (1.7 s with a header row; no pictures measured); all pages again after another paper height 0.2 s.
+- A long table begun again on every page (`PagedTableRows`): only the rows near the page are laid out, the columns held at the widths all rows gave them, so a page costs what it holds. As LibreOffice's table goes on in a part of its own on each page (tabfrm.cxx `SwTabFrame::Split`). Before: every page laid all 2,000 rows out,
+  2.2 s, and with pictures 17.7 s (a picture took the table out of `isPulledOnly`, for no reason: it is part of its row). The rows laid out are compared with the whole table's; one that differs and the table is laid out whole from there on. Not so (as before): a table with spaces between its cells, shapes or floating objects.
+- A table whose header rows repeat goes page by page, at one height too (`PagedLayout.isOneByOne`; PAGED_LAYOUT_VERSION 52), and stands in the box like any other:
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | the part on the next page | a follow frame of the same SwTable, only the rows from the cut on moved into it (`SwTabFrame::Split`, 1171) | the header rows and the rows near the page in the box, the others out of it (`PagedTableRows.show`) |
+  | the columns | the one SwTable's on every page | the widths all rows give, held on every page (`alignColumns`), in the measurer and as drawn. Before: those of the rows left on the page, so a column could be 17 px on one page and 177 on the next |
+  | the header rows | made for the follow (`SetRepeatedHeadline`, 1484) | shown in the table itself; over a cut row one copy above it (`repeatedHeader`), kept from page to page |
+  | a cut row | a follow flow line (`lcl_InsertNewFollowFlowLine`, 284 and 1522; back by `RemoveFollowFlowLine`, 1003) | the row pulled up under the copy (`standOver`) |
+  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1281) | not done, as before |
+
+  Rows laid out for a page (`headerHeightsCheck`): one-line rows at most 131 of 200 and 131 of 20,000; rows of eight lines, which pages cut, 19 of 200 and 19 of 2,000. Before, all of them for every page, and once more in the probe.
+  To the end of the document (Linux, local, before -> now): 1,000 one-line rows 1,077 -> 181 ms; 1,000 rows the pages cut 110,300 -> 840 (two heights 36,400 -> 850); 20,000 one-line rows no end in 280 s -> 6.2 s.
+  Page starts, 23 tables: 19 the same as before. The four others are tables whose columns go by their text (`table-layout` auto), one of them with one wide cell far down, each with one height and with two. With one height they now begin at the rows LibreOffice 24.2.7
+  begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights: not compared with LibreOffice.
+  305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
+  Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
+  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them. The first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column:
+  20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+- `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
 - A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
 - A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
 - LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
-Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`.
+Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`, `hiddenDrawingCheck`.
 
 ## A run that draws nothing has no element (2026-12-28)
 
@@ -8582,7 +8669,9 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
 - The same for a content control longer than a span (2026-12-28; before, only tables): Enter, undo and redo in the paragraph before one read all of it, to find where the numbers are the same again (`EndOfListDifference`). A scan takes the same
   from it as from a table, its kind aside: no style of its own, no heading. Bytes scanned by Enter before a control of 10,000 and 100,000 paragraphs: 3,289 (was 1,602,233 at 10,000). The first such change after the book is opened, and after an
-  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
+  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Open; its cost beside one plain paragraph
+  of 1 MB (Linux, least of 9, the edited block drawn, 2026-12-28): no list: a letter above it 20.8 ms, below 19.0, Enter above 1.2, below 31.8; all in one list: 13.7, 11.9, 8.5, 10.9; beside one of 1,000 bytes 0.9 to 2.3. The letter
+  below scans 157 bytes only, so there the time is something else (not traced). Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
   and in three such controls). `--contextual-spacing` runs without `VerifiesTreeBoundsForTest`, which reads all the table holds twice at each key (850 KB of the 954 it told); the 640 KB of buffers made by every key before had hidden the reading of the control.
 - A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
   before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against
@@ -8713,6 +8802,7 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 | `w:pageBreakBefore` on the paragraph | goes to the table's first paragraph, the page starts with the table | same (a page break of the table) | stays on the paragraph |
 | paragraphs around the table | the first joins the text before, the last the text after | same | same |
 
+- Beside a picture, symbol or note mark, which have no length in the text, the table goes on the side the caret is on (`PlacesBefore`), as in LibreOffice, where each is a character; so do cells pasted as a table of their own in a cell.
 - Why the empty paragraph: two w:tbl one after another are one table for Word (run); the file must read as what the user sees.
 - The look: our own copy carries each w:tblPr, w:trPr, w:tcPr, the widths and the table style's definition in `data-word-` attributes beside plain CSS for other programs (`DocxCopiedTableLook`); the paste takes only what
   `DocxPastedProperties` lists (names, value forms, schema order), the clipboard being anyone's to write. The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the

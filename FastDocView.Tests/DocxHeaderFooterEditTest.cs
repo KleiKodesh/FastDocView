@@ -26,6 +26,7 @@ public static class DocxHeaderFooterEditTest
         {
             RunText(big);
             RunTypingIsOneStep(big);
+            RunUndoneCaret(big);
             RunCrash(big);
             RunStyle(big);
             RunRefused(big);
@@ -35,6 +36,7 @@ public static class DocxHeaderFooterEditTest
             RunCopied(big);
             RunLinked(big);
             RunFields(big);
+            RunDirections(big);
             RunBreaks(big);
             RunStylesBrought(big);
         }
@@ -184,14 +186,19 @@ public static class DocxHeaderFooterEditTest
                 string opened = Shown(document);
                 document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x"));       // the body is held from here on
                 int rescans = DocxWindowedDocument.WholeRescansForTest;
-                bool changed = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command).Changed;
+                Dictionary<int, string> drawn = Drawn(document);
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command);
+                bool changed = outcome.Changed;
+                CheckTold(document, drawn, outcome.Parts, "made");
+                drawn = Drawn(document);
                 string shown = Shown(document);
                 TestReport.Check(opened == before && shown == after && changed == changes, $"big {big}: {what}: {opened} -> {shown}{(changed ? "" : ", nothing changed")}");
                 if (!changed) { TestReport.Check(document.EditSteps(9).Undo.Length == 1, "no undo step"); return; }
                 TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"the index as a fresh scan has it {problem}");
                 TestReport.Check(sections.Contains("none") || DocxWindowedDocument.WholeRescansForTest == rescans, "the body is not scanned again");
                 TestReport.Check(document.Undo(out DocxUndoneChange? undone) is not null && Shown(document) == before && document.EditSteps(9).Undo.Length == 1 && document.LiveIndexMatchesFreshScan(out problem), $"undone in one step {problem}");
-                bool hasSections = undone!.Blocks.Length > 0, isTold = sections.Contains("none") || !undone.Blocks.Any(change => change.IsWhole) && undone.Blocks.All(change => change.HasOtherHeaders) && (hasSections || undone.Parts.Contains("word/settings.xml"));
+                CheckTold(document, drawn, undone!.Parts, "undone");
+                bool hasSections = undone.Blocks.Length > 0, isTold = sections.Contains("none") || !undone.Blocks.Any(change => change.IsWhole) && undone.Blocks.All(change => change.HasOtherHeaders) && (hasSections || undone.Parts.Contains("word/settings.xml"));
                 TestReport.Check(sections.Contains("none") || undone.KeepsCaret, "its undo leaves the body's caret where it is");
                 TestReport.Check(isTold, "its undo tells the sections' ends and that the headers are others, never the whole document");
                 document.Redo();
@@ -203,6 +210,15 @@ public static class DocxHeaderFooterEditTest
                 document.SaveEdits();
             }
             using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == after, $"saved and read back: {Shown(document)}");
+        }
+        // the headers the sections show, as they are drawn; a view reads again only those a step tells and those it had not
+        static Dictionary<int, string> Drawn(DocxWindowedDocument document) => document.SectionLayoutsForTest().Select(section => section.Headers)
+            .SelectMany(h => new[] { h.HeaderDefault, h.HeaderFirst, h.HeaderEven, h.FooterDefault, h.FooterFirst, h.FooterEven }).Where(id => id > 0).Distinct().ToDictionary(id => id, id => document.RenderHeaderFooter(id)?.Html ?? "");
+        static void CheckTold(DocxWindowedDocument document, Dictionary<int, string> before, string[] parts, string how)
+        {
+            int[]? told = document.HeaderFootersOf(parts).Stories;
+            int[] untold = Drawn(document).Where(one => before.TryGetValue(one.Key, out string? was) && was != one.Value && told?.Contains(one.Key) == false).Select(one => one.Key).ToArray();
+            TestReport.Check(untold.Length == 0, $"{how}: the headers whose text changed are told ({string.Join(',', told ?? [-1])}; parts {string.Join(' ', parts)}); not told: {string.Join(',', untold)}");
         }
         static DocxSwitchHeaderFooter On(DocxHeaderFooterSwitch what, bool whole = false) => new(what, true, whole);
         static DocxSwitchHeaderFooter Off(DocxHeaderFooterSwitch what, bool whole = false) => new(what, false, whole);
@@ -354,6 +370,24 @@ public static class DocxHeaderFooterEditTest
             document.SaveEdits();
         }
         using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == "a/a/a foot f/f/f | own/own/own foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f", "saved and read back");
+    }
+
+    /// <summary>What is typed in a header waits at its end for what comes behind it, and goes there with it, as in the body (<see cref="DocxTextDirectionTest"/>).</summary>
+    private static void RunDirections(bool big)
+    {
+        foreach ((string what, DocxParagraphEdit then, bool goesOver) in new (string, DocxParagraphEdit, bool)[]
+        {
+            ("nothing", new DocxParagraphFormatRange(0, 0, 4, new DocxRunFormat { Bold = true }), false), ("a letter", new DocxParagraphReplaceRange(12, 0, 12, ["x"]), true),
+            ("two lines pasted", new DocxParagraphReplaceRange(12, 0, 12, ["x", "y"]), true), ("a page number", new DocxInsertField(12, "PAGE", "1"), true),
+        })
+        {
+            using DocxWindowedDocument document = new Sample("directions", big).Open();
+            int at = 8;
+            foreach (char key in " של ") { document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphReplaceRange(at, 0, at, [key.ToString()]))])); at++; }
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, then)]));
+            string first = System.Text.RegularExpressions.Regex.Match(document.PartTextForTest(Main)!, "<w:p[ >].*?</w:p>").Value;
+            TestReport.Check(first.Contains(">של </w:t>") == !goesOver && first.Contains(">של<") == goesOver, $"big {big}: a space typed after Hebrew in a header, then {what} ({first})");
+        }
     }
 
     /// <summary>A field put into a header: page number, number of pages, date and time.</summary>
@@ -573,6 +607,37 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(file.All(part => part.Key is Main or Foot || saved[part.Key] == part.Value) && saved.Count == file.Count, "every other part byte for byte, the first and even headers too");
         using (DocxWindowedDocument document = sample.Open())
             TestReport.Check(Texts(document, document.Sections[1].Headers.HeaderDefault) == "main new top|left cell|right cell|in a control", "read back, by the section after");
+    }
+
+    /// <summary>
+    /// An undo (a redo) says where in the header's own text the caret goes, as LibreOffice's (unins.cxx SwUndoInsert::UndoImpl, undobj.cxx SwUndRng::SetPaM, unattr.cxx SwUndoAttr::UndoImpl):
+    /// what was typed taken out, where it began; what was deleted back, its end; a look on a range, that range selected.
+    /// </summary>
+    private static void RunUndoneCaret(bool big)
+    {
+        var sample = new Sample("undone-caret", big);
+        void Check(string what, string undone, string redone, params DocxNoteStep[][] edits)
+        {
+            using DocxWindowedDocument document = sample.Open();
+            for (int i = 0; i < edits.Length; i++) document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(Main, edits[i], ContinuesUndoStep: i > 0));
+            static string Of(DocxUndoneChange? change) => change is not { KeepsCaret: true, Caret: { Block: 20 }, SelectedFrom: null } ? "the body's" : change.InStory is not { } at ? "none"
+                : $"{(at.From is { } from ? $"{from.Block}:{from.Offset}-" : "")}{at.Caret.Block}:{at.Caret.Offset}";
+            document.Undo(out DocxUndoneChange? one);
+            document.Redo(out DocxUndoneChange? again);
+            TestReport.Check(!document.CanRedo && document.EditSteps(9).Undo.Length == 1 && Of(one) == undone && Of(again) == redone, $"big {big}: {what}: undone {Of(one)}, redone {Of(again)}");
+            while (document.CanUndo) document.Undo();
+            document.SaveEdits();
+        }
+        // "main top" | "left cell" | "right cell" | "in a control"
+        Check("typed", "0:4", "0:6", [Replace(0, 4, 0, 4, "xy")]);
+        Check("typed on, one step", "0:4", "0:7", [Replace(0, 4, 0, 4, "x")], [Replace(0, 5, 0, 5, "y")], [Replace(0, 6, 0, 6, "z")]);
+        Check("deleted", "0:4", "0:1", [Replace(0, 1, 0, 4, "")]);
+        Check("an Enter", "0:4", "1:0", [Replace(0, 4, 0, 4, "", "")]);
+        Check("in a cell", "2:5", "2:8", [Replace(2, 0, 2, 5, "other"), Replace(2, 5, 2, 5, "abc")]);
+        Check("bold on a range: selected", "3:3-3:6", "3:3-3:6", [new DocxNoteStep(3, new DocxParagraphFormatRange(3, 3, 6, new DocxRunFormat { Bold = true }))]);
+        Check("bold to the text's end", "0:2-0:8", "0:2-0:8", [new DocxNoteStep(0, new DocxParagraphFormatRange(2, 0, int.MaxValue, new DocxRunFormat { Bold = true }))]);
+        Check("typed in bold", "0:4", "0:6", [Replace(0, 4, 0, 4, "xy"), new(0, new DocxParagraphFormatRange(4, 0, 6, new DocxRunFormat { Bold = true }))]);
+        Check("a field", "0:4", "0:5", [new DocxNoteStep(0, new DocxInsertField(4, "PAGE", "1"))]);
     }
 
     private static void RunTypingIsOneStep(bool big)

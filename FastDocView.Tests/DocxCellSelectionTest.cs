@@ -36,6 +36,7 @@ public static class DocxCellSelectionTest
         RunCopied();
         DocxPastedCellsTest.Run(Modes, (body, mode) => Open(body, mode));
         RunJournal();
+        RunBesideSymbol();
         foreach (int seed in new[] { 1, 2, 3 }) RunRandom(seed);
         RunRowsRead();
         RunSaved();
@@ -295,6 +296,46 @@ public static class DocxCellSelectionTest
         TestReport.Check(Attribute("table", "style") == "border-collapse:collapse;mso-padding-alt:0pt 5.4pt 0pt 5.4pt;margin-right:5pt;" && Attribute("tr", "style") == "height:20pt;mso-height-rule:exactly;" && html.Contains("<thead><tr") && html.Contains("</tr></thead><tr>")
                          && css.Contains("width:50pt;border-top:1pt solid #FF0000;border-bottom:0.5pt dotted #0000FF;") && css.Contains("padding:0pt 5.4pt 0pt 10pt;") && css.Contains("vertical-align:middle;") && css.Contains("background:"), $"and as CSS ({css})");
         TestReport.Check(!document.SelectionHtml(0, 2, 1, 5).Contains("<table"), "cells of it are copied as text there");
+    }
+
+    /// <summary>A table pasted beside a symbol (it has no length in the text) goes on the side of it the caret is on, in the text and in a cell; undone, redone and read again from the journal.</summary>
+    private static void RunBesideSymbol()
+    {
+        const string symbol = "<w:r><w:sym w:font=\"Wingdings\" w:char=\"F04A\"/></w:r>";
+        string before = P("ab").Replace("<w:r>", symbol + "<w:r>"), after = P("ab").Replace("</w:p>", symbol + "</w:p>");
+        static string Read(string xml) => string.Concat(Regex.Matches(xml, "<w:tbl>|</w:tbl>|</w:p>|<w:sym |(?<=<w:t[^>]*>)[^<]+").Cast<Match>().Select(one => one.Value switch { "<w:tbl>" => "{", "</w:tbl>" => "}", "</w:p>" => ".", "<w:sym " => "*", var text => text }));
+        static string All(DocxWindowedDocument document) => string.Concat(Enumerable.Range(0, document.BlockCount).Select(i => Read(document.BlockXmlForTest(i))));
+        DocxPastedBlock[] table = [new DocxPastedBlock(null, new DocxPastedTable([new DocxPastedRow([Pasted("n")])]))];
+        foreach ((string paragraph, int at, int places, string wanted, string inCell) in new[]
+        {
+            (before, 0, 0, "{n.}*ab.", "{n.}*ab."), (before, 0, 1, "*.{n.}ab.", "*.{n.}ab."),
+            // (at a paragraph's end the text goes on in the next one, in a cell an empty one ends it)
+            (after, 2, 0, "ab.{n.}*.", "ab.{n.}*."), (after, 2, 1, "ab*.{n.}", "ab*.{n.}."),
+        })
+            foreach (bool isInCell in new[] { false, true })
+            {
+                string path = DocxFormatEditTest.WritePackage("cell-selection-symbol.docx", Styles, (isInCell ? Table(Row(Cell(paragraph))) : paragraph) + P("next")), journals = Path.Combine(Path.GetDirectoryName(path)!, "cell-selection-symbol-journals");
+                if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+                string wants = isInCell ? "{" + inCell + "}next." : wanted + "next.", start, made, again;
+                DocxUndoneChange? undone;
+                using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
+                {
+                    document.ScanAhead(int.MaxValue);
+                    document.AttachJournal(journals);
+                    start = All(document);
+                    document.ApplyParagraphEdit(0, new DocxPasteBlocks(at, 0, at, table) { PlacesBefore = places });
+                    made = All(document);
+                    document.Undo(out undone);
+                    bool isBack = All(document) == start;
+                    document.Redo();
+                    again = isBack ? All(document) : "not undone";
+                    document.FlushJournalToDisk();
+                }
+                using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
+                recovered.ScanAhead(int.MaxValue);
+                recovered.AttachJournal(journals);
+                TestReport.Check(made == wants && again == made && All(recovered) == made && undone?.Caret == new DocxCaret(0, at, places), $"a table pasted {(places == 0 ? "before" : "behind")} a symbol{(isInCell ? " in a cell" : "")}: {made}, wanted {wants}, again {again}, from the journal {All(recovered)}, undone to {undone?.Caret}");
+            }
     }
 
     private static void RunJournal()

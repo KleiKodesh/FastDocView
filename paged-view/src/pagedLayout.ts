@@ -595,6 +595,8 @@ export class PagedLayout {
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
       const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
+      const columns = isCurrent && this.measurer.tableColumns
+      if (columns) this.cache.keepColumns(start.block, columns)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++
@@ -800,9 +802,10 @@ export class PagedLayout {
   private async measurePass(start: PageStart, number = 1, old?: OldPages, isInterrupted?: () => boolean): Promise<MeasuredPages | null | typeof INTERRUPTED> {
     const pass = await this.measureFrom(start, number, old, isInterrupted)
     if (!pass || pass === INTERRUPTED) return pass
-    const aim = Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass), isAlternating = (at: PageStart) => this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, at.block)]!)
-    // odd and even pages of different heights are laid out one by one: as many as a pass may take (the layout of one more like the last)
-    for (let took = this.layingTook; pass.next && pass.pages.length < aim && took + this.layingTook <= PASS_BUDGET_MS && isAlternating(start) && isAlternating(pass.next); took += this.layingTook) {
+    // (how many the time below says, not what passes of many pages took)
+    const most = this.fitsPassToBudget ? PAGES_PER_PASS : this.pagesPerPass, aim = Math.min(most, old?.aim ?? most), isOneByOne = (at: PageStart) => this.isOneByOne(at)
+    // such pages are laid out one by one: as many as a pass may take (the layout of one more like the last)
+    for (let took = this.layingTook; pass.next && pass.pages.length < aim && took + this.layingTook <= PASS_BUDGET_MS && isOneByOne(start) && isOneByOne(pass.next); took += this.layingTook) {
       const more: MeasuredPages | null | typeof INTERRUPTED = await this.measureFrom(pass.next, this.numberAfterPages(pass.pages, pass.next), old, isInterrupted)
       if (!more || more === INTERRUPTED) break
       pass.pages.push(...more.pages)
@@ -810,6 +813,11 @@ export class PagedLayout {
       pass.end = more.end
     }
     return pass
+  }
+
+  /** A page laid out by itself: beside one of another height (odd and even pages' headers), or one that repeats a table's header rows, whose table stays in the box from page to page (PagedTableRows). */
+  private isOneByOne(start: PageStart): boolean {
+    return start.repeatsHeader === true || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
   }
 
   /** What the last pass's layout took (ms). */
@@ -827,8 +835,8 @@ export class PagedLayout {
     // odd and even pages of different heights: the page after this one has another body, so each is laid out by itself (measurePass goes on with the next)
     const startSection = this.sections[sectionIndexAt(this.sections, start.block)]!
     if (startSection.hasEvenAndOddHeaders) await this.headers.prepare(startSection)
-    const isAlternating = this.headers.hasOwnHeightsByKind(startSection)
-    const aim = isAlternating ? 1 : Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
+    const isOneByOne = this.isOneByOne(start)
+    const aim = isOneByOne ? 1 : Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
     let wanted = (aim + 1) * this.weightPerPage
     let isFirstTry = true
     // an edit: the pages laid out before it still say where the aimed-at pages end (as LibreOffice's
@@ -903,9 +911,9 @@ export class PagedLayout {
       const laying = performance.now()
       const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, number, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isAlternating ? 1 : undefined)
-      // (a flow with kept boxes tells nothing of what a whole one takes)
-      if (!this.wasShortened && !isAlternating) this.passTook(performance.now() - laying, pass.starts.length)
+      const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
+      // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
+      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)

@@ -107,7 +107,7 @@ public static class WordEditFidelity
         {
             case "type":
                 document.ApplyParagraphEdit(block, endBlock == block
-                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null, NoteMarksBefore = Text("at").StartsWith("|", StringComparison.Ordinal) ? int.MaxValue : 0 }
+                    ? new DocxParagraphReplaceText(offset, endOffset - offset, Text("text")) { Format = op.TryGetProperty("format", out JsonElement look) ? RunFormat(look) : null, PlacesBefore = Text("at").StartsWith("|", StringComparison.Ordinal) ? int.MaxValue : null }
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [Text("text")]));
                 break;
             case "delete":
@@ -417,6 +417,13 @@ public static class WordEditFidelity
             string[] accept = testCase.TryGetProperty("accept", out JsonElement accepted) ? accepted.EnumerateArray().Select(e => e.GetString()!).ToArray() : [];
             List<string> differences = Differences(words, turns, without: Without(testCase)).Where(line => !accept.Any(pattern => Regex.IsMatch(line, pattern))).Concat(PartDifferences(words, turns)).ToList();
             if (accept.Length == 0) differences.AddRange(DrawingDifferences(words, turns));
+            // a known difference of the turns alone, its lines named: another line is a failure as ever, and so is one of them that is not there any more
+            if (testCase.TryGetProperty("turnsDiffer", out JsonElement turnsDiffer))
+            {
+                foreach (string pattern in turnsDiffer.GetProperty("lines").EnumerateArray().Select(line => line.GetString()!))
+                    if (differences.RemoveAll(line => Regex.IsMatch(line, pattern)) == 0) differences.Add($"not there any more, take it off cases.json's \"turnsDiffer\": {pattern}");
+                Console.WriteLine($"   open  {name}, in turns: {turnsDiffer.GetProperty("reason").GetString()}");
+            }
             Held($"{name}: edited in turns, as edited by Word alone", differences);
         }
         TestReport.Check(compared > 0, $"{compared} documents compared, {open} of them open cases, not held");

@@ -97,18 +97,21 @@ export class PagedHeaderFooters {
   /** Stories are being read again: the sections may show others already, so no page is judged by the ones known. */
   isReading = false
 
-  /** The stories `ids` as they are now, or with null all that `sections` show (a command or an undo may have changed any). `take` puts them in use, all at once. */
-  async readAgain(ids: readonly number[] | null, sections: readonly PagedSection[]): Promise<() => void> {
-    const wanted = [...new Set(ids ?? sections.flatMap(storyIds))], turn = ++this.turns
+  /**
+   * The stories `ids` as they are now, or with null all that `sections` show. `isSetup`: the sections may show others than before (a command, an undo): of `ids` those shown are read, and those shown that
+   * were not read yet. `take` puts them in use, all at once.
+   */
+  async readAgain(ids: readonly number[] | null, sections: readonly PagedSection[], isSetup: boolean): Promise<() => void> {
+    const shown = isSetup || ids === null ? new Set(sections.flatMap(storyIds)) : null, changed = ids === null ? null : new Set(ids)
+    const wanted = shown ? [...shown].filter(id => !changed || changed.has(id) || !this.html.has(id)) : [...changed!], turn = ++this.turns
     for (const id of wanted) this.asked.set(id, turn)
     this.isReading = true
     const read = await Promise.all(wanted.map(async id => [id, await this.source.renderHeaderFooter?.(id) ?? ''] as const))
       .finally(() => { if (this.turns === turn) this.isReading = false })
     return () => {
-      if (ids === null) {
+      if (shown) {
         this.version++
-        const isShown = new Set(wanted)
-        for (const id of [...this.html.keys()]) if (!isShown.has(id)) this.forget(id)       // read when a section shows it
+        for (const id of [...this.html.keys()]) if (!shown.has(id) && changed?.has(id) !== false) this.forget(id)       // read when a section shows it
       }
       for (const [id, html] of read) if (this.asked.get(id) === turn) this.replace(id, html)
     }

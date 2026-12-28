@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { FLOATS, markObjectsTooLow, MEDIA, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -139,6 +139,8 @@ export const PAGED_FLOW_CSS = `
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
+.paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
@@ -221,9 +223,10 @@ export interface FlowItem { index: number; html: string; kept?: { last: number; 
  * number; what is new is put between and the others go - as VS Code keeps the lines after an added one, moves only their number and makes only the lines missing at the ends (viewLayer.ts
  * RenderedLinesCollection.onLinesInserted, ViewLayerRenderer.render). Returned: the blocks standing now that the next drawing may keep.
  * `decoratedBy`: what the host's decoration of a block goes by beside the block (tab stops are widths in pixels: the text's width, the fonts); with another, none stays.
+ * `leavesHeaderRows`: the caller repeats a table's header rows itself (repeatHeader).
  */
 export function buildFlow(container: HTMLElement, items: readonly FlowItem[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, drawn?: readonly DrawnBlock[], decoratedBy = ''): DrawnBlock[] {
+                          previousHtml?: string, drawn?: readonly DrawnBlock[], decoratedBy = '', leavesHeaderRows = false): DrawnBlock[] {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   if (!drawn) container.textContent = ''
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
@@ -291,12 +294,12 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
-      const isPulled = old?.isPulledOnly === true && old.beside === beside && item.index === start.block && start.y0 > 0 && !start.repeatsHeader
+      const isPulled = old?.isPulledOnly === true && old.beside === beside && item.index === start.block && (start.y0 > 0 || start.repeatsHeader)
       if (old?.index === item.index && old.html === item.html && (old.under === under || isPulled) && old.nextTakes === nextTakes && old.element.parentNode === container) {
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
-        if (isPulled) { old.element.style.marginTop = `${-start.y0}px`; old.under = under! }
+        if (isPulled) { if (!start.repeatsHeader) old.element.style.marginTop = `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
         columnsWrapper = paragraph = null
         columnsSection = -1
@@ -419,8 +422,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       block.classList.add('paged-inline')
       if (item.index === start.block && start.offset > 0 && isTextOffset(start.offset)) hideTextBefore(block, start.offset)
     }
-    else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
-    else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
+    else if (item.index === start.block && start.repeatsHeader) { if (!leavesHeaderRows) repeatHeader(block, start) }
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
@@ -492,9 +494,15 @@ export interface DrawnBlock {
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
 }
 
-/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table of text, with no header rows, breaks, objects or spaces that go by it (buildFlow). */
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, floating objects or
+ * spaces that go by it (buildFlow). A picture in a cell's text is part of its row. */
 export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
-  && !block.querySelector(`[data-header-row], .page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}, ${MEDIA.split(', ').filter(tag => tag !== 'table').join()}`)
+  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}`)
+
+/** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
+export function repeatHeader(block: HTMLElement, start: PageStart): void {
+  if (start.y0 > 0) repeatHeaderOverCut(block, start.y0); else repeatHeaderRows(block, start)
+}
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
 function spaceTakenBack(html: string | undefined, pagePoints: number): number {
@@ -543,6 +551,14 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
   return cells
 }
 
+/** Of a table's rows, by their place (one more for the end): 1 where no cell of a row before reaches into it. (rowspan 0: to the end of its rows) */
+export function spanJoints(rows: readonly HTMLTableRowElement[]): Uint8Array {
+  const joints = new Uint8Array(rows.length + 1).fill(1)
+  let reach = 0
+  rows.forEach((row, i) => { if (reach > i) joints[i] = 0; for (const cell of row.cells) reach = Math.max(reach, cell.rowSpan === 0 ? rows.length : i + cell.rowSpan) })
+  return joints
+}
+
 /** What can reach over the top of the row it stands in. */
 const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*="top: -"]'
 
@@ -584,12 +600,7 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
-  const header = table.cloneNode(true) as HTMLTableElement
-  const ownRows = [...header.rows].filter(r => r.closest('table') === header)
-  for (let i = headers; i < ownRows.length; i++) ownRows[i]!.remove()
-  header.classList.add('paged-repeated-header')
-  // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
-  for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
+  const header = repeatedHeader(table, rows.slice(0, headers))
   // a block formatting context: the content's negative margin stays inside and is clipped at its top
   const rest = block.ownerDocument.createElement('div')
   rest.className = 'paged-cut-rest'
@@ -599,6 +610,29 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   shifted.append(...block.childNodes)
   rest.append(shifted)
   block.append(header, rest)
+}
+
+/** What holds the columns of a table, and its own style meanwhile (pagedTableRows.ts holdColumns). */
+export const HELD_COLUMNS = 'paged-held-columns', HELD_STYLE = 'data-paged-held-style'
+
+export function releaseColumns(table: Element): void {
+  for (const group of table.querySelectorAll(`:scope > .${HELD_COLUMNS}`)) group.remove()
+  const style = table.getAttribute(HELD_STYLE)
+  if (style) table.setAttribute('style', style); else table.removeAttribute('style')
+  table.removeAttribute(HELD_STYLE)
+}
+
+/** A copy of `table` with only its header rows, `rows`. */
+export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+  const header = table.cloneNode(false) as HTMLTableElement
+  for (const part of table.children) {
+    const isRows = 'rows' in part, copy = header.appendChild(part.cloneNode(!isRows))
+    if (isRows) for (const row of rows) if (row.parentNode === part) copy.appendChild(row.cloneNode(true))
+  }
+  header.classList.add('paged-repeated-header')
+  // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
+  for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
+  return header
 }
 
 /** The file's own spaces of a paragraph whose spaces a page changed: back with `removePageDrawing`. */
@@ -621,6 +655,7 @@ export function removePageDrawing(copy: Element): void {
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
+  for (const table of copy.querySelectorAll(`[${HELD_STYLE}]`)) releaseColumns(table)
   for (const hidden of copy.querySelectorAll('span.paged-cut-hidden')) if (hidden.className === 'paged-cut-hidden' && hidden.attributes.length === 1) hidden.replaceWith(...hidden.childNodes)
   for (const name of PAGE_CLASSES) for (const element of copy.querySelectorAll(`.${name}`)) {
     element.classList.remove(name)
