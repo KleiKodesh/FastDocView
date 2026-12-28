@@ -7361,3 +7361,40 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+## One undo step over several places and the parts beside the body (2026-12-28)
+
+`DocxWindowedDocument.PartSteps.cs`, `DocxHeldParts.cs`, `DocxPartElements.cs`: for the commands that change more than one place or a part beside
+document.xml (headers and footers, comments, section settings, tracking). `StepLocked` takes block ranges and a `DocxStepParts` (settings, elements of a
+part, a part's text, a part made or taken out) and makes one undo step of them.
+
+LibreOffice (sw/source/core and svl/source/undo at 519be9d0), read for it:
+
+| | LibreOffice | Ours | Difference |
+| --- | --- | --- | --- |
+| Several changes, one step | docundo.cxx `UndoManager::StartUndo` -> `EnterListAction`, `EndUndo` -> `LeaveListAction`; undo.cxx `ImplLeaveListAction`: an empty list action is deleted and redo stays, else redo is cleared | `BeginStep` / `EndStep`: the changes carry one group id on the stack; a step that changes nothing is none, redo stays | a step of one change is that change |
+| Undo and redo | docundo.cxx `impl_DoUndoRedo` -> undo.cxx `SfxListUndoAction::UndoWithContext`: the actions last to first; `RedoWithContext`: first to last | `UndoOrRedoStepLocked`: the same (made from the last place to the first, so undone from the first place on) | - |
+| An undo that fails | undo.cxx `ImplUndo`: the whole undo stack is cleared | `TakeBackHalfStep`: the changes made of it are taken back, the history stays | no history is lost over one failure |
+| A switch without undo | DocumentRedlineManager.cxx `DocumentRedlineManager::SetRedlineFlags`: `SetModified`, no undo object made there | `SetSettingOutsideUndoLocked`: the document has edits, undo goes past it | logged for the crash journal |
+
+- What is told: every place by itself (`DocxUndoneChange.Blocks`, each by the numbering the ones before it left) and the parts (`Parts`), the step made, undone and redone
+  alike; the caret goes to the first place changed, or where the change that names a place says. Told whole only when the index could not follow.
+- The index does not follow a changed `w:sectPr` (but its note properties): the body is scanned once, as for any page setup command. The header commands change it: theirs to solve.
+- What is held: a part or element only from its first change on, its text once and each step's changed range; never the package. A save writes the held ones
+  over the file's own bytes (`HeldPartsForSaveLocked`), so what no step touched stays as it is; refused when the file changed outside at that place.
+  A part that comes or goes has the content types and the document's relationships written anew (the same entries, other white space), as for the notes parts.
+- A part's name and relationship id are never given out twice in a history (`AddPartLocked`): an undone header can come back by redo.
+- A settings part a step makes follows its settings: there as long as one of them is, so tracking set outside undo stays when the step is undone.
+- Work, by the step: its block ranges (O(log n) each, their own bytes; one scan of the body only when the index cannot follow, as for any edit), its parts'
+  texts, and one read of each part it touches for the first time (all its elements in that read; up to the last of them). Undo and redo: the same changes,
+  no copy of the body or the history. Save: two reads of each changed part, a lookup an element. An index of a big part's elements (comments) goes in
+  `ReadHeldPartsLocked`.
+- UTF-8 parts in the transitional namespaces only; any other is refused.
+- Journal, format 15: kinds 11 (a step of n changes), 12 (a change of parts), 13 (a setting outside undo),
+  14 (before the first record: names, ids and settings part that a history taken over a save holds and the file does not tell). A step is replayed whole or not at all, also when its
+  records are torn. Its head says made, undone or redone: after a crash a redo step is kept only when no undone step from before the save lies under it
+  (that one is lost, and the redo would hit the wrong text). A command logs its own record; 11 and 12 log an undo or redo past a save, whose steps the journal does not know.
+- Not in a step: notes and styles.
+- Measured (`RunCost`: a step of three places, a setting and a header, near each other or as far apart as the document goes): made, undone and redone each scan 12 blocks, tell 4 and
+  read no part again, in 1,000 paragraphs and in 50,000. Finding where the blocks begin reads on from the index's anchor before them, at most a span (256 KB) a place, as for every edit.
+- The program really killed inside the journal's write of a step, every 41 bytes, a step made or one undone past a save (`RunKilled`): the step is there whole or not at all.
+Check: `--part-steps` (also in `--editing`), small and big documents.

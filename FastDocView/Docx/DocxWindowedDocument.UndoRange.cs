@@ -318,7 +318,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return new Reach(IsWhole: true);
         if (step.Texts is { } texts) return new Reach(After: DrawsInNextLocked(last), ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
-        if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return default;
+        if (step.ChangesNoBlocks || (now.Length == 0 && then.Length == 0)) return default;
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
         if (!SameSections(now, then)) return new Reach(IsWhole: true);
         if (now.Length + then.Length > ReachScanBytes || ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after)
