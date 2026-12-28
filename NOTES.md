@@ -8576,6 +8576,11 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
 
   Work: such a page is laid out twice, no other one. Checked with .docx files against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 12 of 12. For three of them (`too-high*`) the pages expected are derived from the source
   at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
+- `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
+- A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
+- A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
+- LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
+Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`, `hiddenDrawingCheck`.
 
 ### The end of a page in a table (`movedRow`, 2026-12-28)
 
@@ -8601,14 +8606,11 @@ had not moved (`misplacesRows`).
 - The 931 documents of `layout-corpus.txt` beside master (Chromium 147): letters on no page 2,699 and on two pages 154, both as before; no page ended by the layout itself; 923 with the page starts they had. The others, LibreOffice 24.2.7's pages in brackets: bug57031.docx page 4 begins with the
   table's first row (14 pages, the same); tdf142694-1.odt and tdf152106.odt a title or a first row that keeps goes on with its table (there too); tdf158713_footnoteInHeadline.odt, tdf130680.odt the header rows are repeated (2 pages each); fdo74605.docx 44 -> 39 pages (there 2: another fault, as before);
   tdf38575_fullWidthLine.docx, pages 48 px high, 45 -> 46 (24.2.7 comes to no end with it).
+  In Chromium 131.0.6778: on no page 3,372 -> 3,305, on two 260 -> 154, no document worse; 883 with the same page starts, most others by a start a rounding below its line before (`1e-8`) and at the line now.
 - Known, as before: a picture as high as most of a column, in a section of columns: the page after it is drawn from above its first letter, so lines are there twice (`movesOn` lets such a layout go on).
 - Not right, as before (`keptPagesCheck --only spans`, run only when named): cells over several rows across a page's end show lines twice, and so do tables in a section of columns, where the browser still breaks. A page has one top for all cells of a row: where their lines do not stand level a line shown
   on the page before is cut by it (`halves` in the check). 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
-- `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
-- A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
-- A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
-- LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
-Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`, `hiddenDrawingCheck`.
+Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
 ## A run that draws nothing has no element (2026-12-28)
 
