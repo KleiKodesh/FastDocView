@@ -31,9 +31,13 @@ const demoUrl = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.
 const problems = []
 const browser = await chromium.launch()
 try {
-  for (const file of files) {
+  const tries = files.map(file => ({ file, isAgain: false }))
+  for (const { file, isAgain } of tries) {
+    const problemsBefore = problems.length
+    let isUnanswered = false
     const page = await browser.newPage({ viewport: { width: 1200, height: 900 } })
     page.on('console', message => { if (message.type() === 'error') problems.push(`${file}: console: ${message.text()}`) })
+    page.on('requestfailed', request => { if (request.failure()?.errorText === 'net::ERR_CONNECTION_REFUSED') { isUnanswered = true; console.log(`  no connection for ${new URL(request.url()).pathname}`) } })
     page.on('pageerror', error => problems.push(`${file}: page error: ${error.message}`))
     await page.goto(demoUrl)
     const t = expression => page.evaluate(expression)
@@ -118,6 +122,8 @@ try {
     console.log(`  JS heap ${heap} MB; weight/page ${state.weightPerPage}`)
     await page.screenshot({ path: path.join(here, `pagedViewCheck-${path.basename(file)}.png`) })
     await page.close()
+    // no connection for one request to the demo's own web server (Windows runners, run 52270365700; layoutGolden.mjs does the same): the file once more, only that time counts
+    if (isUnanswered && !isAgain) { console.log('  AGAIN'); problems.length = problemsBefore; tries.splice(tries.findIndex(one => one.file === file) + 1, 0, { file, isAgain: true }) }
   }
 } finally {
   await browser.close()

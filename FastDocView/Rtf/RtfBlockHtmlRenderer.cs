@@ -237,7 +237,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// </summary>
     private void GiveLabelItsLine(StringBuilder html, int labelStart, WordParagraphFormatting formatting, double lineEm)
     {
-        bool isExact = _flow.LineBoxes.IsExactWithRunsZero;
+        bool isExact = formatting.HasExactLines;                    // also where the text is all in the paragraph's face (.docx's renderer the same)
         if (!isExact && (lineEm != 0 || !formatting.HasAutoLineHeight)) return;
         const string Open = "<span class=\"list-marker\"";
         if (html.Length < labelStart + Open.Length || html.ToString(labelStart, Open.Length) != Open) return;

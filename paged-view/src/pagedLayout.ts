@@ -816,7 +816,7 @@ export class PagedLayout {
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
         isFirstTry = false
-        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; if (reachesEnd && await this.isSettledPast(end)) continue; return null }
         return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
@@ -835,7 +835,7 @@ export class PagedLayout {
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
-        if (!isEnd) return null                                                  // the index has not reached further yet: try later
+        if (!isEnd) { if (reachesEnd && await this.isSettledPast(end)) continue; return null }
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
@@ -857,7 +857,7 @@ export class PagedLayout {
         if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
-        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; if (reachesEnd && await this.isSettledPast(end)) continue; return null }
         return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
@@ -869,6 +869,21 @@ export class PagedLayout {
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /**
+   * Waits until blocks past `end` are settled (or the index is complete): a page that begins before it needs them to end. The settled count can stand while
+   * the index grows (a .doc's partial index is made again every half second, DocBinaryWindowedDocument.IsRefreshDue); a pass that gave up then stopped the
+   * layout for good. False: the index grows no more.
+   */
+  private async isSettledPast(end: number): Promise<boolean> {
+    while (this.settledBlockCount <= end && !this.source.isIndexComplete()) {
+      const known = this.source.knownBlockCount()
+      await this.source.scan(5000)
+      this.refreshBlockCount()
+      if (this.source.knownBlockCount() === known && this.settledBlockCount <= end && !this.source.isIndexComplete()) return false
+    }
+    return true
   }
 
   /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */

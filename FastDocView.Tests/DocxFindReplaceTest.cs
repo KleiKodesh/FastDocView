@@ -452,6 +452,8 @@ public static class DocxFindReplaceTest
         }
         TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr/></w:p ><w:p></w:p><w:p></w:p>"u8, 0, 2, 3, out _) is null, "an end tag with a space in it is left to the index");
         TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr></w:pPr></w:p><w:p/><w:p></w:p>"u8, 0, 2, 3, out _) is [(0, 0, 26), (1, 26, 6)], "paragraph properties do not end a paragraph");
+        TestReport.Check(DocxBlockSpans.Find("<w:p/><w:sectPr><w:pgSz/><w:sectPrChange><w:sectPr/></w:sectPrChange></w:sectPr>"u8, 4, 2, 2, out WordDocumentBlockKind[] ends) is [(4, 0, 6), (5, 6, 74)] && ends[1] == WordDocumentBlockKind.Other,
+            "the body's section, its last block, is told by the bytes");
         int files = 0, edited = 0, different = 0;
         string first = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))

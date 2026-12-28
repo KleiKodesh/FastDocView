@@ -770,6 +770,13 @@ export class PagedView {
     return this.edits.then(() => this.cleanShown())
   }
 
+  /** Blocks laid out as they were drawn while the index was building (PagedBlock.provisional) are read again once it is complete, as the flow view does. */
+  private provisionalRefetched(): void {
+    if (!this.source.isIndexComplete()) return
+    for (const { first, last } of this.cache.takeProvisional())
+      this.blocksRefetched(first, last).catch(error => { this.lastError = error })
+  }
+
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
@@ -1109,6 +1116,8 @@ export class PagedView {
       editPasses: this.layout.editPasses,
       /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
       dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
+      /** Edits and blocks read again that are being laid out now: no more dirty, and not in the pages yet. */
+      editsPending: this.editsPending,
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
@@ -1213,13 +1222,19 @@ export class PagedView {
           if (!isOvertaken) this.lastError = error
         }
         if (this.isDisposed) return
+        // (before the pass is in: the layout is not told as whole while they wait)
+        this.provisionalRefetched()
         // the passes after an edit in another view take the place of pages it left, which the reader may be on: their text stays
         // (a pass before the gap only adds pages after all there are)
         const [first, following] = this.layout.regions
         const from = first?.kind === 'run' && following?.kind === 'run' ? first.run.next : null
         const reader = change && from && !this.held && this.viewport?.holdsText?.() ? this.readerText() : null
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
-        if (!isOvertaken && (!change || !this.apply(change))) this.isStalled = true
+        if (!isOvertaken && (!change || !this.apply(change))) {
+          // (while the index builds it is asked again: a slow one did not grow while the pass waited for it. The jumps do not wait for that)
+          if (this.source.isIndexComplete() || this.lastError) this.isStalled = true
+          else this.releaseWaiters()
+        }
         if (reader && from && reader.block >= from.block) await this.showReaderText(reader)
         else if (reader) this.places.delete(reader.place)
         await this.keepHeld()

@@ -5812,6 +5812,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
   for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
   SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
+- A list label too, also where the text is all in the paragraph's own face and size (2026-12-28; .docx and RTF, .doc did): a 7 pt bullet made each 12 pt line 0.8 pt higher (tdf81345.docx, five bullets
+  in a cell that fills its page: 8 pages, not 6; `WordParagraphFormatting.HasExactLines`).
 
 ## Auto line heights to 4 decimals; the "gap after the line" fit tried and not taken (2026-12-04)
 
@@ -7700,6 +7702,20 @@ was: 2ef6e723 takes 67 for the same replacement where the file has the three run
 - Drawn otherwise since then: 71 of the 1,581 files in test-data that hold such a size (before / after HTML of both builds compared); most by 1 to 2 pt, where the size saved was of another page much more.
 - Tests: `--relative-size` (Word's answers, LibreOffice's PDFs).
 
+### The layout beside an index still building (2026-12-28)
+
+- **It stopped for good.** Golden run 52257367549: the .doc book ended "stalled" after 808 of 3,704 pages, twice. A pass that reached the last settled block asked the index to go on once; no
+  settled block more, no page: `planExtend` gave null and the view's loop stalls on that. The settled count of a .doc stands while its known count grows (the partial index is made again every
+  half second, `DocBinaryWindowedDocument.IsRefreshDue`), so it hung on the machine's speed. Since 8a11ba74. Now `PagedLayout.isSettledPast` waits until blocks past the pass are settled, the
+  index is complete, or it did not grow while it was asked; the view then asks again (one frame apart, the app's own wait is 2 s) and stalls only on a complete index or an error.
+- **It kept what a part of the index said.** A block drawn while the index builds can be provisional (`WordDocumentBlockHtml.IsProvisional`: a .doc's table of contents holds the headings found so
+  far). The flow view reads it again once the index is complete; the Pages view has a cache of its own and was never told, here and in the app. The book had 3,939 or 3,942 pages, by the machine.
+  Now `PagedBlock.provisional` says it, `PagedBlockCache.takeProvisional` keeps which were read, and the view reads those again (`provisionalRefetched`, as dirty blocks) before the last pass is in.
+  Work: the provisional blocks read, once, when the index completes.
+- LibreOffice has neither case (it reads the whole file before the layout); its field update at the end of a load is the nearest. Not opened for this.
+- `state().editsPending`: blocks taken from the dirty ones and not in the pages yet; the golden waits for it and for `dirtyBlocks`.
+- Check: `playwright/growingIndexCheck.mjs` (page-checks.yml): the pages are those of the document opened with its index whole; before, both failed.
+
 ## The browsers the Pages view is checked in (2026-12-26)
 
 Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).
@@ -7936,6 +7952,14 @@ The body is still scanned whole when: there are more groups than 64 and than the
 section's end whose w:sectPr changed); blank paragraphs went and it is undone after a save, their records gone with the old tree; it is redone after a save and one of the index's anchors stands among them now. In the sample book
 `\n+` to `x\n` and `(.)\n(.)` to `$1x\n$2` need no scan in any of the three; `\n` to a space, which makes one paragraph of nearly all, needs one in each.
 
+A paragraph whose new text stands behind a bookmark's end, a picture or a note's mark (in a run of its own, as Word does) is no group: `TextOnlyChangesFound.IsTextChange` compares what the two versions scan to, not their markup alone. Before
+that, some 550 paragraphs of the sample book (counted in the file) were groups, more than its 349 spans, and all three were scans again (888558ff: undo 264-271 ms, redo 239-242). Check: `--replaced-run`, 600 such paragraphs, no scan.
+
+All blocks' text lengths, which the host asks for after every edit (`EstimatedTextLengths`; the pages view and the outline of the app each ask), are averages of 64 blocks, and an edit that adds or takes a block shifts those 64
+against the file's own. An exact sum at each then read the lengths of the file's group there: 1,435-1,778 groups of the sample book, 254-335 ms under the document's lock. Now a place inside such a group is its share of the total the
+index holds (`DocxBlockRecordTree.EstimatedTextBefore`, exact where a piece of the records starts): nothing read, 2-12 ms (cloud machine, `\n+` to `x\n`, undone, redone). The work is still a sum for each 64 blocks and a number for each block sent; the blocks on
+screen have their exact lengths over it. Who needs the exact text before a block goes on asking `TextBefore`. VS Code reads no lengths after an edit: its nodes hold their sums, told by how much a piece grew (pieceTreeBase.ts `deleteNodeTail`, `deleteNodeHead`: `updateTreeMetadata`), as the pieces here. Check: `--replaced-run`, 0 groups read.
+
 The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
 
 | | Replace All | undo | redo |
@@ -7998,6 +8022,10 @@ What is left is mostly the new paragraphs' own bytes, which the step keeps, a st
 (textModel.ts `getValueInRange`, findModel.ts `_largeReplaceAll`).
 
 A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
+
+The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find` did not know it: the last batches of every find, and all of a small document's, were asked of the index, which after an edit first reads again the
+spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
+not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
 
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
@@ -8239,6 +8267,7 @@ gives those `overflow-wrap: normal`, all others keep `anywhere`. Only such a blo
 which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
 stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  A mark takes nothing over a letter of its alphabet; a Hebrew point on a Latin letter counts as a letter, since the browser draws it by itself with its own spacing (wholeWordsCheck seed 4068).
   Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.

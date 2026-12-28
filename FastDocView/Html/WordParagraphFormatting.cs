@@ -85,6 +85,9 @@ public sealed class WordParagraphFormatting
     /// <summary>Whether the line height is a multiple of the text's single line (auto spacing, or none given: Word's single line).</summary>
     public bool HasAutoLineHeight => LineSpacingTwipsOrAuto <= 0 || IsLineSpacingAuto;
 
+    /// <summary>Whether each line is as high as the spacing says, whatever stands in it.</summary>
+    public bool HasExactLines => !HasAutoLineHeight && IsLineSpacingExact;
+
     /// <summary>That multiple: w:line / 240 for auto spacing, 1 when none is given.</summary>
     public double AutoLineMultiple => LineSpacingTwipsOrAuto <= 0 ? 1 : LineSpacingTwipsOrAuto / 240.0;
 

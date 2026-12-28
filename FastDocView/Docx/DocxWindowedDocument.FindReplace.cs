@@ -75,6 +75,9 @@ public sealed partial class DocxWindowedDocument
         return new DocxFindTexts(texts.ToArray(), marks.ToArray(), edges.ToArray(), reachedEnd ? -1 : next, reachedEnd);
     }
 
+    /// <summary>For tests: how many blocks a find asked the index about, their bytes not telling where they are.</summary>
+    internal static int AskedOfIndexForTest;
+
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
     /// <param name="bytes">The caller's buffer, written over when it is long enough: nobody may be reading the batch before in it.</param>
     private int ReadFindBatch(int next, int end, bool fromIndex, ref byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
@@ -113,6 +116,7 @@ public sealed partial class DocxWindowedDocument
                 (bytes, blocks) = _blockReader.ReadBlockBytes(next, count);
                 kinds = new WordDocumentBlockKind[blocks.Count];
                 for (int i = 0; i < kinds.Length; i++) kinds[i] = _blocks.BlockKindOf(blocks[i].blockIndex);
+                Interlocked.Add(ref AskedOfIndexForTest, count);
             }
             finally
             {
@@ -1174,8 +1178,8 @@ public sealed partial class DocxWindowedDocument
         private void AddOtherCount(int block, List<byte[]> held, byte[][] made, JoinedSlot? batch)
         {
             int most = Math.Min(held.Count, made.Length), first = 0, last = 0;
-            while (first < most && DocxTextOnlyChanges.OnlyTextsDiffer(held[first], made[first], out _)) first++;
-            while (last < most - first && DocxTextOnlyChanges.OnlyTextsDiffer(held[held.Count - 1 - last], made[made.Length - 1 - last], out _)) last++;
+            while (first < most && _texts.IsTextChange(held[first], made[first])) first++;
+            while (last < most - first && _texts.IsTextChange(held[held.Count - 1 - last], made[made.Length - 1 - last])) last++;
             // blank paragraphs that go after one that stays
             int gone = held.Count - first - last;
             if (first > 0 && first + last == made.Length && block + first + gone < _tree.BlockCount && held.Skip(first).Take(gone).All(paragraph => LeavesNothing(paragraph)) && _texts.AreBlank(block + first, gone))
@@ -1429,6 +1433,13 @@ public sealed partial class DocxWindowedDocument
         }
 
         private DocxBodyBlockScanner Scanned(byte[] bytes) => document.ScanBlocksAlone(bytes, 0, bytes.Length)!;
+
+        /// <summary>
+        /// Whether <see cref="Add"/> tells the block by its text alone: also when runs came or went, as with new text behind a bookmark's end that stands last (a book has hundreds of
+        /// those, and each told as a block that became another one made the index be read anew from the body, a scan of all of it).
+        /// </summary>
+        public bool IsTextChange(byte[] before, byte[] after) =>
+            DocxTextOnlyChanges.OnlyTextsDiffer(before, after, out _) || HaveSameFacts(Scanned(before), Scanned(after), isRecounted: false) && HaveSameSection(before, after);
 
         public void Add(int block, byte[] before, byte[] after)
         {
