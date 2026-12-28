@@ -812,20 +812,35 @@ public static class DocxParagraphEditor
 
         static bool HasMark(string xml) =>
             xml.IndexOf("rPr>", StringComparison.Ordinal) >= 0 && (xml.Contains(":ins ", StringComparison.Ordinal) || xml.Contains(":del ", StringComparison.Ordinal) || xml.Contains(":move", StringComparison.Ordinal));
-        static string MarksOf(string? properties, out string rest)
+    }
+
+    /// <summary>
+    /// The paragraph with the look <paramref name="lastXml"/>'s mark has, its own tracked marks kept: two paragraphs joined with nothing left in either. LibreOffice, sw/source/core/doc/docedt.cxx
+    /// sw_JoinText (the branch for a first one without text: its character attributes reset, the other's put on it); Word's file has the last one's mark too (word-emptied-runs-probe.ps1).
+    /// </summary>
+    internal static string WithMarkLookOf(string xml, string lastXml)
+    {
+        string marks = MarksOf(DocxParagraphPropertyXml.Child(xml, "rPr"), out string own);
+        MarksOf(DocxParagraphPropertyXml.Child(lastXml, "rPr"), out string look);
+        if (own == look) return xml;
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        return DocxParagraphPropertyXml.SetChild(xml, "rPr", marks.Length + look.Length == 0 ? null : $"<{prefix}rPr>{marks}{look}</{prefix}rPr>");
+    }
+
+    /// <summary>A mark's properties apart: that it was inserted, deleted or moved in tracked changes, and the <paramref name="rest"/>, its look.</summary>
+    private static string MarksOf(string? properties, out string rest)
+    {
+        rest = "";
+        if (properties is null) return "";
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
+        if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
+        string marks = "";
+        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
         {
-            rest = "";
-            if (properties is null) return "";
-            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(properties);
-            if (tags[0].Kind == DocxEditXmlTagKind.Empty) return "";
-            string marks = "";
-            foreach (int child in DocxEditXmlTags.ChildrenOf(tags, 0))
-            {
-                string element = properties.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
-                if (tags[child].LocalName is "ins" or "del" or "moveFrom" or "moveTo") marks += element; else rest += element;
-            }
-            return marks;
+            string element = properties.Substring(tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End - tags[child].Start);
+            if (tags[child].LocalName is "ins" or "del" or "moveFrom" or "moveTo") marks += element; else rest += element;
         }
+        return marks;
     }
 
     /// <summary>
@@ -917,7 +932,8 @@ public static class DocxParagraphEditor
 
     /// <summary>
     /// The first paragraph with the later ones' contents (<see cref="JoinedContent"/>) after its own; when nothing is left in it but something in
-    /// <paramref name="lastXml"/>, with the properties of that one but for the page break before, which stays the first's.
+    /// <paramref name="lastXml"/>, with the properties of that one but for the page break before, which stays the first's; when nothing is left in either,
+    /// with the look of that one's mark (<see cref="WithMarkLookOf"/>).
     /// </summary>
     /// <param name="before">Content that goes before the first one's own.</param>
     /// <param name="takesLast">Whether the properties are <paramref name="lastXml"/>'s, when that is known; null: by what is left, as above.</param>
@@ -930,6 +946,11 @@ public static class DocxParagraphEditor
         {
             string? pageBreak = DocxParagraphPropertyXml.Child(firstXml, "pageBreakBefore");
             firstXml = DocxParagraphPropertyXml.SetChild(WithPropertiesOf(firstXml, firstTags, lastXml), "pageBreakBefore", pageBreak);
+            firstTags = ParagraphTags(firstXml);
+        }
+        else if (takesLast is null && !ReferenceEquals(firstXml, lastXml) && HoldsNothing(firstXml, firstTags))
+        {
+            firstXml = WithMarkLookOf(firstXml, lastXml);
             firstTags = ParagraphTags(firstXml);
         }
         var content = new StringBuilder();

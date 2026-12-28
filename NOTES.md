@@ -7937,8 +7937,9 @@ Asked in Word 16.0.17932 (scripts/word-emptied-runs-probe.ps1, file: scripts/mak
 What is saved follows Word, so LibreOffice's 20 at the start and in the middle is a named difference. Text typed or pasted over a range, over several paragraphs too, has the look of the first character
 it takes the place of, on every line (`LookAt`, Word the same). A link emptied leaves no run. Undo gives the run back byte for byte, redo takes it.
 
-Word otherwise, ours LibreOffice's ("What a deletion takes beside the text"; docs/EDIT-FIDELITY.md for the join): in Word a bookmark goes when all the text it covers is deleted, letter by letter too, `_Toc`
-and `_Ref` ones as well (undo brings it back), and one that covers nothing when it stands inside what one deletion takes, not at its ends; of two paragraphs both emptied the last one's mark stays.
+Word otherwise, ours LibreOffice's ("What a deletion takes beside the text"): in Word a bookmark goes when all the text it covers is deleted, letter by letter too, `_Toc`
+and `_Ref` ones as well (undo brings it back), and one that covers nothing when it stands inside what one deletion takes, not at its ends.
+Two paragraphs both emptied, or empty and joined: the first one's properties, the last one's mark (docs/EDIT-FIDELITY.md).
 (A letter typed beside a comment's mark has the look of the text before it, 12 pt, as here.)
 Track changes: Word keeps the run in a `w:del`; no edit here writes one.
 

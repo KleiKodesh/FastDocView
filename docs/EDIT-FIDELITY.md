@@ -85,8 +85,10 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, with its look.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first and something of the last (`join-empty-*`,
   `delete-from-start-*`), with the first's page break before; else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`,
-  `sw_JoinText`. Word takes the last one's when the range goes up to its end, too. So of two paragraphs both emptied Word keeps the last one's mark, ours the first one's (named difference; scripts/word-emptied-runs-probe.ps1, run 52205771908).
-  LibreOffice there also puts the last paragraph's own character attributes on the first (`sw_JoinText`, the branch for an empty first one); what of a .docx mark's look stands there after its import is not checked.
+  `sw_JoinText`. Word takes the last one's when the range goes up to its end, too. With nothing left in either, the first one's properties
+  with the last one's mark (`WithMarkLookOf`), whether deleted over, joined or replaced: `sw_JoinText`, the branch for a first one without text, resets its character attributes and puts the other's on
+  it. Run in LibreOffice 24.2.7 (marks of 20 and 40 pt): the caret and the next letter are 40 pt, though the .docx it saves has the first one's mark. Word's file has the last one's
+  (scripts/word-emptied-runs-probe.ps1, run 52205771908), and that is what is written here; Word takes its paragraph properties too (named difference, as above).
 
 ## Paragraph styles (put on over direct formatting)
 
