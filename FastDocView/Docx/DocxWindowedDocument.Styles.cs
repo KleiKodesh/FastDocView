@@ -143,7 +143,7 @@ public sealed partial class DocxWindowedDocument
         string Put(string paragraph, bool inTable) => DocxParagraphFormatter.SetStyle(DocxStyleFromText.WithoutWhatTheStyleGives(paragraph, given, inTable), styleId);
         bool changed = ChangeStylesLocked(live, blockIndex, changes, () =>
             ReplaceParagraphsLocked(live, blockIndex, update.EndBlock, (_, paragraph) => Put(paragraph, false), countTable: () => tables++, inTable: (update.Offset, update.EndOffset),
-                editTable: (block, table, textStart) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? update.Offset - textStart : 0, PlaceFrom(textStart, block == update.EndBlock ? update.EndOffset : int.MaxValue),
+                editTable: (block, table, textStart, cells) => DocxTableEditor.EditParagraphs(table, block == blockIndex ? update.Offset - textStart : 0, PlaceFrom(textStart, block == update.EndBlock ? update.EndOffset : int.MaxValue), cells,
                     (paragraph, _, _, _) => Put(paragraph, true))));
         return new DocxEditOutcome(changed, SkippedTables: tables);
     }
@@ -191,7 +191,7 @@ public sealed partial class DocxWindowedDocument
             && DocxEditXmlText.Unescape(held) == id ? DocxParagraphFormatter.SetStyle(paragraph, null) : paragraph;
         // a table the editor does not model keeps the name: a paragraph naming no style is drawn as the default style's
         return new DocxEditOutcome(ChangeStylesLocked(live, first < 0 ? blockIndex : first, changes, () =>
-            first >= 0 && ReplaceParagraphsLocked(live, first, last, (_, paragraph) => Plain(paragraph), countTable: () => { }, editTable: (_, table, _) => DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, (paragraph, _, _, _) => Plain(paragraph)))));
+            first >= 0 && ReplaceParagraphsLocked(live, first, last, (_, paragraph) => Plain(paragraph), countTable: () => { }, editTable: (_, table, _, _) => DocxTableEditor.EditParagraphs(table, 0, int.MaxValue, null, (paragraph, _, _, _) => Plain(paragraph)))));
     }
 
     private (string Before, XElement Style) CustomStyleLocked(string id)

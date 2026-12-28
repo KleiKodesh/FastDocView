@@ -2008,8 +2008,9 @@ public sealed class DocxBlockHtmlRenderer
         int rowBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleRowBandSize"), "val") ?? 1);
         int columnBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
 
-        WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft);
         List<XElement> rows = table.Elements(W + "tr").ToList();
+        // the columns' widths, for the page's selection of cells (NOTES.md, "Selecting table cells"); the cells of a text box are not edited
+        WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, _textBoxDepth == 0 ? $"data-grid=\"{string.Join(" ", GridOf(table, rows))}\"" : null);
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
@@ -2030,7 +2031,7 @@ public sealed class DocxBlockHtmlRenderer
             // w:gridBefore / w:gridAfter: grid columns the row leaves empty before its first / after its last cell.
             int gridBefore = GridSkip(trPr, "gridBefore");
             if (gridBefore > 0) AppendGridGap(html, gridBefore, trPr?.Element(W + "wBefore"));
-            int column = gridBefore;
+            int column = gridBefore, drawnColumn = gridBefore;
             DocxTableConditions rowConditions = RowConditions(rowIndex, rows.Count, trPr, look, rowBandSize);
             List<XElement> cells = rows[rowIndex].Elements(W + "tc").ToList();
             // LibreOffice counts cells, not grid columns, and the gridBefore / gridAfter gaps are cells of their own.
@@ -2050,6 +2051,9 @@ public sealed class DocxBlockHtmlRenderer
                 html.Append("<td");
                 if (span > 1) html.Append(" colspan=\"").Append(span).Append('"');
                 if (rowSpan > 1) html.Append(" rowspan=\"").Append(rowSpan).Append('"');
+                // its grid column, where the cells drawn before it in the row do not tell it (below a cell merged down)
+                if (column != drawnColumn && _textBoxDepth == 0) html.Append(" data-column=\"").Append(column).Append('"');
+                drawnColumn = column + span;
                 string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions))
                                + (DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar")) is { Length: > 0 } ownMargins ? ownMargins : cellPadding)
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
@@ -2181,6 +2185,32 @@ public sealed class DocxBlockHtmlRenderer
 
     private static XElement? LastTableProperty(List<XElement> layers, string name)
         => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
+
+    private static List<int> GridOf(XElement table, List<XElement> rows)
+    {
+        static int SpanOf(XElement cell) => DocxStyleCascade.TwipsAttribute(cell.Element(W + "tcPr")?.Element(W + "gridSpan"), "val") ?? 1;
+        int columns = 0;
+        foreach (XElement row in rows)
+            columns = Math.Max(columns, GridSkip(row.Element(W + "trPr"), "gridBefore") + row.Elements(W + "tc").Sum(SpanOf) + GridSkip(row.Element(W + "trPr"), "gridAfter"));
+        return DocxTableEditor.GridOf(table.Element(W + "tblGrid")?.Elements(W + "gridCol").Select(one => DocxStyleCascade.TwipsAttribute(one, "w") ?? 0) ?? [], columns, OwnWidth);
+
+        int OwnWidth(int column)
+        {
+            foreach (XElement row in rows)
+            {
+                int at = GridSkip(row.Element(W + "trPr"), "gridBefore");
+                foreach (XElement cell in row.Elements(W + "tc"))
+                {
+                    int span = SpanOf(cell);
+                    if (at == column && span == 1 && cell.Element(W + "tcPr")?.Element(W + "tcW") is { } width && (string?)width.Attribute(W + "type") is null or "dxa"
+                        && DocxStyleCascade.TwipsAttribute(width, "w") is { } own and > 0) return own;
+                    at += span;
+                    if (at > column) break;
+                }
+            }
+            return 0;
+        }
+    }
 
     private static int CountVerticalMergeSpan(List<XElement> rows, int startRow, int targetColumn)
     {

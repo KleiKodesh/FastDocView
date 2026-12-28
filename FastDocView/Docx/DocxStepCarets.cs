@@ -31,10 +31,18 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// <param name="isTable">The text went into a table: lines in a cell stay in its block.</param>
     public static DocxStepCarets? Of(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) =>
         edit is DocxEditHeaderFooter story ? OfStory(story.Steps, made) :
-        PlacesOf(block, edit, made, isTable) is not { } places ? null
-        : !edit.OfSelection || SelectionStartOf(block, edit) is not { } from ? places
+        PlacesOf(block, edit, made, isTable) is not { } known ? null : Selected(block, edit, made.IsOfCells ? known with { Redone = new(made.CaretBlock, made.CaretOffset) } : known);
+
+    private static DocxStepCarets Selected(int block, DocxParagraphEdit edit, DocxStepCarets places) =>
+        !edit.OfSelection || SelectionStartOf(block, edit) is not { } from ? places
         // what took the selected text out leaves nothing selected when it is made again
-        : places with { SelectedFrom = from, RedoneFrom = edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted ? null : from };
+        : (edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxTableEdit, edit.PointIsStart) switch
+        {
+            (true, false) => places with { SelectedFrom = from },
+            (true, true) => places with { Undone = from, SelectedFrom = places.Undone },
+            (false, false) => places with { SelectedFrom = from, RedoneFrom = from },
+            (false, true) => new(from, from, places.Undone, places.Redone),
+        };
 
     /// <summary>
     /// A header's or footer's own places, its steps' one after another: undone, where the first one was; made again, where the last one leaves it. (LibreOffice: a header's
@@ -92,6 +100,8 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphSetFormat format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
+        // a cut of all its cells
+        DocxTableEdit { Command: DocxTableCommand.DeleteTable } table => StartOf(block, table.Offset, block, table.EndOffset),
         _ => null,
     };
 

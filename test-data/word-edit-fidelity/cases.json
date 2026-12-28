@@ -3796,7 +3796,8 @@
     "to": "cellone| aa",
     "toDown": 1
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: cells are selected whole, an empty one too (crsrsh.cxx SwCursorShell::UpdateCursor), and in table mode each is formatted and cleared (edatmisc.cxx SwEditShell::SetAttrItem, ResetAttr; run); Word leaves the empty paragraph the selection only comes to"
  },
  {
   "name": "select-end-empty-cell-mid-bold",
@@ -3811,7 +3812,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: cells are selected whole, an empty one too (crsrsh.cxx SwCursorShell::UpdateCursor), and in table mode each is formatted and cleared (edatmisc.cxx SwEditShell::SetAttrItem, ResetAttr; run); Word leaves the empty paragraph the selection only comes to"
  },
  {
   "name": "select-end-empty-cell-last-clear",
@@ -3823,7 +3825,8 @@
     "to": "cellthree| bb",
     "toDown": 1
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: cells are selected whole, an empty one too (crsrsh.cxx SwCursorShell::UpdateCursor), and in table mode each is formatted and cleared (edatmisc.cxx SwEditShell::SetAttrItem, ResetAttr; run); Word leaves the empty paragraph the selection only comes to"
  },
  {
   "name": "select-end-empty-cell-last-bold",
@@ -3838,7 +3841,8 @@
      "bold": true
     }
    }
-  ]
+  ],
+  "open": "LibreOffice's rule: cells are selected whole, an empty one too (crsrsh.cxx SwCursorShell::UpdateCursor), and in table mode each is formatted and cleared (edatmisc.cxx SwEditShell::SetAttrItem, ResetAttr; run); Word leaves the empty paragraph the selection only comes to"
  },
  {
   "name": "select-end-create-style",
@@ -4233,8 +4237,7 @@
      "bold": true
     }
    }
-  ],
-  "open": "gap: ours formats the text the page shows selected; Word and LibreOffice (crsrsh.cxx SwCursorShell::UpdateCursor: a table cursor) select whole cells, which the page must show first"
+  ]
  },
  {
   "name": "cell-bold-from-body",
@@ -8043,5 +8046,117 @@
    }
   ],
   "open": "LibreOffice's rule: an object anchored in a paragraph taken whole goes with it, at the edge too (undobj.cxx IsDestroyFrameAnchoredAtChar); Word leaves it"
+ },
+ {
+  "name": "cells-delete-column",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "deleteCells",
+    "at": "|celltwo first",
+    "to": "lower cell words|"
+   }
+  ]
+ },
+ {
+  "name": "cells-delete-row",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "deleteCells",
+    "at": "|celltwo first",
+    "to": "other cell words|"
+   }
+  ]
+ },
+ {
+  "name": "cells-delete-all",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "deleteCells",
+    "at": "|celltwo first",
+    "to": "headed cell words|"
+   }
+  ]
+ },
+ {
+  "name": "cells-copy-table-middle",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "into": "drag start| words",
+    "at": "|celltwo first",
+    "to": "headed cell words|"
+   }
+  ]
+ },
+ {
+  "name": "cells-copy-table-start",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "into": "|drag start words",
+    "at": "|celltwo first",
+    "to": "headed cell words|"
+   }
+  ],
+  "open": "our choice: an empty paragraph between a table and one pasted right after it; Word makes one table of both, LibreOffice leaves two w:tbl side by side, which Word reads as one (NOTES.md \"Selecting table cells\")"
+ },
+ {
+  "name": "cells-copy-table-over",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "into": "drag |start words",
+    "intoEnd": "final| words here",
+    "at": "|celltwo first",
+    "to": "headed cell words|"
+   }
+  ]
+ },
+ {
+  "name": "cells-copy-row-over-row",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "into": "|lower cell words",
+    "intoEnd": "headed cell words|",
+    "at": "|celltwo first",
+    "to": "other cell words|"
+   }
+  ],
+  "open": "LibreOffice's rule: a cell takes the copied paragraphs with their own style (tblcpy.cxx lcl_CpyBox); in Word unstyled text takes the style of the paragraph in the cell"
+ },
+ {
+  "name": "cells-cut-column",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "cut": true,
+    "into": "drag start| words",
+    "at": "|celltwo first",
+    "to": "lower cell words|"
+   }
+  ],
+  "open": "LibreOffice's rule: a cut empties the cells, and takes the table out when every cell is cut; a column goes only when picked at the edge of the table, which we do not have (swdtflvr.cxx SwTransferable::DeleteSelection); Word takes a whole column out"
+ },
+ {
+  "name": "cells-cut-table",
+  "source": "cells",
+  "ops": [
+   {
+    "op": "copyTo",
+    "cut": true,
+    "into": "drag start| words",
+    "at": "|celltwo first",
+    "to": "headed cell words|"
+   }
+  ]
  }
 ]

@@ -68,6 +68,10 @@ on:
       - 'FastDocView/Docx/DocxTextDirection.cs'
       - 'FastDocView.Tests/DocxTextDirectionTest.cs'
       - 'scripts/word-text-direction-check.ps1'
+      - 'scripts/word-paste-ours-check.ps1'
+      - 'FastDocView/Docx/DocxClipboardHtml.cs'
+      - 'FastDocView.Tests/DocxCellSelectionTest.cs'
+      - 'FastDocView/Docx/DocxCopiedTableLook.cs'
       - 'scripts/word-probe-cases.ps1'
       - 'scripts/pdf-words-left-to-right.py'
       - '.github/workflows/docx-package-save.yml'
@@ -137,6 +141,18 @@ jobs:
         run: |
           dotnet run -c Release --no-build --project FastDocView.Tests -- --field-typing
           if ($LASTEXITCODE -ne 0) { throw "field typing harness failed: $LASTEXITCODE" }
+
+      - name: Cells selected in a table, copied and pasted (writes the packages and the copies for Word)
+        shell: pwsh
+        run: |
+          dotnet run -c Release --no-build --project FastDocView.Tests -- --cell-selection
+          if ($LASTEXITCODE -ne 0) { throw "cell selection harness failed: $LASTEXITCODE" }
+
+      - name: What cells were pasted with is valid (Open XML SDK)
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project FastDocView.SchemaCheck -- TestOutput/package-save/pasted-properties.docx TestOutput/package-save/cell-selection-saved.docx
+          if ($LASTEXITCODE -ne 0) { throw 'schema errors: see FAIL above' }
 
       - name: Harness - paragraph marks and text of two directions
         shell: pwsh
@@ -366,6 +382,11 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: ./scripts/word-text-direction-check.ps1
+
+      - name: Word pastes a table copied here as the file has it
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/word-paste-ours-check.ps1
 
       - name: Word opens the notebook with an inserted table (right-to-left, a row added, text typed and formatted in its cells)
         timeout-minutes: 10

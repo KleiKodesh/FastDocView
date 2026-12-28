@@ -86,12 +86,36 @@ public static class DocxTableFormatting
     {
         var css = new StringBuilder();
         if (WidthCss(tcPr?.Element(W + "tcW")) is { } width) css.Append("width:").Append(width).Append(';');
-        XElement? shading = tcPr?.Element(W + "shd") ?? styleCellProperties.Select(layer => layer.Element(W + "shd")).LastOrDefault(element => element is not null);
-        if (shading is not null && DocxStyleCascade.FillHex(shading, theme) is { } fill) css.Append("background:").Append(WordHtmlColor.Css(fill)).Append(';');
+        if (CellFill(tcPr, theme, styleCellProperties) is { } fill) css.Append("background:").Append(fill).Append(';');
         string? verticalAlign = (string?)tcPr?.Element(W + "vAlign")?.Attribute(W + "val");
         if (verticalAlign is "center" or "bottom") css.Append("vertical-align:").Append(verticalAlign == "center" ? "middle" : "bottom").Append(';');
         if (TextDirectionCss((string?)tcPr?.Element(W + "textDirection")?.Attribute(W + "val")) is { } direction) css.Append(direction);
 
+        Borders cell = CellBorders(tcPr, theme, styleCellProperties);
+        // A cell takes its own border, else the table's inside border, else the table's outer one.
+        AppendBorder(css, "border-top", cell.Top ?? tableBorders.InsideHorizontal ?? tableBorders.Top);
+        AppendBorder(css, "border-bottom", cell.Bottom ?? tableBorders.InsideHorizontal ?? tableBorders.Bottom);
+        AppendBorder(css, "border-inline-start", cell.Start ?? tableBorders.InsideVertical ?? tableBorders.Start);
+        AppendBorder(css, "border-inline-end", cell.End ?? tableBorders.InsideVertical ?? tableBorders.End);
+        return css.ToString();
+    }
+
+    /// <summary>The shading a cell is drawn with, its own or the last style layer's that has one, as a CSS colour.</summary>
+    internal static string? CellFill(XElement? tcPr, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
+    {
+        return CellFillHex(tcPr, theme, styleCellProperties) is { } fill ? WordHtmlColor.Css(fill) : null;
+    }
+
+    /// <summary>The same as the document has it, for a copy: another program knows no light-dark() (Word 16 then gives the cell none; run).</summary>
+    internal static string? CellFillHex(XElement? tcPr, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
+    {
+        XElement? shading = tcPr?.Element(W + "shd") ?? styleCellProperties.Select(layer => layer.Element(W + "shd")).LastOrDefault(element => element is not null);
+        return shading is not null ? DocxStyleCascade.FillHex(shading, theme) : null;
+    }
+
+    /// <summary>A cell's borders, its own and those its style's layers give it; null where the table's go.</summary>
+    internal static Borders CellBorders(XElement? tcPr, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
+    {
         Borders cell = ReadBorders(tcPr?.Element(W + "tcBorders"), theme);
         foreach (XElement layer in Enumerable.Reverse(styleCellProperties))       // the cell's own sides first, then the last style layer that has one
         {
@@ -100,12 +124,7 @@ public static class DocxTableFormatting
             cell = new Borders(cell.Top ?? style.Top, cell.Start ?? style.Start, cell.Bottom ?? style.Bottom, cell.End ?? style.End,
                                cell.InsideHorizontal ?? style.InsideHorizontal, cell.InsideVertical ?? style.InsideVertical);
         }
-        // A cell takes its own border, else the table's inside border, else the table's outer one.
-        AppendBorder(css, "border-top", cell.Top ?? tableBorders.InsideHorizontal ?? tableBorders.Top);
-        AppendBorder(css, "border-bottom", cell.Bottom ?? tableBorders.InsideHorizontal ?? tableBorders.Bottom);
-        AppendBorder(css, "border-inline-start", cell.Start ?? tableBorders.InsideVertical ?? tableBorders.Start);
-        AppendBorder(css, "border-inline-end", cell.End ?? tableBorders.InsideVertical ?? tableBorders.End);
-        return css.ToString();
+        return cell;
     }
 
     public static string CellMarginCss(XElement? cellMargins)

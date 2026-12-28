@@ -198,15 +198,17 @@ public sealed partial class DocxWindowedDocument
         // LibreOffice does: every paragraph of the range alike, in cells and content controls too (sw/source/core/edit/ednumber.cxx SwEditShell::SetCurNumRule,
         // docnum.cxx SwDoc::SetNumRule: the nodes from the selection's start to its end)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset), takesControls: true,
-            editTable: (block, text, textStart) =>
+            editTable: (block, text, textStart, cells) =>
             {
                 var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
                 try
                 {
-                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), (at, paragraph) =>
+                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), cells, (at, paragraph) =>
                     {
-                        if (!setsIndents) return Formatted(block, paragraph);
+                        // (one in a cell merged away has no neighbours that are drawn)
+                        if (at < 0) { context.InCell(null, null); context.Around = () => (null, null); }
+                        if (!setsIndents || at < 0) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
                         // a content control's own paragraphs are the body's
                         bool isInCell = !text.IsControl || !text.IsOwn(text.Paragraphs[at]);
@@ -251,7 +253,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// The paragraphs a format is set on, a table's and a content control's too, read as they are asked for (LibreOffice looks at every text node of the range, whatever cell
-    /// it is in: ednumber.cxx SwEditShell::SelectionHasBullet, SelectionHasNumber). A table or control that is not edited has none.
+    /// it is in: ednumber.cxx SwEditShell::SelectionHasBullet, SelectionHasNumber); over cells of one table those of the selected cells. A table or control that is not edited has none.
     /// </summary>
     private IEnumerable<string> ParagraphsOfRangeLocked(DocxLiveBody live, int first, DocxParagraphSetFormat edit)
     {
@@ -262,13 +264,19 @@ public sealed partial class DocxWindowedDocument
             if (!isTable && _blocks.BlockKindOf(block) != WordDocumentBlockKind.ContentControl) continue;
             int from = block == first ? edit.Offset : 0, to = block == edit.EndBlock ? edit.EndOffset : int.MaxValue, textStart = 0;
             DocxTableText? text;
+            DocxTableEditor.SelectedCells? cells = null;
             try
             {
-                if (isTable) { TableRowsRead? read = RowsOfRangeLocked(live, block, from, to, keepsCodes: true); text = read?.Table; textStart = read?.TextStart ?? 0; }
+                if (isTable) { TableRowsRead? read = first == edit.EndBlock ? RowsOfSelectionLocked(live, block, from, to, keepsCodes: true, out cells) : RowsOfRangeLocked(live, block, from, to, keepsCodes: true); text = read?.Table; textStart = read?.TextStart ?? 0; }
                 else text = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart(), keepsCodes: true);
             }
             catch (DocxEditRefusedException) { continue; }
             if (text is null || text.Paragraphs.Count == 0) continue;
+            if (cells is not null)
+            {
+                foreach (DocxTableText.Paragraph one in text.Paragraphs) if (cells.Hold(one.Start)) yield return text.XmlOf(one);
+                yield break;
+            }
             int last = to == int.MaxValue ? text.Paragraphs.Count - 1 : text.ParagraphAt(to - textStart);
             for (int i = text.ParagraphAt(from - textStart); i <= last; i++) yield return text.XmlOf(text.Paragraphs[i]);
         }
