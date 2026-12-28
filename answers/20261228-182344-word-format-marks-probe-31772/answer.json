@@ -1,0 +1,14 @@
+{
+  "id": "20261228-182344-word-format-marks-probe-31772",
+  "script": "scripts/word-format-marks-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 8.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52346606104",
+  "at": "2026-12-28T18:23:59Z",
+  "args": [],
+  "commit": "6cf09ff33485ed2a117de93771a508d7d9122b40",
+  "scriptSeconds": 7.7,
+  "files": [],
+  "leftOut": []
+}
