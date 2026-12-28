@@ -1,0 +1,14 @@
+{
+  "id": "20261228-040149-word-cell-refs-probe-4517",
+  "script": "scripts/word-cell-refs-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 4.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52205771908",
+  "at": "2026-12-28T04:01:57Z",
+  "args": [],
+  "commit": "95a7016fb32442f96d8abb49699b227e881f5b93",
+  "scriptSeconds": 4.2,
+  "files": [],
+  "leftOut": []
+}
