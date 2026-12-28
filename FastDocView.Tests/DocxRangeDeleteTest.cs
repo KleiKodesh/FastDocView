@@ -379,7 +379,7 @@ public static class DocxRangeDeleteTest
     /// <summary>Pairs of marks anywhere in a text with tables (in paragraphs, between them, in cells), random ranges replaced: a pair goes or stays as one, never its end before its start.</summary>
     private static void MarksInOrder(string folder, int seed)
     {
-        // as Word leaves them (scripts/word-marks-order-probe.ps1, run): the start where the range was; and from the table's own start on, where the paragraph behind it is the range's first
+        // as Word leaves them (scripts/word-marks-order-probe.ps1, run): the start where the range was. From the table's own start on (Word empties its cells and keeps it there; here the table goes) the start comes before the paragraph behind it, which is the range's first
         using (DocxWindowedDocument one = Open(folder, "order-word.docx", P(R("xx")) + "<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>" + P(Start(1) + R("held")) + "</w:tc></w:tr></w:tbl>" + P(R("y") + End(1) + R("y")) + P(R("z"))))
         {
             string over = Deleted(one, 0, 1, 2, 0), wanted = P(R("x") + Start(1) + R("y") + End(1) + R("y"));
@@ -387,15 +387,29 @@ public static class DocxRangeDeleteTest
             string fromTable = Deleted(one, 1, 0, 2, 0);
             TestReport.Check(over == wanted && fromTable == P(Start(1) + R("y") + End(1) + R("y")), $"a bookmark that starts in a table that goes, its end behind the range: {over} {fromTable}");
         }
+        // a comment whose reference is outside stays with both ends (Word, the same run); one wholly in the table goes; one with a part outside stays whole (Word lets it go with its reference: the comments' piece)
+        const string Reference = "<w:r><w:commentReference w:id=\"7\"/></w:r>", From = "<w:commentRangeStart w:id=\"7\"/>", To = "<w:commentRangeEnd w:id=\"7\"/>";
+        foreach ((string what, string first, string cell, string second, string left) in new[] {
+            ("begun in the table", R("xx"), From + R("held"), R("y") + To + Reference + R("y"), R("x") + From + R("y") + To + Reference + R("y")),
+            ("both ends in the table, the reference behind it", R("xx"), From + R("held") + To, Reference + R("yy"), R("x") + From + To + Reference + R("yy")),
+            ("wholly in the table", R("xx"), From + R("held") + To + Reference, R("yy"), R("x") + R("yy")),
+            ("its reference alone, in the table", R("xx"), R("held") + Reference, R("yy"), R("x") + R("yy")),
+            ("ended in the table", From + R("xx"), R("held") + To + Reference, R("yy"), From + R("x") + To + Reference + R("yy")) })
+        {
+            using DocxWindowedDocument one = Open(folder, "comment-table.docx", P(first) + "<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>" + P(cell) + "</w:tc></w:tr></w:tbl>" + P(second) + P(R("z")));
+            string over = Deleted(one, 0, 1, 2, 0);
+            TestReport.Check(over == P(left), $"a comment {what}, the table deleted with text on both sides: {over}");
+        }
         const string by = "w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"";
         (string Start, string End)[] kinds = [("<w:bookmarkStart w:id=\"{0}\" w:name=\"m{0}\"/>", "<w:bookmarkEnd w:id=\"{0}\"/>"), ("<w:permStart w:id=\"{0}\" w:edGrp=\"everyone\"/>", "<w:permEnd w:id=\"{0}\"/>"),
-            ("<w:moveFromRangeStart w:id=\"{0}\" " + by + " w:name=\"m{0}\"/>", "<w:moveFromRangeEnd w:id=\"{0}\"/>"), ("<w:customXmlInsRangeStart w:id=\"{0}\" " + by + "/>", "<w:customXmlInsRangeEnd w:id=\"{0}\"/>")];
+            ("<w:moveFromRangeStart w:id=\"{0}\" " + by + " w:name=\"m{0}\"/>", "<w:moveFromRangeEnd w:id=\"{0}\"/>"), ("<w:customXmlInsRangeStart w:id=\"{0}\" " + by + "/>", "<w:customXmlInsRangeEnd w:id=\"{0}\"/>"),
+            ("<w:commentRangeStart w:id=\"{0}\"/>", "<w:commentRangeEnd w:id=\"{0}\"/><w:r><w:commentReference w:id=\"{0}\"/></w:r>")];
         var random = new Random(seed);
         var wrong = new List<string>();
         int made = 0, refused = 0;
         for (int round = 0; round < 60; round++)
         {
-            const int Pairs = 8;
+            const int Pairs = 10;
             // a body with numbered places, then marks at them
             int places = 0;
             string Place() => $"[{places++}]";

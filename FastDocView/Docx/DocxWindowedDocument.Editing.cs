@@ -950,14 +950,14 @@ public sealed partial class DocxWindowedDocument
         string xml = LiveBlockLocked(live, block);
         if (kind == WordDocumentBlockKind.Paragraph) { between.Add(xml); return; }
         // a table goes, and a content control over paragraphs (docedt.cxx DelFullPara takes its nodes like any others): the marks in it that have their other end outside stay
-        if (kind == WordDocumentBlockKind.Table) { between.AddMarks(DocxRangeContent.MarksIn(xml, withComments: false)); return; }
+        if (kind == WordDocumentBlockKind.Table) { between.AddMarks(DocxRangeContent.MarksIn(xml, withOwnComments: false)); return; }
         if (kind == WordDocumentBlockKind.ContentControl)
         {
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
             if (tags.Any(tag => tag.LocalName == "sectPr")) throw new DocxEditRefusedException("Paragraphs that end a section are not joined yet (the section break would move).");
             if (!DocxLinks.HoldsWholeFields(xml, tags, 0, DocxEditXmlTags.CloseOf(tags, 0)))
                 throw new DocxEditRefusedException("A content control holding one end of a field is not deleted: the field's other end would stay.", DocxEditRefusal.Field);
-            between.AddMarks(DocxRangeContent.MarksIn(xml, withComments: true));
+            between.AddMarks(DocxRangeContent.MarksIn(xml, withOwnComments: true));
             return;
         }
         if (kind != WordDocumentBlockKind.Other || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))

@@ -7506,7 +7506,7 @@ Which content goes is what the command does: LibreOffice decides. How what stays
 | Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
 | Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
 | Whole field | goes | goes; its text alone taken: the field stays, empty; half of it: all of it goes | refused | refused: its own piece |
-| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece |
+| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece. One wholly in a table that goes goes with it; one with a part outside that table stays whole (before: one end of it alone) |
 | Bookmark with its ends in two cells of a table that stays | not read | stays with either end in the range, and when both cells are emptied | stays | stays |
 
 Fields, comments and the bookmark over two cells: Word in run 51740000575 (scripts/word-delete-marks-probe.ps1).
@@ -7523,8 +7523,11 @@ LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the o
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
 A pair never comes out end before start (Word 16.0.17932, scripts/word-marks-order-probe.ps1, run 52365378858): Word opens such a file without a word and drops the bookmark, permission or comment, a tracked move becomes a deletion
 and an insertion. What stays of a range is put together in the document's order: what stood before its first paragraph (`ahead`: it began with a table), that paragraph, between, the last one, `behind`. A mark that stood between
-two blocks goes into the paragraph made, where the two meet (joining them too); only what cannot stand in a paragraph (w:altChunk) is left after it. Different in Word: with comments and tracked custom XML it left none of either end in any case asked;
-ours keeps the end outside the range and its pair. Where text typed over the range stands beside such a mark was not compared.
+two blocks goes into the paragraph made, where the two meet (joining them too); only what cannot stand in a paragraph (w:altChunk) is left after it. Word keeps no tracked custom XML
+range at all, also where nothing is deleted, so it says nothing about one; ours keeps it. Comments: as in the row above, asked in the second run of the script (20261228-200722, its comments with a reference).
+Different in Word, and open: text typed over such a range. Word puts it between a bookmark's or permission's start that was in the range and its end behind it (`x <start/>Q y<end/>`), and before a permission's end
+that was in the range; before a comment's or a move's start, as ours. LibreOffice leaves it outside, "Bookmarks must never grow to either side" (ndtxt.cxx `SwTextNode::Update`, i#29942), and so does ours.
+From a table's own start on Word empties the table's cells and keeps it (the start stays in its cell); ours takes the table, as before (LibreOffice not asked about this one). In Word a paragraph's own mark stays when the next one's text is only reached.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
 An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).

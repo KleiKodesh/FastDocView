@@ -177,7 +177,7 @@ internal static partial class DocxTableEditor
             List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
             if (!DocxLinks.HoldsWholeFields(xml, tags, 0, DocxEditXmlTags.CloseOf(tags, 0)))
                 throw new DocxEditRefusedException("A table or content control holding one end of a field is not deleted: the field's other end would stay.", DocxEditRefusal.Field);
-            whole.Add((start, end, DocxRangeContent.MarksIn(xml, withComments: isControl)));
+            whole.Add((start, end, DocxRangeContent.MarksIn(xml, withOwnComments: isControl)));
         }
         foreach ((int start, int end) in table.Unknown)
             if (IsBetween(start, end) && !whole.Exists(block => block.Start < start && end <= block.End)

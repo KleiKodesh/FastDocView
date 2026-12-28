@@ -161,17 +161,17 @@ internal static partial class DocxTableEditor
             string xml = content.Substring(tags[i].Start, tags[close].End - tags[i].Start);
             i = close;
             if (name is "sdtPr" or "sdtEndPr") continue;
-            if (DocxTableText.IsEmptyMarkup(name)) { stays.Add(DocxRangeContent.MarksIn(xml, withComments: true)); continue; }
+            if (DocxTableText.IsEmptyMarkup(name)) { stays.Add(DocxRangeContent.MarksIn(xml, withOwnComments: true)); continue; }
             blocks++;
             if (name == "p")
             {
                 first ??= xml;
-                stays.Add(DocxRangeContent.MarksIn(xml, withComments: true));
+                stays.Add(DocxRangeContent.MarksIn(xml, withOwnComments: true));
             }
             else if (name != "tbl") throw new DocxEditRefusedException("Content that is not a paragraph lies in the cell: it is not emptied.");
             // viscrs.cxx / swcrsr.cxx SwTableCursor::MakeBoxSels: the box is taken from its first text on, in the table it begins with: that table is not in the range as a whole
             else if (blocks == 1 && keepsTable) table = xml;
-            else stays.Add(DocxRangeContent.MarksIn(xml, withComments: true));
+            else stays.Add(DocxRangeContent.MarksIn(xml, withOwnComments: true));
         }
         string? left = first is null ? null : WithoutTrackedMark(first);
         return new CellContent(left is null ? $"<{prefix}p><{prefix}r></{prefix}r></{prefix}p>" : WithoutContent(left), table, stays, blocks == 1 && left is not null && left == first && DocxParagraphEditor.HoldsNothing(left));
