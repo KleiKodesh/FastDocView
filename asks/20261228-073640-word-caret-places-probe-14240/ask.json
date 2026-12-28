@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-caret-places-probe.ps1",
+ "args": [],
+ "limit": 15.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
