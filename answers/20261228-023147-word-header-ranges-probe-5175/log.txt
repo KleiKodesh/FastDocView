@@ -1,0 +1,1130 @@
+================ CASE over two cells, delete
+Word 16.0 build 16.0.17932, process 9392
+  selected 6..24 type 4 story 7: a one|a two|^b one|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p/></w:tc>
+    <w:tc>
+    <w:p/></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over two cells, delete made
+================ CASE over two cells, typed over
+  selected 6..24 type 4 story 7: a one|a two|^b one|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>Q</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over two cells, typed over made
+================ CASE over two cells, numbered
+  selected 6..24 type 4 story 7: a one|a two|^b one|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="484316891"><w:abstractNumId w:val="0"/></w:num>
+CASE over two cells, numbered made
+================ CASE over two rows, delete
+  selected 6..38 type 5 story 7: a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p/></w:tc>
+    <w:tc>
+    <w:p/></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p/></w:tc>
+    <w:tc>
+    <w:p/></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over two rows, delete made
+================ CASE over two rows, typed over
+  selected 6..38 type 5 story 7: a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>Q</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over two rows, typed over made
+================ CASE over two rows, numbered
+  selected 6..38 type 5 story 7: a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="730545567"><w:abstractNumId w:val="0"/></w:num>
+CASE over two rows, numbered made
+================ CASE into the table, delete
+  selected 2..25 type 2 story 7: rst|a one|a two|^b one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml <w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>fi</w:t></w:r><w:r><w:t>c</w:t></w:r><w:r><w:t> one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the table, delete made
+================ CASE into the table, typed over
+  selected 2..25 type 2 story 7: rst|a one|a two|^b one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the table, typed over made
+================ CASE into the table, numbered
+  selected 2..25 type 2 story 7: rst|a one|a two|^b one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="795028915"><w:abstractNumId w:val="0"/></w:num>
+CASE into the table, numbered made
+================ CASE into the second row, delete
+  selected 2..38 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fi</w:t></w:r><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the second row, delete made
+================ CASE into the second row, typed over
+  selected 2..38 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fiQ</w:t></w:r><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the second row, typed over made
+================ CASE into the second row, numbered
+  selected 2..38 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="2094400094"><w:abstractNumId w:val="0"/></w:num>
+CASE into the second row, numbered made
+================ CASE out of the table, delete
+  selected 6..41 type 2 story 7: a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p>
+    <w:p><w:r><w:t>dle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of the table, delete made
+================ CASE out of the table, typed over
+  selected 6..41 type 2 story 7: a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Q</w:t></w:r><w:r><w:t>dle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of the table, typed over made
+================ CASE out of the table, numbered
+  selected 6..41 type 2 story 7: a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="398284770"><w:abstractNumId w:val="0"/></w:num>
+CASE out of the table, numbered made
+================ CASE over the table, delete
+  selected 2..41 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fi</w:t></w:r></w:p>
+    <w:p><w:r><w:t>d</w:t></w:r><w:r><w:t>le</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over the table, delete made
+================ CASE over the table, typed over
+  selected 2..41 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fiQ</w:t></w:r><w:r><w:t>dle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over the table, typed over made
+================ CASE over the table, numbered
+  selected 2..41 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^mid
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="222527039"><w:abstractNumId w:val="0"/></w:num>
+CASE over the table, numbered made
+================ CASE all but the ends, delete
+  selected 2..69 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^middle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fi</w:t></w:r></w:p>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE all but the ends, delete made
+================ CASE all but the ends, typed over
+  selected 2..69 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^middle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>fiQ</w:t></w:r><w:r><w:t>st</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE all but the ends, typed over made
+================ CASE all but the ends, numbered
+  selected 2..69 type 2 story 7: rst|a one|a two|^b one|^|^c one|^d one|^|^middle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="1794519193"><w:abstractNumId w:val="0"/></w:num>
+CASE all but the ends, numbered made
+================ CASE into the control, delete
+  selected 41..49 type 2 story 7: dle|k o
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>mid</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>ne</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the control, delete made
+================ CASE into the control, typed over
+  selected 41..49 type 2 story 7: dle|k o
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>mid</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Q</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>ne</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into the control, typed over made
+================ CASE into the control, numbered
+  selected 41..49 type 2 story 7: dle|k o
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="1033653706"><w:abstractNumId w:val="0"/></w:num>
+CASE into the control, numbered made
+================ CASE into its second paragraph, delete
+  selected 41..55 type 2 story 7: dle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>mid</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>wo</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into its second paragraph, delete made
+================ CASE into its second paragraph, typed over
+  selected 41..55 type 2 story 7: dle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>mid</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Q</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>wo</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE into its second paragraph, typed over made
+================ CASE into its second paragraph, numbered
+  selected 41..55 type 2 story 7: dle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="376245944"><w:abstractNumId w:val="0"/></w:num>
+CASE into its second paragraph, numbered made
+================ CASE out of the control, delete
+  selected 55..69 type 2 story 7: wo|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k t</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of the control, delete made
+================ CASE out of the control, typed over
+  selected 55..69 type 2 story 7: wo|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k tQ</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of the control, typed over made
+================ CASE out of the control, numbered
+  selected 55..69 type 2 story 7: wo|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="1927569853"><w:abstractNumId w:val="0"/></w:num>
+CASE out of the control, numbered made
+================ CASE out of its last paragraph, delete
+  selected 62..69 type 2 story 7: ree|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k th</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of its last paragraph, delete made
+================ CASE out of its last paragraph, typed over
+  selected 62..69 type 2 story 7: ree|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k thQ</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE out of its last paragraph, typed over made
+================ CASE out of its last paragraph, numbered
+  selected 62..69 type 2 story 7: ree|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="1709717304"><w:abstractNumId w:val="0"/></w:num>
+CASE out of its last paragraph, numbered made
+================ CASE over the control, delete
+  selected 41..69 type 2 story 7: dle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>mid</w:t></w:r></w:p>
+    <w:p><w:r><w:t>s</w:t></w:r><w:r><w:t>t</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over the control, delete made
+================ CASE over the control, typed over
+  selected 41..69 type 2 story 7: dle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>midQ</w:t></w:r><w:r><w:t>st</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE over the control, typed over made
+================ CASE over the control, numbered
+  selected 41..69 type 2 story 7: dle|k one|k two|k three|la
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="967053197"><w:abstractNumId w:val="0"/></w:num>
+CASE over the control, numbered made
+================ CASE inside the control, delete
+  selected 49..62 type 2 story 7: ne|k two|k th
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k o</w:t></w:r></w:p>
+    <w:p><w:r><w:t>r</w:t></w:r><w:r><w:t>ee</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE inside the control, delete made
+================ CASE inside the control, typed over
+  selected 49..62 type 2 story 7: ne|k two|k th
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k oQ</w:t></w:r><w:r><w:t>ree</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>l</w:t></w:r><w:r><w:t>ast</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE inside the control, typed over made
+================ CASE inside the control, numbered
+  selected 49..62 type 2 story 7: ne|k two|k th
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>l</w:t></w:r><w:r><w:t>ast</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="16077649"><w:abstractNumId w:val="0"/></w:num>
+CASE inside the control, numbered made
+================ CASE from a cell into the control, delete
+  selected 25..55 type 2 story 7: c one|^d one|^|^middle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>wo</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE from a cell into the control, delete made
+================ CASE from a cell into the control, typed over
+  selected 25..55 type 2 story 7: c one|^d one|^|^middle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:r><w:t>Q</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>wo</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+CASE from a cell into the control, typed over made
+================ CASE from a cell into the control, numbered
+  selected 25..55 type 2 story 7: c one|^d one|^|^middle|k one|k t
+  word/header1.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  word/header2.xml 
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr>
+    <w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc>
+    <w:tc>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>d one</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p>
+    <w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent>
+    </w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p></w:hdr>
+  word/header3.xml 
+    <w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr></w:p></w:hdr>
+  lists: <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>
+    <w:num w:numId="1" w16cid:durableId="1215389198"><w:abstractNumId w:val="0"/></w:num>
+CASE from a cell into the control, numbered made
+CASES made 42 of 42
