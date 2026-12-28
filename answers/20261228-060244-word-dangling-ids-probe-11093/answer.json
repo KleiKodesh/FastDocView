@@ -1,0 +1,17 @@
+{
+  "id": "20261228-060244-word-dangling-ids-probe-11093",
+  "script": "scripts/word-dangling-ids-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52233794087",
+  "at": "2026-12-28T06:02:51Z",
+  "args": [],
+  "commit": "937b0f16731d007ffb5e0dd2e97136a0325fdf10",
+  "scriptSeconds": 5.6,
+  "files": [
+    "probe-out/part.docx",
+    "probe-out/saved.docx"
+  ],
+  "leftOut": []
+}
