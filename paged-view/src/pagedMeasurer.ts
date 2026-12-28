@@ -4,8 +4,8 @@ import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, isLongTable, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, headerRowsOf, keepRowsAbove, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
+import { fitFloats, FLOATS, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
+import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, headerRowsOf, keepRowsAbove, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -742,19 +742,15 @@ export class PagedMeasurer {
         const middle = (low + high) >> 1
         const rect = this.characterRect(texts, middle) ?? this.characterRectBefore(texts, middle)
         if (rect === null) { low = middle + 1; continue }
-        if (inColumn(rect) || isCutLine(rect, middle)) high = middle; else low = middle + 1
+        if (inColumn(rect)) high = middle; else low = middle + 1
       }
       return low
     }
-    // A line left at the foot of its cell though it does not fit there (hangsOverFoot) begins the next page, which gets a layout of its own (cutsTable); the page before is drawn
-    // without it (sendHangingLinesOn)
-    const isCutLine = (rect: DOMRect, offset: number) => cutRow !== null && cutsRowsAnywhere(block.ownerDocument) && this.columnAt(rect, boxLeft, pitch) === column - 1
-      && hangsOverFoot(rect.top - boxTop, rect.bottom - boxTop, runPast(texts, offset)?.node.parentElement ?? null, bodyHeight)
-    let hasCutLine = false
     const ranges: [number, number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     this.isFirstRow = false
     let cutRow: HTMLTableRowElement | null = null
+    let isWholeRow = false
     const { rows } = split
     let at = -1                                                     // the row's place in `rows`
     if (rows.length > 0) {
@@ -772,6 +768,7 @@ export class PagedMeasurer {
         const isWhole = spanning.length === 0 && [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
         for (const part of isWhole ? [row] : [...row.cells, ...spanning]) { const range = textRange(part.parentElement === row || part === row ? split.textsOf(at) : texts, part); if (range) ranges.push(range) }
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
+        isWholeRow = isWhole
         if (isWhole && split.headersBefore(at) > 0) repeatsHeader = row
         else if (!isWhole) cutRow = row
       }
@@ -783,7 +780,6 @@ export class PagedMeasurer {
     // itself goes on higher or lower in the flow than the page draws it (a row higher than its text, whose line stands on this page
     // whole): the rows under it, and the page's end, stand elsewhere then. (Also where the page starts at a cell without text.)
     const withTableCut = (start: PageStart): PageStart => {
-      if (hasCutLine) return { ...start, cutsTable: true }
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
       const partHere = (part: Element) => [...this.rectsOf(part)].reduce((sum, rect) => inColumn(rect) ? sum + rect.height : sum, 0)
       if ([...this.rectsOf(block)].every(rect => rect.height === 0 || this.columnAt(rect, boxLeft, pitch) <= column))
@@ -821,16 +817,17 @@ export class PagedMeasurer {
       }
     }
     for (const [from, to] of ranges) {
-      const offset = search(from, to)
+      let offset = from
+      // (a whole row: its first letter with a box. Chromium 131 tells the letters of a turned drawing that reach over the column's top at the foot of the one before)
+      if (isWholeRow) while (offset < to && !this.characterRect(texts, offset)) offset++
+      else offset = search(from, to)
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
-      const isCut = isCutLine(fragmentRect, offset)
       const later = this.columnAt(fragmentRect, boxLeft, pitch) - column, steps = later * textColumns.count + textColumns.of(fragmentRect), inPieces = steps > 0 && isLineInPieces(fragmentRect, offset)
       // a picture alone in the lines above it: the page begins with that (below)
       if (steps > 0 && !inPieces && cutRow === null && pictures(offset).length > 0) continue
-      const lineOffset = isCut ? 0 : fragmentRect.top - boxTop + (inPieces ? steps * bodyHeight : 0)       // the line's place below the column top
-      if (isCut) hasCutLine = true
+      const lineOffset = fragmentRect.top - boxTop + (inPieces ? steps * bodyHeight : 0)       // the line's place below the column top
       // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
       const rowStart = repeatsHeader ? textRange(split.textsOf(at), repeatsHeader)?.[0] : undefined
       const known = rowStart === offset ? 0 : rows.length === 0 && !hasFloatDrawing(block) ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null

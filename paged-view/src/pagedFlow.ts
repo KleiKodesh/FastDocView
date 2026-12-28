@@ -180,20 +180,25 @@ export const PAGED_FLOW_CSS = `
 `
 
 /**
- * Added to PAGED_FLOW_CSS where the browser cuts a table's rows anywhere (cutsRowsAnywhere): a place in every cell where it may break, before the
- * first line. The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ * Added to PAGED_FLOW_CSS where the browser tells rows at a wrong place (misplacesRows): each row a row group of its own. The gap a row leaves at a page's foot by moving whole then
+ * stands between the parts of the table, where such a browser counts it. The table lays out the same (NOTES.md "Rows that move in an older Chromium"). Not in a table with a row
+ * span: no cell reaches over its row group. As weak as `.paged-block tr`: what hides a row wins.
  */
-const FIRST_LINES_WHOLE_CSS = `
-.paged-block td::before, .paged-block th::before { content: ''; display: block; height: 0; }
+const ROWS_IN_PLACE_CSS = (() => {
+  const table = '.paged-block :where(table:not(:has(> :is(thead, tbody, tfoot) > tr > [rowspan]:not([rowspan="1"]))) > :is(thead, tbody, tfoot))'
+  return `
+${table} { display: contents; }
+${table} > tr { display: table-row-group; }
 `
+})()
 
-let areRowsCutAnywhere: boolean | undefined                  // of the browser: the same in every window
+let areRowsMisplaced: boolean | undefined                    // of the browser: the same in every window
 /**
- * Whether the browser breaks no column between two rows of a table, `break-before` or not, and cuts a row's first line in two there: one part of its
- * letters is on the next page, the other on none. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
+ * Whether the browser tells a table's row that moved whole to the next column at the place it would have had: getClientRects of the row, of its letters and of every row after it leave out
+ * the gap it left. It paints them moved. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
  */
-export function cutsRowsAnywhere(document: Document): boolean {
-  if (areRowsCutAnywhere !== undefined) return areRowsCutAnywhere
+export function misplacesRows(document: Document): boolean {
+  if (areRowsMisplaced !== undefined) return areRowsMisplaced
   const probe = document.createElement('div'), cell = '<td style="padding:0;border:0;font:16px/20px Arial">a</td>'
   probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:strict;width:100px;height:30px;column-width:100px;column-gap:0;column-fill:auto'
   probe.innerHTML = `<table style="border-spacing:0;border:0;margin:0"><tr>${cell}</tr><tr>${cell}</tr></table>`
@@ -201,12 +206,12 @@ export function cutsRowsAnywhere(document: Document): boolean {
   const pieces = probe.querySelectorAll('td')[1]!.getClientRects().length
   probe.remove()
   // (no piece: the window is not laid out, asked again with the next view)
-  if (pieces > 0) areRowsCutAnywhere = pieces > 1
+  if (pieces > 0) areRowsMisplaced = pieces > 1
   return pieces > 1
 }
 
 /** The CSS of a paged flow in the browser that draws it. */
-export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (cutsRowsAnywhere(document) ? FIRST_LINES_WHOLE_CSS : '')
+export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (misplacesRows(document) ? ROWS_IN_PLACE_CSS : '')
 
 /** The text width a block inside a section's columns lays out at. */
 export function innerWidth(section: PagedSection, bodyWidth: number, isLastSection: boolean): number {
@@ -328,6 +333,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    if (item.html.includes(' rowspan="') && misplacesRows(document)) setSpannedRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild
     if (root) {
@@ -621,6 +627,19 @@ export function spanJoints(rows: readonly HTMLTableRowElement[]): Uint8Array {
   return joints
 }
 
+const ROWS_APART = 'paged-rows-apart'
+/** What ROWS_IN_PLACE_CSS does for a table without row spans, for one that has them: a row group from each row that no cell of a row before reaches into. */
+function setSpannedRowsApart(block: HTMLElement): void {
+  for (const table of block.querySelectorAll('table')) if (table.querySelector(':scope > * > tr > [rowspan]:not([rowspan="1"])')) for (const section of [...table.tBodies]) {
+    const rows = [...section.rows], joints = spanJoints(rows)
+    let group = section
+    for (const [i, row] of rows.entries()) {
+      if (i > 0 && joints[i]) { const next = section.cloneNode(false) as HTMLTableSectionElement; next.classList.add(ROWS_APART); group.after(next); group = next }
+      if (group !== section) group.append(row)
+    }
+  }
+}
+
 /** What can reach over the top of the row it stands in. */
 const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*="top: -"]'
 
@@ -715,6 +734,7 @@ function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: s
  */
 export function removePageDrawing(copy: Element): void {
   for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
+  for (const apart of copy.querySelectorAll(`.${ROWS_APART}`)) { apart.previousElementSibling!.append(...apart.children); apart.remove() }
   for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
   removeFloatDrawing(copy)
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)

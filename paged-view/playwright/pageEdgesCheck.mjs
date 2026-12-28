@@ -67,7 +67,9 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect()
         if (box.width === 0) continue
-        if (isShown(box) && (box.top + box.bottom) / 2 > restTop) { seen.push(`${block.dataset.block}:${place + i}`); if (box.top < top && isWhole) cut = Math.max(cut, top - inkTop(node, i, box) - 0.75) } else outside.push(`${block.dataset.block}:${place + i}`)
+        // (a drawing's letter is where the drawing is: Chromium 131 tells those over the top of a page's column at the foot of the one before, and paints them right)
+        const drawing = node.parentElement.closest('svg')
+        if (isShown(box) && (!drawing || [...drawing.getClientRects()].some(part => part.left < paper.right && part.right > paper.left)) && (box.top + box.bottom) / 2 > restTop) { seen.push(`${block.dataset.block}:${place + i}`); if (box.top < top && isWhole) cut = Math.max(cut, top - inkTop(node, i, box) - 0.75) } else outside.push(`${block.dataset.block}:${place + i}`)
       }
     }
   }
