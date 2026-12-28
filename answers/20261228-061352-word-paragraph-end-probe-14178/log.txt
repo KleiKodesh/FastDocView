@@ -1,0 +1,7 @@
+Invoke-History: D:\a\_temp\word-open\work\20261228-061352-word-paragraph-end-probe-14178\scripts\word-paragraph-end-probe.ps1:28
+Line |
+  28 |    'ruby' = R '<w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w …
+     |             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Cannot locate the history for command line <w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps
+     | w:val="10"/><w:hpsRaise w:val="18"/><w:hpsBaseText w:val="21"/><w:lid
+     | w:val="ja-JP"/></w:rubyPr><w:rt><w:r><w:t>r</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>Z</w:t></w:r></w:rubyBase></w:ruby>.
