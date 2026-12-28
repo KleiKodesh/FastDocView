@@ -1,0 +1,17 @@
+{
+  "id": "20261228-101744-word-locked-control-probe-30924",
+  "script": "scripts/word-locked-control-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 10.1,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52272765433",
+  "at": "2026-12-28T10:17:54Z",
+  "args": [
+    "-Only",
+    "line, (none|sdtContent)"
+  ],
+  "commit": "8444a524475f7b20e3938a6450f0c3625978e7cf",
+  "scriptSeconds": 9.9,
+  "files": [],
+  "leftOut": []
+}

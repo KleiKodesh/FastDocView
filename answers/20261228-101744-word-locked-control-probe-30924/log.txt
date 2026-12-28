@@ -1,0 +1,40 @@
+================ CASE in a line, none
+Word 16.0 build 16.0.17932, process 3856
+  Range.Delete from before it to behind it: <p>ad</p><p>next</p>
+  Delete, selected from before it to behind it: <p>ad</p><p>next</p>
+  typed over, selected from before it to behind it: <p>aXd</p><p>next</p>
+  Delete, selected from before it into it: <p>a<sdt><sdtEndPr/>ld</sdt>cd</p><p>next</p>
+  Delete, exactly it with its ends: <p>abcd</p><p>next</p>
+  Delete, all its text: <p>ab<sdt>(prompt)<sdtEndPr/>     </sdt>cd</p><p>next</p>
+  Delete, a part of its text: <p>ab<sdt><sdtEndPr/>hd</sdt>cd</p><p>next</p>
+  typed in it: <p>ab<sdt><sdtEndPr/>hoXld</sdt>cd</p><p>next</p>
+  typed over a part of its text: <p>ab<sdt><sdtEndPr/>hXd</sdt>cd</p><p>next</p>
+  Enter in it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The TypeParagraph method or property is not available because the current selection is in a limited editing zone.]
+  Backspace in it: <p>ab<sdt><sdtEndPr/>hld</sdt>cd</p><p>next</p>
+  Backspace behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Backspace behind it, twice: <p>ab<sdt>(prompt)<sdtEndPr/>     </sdt>cd</p><p>next</p>
+  Delete before it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Delete before it, twice: <p>ab<sdt><sdtEndPr/>old</sdt>cd</p><p>next</p>
+  bold from before it to behind it: <p>a*b*<sdt><sdtEndPr/>*hold*</sdt>*c*d</p><p>next</p>
+  Replace All o, u: <p>ab<sdt><sdtEndPr/>huld</sdt>cd</p><p>next</p>
+CASE in a line, none made
+================ CASE in a line, sdtContentLocked
+  Range.Delete from before it to behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  Delete, selected from before it to behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  typed over, selected from before it to behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The Insert statement is currently disabled.]
+  Delete, selected from before it into it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  Delete, exactly it with its ends: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  Delete, all its text: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  Delete, a part of its text: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  typed in it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The Insert statement is currently disabled.]
+  typed over a part of its text: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The Insert statement is currently disabled.]
+  Enter in it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The InsertPara statement is currently disabled.]
+  Backspace in it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Backspace behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Backspace behind it, twice: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Delete before it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+  Delete before it, twice: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: The range cannot be deleted.]
+  bold from before it to behind it: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p> [Word refuses: This method or property is not available because the current selection is locked for format changes.]
+  Replace All o, u: <p>ab<sdt><sdtEndPr/>hold</sdt>cd</p><p>next</p>
+CASE in a line, sdtContentLocked made
+CASES made 2 of 2
