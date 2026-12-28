@@ -7356,7 +7356,7 @@ The page's route carries the texts to the page and, after the edit, all of them 
 | Find next | from the line's start on (`_doFindNextMatchMultiline`): a lookbehind does not see the line before | - | - | sees the range before it, as the list does: a match in the list can be stepped to and replaced |
 | Find previous | all matches up to the place, the last one of the first 9,990 (`_doFindPreviousMatchMultiline`) | - | - | all up to the place, the last one |
 | A new paragraph's end | text | - | the properties of the paragraph the match begins in; what comes after the match stays in its own paragraph, with its own | Word's |
-| Paragraphs that become one | text | the first one's properties, the next one's when nothing is left of it (docedt.cxx `sw_JoinText`, `sw_GetJoinFlags`) | the last one's (its mark is what is left) | LibreOffice's, as Delete at a paragraph's end |
+| Paragraphs that become one | text | the first one's properties; the last one's when the match begins at the first one's start and ends before the last one's end, whatever the new text is (docedt.cxx `sw_GetJoinFlags`, `sw_JoinText`) | the last one's (its mark is what is left) | LibreOffice's (the table in "What goes with the join") |
 | The end of a section | - | joined without a word (`CanJoinNext`) | no `^p` finds it; `two^p` before a break alone in its paragraph is replaced, the break stays | Word's: such a match is left as it is and counted, the page tells how many |
 | The document's last end | none | - | found too | none, as VS Code |
 
@@ -7427,13 +7427,15 @@ has not: the empty one behind a match that ends its line, as in VS Code (textMod
 Time (57,500 paragraphs, 5,000 cells in 500 tables or in one; Linux, 7 runs each, the middle one): `\n`, `\n\n`, `b\n(?=a)`, `ab$`, `ab`: 31-87 ms to find, 34-466 ms to replace, before and now within the spread of one
 version's own runs.
 
-What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (into the next paragraph only when the match takes the first from its start and not the last to its end), `sw_JoinText`, and ndtxt.cxx
+What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the next paragraph's properties stay only when the match takes the first from its start and not the last to its end), `sw_JoinText`, and ndtxt.cxx
 `SwTextNode::JoinNext`, where `ContentIdxStore` moves the bookmarks. Word was asked by scripts/word-replace-over-ends-probe.ps1; its answers, with ours beside them where they differ, are the cases of
 `DocxExpressionFindTest.RunOverEndsChecks` (both kinds of index, undo and redo).
 
 | | LibreOffice | Word | Ours |
 | --- | --- | --- | --- |
-| Properties (indent, style), list | the first one's; the next one's when nothing is left of the first | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it. As Delete at a paragraph's end |
+| Properties (indent, style), list | the first one's or the last one's: the table below | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it |
+| Look of the new text | the text before it, in the paragraph being made, goes on; with none before it, its own paragraph's | not asked | LibreOffice's (was: an empty paragraph's new text looked as the text after it) |
+| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | not asked | the same (was: before it, where a text stood before the picture) |
 | `w:pPrChange` | with the properties | with the properties | with the properties, so the first one's where Word has the second one's |
 | The paragraph's end inserted, deleted, moved in tracked changes | the redline lies over the end itself (DomainMapper_Impl.cxx `CheckParaMarkerRedline`), and goes with it | the last one's | the last one's (`DocxParagraphEditor.WithMarkOf`) (was: the first one's) |
 | Bookmark in the match | places in the text: DocumentContentOperationsManager.cxx `ReplaceRangeImpl` takes no bookmark out, a join moves them (`ContentIdxStore`) | goes when all of it is in the match; `^p` leaves it where it was | LibreOffice's: stays, around the new text or beside it |
@@ -7443,6 +7445,27 @@ What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (into
 | Note, control in the text, at the first one's end | a character in the text: no match over it | no match over it; new text for `^p` stands behind it | the same (`RunAtEnd`; was: before it). Also where the new text is put in at `$`, or begins with a line's text |
 | Tracked insertion at the first one's end | text as any | found | its text is not in the text searched (as all of the search): `one\ntwo` is not found; `\n` as Word |
 | Tracked deletion at the second one's start | - | not found over it | found: what is deleted is no text here |
+
+Whose properties a match over `one`, `two` leaves (LibreOffice 24.2 run through its API, 2026-12-28; ours the same in all 36 cases, of two and of three paragraphs: `DocxExpressionFindTest.RunAsLibreOfficeChecks`):
+
+| The match begins | ends at the last one's start | inside it | at its end |
+| --- | --- | --- | --- |
+| at the first one's start, new text or none | the last one's | the last one's | the first one's |
+| later in the first one | the first one's | the first one's | the first one's |
+
+Word was asked for two of the six, and gives the last one's in each: from the start to the end (`one^ptwo` to X), from later in the first one to the last one's start (`e^p` to X, `^p` to a space). There ours is LibreOffice's, not
+Word's. The other four, the two where LibreOffice gives the last one's among them, are not asked yet: `word-replace-over-ends-probe.ps1 -PropertiesOnly`. `sw_GetJoinFlags` is asked before the new text goes in
+(DocumentContentOperationsManager.cxx `ReplaceRangeImpl`), so the new text changes nothing. A page break before the paragraph stays the first one's in both (`sw_JoinText`: RES_BREAK, RES_PAGEDESC).
+A Replace All is one match after the other, from the first: ``, ``, `b` with the ends to `X` is `XXb` with the first one's properties (the first match ends at the end of an empty paragraph, the second no longer begins at
+the start), with the ends to nothing it is `b` with the last one's.
+
+The places a selection is at (`Keep`, `Kept`) do not count the text of a control that became one in a paragraph: it is in no text then. One change after the other gives the same document, but where a control joins: made alone, a
+match over the edge of a control of several paragraphs is left, and the text of one already joined is gone for the next match's offsets.
+
+A match that cannot be made is left and told, the others are made ("a locked control among others": 5 found, 2 made, 3 left). The refusals in `ReplaceOverControls` and `InText` stand behind `CellChanges.Of`, which leaves
+such matches out before: none came in 900 random documents with locked controls and 2,100 without.
+
+Many controls joined: 20,000 paragraphs, a third of them each in a control, `\n` to `x`: 1.3 s before, 0.34 s now (each of parts, changes and controls is gone through once).
 
 A match over two paragraphs' texts is VS Code's, not LibreOffice's (its search ends with the paragraph): that is why the last rows go by what the text here is, and not by it.
 

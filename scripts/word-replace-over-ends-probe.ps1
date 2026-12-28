@@ -5,7 +5,8 @@
 # the text back, and for the documents without a table the paragraphs Word saves.
 param([switch]$BodiesOnly,      # without the tables' cases
       [switch]$ControlsOnly,    # only what stands beside a content control of whole paragraphs, and a blank paragraph before a table
-      [switch]$BreaksOnly)      # only line, page and column breaks
+      [switch]$BreaksOnly,      # only line, page and column breaks
+      [switch]$PropertiesOnly)  # only whose properties are left: from the first one's start or later, to the last one's start, inside it, or its end
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 . "$PSScriptRoot/word-probe-paragraphs.ps1"
@@ -132,6 +133,13 @@ if ($BreaksOnly) {
   foreach ($name in $texts.Keys) {
     foreach ($ask in @(@('^p', '_', $false), @('^l', '_', $false), @('^13', '_', $true), @('^11', '_', $true), @('^m', '_', $false), @('^p^m', '_', $false))) { Show-Case $name $texts[$name] $ask $false }
   }
+  Complete-WordCases
+  return
+}
+
+if ($PropertiesOnly) {
+  $body = (P (T 'one') '<w:ind w:left="200"/>') + (P (T 'two') '<w:ind w:left="400"/>') + $three
+  foreach ($match in 'one^p', 'one^pt', 'one^ptwo', 'ne^p', 'ne^pt', 'ne^ptwo') { foreach ($new in '', 'X') { Show-Case 'properties' $body @($match, $new, $false) $false } }
   Complete-WordCases
   return
 }
