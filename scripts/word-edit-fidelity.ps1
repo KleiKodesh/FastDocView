@@ -89,6 +89,12 @@ function Invoke-Op($word, $doc, $op) {
     # typed over, then the letter taken: Word's delete over COM (Selection.Delete, TypeBackspace) leaves two paragraphs apart when the range
     # starts inside the first, its typing and pasting over the same range join them
     'delete' { $s.TypeText('x'); $word.Selection.TypeBackspace() }
+    'deleteCells' { $null = $s.Delete() }      # (cells selected: their text goes, as with the Delete key)
+    'copyTo' {
+      if ($op.cut) { $s.Cut() } else { $s.Copy() }
+      $from = Get-Place $doc $op.into 0; $to = if ($op.intoEnd) { Get-Place $doc $op.intoEnd 0 } else { $from }
+      $doc.Range($from, $to).Select(); $word.Selection.Paste()
+    }
     'enter'  { $s.TypeParagraph() }
     'join'   { $p = $s.Paragraphs.Item(1).Range; $doc.Range($p.End - 1, $p.End - 1).Select(); $null = $word.Selection.Delete(1, 1) }
     # wdPasteText. Of a text of one line end alone Word says "Command failed", to Paste too (runs 51739203831, 51743615676): it puts nothing in, and its file is

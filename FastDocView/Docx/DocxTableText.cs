@@ -137,6 +137,18 @@ internal sealed class DocxTableText
         return text.ToString();
     }
 
+    /// <summary>The first drawn paragraph after a place of the XML (their number when there is none).</summary>
+    public int FirstParagraphAfter(int at)
+    {
+        int low = 0, high = Paragraphs.Count;
+        while (low < high)
+        {
+            int middle = (low + high) / 2;
+            if (Paragraphs[middle].Start > at) high = middle; else low = middle + 1;
+        }
+        return low;
+    }
+
     /// <summary>The paragraph holding <paramref name="offset"/> of <see cref="Text"/> (a place before a mark is the paragraph's end).</summary>
     public int ParagraphAt(int offset)
     {

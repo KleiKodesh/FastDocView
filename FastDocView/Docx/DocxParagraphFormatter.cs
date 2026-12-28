@@ -162,9 +162,17 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     internal DocxParagraphEdit? JournalAs { get; init; }
     /// <summary>The block <see cref="JournalAs"/> starts at, when it is another than the applied edit's.</summary>
     internal int? JournalBlock { get; init; }
-    /// <summary>A table edit: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
+    /// <summary>A table edit, or one over selected cells: the block the caret goes to, and the offset in it (the new table's or row's first cell, the text after a deleted table).</summary>
     public int CaretBlock { get; init; }
     public int CaretOffset { get; init; }
+    /// <summary>The edit was over selected cells: <see cref="CaretBlock"/> and <see cref="CaretOffset"/> say where the caret goes on.</summary>
+    public bool IsOfCells { get; init; }
+    /// <summary>After pasted cells were put over selected ones these are selected again: from here to <see cref="CaretOffset"/>; -1: a bare caret.</summary>
+    public int SelectedFrom { get; init; } = -1;
+    /// <summary>What an edit over cells, over several paragraphs of a cell or of a pasted table did to the text of its table, in order; null: not told here.</summary>
+    public DocxCellsTextChange[]? TextChanges { get; init; }
+    /// <summary>Pasted cells that had no column to go to: the table is not made wider.</summary>
+    public int CellsLeftOut { get; init; }
     /// <summary>Where an undo and a redo of it leave the caret, when the edit made tells more than the edit asked; null: <see cref="DocxStepCarets.Of"/>.</summary>
     internal DocxStepCarets? Carets { get; init; }
     /// <summary>Paragraph properties over a range: it holds a list item (one already at its last level too).</summary>

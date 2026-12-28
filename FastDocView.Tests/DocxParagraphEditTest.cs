@@ -136,15 +136,14 @@ public static class DocxParagraphEditTest
         using System.IO.Compression.ZipArchive saved = System.IO.Compression.ZipFile.OpenRead(path);
         using var reader = new StreamReader(saved.GetEntry("word/document.xml")!.Open());
         string xml = reader.ReadToEnd();
-        TestReport.Check(document.BlockCount == blocks - 1 && xml.Contains("onetwo") == false && xml.Contains("<w:t>one</w:t></w:r><w:r><w:t>two</w:t>")
-                         && xml.Contains("<w:bookmarkEnd w:id=\"5\"/>"), "join keeps the bookmark end between the paragraphs");
+        TestReport.Check(document.BlockCount == blocks - 2 && xml.Contains("<w:t>one</w:t></w:r><w:bookmarkEnd w:id=\"5\"/><w:r><w:t>two</w:t></w:r></w:p>"), "join keeps the bookmark end between the paragraphs, where they meet");
     }
 
     private static void RunUnitChecks()
     {
         // an empty paragraph written as one tag, white space or a comment after it in its block: the text joined goes inside its tags
         const string Rich = "<w:p><w:pPr><w:jc w:val=\"both\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>";
-        string after = DocxParagraphEditor.JoinAll(["<w:p w:rsidR=\"1\" />\n  ", Rich]), marked = DocxParagraphEditor.JoinAll(["<w:p/><!-- c </w:p> -->", "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p>"]);
+        string after = DocxParagraphEditor.Join("<w:p w:rsidR=\"1\" />\n  ", Rich), marked = DocxParagraphEditor.Join("<w:p/><!-- c </w:p> -->", "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p>");
         TestReport.Check(after == "<w:p w:rsidR=\"1\"><w:pPr><w:jc w:val=\"both\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>\n  " && marked == "<w:p><w:bookmarkEnd w:id=\"1\"/></w:p><!-- c </w:p> -->",
                          $"joined to an empty paragraph with something after it: {after.TrimEnd()} | {marked}");
         string paragraph = $"<w:p {W} w14:paraId=\"1A2B3C4D\" w14:textId=\"77777777\"><w:pPr><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Hello world</w:t></w:r><w:bookmarkStart w:id=\"1\" w:name=\"m\"/><w:r><w:t>Tail</w:t></w:r></w:p>";

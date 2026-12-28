@@ -1,0 +1,43 @@
+# Cells copied and pasted in LibreOffice: what became of the table (scripts/libreoffice-paste-cells.py writes the last column; --cell-selection does the same edits here).
+# name ; copied table ; the cells copied ; table pasted into ; the place: a cell (its start), "end" of a cell, "text" of a cell, or cells ; the table after it
+# A table: rows by /, cells by |, paragraphs by commas, a table in a cell in braces. A cell: [2] over two columns, [v] merged down, [^] merged into the one above, [x] shaded. A paragraph: _ centred, * bold.
+caret in the first cell ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1 ; _*1|2|c/3,33|4|f/g|h|i
+caret at the last column and row ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; C3 ; a|b|c/d|e|f/g|h|_*1/||3,33
+caret in the last row ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; B3 ; a|b|c/d|e|f/g|_*1|2/|3,33|4
+at the end of the first paragraph ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; end A1 ; _*1|2|c/3,33|4|f/g|h|i
+text of a cell selected ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; text B2 ; a|b|c/d|_*1|2/g|3,33|4
+text of a cell selected, one cell copied ; [x]_*1|2/3,33|4 ; A1:A1 ; a|b|c/d|e|f/g|h|i ; text B2 ; a|b|c/d|_*1|f/g|h|i
+over as many cells ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; B2:C3 ; a|b|c/d|_*1|2/g|3,33|4
+over all nine ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1:C3 ; _*1|2|_*1/3,33|4|3,33/_*1|2|_*1
+over a row ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1:C1 ; _*1|2|_*1/d|e|f/g|h|i
+over a column ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1:A3 ; _*1|b|c/3,33|e|f/_*1|h|i
+over fewer rows ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; B2:C2 ; a|b|c/d|_*1|2/g|h|i
+a row over a column ; [x]_*1|2/3,33|4 ; A1:B1 ; a|b|c/d|e|f/g|h|i ; A1:A3 ; _*1|b|c/_*1|e|f/_*1|h|i
+one cell at a caret ; [x]_*1|2/3,33|4 ; A1:A1 ; a|b|c/d|e|f/g|h|i ; B2 ; a|b|c/d|_*1|f/g|h|i
+one cell over four ; [x]_*1|2/3,33|4 ; A1:A1 ; a|b|c/d|e|f/g|h|i ; A1:B2 ; _*1|_*1|c/_*1|_*1|f/g|h|i
+merged target, caret in the first cell ; [x]_*1|2/3,33|4 ; A1:B2 ; [v]a|b|c/[^]hid|e|f/[2]g|i ; A1 ; [v]_*1|2|c/[^]hid|4|f/[2]g|i
+merged target, caret in the second row ; [x]_*1|2/3,33|4 ; A1:B2 ; [v]a|b|c/[^]hid|e|f/[2]g|i ; B2 ; [v]a|b|c/[^]hid|_*1|2/[2]3,33|4
+merged target, over it ; [x]_*1|2/3,33|4 ; A1:B1 ; [v]a|b|c/[^]hid|e|f/[2]g|i ; A1:B3 ; [v]_*1|2|_*1/[^]hid|2|_*1/[2]_*1|2
+merged source, caret ; [v]1|2/[^]x|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1 ; 1|2|c/x|4|f/g|h|i
+merged source, over cells ; [v]1|2/[^]x|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1:B2 ; 1|2|c/x|4|f/g|h|i
+wide source, caret in the first cell ; [2]1/3|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1 ; 1|b|c/3|4|f/g|h|i
+wide source, caret in the middle ; [2]1/3|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; B2 ; a|b|c/d|1|f/g|3|4
+wide source, over all nine ; [2]1/3|4 ; A1:B2 ; a|b|c/d|e|f/g|h|i ; A1:C3 ; 1|1|1/3|4|3/1|1|1
+larger, over four cells ; w0|x0|y0|z0/w1|x1|y1|z1/w2|x2|y2|z2/w3|x3|y3|z3 ; A1:D4 ; a|b|c/d|e|f/g|h|i ; A1:B2 ; w0|x0|c/w1|x1|f/g|h|i
+larger, caret ; w0|x0|y0|z0/w1|x1|y1|z1/w2|x2|y2|z2/w3|x3|y3|z3 ; A1:D4 ; a|b|c/d|e|f/g|h|i ; A1 ; w0|x0|y0/w1|x1|y1/w2|x2|y2/w3|x3|y3
+larger, caret in the middle ; w0|x0|y0|z0/w1|x1|y1|z1/w2|x2|y2|z2/w3|x3|y3|z3 ; A1:D4 ; a|b|c/d|e|f/g|h|i ; B2 ; a|b|c/d|w0|x0/g|w1|x1/|w2|x2/|w3|x3
+uneven target, over cells ; a|b|c/d|e|f/g|h|i ; A1:B1 ; [2]a|c/d|[2]e ; A1:B2 ; [2]a|b/a|[2]b
+uneven target, caret ; a|b|c/d|e|f/g|h|i ; A1:B2 ; [2]a|c/d|[2]e ; B2 ; [2]a|c/d|[2]a/|[2]d
+uneven target, caret in the first cell ; a|b|c/d|e|f/g|h|i ; A1:C2 ; [2]a|c/d|[2]e ; A1 ; [2]a|b/d|[2]e
+uneven source, caret ; [2]1|2/3|[2]4/5|6|7 ; A2:B3 ; a|b|c/d|e|f/g|h|i ; A1 ; 3|4|c/5|6|f/g|h|i
+uneven source, a row further in ; [2]1|2/3|[2]4/5|6|7 ; B1:C3 ; a|b|c/d|e|f/g|h|i ; B1 ; a|2|c/d|4|f/g|7|i
+uneven source, over cells ; [2]1|2/3|[2]4/5|6|7 ; B1:C3 ; a|b|c/d|e|f/g|h|i ; A1:B3 ; 2|2|c/4|4|f/7|7|i
+added rows like the last ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/[x]_*d|e|_*f ; B2 ; a|b|c/[x]_*d|_*1|2/[x]_|3,33|4
+added rows, the last column ; [x]_*1|2/3,33|4 ; A1:B2 ; a|b|c/[x]_*d|e|_*f ; C2 ; a|b|c/[x]_*d|e|_*1/[x]_||3,33
+added rows under a merged cell ; [x]_*1|2/3,33|4 ; A1:B2 ; [v]a|b|c/[^]h|[2]e ; B2 ; [v]a|b|c/[^]h|[2]_*1/|[2]3,33
+cells of many paragraphs replaced whole ; [x]_*1|2/3,33|4 ; A1:B2 ; m1,m2|n1,n2/o|q ; A1:B2 ; _*1|2/3,33|4
+a table in a copied cell ; 1,{in},1b|2 ; A1:B1 ; a|b|c/d|e|f/g|h|i ; A1 ; 1,{in},1b|2|c/d|e|f/g|h|i
+a table in the cell it goes over ; [x]_*1|2/3,33|4 ; A1:B1 ; 1,{in},1b|2 ; A1:B1 ; _*1|2
+caret in a table in a cell ; [x]_*1|2/3,33|4 ; A1:B2 ; {i1},o1|z/y|w ; inner ; {_*1/3,33},o1|z/y|w
+caret after a table in a cell ; [x]_*1|2/3,33|4 ; A1:B2 ; {i1},o1|z/y|w ; after ; {i1},{[x]_*1|2/3,33|4},o1|z/y|w
+caret in a second paragraph ; [x]_*1|2/3,33|4 ; A1:B2 ; m1,m2|n1,n2/o|q ; second A1 ; m1,m2,{[x]_*1|2/3,33|4},|n1,n2/o|q
