@@ -5812,6 +5812,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
   for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
   SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
+- A list label too, also where the text is all in the paragraph's own face and size (2026-12-28; .docx and RTF, .doc did): a 7 pt bullet made each 12 pt line 0.8 pt higher (tdf81345.docx, five bullets
+  in a cell that fills its page: 8 pages, not 6; `WordParagraphFormatting.HasExactLines`).
 
 ## Auto line heights to 4 decimals; the "gap after the line" fit tried and not taken (2026-12-04)
 
@@ -7911,6 +7913,11 @@ section's end whose w:sectPr changed); blank paragraphs went and it is undone af
 A paragraph whose new text stands behind a bookmark's end, a picture or a note's mark (in a run of its own, as Word does) is no group: `TextOnlyChangesFound.IsTextChange` compares what the two versions scan to, not their markup alone. Before
 that, some 550 paragraphs of the sample book (counted in the file) were groups, more than its 349 spans, and all three were scans again (888558ff: undo 264-271 ms, redo 239-242). Check: `--replaced-run`, 600 such paragraphs, no scan.
 
+All blocks' text lengths, which the host asks for after every edit (`EstimatedTextLengths`; the pages view and the outline of the app each ask), are averages of 64 blocks, and an edit that adds or takes a block shifts those 64
+against the file's own. An exact sum at each then read the lengths of the file's group there: 1,435-1,778 groups of the sample book, 254-335 ms under the document's lock. Now a place inside such a group is its share of the total the
+index holds (`DocxBlockRecordTree.EstimatedTextBefore`, exact where a piece of the records starts): nothing read, 2-12 ms (cloud machine, `\n+` to `x\n`, undone, redone). The work is still a sum for each 64 blocks and a number for each block sent; the blocks on
+screen have their exact lengths over it. Who needs the exact text before a block goes on asking `TextBefore`. VS Code reads no lengths after an edit: its nodes hold their sums, told by how much a piece grew (pieceTreeBase.ts `deleteNodeTail`, `deleteNodeHead`: `updateTreeMetadata`), as the pieces here. Check: `--replaced-run`, 0 groups read.
+
 The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
 
 | | Replace All | undo | redo |
@@ -8214,6 +8221,7 @@ the app's FastDocViewBlock.vue), so an object's gap reaches no other block's tex
 which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
 stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  A mark takes nothing over a letter of its alphabet; a Hebrew point on a Latin letter counts as a letter, since the browser draws it by itself with its own spacing (wholeWordsCheck seed 4068).
   Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
@@ -8653,6 +8661,7 @@ Run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, aske
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection. A locked content control (w:lock) in a cell to be filled refuses all of it, and pasted text too.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): a table of its own at the caret and in every selected cell, also for the same number of cells. The user may choose; ours is LibreOffice's.
+- The line that tells the user cells were left out is ours, not LibreOffice's: `InsNewTable` drops them without a word (read).
 - Our choice: a table from any program goes by these rules. LibreOffice runs an HTML table's text together in the cell (run); nearest: its spreadsheets, cell by cell (tdf#37223).
 - Differences: a copied cell that is merged into the one above holds nothing here, LibreOffice puts its hidden text in. An empty paragraph stands between a table put into a cell and one before it: Word reads two with
   nothing between as one. A table put into a cell has a new table's look (Table Grid), without the copied shading and widths. Pasted paragraphs keep the alignment of the paragraph replaced: ours are not copied with it.

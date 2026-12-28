@@ -65,6 +65,7 @@ internal static class WordWholeWords
     {
         double widest = 0, word = 0;
         bool isKnown = true;
+        int alphabet = 0;                                           // the last letter's
         lineWidthPt = columnWidthPt;
         var open = new Stack<(string name, Look look)>();
         for (int at = start; ;)
@@ -117,8 +118,10 @@ internal static class WordWholeWords
                 length = last - at + 1;
                 letters = html[at + 1] == '#' ? 2 : 1;
             }
-            // a mark stands over its letter; alone at the word's start it is drawn on a circle
-            else if (word > 0 && WordFontMetrics.IsNonSpacingMark(c)) letters = 0;
+            // a mark stands over its letter; alone at the word's start, or behind a letter of another alphabet (a Hebrew point on a Latin letter), the browser draws it
+            // by itself, with a letter spacing of its own
+            else if (word > 0 && WordFontMetrics.IsNonSpacingMark(c)) letters = AlphabetOf(c) is var own && (own == 0 || own == alphabet) ? 0 : 1;
+            else alphabet = AlphabetOf(c);
             double em = look.Face is { } face && face.Has(c) ? Math.Max(1, Math.Max(face.Advance(c), face.Advance(char.ToUpperInvariant(c))) * BoldWidening)
                         : UnknownFaceEm;
             word += letters * em * look.SizePt + (letters > 0 ? look.SpacingPt : 0);
@@ -137,6 +140,14 @@ internal static class WordWholeWords
         >= 'ﬀ' and <= 'ﬗ' => 3,                                     // ligatures: letters again as capitals
         >= '\uFDF0' and <= '\uFDFF' => 12,                          // whole Arabic phrases in one character
         _ => 1,                                                     // (half a surrogate pair too)
+    };
+
+    /// <summary>1: Hebrew, 2: Arabic, 0: any other, and the marks that go with every alphabet (accents).</summary>
+    private static int AlphabetOf(char c) => c switch
+    {
+        >= '\u0590' and <= '\u05FF' or >= '\uFB1D' and <= '\uFB4F' => 1,
+        >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F' or >= '\u08A0' and <= '\u08FF' or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC' => 2,
+        _ => 0,
     };
 
     private static bool IsBox(string tag) => tag.Contains("float:") || tag.Contains("text-box") || tag.Contains("word-shape") || tag.Contains("drop-cap") || tag.Contains("word-picture") || tag.Contains("list-marker");
