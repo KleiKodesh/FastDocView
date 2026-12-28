@@ -55,8 +55,13 @@ public enum DocxThingBeside : byte
     Nothing,
     /// <summary>A picture, a symbol, a note's mark, a formula: one press takes it.</summary>
     Deleted,
-    /// <summary>A content control, a tracked insertion, a link left whole: it holds text the offsets do not count, and a key takes nothing.</summary>
+    /// <summary>A tracked insertion, a link left whole: it holds text the offsets do not count, and a key is refused.</summary>
     Kept,
+    /// <summary>
+    /// A content control: the key takes nothing. LibreOffice: its two ends are characters of the text that do not go alone (DocumentContentOperationsManager.cxx sw::CalcBreaks), so the press
+    /// (delete.cxx SwWrtShell::DelLeft / DelRight) only leaves the cursor on the end's other side, inside it, where it looks the same. Its text is not edited here, so there is no such place.
+    /// </summary>
+    Control,
 }
 
 /// <summary>
@@ -82,6 +87,8 @@ internal static class DocxRangeContent
         /// has none, nor has what stands for a field of a note.
         /// </summary>
         public bool HasPlace => !IsAnchored && !IsStand;
+        /// <summary>Whether it holds text the offsets do not count: no press beside it takes it (<see cref="DocxThingBeside.Kept"/>, <see cref="DocxThingBeside.Control"/>).</summary>
+        public bool IsKept => this is not ({ Kind: ItemKind.Object or ItemKind.NoteReference } or { Kind: ItemKind.Container, Name: "oMath" or "oMathPara", IsBalanced: true });
         /// <summary>How many of those with a place are before what comes right after it.</summary>
         public int After => HasPlace ? Index + 1 : Index;
     }
@@ -184,21 +191,64 @@ internal static class DocxRangeContent
         return items;
     }
 
-    /// <summary>What a key that deletes finds right before (<paramref name="backward"/>) or behind the caret, of what has no length.</summary>
-    internal static DocxThingBeside Beside(string paragraphXml, int offset, int places, bool backward)
+    /// <summary>
+    /// What a key that deletes finds right before (<paramref name="backward"/>) or behind the caret, of what has no length. What draws nothing there (an empty control, one of hidden text) is gone over, as nobody
+    /// sees it beside the caret: <paramref name="places"/> is then the count at the side of what the key acts on.
+    /// </summary>
+    /// <param name="isDrawn">Whether anything is drawn of the one thing in a paragraph, given as it is drawn (<see cref="ForDrawing"/>): the paragraph's properties and that thing.</param>
+    internal static DocxThingBeside Beside(string paragraphXml, int offset, ref int places, bool backward, Func<string, bool> isDrawn)
+    {
+        DocxNoteFields? fields = DocxNoteFields.TakenFrom(ref paragraphXml);
+        string xml = paragraphXml;
+        List<Item> all = Items(paragraphXml).FindAll(item => item.HasPlace);
+        int first = all.FindIndex(item => item.Position == offset), count = all.Count(item => item.Position == offset);
+        for (places = Math.Max(0, Math.Min(places, count)); ; places += backward ? -1 : 1)
+        {
+            int at = places - (backward ? 1 : 0);
+            if (at < 0 || at >= count) return DocxThingBeside.Nothing;
+            if (isDrawn(AloneForDrawing(xml, all[first + at], fields))) return all[first + at]is { Name: "sdt" } ? DocxThingBeside.Control : all[first + at].IsKept ? DocxThingBeside.Kept : DocxThingBeside.Deleted;
+        }
+    }
+
+    /// <summary>The paragraph with nothing in it but its properties and one item (an object in a run of its run's look), as it is drawn.</summary>
+    private static string AloneForDrawing(string xml, Item item, DocxNoteFields? fields)
+    {
+        string thing = xml.Substring(item.Start, item.End - item.Start);
+        if (item.RunStart >= 0) thing = DocxParagraphEditor.RunHolding(xml.Substring(item.RunStart, item.RunEnd - item.RunStart), thing);
+        string alone = ForDrawing(DocxParagraphEditor.WithContent(xml, _ => thing));
+        return fields?.Restored([alone])[0] ?? alone;
+    }
+
+    /// <summary>
+    /// What a copy of [<paramref name="from"/>, <paramref name="to"/>) of a paragraph takes of what counts no text: what stands inside it, and at its two ends what the counts of
+    /// <see cref="DocxParagraphEdit.PlacesBefore"/> put in it. <paramref name="placesBefore"/> null: all at the start; <paramref name="endPlacesBefore"/> null: none at the end, but at the paragraph's own end all.
+    /// </summary>
+    internal readonly struct Taken(string xml, int from, int to, int length, int? placesBefore, int? endPlacesBefore)
+    {
+        // (read only where a count tells a side)
+        private readonly List<Item> _items = placesBefore is null or 0 && endPlacesBefore is null or 0 ? [] : Items(xml);
+
+        /// <summary>Whether what stands at <paramref name="position"/> of the text and at <paramref name="start"/> of the XML is taken.</summary>
+        internal bool Takes(int position, int start)
+        {
+            if (position < from || position > to) return false;
+            int before = position > from && position < to ? 0 : _items.FindAll(item => item.HasPlace && item.Position == position && item.End <= start).Count;
+            return (position > from || before >= (placesBefore ?? 0)) && (position < to || (endPlacesBefore is { } end ? before < end : to >= length));
+        }
+    }
+
+    /// <summary>How many of those stand at <paramref name="offset"/>.</summary>
+    internal static int CountAt(string paragraphXml, int offset)
     {
         DocxNoteFields.TakenFrom(ref paragraphXml);
-        List<Item> here = PlacesAt(paragraphXml, offset);
-        int at = Math.Max(0, Math.Min(places, here.Count)) - (backward ? 1 : 0);
-        if (at < 0 || at >= here.Count) return DocxThingBeside.Nothing;
-        return here[at] is { Kind: ItemKind.Object or ItemKind.NoteReference } or { Kind: ItemKind.Container, Name: "oMath" or "oMathPara", IsBalanced: true } ? DocxThingBeside.Deleted : DocxThingBeside.Kept;
+        return PlacesAt(paragraphXml, offset).Count;
     }
 
     /// <summary>Those with a place of their own at <paramref name="offset"/> of the text (<see cref="Item.HasPlace"/>), in order: what <see cref="DocxParagraphEdit.PlacesBefore"/> counts. The paragraph's fields are out of it, or none is in it.</summary>
     internal static List<Item> PlacesAt(string xml, int offset) => Items(xml).FindAll(item => item.Position == offset && item.HasPlace);
 
     /// <summary>On the element of each of those in the XML a paragraph is drawn from (never in a document): the renderer puts <see cref="DocxHtml.DocxBlockHtmlRenderer.PlaceAttribute"/> on what it draws of it.</summary>
-    internal const string DrawnAttribute = "fdvDrawnPlace";
+    internal const string DrawnAttribute = "fdvDrawnPlace", DrawnKept = "kept";
     /// <summary>For tests: drawn without them.</summary>
     internal static bool IsUnmarkedForTest;
 
@@ -215,7 +265,7 @@ internal static class DocxRangeContent
             if (!items[i].HasPlace) continue;
             int at = items[i].Start + 1;
             while (xml[at] is not ('>' or '/' or ' ' or '\t' or '\r' or '\n')) at++;
-            xml = xml.Insert(at, $" {DrawnAttribute}=\"1\"");
+            xml = xml.Insert(at, $" {DrawnAttribute}=\"{(items[i].IsKept ? DrawnKept : "1")}\"");
         }
         return xml;
     }

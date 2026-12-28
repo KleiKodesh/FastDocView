@@ -22,6 +22,9 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
     /// </summary>
     public (DocxCaret Caret, DocxCaret? From)? InStory { get; init; }
 
+    /// <summary>What it did to the text.</summary>
+    public DocxStepText Text { get; init; }
+
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
     public DocxUndoneChange Then(DocxUndoneChange next)
     {
@@ -30,7 +33,7 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
         return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray())
         {
             Caret = next.KeepsCaret && !KeepsCaret ? Caret : next.Caret, SelectedFrom = next.KeepsCaret ? SelectedFrom : next.SelectedFrom, KeepsCaret = KeepsCaret && next.KeepsCaret,
-            InStory = next.InStory,
+            InStory = next.InStory, Text = Text.Then(next.Text, Blocks.Concat(next.Blocks).All(change => change.NewLast == change.OldLast)),
         };
     }
 }
