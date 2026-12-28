@@ -123,47 +123,24 @@ internal static class DocxExpressionFindTest
         TestReport.Check(asked.Max() == 0, $"Find and Replace All, the second time after an undo: the index is asked about no block (blocks asked about, each time: {string.Join(", ", asked)}, of {document.BlockCount})");
     }
 
-    /// <summary>
-    /// Groups of paragraphs made ahead, several in a task: how many tasks that takes, that one that is refused is told as itself and the document stays as it was, and that the run's memory is given back:
-    /// after five Replace All and undo no more is held than after two.
-    /// </summary>
-    private static void RunMadeTogetherChecks()
+    /// <summary>What a run writes is given back: after five Replace All, each undone, no more is held than after two (<see cref="DocxAddedBuffer.OfLargeRun"/>).</summary>
+    private static void RunGivenBackCheck()
     {
-        static string P(int i) => $"<w:p><w:r><w:t>words of paragraph {i} {new string((char)('a' + i % 20), 200)}</w:t></w:r></w:p>";
-        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "made-together") };
-        DocxParagraphReplacePlain All(DocxWindowedDocument document) =>
-            new(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"(\S)\n(w)", true, false), new DocxReplaceText(@"$1 more\nnew $2", true, false));
-
-        string path = DocxFormatEditTest.WritePackage("made-together.docx", "", string.Concat(Enumerable.Range(0, 20_000).Select(i => P(i) + (i % 2 == 1 ? "<w:p/>" : ""))));
-        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "given-back") };
+        string path = DocxFormatEditTest.WritePackage("given-back.docx", "", string.Concat(Enumerable.Range(0, 20_000).Select(i =>
+            $"<w:p><w:r><w:t>words of paragraph {i} {new string((char)('a' + i % 20), 200)}</w:t></w:r></w:p>" + (i % 2 == 1 ? "<w:p/>" : ""))));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy);
+        document.ScanAhead(int.MaxValue);
+        var held = new List<long>();
+        int replaced = 0;
+        for (int round = 0; round < 5; round++)
         {
-            document.ScanAhead(int.MaxValue);
-            var held = new List<long>();
-            int tasks = DocxWindowedDocument.MakingTasksForTest, replaced = 0;
-            for (int round = 0; round < 5; round++)
-            {
-                replaced = document.ApplyParagraphEdit(0, All(document)).Replaced;
-                if (round == 0) tasks = DocxWindowedDocument.MakingTasksForTest - tasks;
-                document.Undo();
-                held.Add(GC.GetTotalMemory(forceFullCollection: true) >> 10);
-            }
-            TestReport.Check(replaced == 10_000 && tasks is > 0 and < 1000, $"{replaced} groups of paragraphs made in {tasks} tasks");
-            // (a run's new paragraphs are 5,400 KB. The second holds one more than the first: the redo step its change cleared, kept till the next one, DocxLiveBody._clearedRedo)
-            TestReport.Check(held.Skip(2).Max() < held[1] + 4096, $"memory held after each Replace All and its undo, KB: {string.Join(", ", held)}");
+            replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"(\S)\n(w)", true, false), new DocxReplaceText(@"$1 more\nnew $2", true, false))).Replaced;
+            document.Undo();
+            held.Add(GC.GetTotalMemory(forceFullCollection: true) >> 10);
         }
-
-        path = DocxFormatEditTest.WritePackage("made-together-refused.docx", "", string.Concat(Enumerable.Range(0, 400).Select(i => P(i) + (i % 2 == 1 ? "<w:p/>" : ""))));
-        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
-        {
-            document.ScanAhead(int.MaxValue);
-            string before = string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml)), told = "nothing refused";
-            // two of them end in an error: the first is told, as itself
-            DocxWindowedDocument.MakingForTest = block => { if (block is 450 or 453) throw new DocxEditRefusedException("not this one", block: block); };
-            try { document.ApplyParagraphEdit(0, All(document)); }
-            catch (DocxEditRefusedException exception) { told = $"{exception.Block}: {exception.Message}"; }
-            finally { DocxWindowedDocument.MakingForTest = null; }
-            TestReport.Check(told.StartsWith("450:") && string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml)) == before, $"one group of many refused: {told}");
-        }
+        // (a run's new paragraphs are 5,400 KB. The second holds one more than the first: the redo step its change cleared, kept till the next one, DocxLiveBody._clearedRedo)
+        TestReport.Check(replaced == 10_000 && held.Skip(2).Max() < held[1] + 4096, $"{replaced} replaced; memory held after each Replace All and its undo, KB: {string.Join(", ", held)}");
     }
 
     /// <summary>
@@ -173,7 +150,7 @@ internal static class DocxExpressionFindTest
     private static void RunSearchedOnceCheck(string folder)
     {
         RunAskedOfIndexCheck();
-        RunMadeTogetherChecks();
+        RunGivenBackCheck();
         string path = Path.Combine(folder, "searched-once.docx");
         DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 400).Select(i => $"<w:p><w:r><w:t>{(i % 10 is 9 or 0 or 1 && i % 40 > 20 ? "a" : $"text {i}")}</w:t></w:r></w:p>")));
         foreach ((string source, string with, bool keepsCase, int most) in new[]

@@ -7506,15 +7506,14 @@ The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find`
 spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
 not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
 
-What the thread that holds the document does in `\n+` to `x\n` besides (2026-12-28, this Linux machine, the later rounds' median in two runs each: 562 / 569 ms before, 511 / 511 now; the collector's pauses 119 before, 71 now):
-- The new paragraphs' buffers all stay, and the collector copied each of them twice on its way to the old objects: after a run's first one they are allocated not cleared and not moved (`DocxAddedBuffer.OfLargeRun`, .NET 10 only; an
-  edit of a few paragraphs fills one ordinary buffer). They are given back as any array is. (After an undo two runs' are held, before this too: the redo step, and the one the last change cleared, `DocxLiveBody._clearedRedo`, till the next change.)
-- Groups of paragraphs were made in a task each: now several, 64 KB together (`ReplaceRun.MakeAhead`: 10,000 groups in 79 tasks), begun again when half of those ahead are taken. Each keeps its own error, told when its turn comes.
-- A match alone keeps the array its worker made: no list and no two copies of it.
-Test: `--replace-line-ends` (the tasks counted, the memory held after each of five rounds, one group of many refused).
+The new paragraphs' buffers of a run all stay, and the collector copied each of them twice on its way to the old objects: after a run's first one they are allocated not cleared and not moved (`DocxAddedBuffer.OfLargeRun`, .NET 10 only;
+an edit of a few paragraphs fills one ordinary buffer). They are given back as any array is. (After an undo two runs' are held, before this too: the redo step, and the one the last change cleared, `DocxLiveBody._clearedRedo`, till the next
+change.) Measured in turns, 2026-12-28, this Linux machine, median of five runs' medians, before and now: `\n+` to `x\n` 566 and 491 ms, the collector's pauses 115 and 71; a word 237 and 216 ms, 21 and 12. Test: `--replace-line-ends` (the
+memory held after each of five rounds).
+Tried in the same turns and not taken: groups of paragraphs made several in a task (alone 525 and 226 ms, beside the buffers nothing more: 507 and 219), and a match alone keeping its worker's array (555 and 238, none).
 
 Beside Monaco, the same text on the same machine (0.58, its own find widget's Replace All, a CPU profile of it): it shows the change after 470 ms, about 40 of them to find and make the text (`_largeReplaceAll`), 190 for the edit
-(`pushEditOperations`), 110 to write the undo step (`pushStackElement`), 40 for the view, 40 to search again. Ours, without the page: 511. We write each changed paragraph's XML whole, 99 MB in all, and the step holds it.
+(`pushEditOperations`), 110 to write the undo step (`pushStackElement`), 40 for the view, 40 to search again. Ours, without the page: 491. We write each changed paragraph's XML whole, 99 MB in all, and the step holds it.
 
 **Fault, not mended yet: the page asks for all weights (435 KB) and all sections (735 KB) again after a Replace All** (run 52255853309), work by the size of the document, beside the rows it waits for.
 
