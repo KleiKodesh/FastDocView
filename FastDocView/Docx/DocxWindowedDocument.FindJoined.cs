@@ -153,7 +153,7 @@ public sealed partial class DocxWindowedDocument
             if (run is not null && slot.TextBytes.Length < slot.Count) slot.TextBytes = new int[slot.Count];
             slot.Reading = DocxSearchThreads.Run(() =>
             {
-                slot.Blocks ??= DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.IsEndExact, out slot.Kinds);
+                slot.Blocks ??= DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.InBytes, out slot.Kinds);
                 if (slot.Blocks is not null) slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds, run is null ? null : slot.TextBytes);      // null: what the bytes do not tell, the index is asked (Read)
             });
             _live.Add(slot);

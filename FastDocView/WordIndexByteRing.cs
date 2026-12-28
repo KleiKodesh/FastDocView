@@ -94,6 +94,42 @@ internal sealed class WordIndexByteRing
         else Restart(offset, source, from, count);
     }
 
+    /// <summary>
+    /// The part changed at <paramref name="at"/>: <paramref name="removed"/> bytes went and <paramref name="added"/> came, which <paramref name="view"/>, over the part as it is now,
+    /// reads there. What is held is kept and what stands after the change moved, as an edit in VS Code keeps the buffers: only the new bytes are read.
+    /// </summary>
+    public void Follow(long at, long removed, long added, Stream view)
+    {
+        if (_start < 0 || at >= End) return;
+        if (at + removed <= _start) { _start += added - removed; return; }
+        long tail = End - (at + removed);
+        if (at < _start) { Clear(); return; }                     // its start went: what is left begins past the change, and a read comes from before it
+        int head = (int)(at - _start);
+        if (tail <= 0 || head + added >= _bytes.Length)           // its end went, or there is no room for what stands after: what is before the change stays
+        {
+            _length = head;
+            if (head == 0) _start = -1;
+            return;
+        }
+        int kept = (int)Math.Min(tail, _bytes.Length - head - added), came = (int)added;
+        Buffer.BlockCopy(_bytes, _length - (int)tail, _bytes, head + came, kept);
+        _length = head + came + kept;
+        // (the change is made already: bytes that cannot be read, of a file gone meanwhile, are not held, and whoever asks for them is told)
+        try
+        {
+            view.Position = at;
+            for (int filled = 0; filled < came;)
+            {
+                int read = view.Read(_bytes, head + filled, came - filled);
+                if (read <= 0) { Clear(); return; }
+                filled += read;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { Clear(); }
+    }
+
+    public void Clear() => (_start, _length) = (-1, 0);
+
     private void Grow(int needed)
     {
         var bigger = new byte[Math.Min(_maxCapacity, Math.Max(needed, _bytes.Length * 2))];
