@@ -109,14 +109,15 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 15: steps over several places and the parts beside the body (<see cref="DocxEditJournalStep"/>).
     /// 16: Enter at a paragraph's end in a header or a note gives its style's next style; a format from a table's last cell on past the table takes that cell's mark.
     /// 17: lists and the other paragraph formats in cells and content controls; a new list goes on with the item above over empty paragraphs and cells.
+    /// 18: an edit says on which side of the pictures, symbols, note marks and content controls at its place it is (<see cref="DocxParagraphEdit.PlacesBefore"/>), one count for all.
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 17;
+    private const ushort FormatVersion = 18;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindStep = 11, KindPartsChange = 12, KindSettingOutsideUndo = 13, KindPartsHeld = 14, KindNotesHeld = 15;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphBehindNoteMarks = 53, ParagraphRemoveField = 54, ParagraphReplaceRangeOfItems = 70, ParagraphInsertField = 49, ParagraphEditHeaderFooter = 80, ParagraphSwitchHeaderFooter = 81;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphAtPlaces = 53, ParagraphRemoveField = 54, ParagraphInsertField = 49, ParagraphEditHeaderFooter = 80, ParagraphSwitchHeaderFooter = 81;
     /// <summary>Before the edit's own type: <see cref="DocxParagraphEdit.OfSelection"/>.</summary>
     private const byte ParagraphOfSelection = 55;
     /// <summary>Before the edit's own type too: <see cref="DocxParagraphEdit.TypedBefore"/>.</summary>
@@ -147,9 +148,9 @@ public sealed partial class DocxEditJournal : IDisposable
         if (format.GrowSteps is int steps) { writer.Write(steps); writer.Write(format.GrowBaseHalfPoints); }
     }
 
-    /// <summary>Which sides of what has no length a format's ends are on: bit 1 told of its start, 2 past it; 4 and 8 of its end.</summary>
-    private static byte SidesOf(DocxParagraphEdit edit) => edit is not DocxParagraphFormatRange format ? (byte)0
-        : (byte)((format.StartsPastNested is { } start ? start ? 3 : 1 : 0) | (format.EndsPastNested is { } end ? end ? 12 : 4 : 0));
+    /// <summary>Which sides of what has no length an edit's ends are on: of a format bit 1 told of its start, 2 past it, 4 and 8 of its end; 16 and 32: <see cref="DocxParagraphEdit.PlacesBefore"/> and <see cref="DocxParagraphEdit.EndPlacesBefore"/> follow.</summary>
+    private static byte SidesOf(DocxParagraphEdit edit) => (byte)((edit.PlacesBefore is null ? 0 : 16) | (edit.EndPlacesBefore is null ? 0 : 32)
+        | (edit is not DocxParagraphFormatRange format ? 0 : (format.StartsPastNested is { } start ? start ? 3 : 1 : 0) | (format.EndsPastNested is { } end ? end ? 12 : 4 : 0)));
 
     private static DocxParagraphFormatRange ReadFormatToDocumentEnd(BinaryReader reader)
     {
@@ -239,14 +240,13 @@ public sealed partial class DocxEditJournal : IDisposable
         return new DocxParagraphReplaceRangeFormatted(offset, endBlock, endOffset, paragraphs);
     }
 
-    private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader, bool ofItems = false)
+    private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
     {
-        int startItems = ofItems ? reader.ReadInt32() : -1, endItems = ofItems ? reader.ReadInt32() : -1;
         int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
         if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad line count {count}.");
         var lines = new string[count];
         for (int i = 0; i < count; i++) lines[i] = reader.ReadString();
-        return new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines, startItems < 0 ? null : startItems, endItems < 0 ? null : endItems);
+        return new DocxParagraphReplaceRange(offset, endBlock, endOffset, lines);
     }
 
     private const byte EditInsert = 1, EditDelete = 2, EditSplit = 3, EditSetProperties = 4;
@@ -971,7 +971,12 @@ public sealed partial class DocxEditJournal : IDisposable
                     if (paragraphEdit.OfSelection) writer.Write(ParagraphOfSelection);
                     if (paragraphEdit.TypedBefore > 0) { writer.Write(ParagraphTypedOn); writer.Write(paragraphEdit.TypedBefore); }
                     byte sides = SidesOf(paragraphEdit);
-                    if (paragraphEdit.NoteMarksBefore > 0 || sides != 0) { writer.Write(ParagraphBehindNoteMarks); writer.Write(paragraphEdit.NoteMarksBefore); writer.Write(sides); }      // the edit itself follows
+                    if (sides != 0)
+                    {
+                        writer.Write(ParagraphAtPlaces); writer.Write(sides);      // the edit itself follows
+                        if (paragraphEdit.PlacesBefore is { } placesBefore) writer.Write(placesBefore);
+                        if (paragraphEdit.EndPlacesBefore is { } endPlacesBefore) writer.Write(endPlacesBefore);
+                    }
                     switch (paragraphEdit)
                     {
                         case DocxParagraphSplit split: writer.Write(ParagraphSplit); writer.Write(split.RunIndex); writer.Write(split.Offset); break;
@@ -1000,9 +1005,7 @@ public sealed partial class DocxEditJournal : IDisposable
                             }
                             break;
                         case DocxParagraphReplaceRange range:
-                            bool ofItems = range.StartItems is not null || range.EndItems is not null;
-                            writer.Write(ofItems ? ParagraphReplaceRangeOfItems : ParagraphReplaceRange);
-                            if (ofItems) { writer.Write(range.StartItems ?? -1); writer.Write(range.EndItems ?? -1); }
+                            writer.Write(ParagraphReplaceRange);
                             writer.Write(range.Offset); writer.Write(range.EndBlock); writer.Write(range.EndOffset);
                             writer.Write(range.Lines.Length);
                             foreach (string line in range.Lines) writer.Write(line);
@@ -1242,9 +1245,15 @@ public sealed partial class DocxEditJournal : IDisposable
                 if (isOfSelection) paragraphType = reader.ReadByte();
                 int typedBefore = 0;
                 if (paragraphType == ParagraphTypedOn) (typedBefore, paragraphType) = (reader.ReadInt32(), reader.ReadByte());
-                int noteMarksBefore = 0;
+                int? placesBeforeRead = null, endPlacesRead = null;
                 byte sides = 0;
-                if (paragraphType == ParagraphBehindNoteMarks) (noteMarksBefore, sides, paragraphType) = (reader.ReadInt32(), reader.ReadByte(), reader.ReadByte());
+                if (paragraphType == ParagraphAtPlaces)
+                {
+                    sides = reader.ReadByte();
+                    if ((sides & 16) != 0) placesBeforeRead = reader.ReadInt32();
+                    if ((sides & 32) != 0) endPlacesRead = reader.ReadInt32();
+                    paragraphType = reader.ReadByte();
+                }
                 DocxParagraphEdit paragraphEdit = paragraphType switch
                 {
                     ParagraphEnter => new DocxParagraphEnter(reader.ReadInt32(), ReadRunFormat(reader)),
@@ -1252,7 +1261,6 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphJoinNext => new DocxParagraphJoinNext(),
                     ParagraphReplaceText => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString()),
                     ParagraphReplaceRange => ReadReplaceRange(reader),
-                    ParagraphReplaceRangeOfItems => ReadReplaceRange(reader, ofItems: true),
                     ParagraphFormatRange => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader)),
                     ParagraphSetStyle => new DocxParagraphSetStyle(reader.ReadInt32(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadBoolean() ? reader.ReadString() : null),
                     ParagraphReplaceTextContinuingStep => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ContinuesUndoStep: true),
@@ -1290,10 +1298,10 @@ public sealed partial class DocxEditJournal : IDisposable
                         ContinuesUndoStep: reader.ReadBoolean(), ClearFormat: reader.ReadBoolean(), Format: ReadRunFormat(reader)),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
                 };
-                if (sides != 0 && paragraphEdit is DocxParagraphFormatRange ranged)
+                if ((sides & 15) != 0 && paragraphEdit is DocxParagraphFormatRange ranged)
                     paragraphEdit = ranged with { StartsPastNested = (sides & 1) == 0 ? null : (sides & 2) != 0, EndsPastNested = (sides & 4) == 0 ? null : (sides & 8) != 0 };
                 if (typedBefore != 0) paragraphEdit = paragraphEdit with { TypedBefore = typedBefore };
-                if (noteMarksBefore != 0) paragraphEdit = paragraphEdit with { NoteMarksBefore = noteMarksBefore };
+                if ((sides & 48) != 0) paragraphEdit = paragraphEdit with { PlacesBefore = placesBeforeRead, EndPlacesBefore = endPlacesRead };
                 return new DocxEditJournalParagraph(paragraphBlock, isOfSelection ? paragraphEdit with { OfSelection = true } : paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }

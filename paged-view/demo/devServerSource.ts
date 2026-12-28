@@ -2,6 +2,14 @@ import type { PagedBlock, PagedDocumentSource, PagedSection, PagedEndnotes } fro
 
 interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boolean; stylesheet: string; knownBlockCount: number; isIndexComplete: boolean; settledBlockCount: number }
 
+/**
+ * The library marks what has a place in the text but no length there, for an edited page (DocxBlockHtmlRenderer.cs PlaceAttribute). The app takes the
+ * marks out of what it shows unedited (fastDocViewPlaceMarks.ts, the same pattern), so the demo and the checks that run in it draw what the app draws.
+ */
+const PLACE_MARK = /<\/?fdv-place>| data-place(?=>)/g
+const withoutPlaceMarks = (html: string) => html.includes('-place') ? html.replace(PLACE_MARK, '') : html
+const withoutMarksIn = <T extends { html: string }>(drawn: T): T => ({ ...drawn, html: withoutPlaceMarks(drawn.html) })
+
 /** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */
 export async function openDevServerSource(path: string): Promise<PagedDocumentSource & { id: string; close(): Promise<void> }> {
   const response = await fetch('/api/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) })
@@ -44,17 +52,18 @@ export async function openDevServerSource(path: string): Promise<PagedDocumentSo
     async renderBlocks(first: number, count: number): Promise<PagedBlock[]> {
       const reply = await fetch(`${base}/blocks?first=${first}&count=${count}`)
       // the known count and completeness move only in scan, together with the sections they need (a render may index further)
-      return (await reply.json() as PagedBlock[]).map(({ index, html, notes, list, levels, readsOtherBlocks, showsCounter, provisional }) => ({ index, html, notes, list, levels, readsOtherBlocks, showsCounter, provisional }))
+      return (await reply.json() as PagedBlock[]).map(({ index, html, notes, list, levels, readsOtherBlocks, showsCounter, provisional }) => ({ index, html: withoutPlaceMarks(html), notes: notes?.map(withoutMarksIn), list, levels, readsOtherBlocks, showsCounter, provisional }))
     },
     async renderHeaderFooter(story: number) {
       const reply = await fetch(`${base}/header-footer?story=${story}`)
       if (reply.status === 404) return null                    // the document has no such story
       if (!reply.ok) throw new Error(`header-footer ${story}: ${reply.status}`)
-      return (await reply.json() as { html: string }).html
+      return withoutPlaceMarks((await reply.json() as { html: string }).html)
     },
     async renderFootnoteSeparator() {
       const reply = await fetch(`${base}/footnote-separator`)
-      return reply.ok ? (await reply.json() as { html: string | null }).html : null
+      const html = reply.ok ? (await reply.json() as { html: string | null }).html : null
+      return html && withoutPlaceMarks(html)
     },
     async findBookmark(name: string) {
       const reply = await fetch(`${base}/bookmark?name=${encodeURIComponent(name)}`)
@@ -84,7 +93,7 @@ export function devServerEndnotes(id: string): PagedEndnotes {
         let j = i + 1
         while (j < wanted.length && wanted[j] === wanted[j - 1]! + 1) j++
         const notes = await (await fetch(`/api/documents/${id}/notes?first=${wanted[i]}&count=${j - i}`)).json() as { label: string; html: string }[]
-        result.push(...notes)
+        result.push(...notes.map(withoutMarksIn))
         i = j
       }
       return result
