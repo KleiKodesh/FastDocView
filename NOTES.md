@@ -8778,6 +8778,13 @@ shown"). A pass through the document that an object ended aims the next one at t
 Saved layouts: a document without such an object has the same page starts (931 documents: 14 changed with this step). The version goes up for all of them, as a saved layout does not say which it is; they are
 laid out again once.
 
+## Objects and pages of other heights (2026-12-28; Pages view)
+
+A page's own header and footer change its body's height and top alone (`pagedHeaders.ts` `bodyGeometry`), so what `splitStart` probes in the next page's width holds on every page. headerPagesCheck, test-data/paged-headers
+(make-header-height-fixtures.py), odd and even pages 36 and 28 lines high: a table below an object of the paragraph before it, plain, with two header rows, and with 1,200 rows (44 pages), begins every page at LibreOffice's
+row. Three documents whose object does not fit below its line differ by name (the line goes to the next page with it; LibreOffice moves the object up), their pages reckoned from the lines a page holds. Chromium 131 and 147.
+A shape without text is no frame to LibreOffice (`SwTabFrame::CalcFlyOffsets` asks `DynCastFlyFrame`): it lays a table over it; here the table goes below, as for a picture.
+
 ## A paragraph that goes on to a page with other margins (2026-12-28; Pages view)
 
 A continuous section with other margins in the middle of a page: the page's lines keep the width of the section the page begins with, the next page has the section's own. A paragraph cut there was drawn whole on the

@@ -243,6 +243,7 @@ try {
     tell(`an Enter in view: ${count} layouts by the browser, the reader's text asked ${asked} times`, asked === 0 && end === null ? null : { asked, end })
   }
   // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
+  // The proof is that the counts at 1,000 and 50,000 blocks are the same. The limits are guards of our own, no known app's: the most measured (118 beside a picture as high as its page, 109 in two columns) and some room.
   // (a table, a footnote and a section of two columns on the page: the blocks of the columns are all laid out, their balance is one)
   if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150], ['a picture in two columns', 150], ['a page of text beside a picture as high as it', 150]]) {
     const costs = []
