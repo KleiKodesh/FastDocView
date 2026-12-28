@@ -59,6 +59,7 @@ internal sealed partial class DocxLiveBody
     /// <see cref="DocxEditOutcome.ChangedBlocks"/>): its undo and redo change the same blocks and tell them (VS Code
     /// textModel._applyUndo / _applyRedo -> _doApplyEdits send the edit's own content changes).</param>
     /// <param name="Taken">What the index held of the blocks not in the body at present (an undo's: those the change took out; a redo's: those it put in), when many.</param>
+    /// <param name="KeepsSections">The section breaks in it are the same before and after, as the edit knows: undone or redone, they are not compared.</param>
     /// <param name="Carets">Where the caret goes when it is undone or redone; null: the edit names no place (or the change was replayed as bytes).</param>
     /// <param name="Parts">The parts and elements outside the body it set; such a change has no body bytes (its step's other changes do).</param>
     /// <param name="Group">The step it belongs to with the changes beside it on the stack (<see cref="BeginStep"/>); 0: a step of its own.</param>
@@ -71,7 +72,7 @@ internal sealed partial class DocxLiveBody
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
                                            DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null,
-                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0)
+                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0, bool KeepsSections = false)
     {
         /// <summary>Where the change starts, from the start of the block it is in (whole blocks: of the first).</summary>
         public long BlockStart => Start - KeptFirst;
@@ -484,10 +485,11 @@ internal sealed partial class DocxLiveBody
     /// Replaces bytes [<paramref name="start"/>, <paramref name="end"/>) with a run a <see cref="NewRunBuilder"/> built (a range
     /// edit: select-all formatting, a paste): one undo step of its own; neither side is copied.
     /// </summary>
-    public void ReplaceRun(long start, long end, DocxPieceRun inserted, int caretBlock)
+    /// <param name="keepsSections"><see cref="Splice.KeepsSections"/>.</param>
+    public void ReplaceRun(long start, long end, DocxPieceRun inserted, int caretBlock, bool keepsSections)
     {
         ThrowIfTooLong(_tree.Length - (end - start) + inserted.Length);
-        var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false);
+        var splice = new Splice(start, _tree.Slice(start, end), inserted, caretBlock, _nextId, Joinable: false, KeepsSections: keepsSections);
         Do(splice);
         Pushed(splice, keepRedo: false);
     }

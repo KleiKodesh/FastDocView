@@ -474,6 +474,7 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
         if (WordLastLineHtml.EndsWithBreak(html, contentStart, out int lineAt)) AppendLastLine(html, lineAt, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         _lastBreakRun = outerBreakRun;
+        if (html.Length == contentStart && _textBoxDepth == 0 && neighbours.MergedBefore is null && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
         _isInsideRun = wasInsideRun;
@@ -611,6 +612,22 @@ public sealed class DocxBlockHtmlRenderer
                 // w:pPr, bookmarks, proofErr, commentRange, move ranges… render nothing.
             }
         }
+    }
+
+    /// <summary>
+    /// In a paragraph that draws nothing, the element of the run its first letter goes into (DocxParagraphEditor.RunAt: the first one; without one the letter has the mark's look): a host that
+    /// draws the key itself types in it. An empty inline element alone in a paragraph makes no line (CSS 2 9.4.2), so the paragraph's own line stays its height.
+    /// </summary>
+    private void AppendTypedLook(StringBuilder html, XElement paragraph, WordRunFormatting paragraphBase, XElement? markProperties)
+    {
+        XElement? run = paragraph.Descendants(W + "r").FirstOrDefault();
+        if (run is null ? markProperties is null : run.Parent != paragraph) return;      // (in a link or a content control: the text goes beside it, or not as a run of its own)
+        WordRunFormatting look = _styles.ResolveRun(paragraphBase, run is null ? markProperties : run.Element(W + "rPr"));
+        if (look.IsHidden) return;
+        string css = look.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) + WordHtmlText.RunDirectionCss(look.IsRightToLeft, _isParagraphRightToLeft), underline = look.UnderlineCss();
+        if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
+        if (underline.Length > 0) html.Append("<span style=\"").Append(underline).Append("\"></span>");
+        if (css.Length > 0) html.Append("</span>");
     }
 
     private bool _isInDropCap;              // rendering a drop-cap frame paragraph's runs inside the next paragraph
