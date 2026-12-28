@@ -778,10 +778,13 @@ public sealed partial class DocxWindowedDocument
     {
         if (blockIndex == endBlock && IsTableLocked(blockIndex))
         {
-            (TableRowsRead read, string edited, int caret) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, places, typedBefore, pointIsStart, blocks);
+            (TableRowsRead read, string edited, int caret, DocxTableText? after, (int From, int To)? place) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, places, typedBefore, pointIsStart, blocks);
             Stage("range");
             bool changed = PutRowsLocked(live, blockIndex, read, edited);
-            return caret < 0 ? new DocxEditOutcome(changed) : CellsOutcome(changed, blockIndex, caret);
+            // (in one paragraph, lines alone put in: the edit itself says what it did)
+            bool isPlain = blocks is null && place is var (from, to) && read.Table.ParagraphAt(from) == read.Table.ParagraphAt(Math.Min(to, read.Table.Text.Length));
+            DocxCellsTextChange[]? changes = place is var (first, last) ? isPlain ? null : TextChangesOf(read.Table, DocxTableText.Read(edited), read.TextStart, first, last) : TextChangesOf(read, after!);
+            return caret < 0 ? new DocxEditOutcome(changed) { TextChanges = changes } : CellsOutcome(changed, blockIndex, caret, changes);
         }
         bool deletes = pastedParagraphs is null && blocks is null && lines.Length == 1 && lines[0].Length == 0;
         List<ReplacedPart> parts = _checkedDelete is { } made && deletes && typedBefore == 0 && made.Range == (live, live.Tree.Version, blockIndex, offset, endBlock, endOffset, places)

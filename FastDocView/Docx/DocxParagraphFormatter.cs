@@ -169,6 +169,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     public bool IsOfCells { get; init; }
     /// <summary>After pasted cells were put over selected ones these are selected again: from here to <see cref="CaretOffset"/>; -1: a bare caret.</summary>
     public int SelectedFrom { get; init; } = -1;
+    /// <summary>What an edit over cells, over several paragraphs of a cell or of a pasted table did to the text of its table, in order; null: not told here.</summary>
+    public DocxCellsTextChange[]? TextChanges { get; init; }
     /// <summary>Pasted cells that had no column to go to: the table is not made wider.</summary>
     public int CellsLeftOut { get; init; }
     /// <summary>Where an undo and a redo of it leave the caret, when the edit made tells more than the edit asked; null: <see cref="DocxStepCarets.Of"/>.</summary>

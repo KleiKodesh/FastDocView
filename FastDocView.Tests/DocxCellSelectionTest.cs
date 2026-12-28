@@ -37,6 +37,7 @@ public static class DocxCellSelectionTest
         DocxPastedCellsTest.Run(Modes, (body, mode) => Open(body, mode));
         RunJournal();
         RunBesideSymbol();
+        RunTextChanges();
         foreach (int seed in new[] { 1, 2, 3 }) RunRandom(seed);
         RunRowsRead();
         RunSaved();
@@ -364,6 +365,44 @@ public static class DocxCellSelectionTest
         TestReport.Check(isRead && undone!.Caret.Offset == 0 && undone.SelectedFrom?.Offset == At(recovered, "e"), $"after a crash: the same cells, the selection the way round it was ({made}, {undone.Caret}, {undone.SelectedFrom})");
     }
 
+    /// <summary>A text with the changes an edit told.</summary>
+    private static string Changed(string text, DocxCellsTextChange[] changes)
+    {
+        for (int i = changes.Length - 1; i >= 0; i--) text = text.Substring(0, changes[i].Offset) + changes[i].Text + text.Substring(changes[i].Offset + changes[i].Length);
+        return text;
+    }
+
+    /// <summary>What an edit over cells says it did to the table's text: each cell by itself, so that a place in another one stays in it.</summary>
+    private static void RunTextChanges()
+    {
+        void Check(string what, string body, Func<DocxWindowedDocument, DocxParagraphEdit> edit, string expected)
+        {
+            using DocxWindowedDocument document = Open(body);
+            string was = document.ParagraphText(0);
+            DocxCellsTextChange[]? told = document.ApplyParagraphEdit(0, edit(document)).TextChanges;
+            string made = told is null ? "not told" : string.Join(" ", told.Select(one => $"{one.Offset}+{one.Length}:{one.Text.Replace('\r', '/').Replace('\x07', '|')}{(one.IsBehind ? "<" : "")}"));
+            TestReport.Check(made == expected && (told is null || Changed(was, told) == document.ParagraphText(0)), $"{what}: {made}{(made == expected ? "" : $", not {expected}")}");
+        }
+        DocxParagraphReplaceText Typed(DocxWindowedDocument document, string from, string to, string text) => new(At(document, from), At(document, to) - At(document, from), text);
+        DocxPastedTable One(string text) => new([new DocxPastedRow([Pasted(text)])]);
+        string two = Table(Row(Cell(P("aa")), Cell(P("bb"))), Row(Cell(P("cc")), Cell(P("dd"))), Row(Cell(P("ee")), Cell(P("ff"))));      // aa|bb|cc|dd|ee|ff
+        Check("a column deleted", two, document => Typed(document, "aa", "cc", ""), "0+2: 6+2:");
+        Check("typed over a column", two, document => Typed(document, "aa", "cc", "X"), "0+2: 6+2:X");
+        Check("Enter over a column", two, document => new DocxParagraphReplaceRange(0, 0, 6, ["", ""]), "0+2: 6+2:/");
+        Check("a cell pasted over four", two, document => new DocxPasteTable(0, 0, 9, One("X")), "0+2:X 3+2:X 6+2:X 9+2:X");
+        Check("what a cell says already is no change", two, document => new DocxPasteTable(0, 0, 9, One("bb")), "0+2:bb 6+2:bb 9+2:bb");
+        Check("rows added by a paste", two, document => new DocxPasteTable(12, 0, 12, new DocxPastedTable([new DocxPastedRow([Pasted("X")]), new DocxPastedRow([Pasted("Y")])])), "12+2:X 17+0:|Y|<");
+        Check("a table pasted in a cell's text", two, document => new DocxPasteBlocks(4, 0, 4, [new DocxPastedBlock(null, One("X"))]), "4+0:|X|");
+        Check("text over two paragraphs of a cell", Plain, document => new DocxParagraphReplaceText(0, 4, "X"), "0+4:X");
+        Check("over a merged cell", Table(Row(Cell(P("aa"), Restart), Cell(P("bb"))), Row(Cell(P("hid"), Away), Cell(P("dd"))), Row(Cell(P("ee")), Cell(P("ff")))), document => Typed(document, "aa", "ee", ""), "0+2: 9+2:");
+        string nested = Table(Row(Cell(P("o") + two + P("p")), Cell(P("q"))), Row(Cell(P("r")), Cell(P("s"))));      // o|aa|bb|cc|dd|ee|ff|p|q|r|s
+        Check("cells of a table in a cell", nested, document => Typed(document, "aa", "cc", "X"), "2+2: 8+2:X");
+        Check("rows added in a table in a cell", nested, document => new DocxPasteTable(At(document, "ee"), 0, At(document, "ee"), new DocxPastedTable([new DocxPastedRow([Pasted("X")]), new DocxPastedRow([Pasted("Y")])])), "14+2:X 19+0:|Y|<");
+        Check("a cell with a table in it, between text", nested, document => Typed(document, "o", "r", ""), "0+1: 1+20: 24+1:");
+        string first = Table(Row(Cell(two + P("p")), Cell(P("q"))), Row(Cell(P("r")), Cell(P("s"))));      // aa|bb|cc|dd|ee|ff|p|q|r|s
+        Check("a cell that begins with a table, which stays", first, document => Typed(document, "p", "r", ""), "0+2: 3+2: 6+2: 9+2: 12+2: 15+2: 18+1: 22+1:");
+    }
+
     /// <summary>Random edits over cells, from the rows they are about and from the whole table: the same bytes, the same caret, all undone.</summary>
     private static void RunRandom(int seed)
     {
@@ -399,7 +438,14 @@ public static class DocxCellSelectionTest
                 object Applied(DocxWindowedDocument document, bool whole)
                 {
                     DocxWindowedDocument.ReadsAllRowsForTest = whole;
-                    try { DocxEditOutcome outcome = document.ApplyParagraphEdit(0, edit); return (outcome.Changed, outcome.CaretBlock, outcome.CaretOffset); }
+                    string was = document.ParagraphText(0);
+                    try
+                    {
+                        DocxEditOutcome outcome = document.ApplyParagraphEdit(0, edit);
+                        if (outcome.TextChanges is { } changes && Changed(was, changes) != document.ParagraphText(0)) wrong ??= $"step {step} ({edit}): the changes told make other text";
+                        if (outcome.TextChanges is null && (outcome.IsOfCells || edit is DocxPasteBlocks or DocxPasteTable)) wrong ??= $"step {step} ({edit}): no changes told";
+                        return (outcome.Changed, outcome.CaretBlock, outcome.CaretOffset);
+                    }
                     catch (DocxEditRefusedException) { return "refused"; }
                     finally { DocxWindowedDocument.ReadsAllRowsForTest = false; }
                 }

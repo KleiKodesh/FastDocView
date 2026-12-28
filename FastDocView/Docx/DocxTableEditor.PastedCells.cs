@@ -16,7 +16,8 @@ internal static partial class DocxTableEditor
     /// <param name="From">The start of the cell at the selection's other end; -1: none was selected.</param>
     /// <param name="LeftOut">Pasted cells past the table's last column.</param>
     /// <param name="AsNew">The table as it went in, when it did as one of its own (<see cref="DocxPastedTable.AsNew"/>).</param>
-    internal readonly record struct PastedCells(string Xml, int Caret, int From = -1, int LeftOut = 0, DocxPastedTable? AsNew = null);
+    /// <param name="Made">The table after it, read.</param>
+    internal readonly record struct PastedCells(string Xml, DocxTableText Made, int Caret, int From = -1, int LeftOut = 0, DocxPastedTable? AsNew = null);
 
     /// <summary>
     /// The cell whose content pasted cells replace: the one the place is in, when that is in its first paragraph (fecopy.cxx SwFEShell::Paste: the paragraph right after the cell's start
@@ -81,8 +82,8 @@ internal static partial class DocxTableEditor
         }
         string edited = Filled(table, Placed(rows, null, source, out _), look);
         (DocxTableText.Cell point, DocxTableText.Cell mark) = pointIsStart ? (cells.First, cells.Last) : (cells.Last, cells.First);
-        int[] places = PlacesInCells(edited, inner.Start, [(inner.Rows.IndexOf(point.Row), point.Column), (inner.Rows.IndexOf(mark.Row), mark.Column)]);
-        return new PastedCells(edited, places[0], places[1]);
+        (int[] places, DocxTableText made) = PlacesInCells(edited, inner.Start, [(inner.Rows.IndexOf(point.Row), point.Column), (inner.Rows.IndexOf(mark.Row), mark.Column)]);
+        return new PastedCells(edited, made, places[0], places[1]);
     }
 
     /// <summary>
@@ -104,7 +105,8 @@ internal static partial class DocxTableEditor
         }
         var rows = inner.Rows.Skip(row).Take(source.Rows.Length).Select(held => (held, held.IsDeleted ? [] : held.Cells.FindAll(cell => !cell.IsDeleted))).ToList();
         string edited = Filled(table, Placed(rows, from, source, out int leftOut), look);
-        return new PastedCells(edited, PlaceInCell(edited, start, row, column), LeftOut: leftOut);
+        (int[] places, DocxTableText made) = PlacesInCells(edited, start, [(row, column)]);
+        return new PastedCells(edited, made, places[0], LeftOut: leftOut);
     }
 
     /// <summary>The pasted table put into the cell at a place of its text; the caret after it.</summary>
@@ -112,8 +114,8 @@ internal static partial class DocxTableEditor
     {
         source = source.AsNew();
         DocxTableText.Cell cell = table.Paragraphs[table.ParagraphAt(offset)].Cell;
-        (string edited, int caret) = InsertNested(table, offset, (width, held, _) => look.InnerTable(width, WithoutContent(held), source, table, cell), places, isCaretAfter: true);
-        return new PastedCells(edited, caret, AsNew: source);
+        (string edited, int caret, DocxTableText made) = InsertNested(table, offset, (width, held, _) => look.InnerTable(width, WithoutContent(held), source, table, cell), places, isCaretAfter: true);
+        return new PastedCells(edited, made, caret, AsNew: source);
     }
 
     /// <summary>Whether a table stands right before the paragraph in its cell.</summary>

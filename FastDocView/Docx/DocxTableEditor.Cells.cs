@@ -89,11 +89,11 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>, or <paramref name="intoEach"/> of them
-    /// that is drawn (pasted text); the place after them in the target.
+    /// that is drawn (pasted text); the place after them in the target, and the table read again.
     /// One paragraph is left in a cell, with its first one's properties, and the look of its first text for what is typed there. A table the cell begins with stays, emptied the same way,
     /// before that paragraph; what else is in the cell goes. A cell merged into the one above is emptied with the rest.
     /// </summary>
-    public static (string Xml, int CaretOffset) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, bool intoEach, Action<DocxTableText.Cell, List<string>, int>? formatNew,
+    public static (string Xml, int CaretOffset, DocxTableText Made) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, bool intoEach, Action<DocxTableText.Cell, List<string>, int>? formatNew,
         Func<string, string>? afterEnd)
     {
         // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
@@ -108,8 +108,8 @@ internal static partial class DocxTableEditor
             if (held != left) replacements.Add((start, start + held.Length, left));
         }
         string edited = Splice(table.Xml, replacements);
-        int at = PlaceInCell(edited, cells.Range.Table.Start, cells.Range.Table.Rows.IndexOf(target.Row), target.Column);
-        return (edited, at + lines.Sum(line => line.Length) + lines.Count - 1);
+        (int[] places, DocxTableText made) = PlacesInCells(edited, cells.Range.Table.Start, [(cells.Range.Table.Rows.IndexOf(target.Row), target.Column)]);
+        return (edited, places[0] + lines.Sum(line => line.Length) + lines.Count - 1, made);
     }
 
     /// <param name="Paragraph">Its first own paragraph's properties and look, without content; as one of no look when it has none.</param>

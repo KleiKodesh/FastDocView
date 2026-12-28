@@ -416,10 +416,10 @@ internal static partial class DocxTableEditor
     private static string CellMargins(string p) => $"<{p}tblCellMar><{p}top {p}w=\"0\" {p}type=\"dxa\"/><{p}left {p}w=\"108\" {p}type=\"dxa\"/><{p}bottom {p}w=\"0\" {p}type=\"dxa\"/><{p}right {p}w=\"108\" {p}type=\"dxa\"/></{p}tblCellMar>";
     public const int CellMarginTwips = 108;
 
-    /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML and where its first cell's text starts.</summary>
+    /// <summary>A table put into the cell holding <paramref name="offset"/>: the new block XML, where its first cell's text starts, and the block read again.</summary>
     /// <param name="newTable">The table's XML for the width its cell leaves (twips; 0 when the cell's width is not known) and the paragraph it goes into.</param>
     /// <param name="isCaretAfter">The place is in the paragraph after the table instead.</param>
-    public static (string Xml, int CaretOffset) InsertNested(DocxTableText table, int offset, Func<int, string, int, string> newTable, int? places = null, bool isCaretAfter = false)
+    public static (string Xml, int CaretOffset, DocxTableText Made) InsertNested(DocxTableText table, int offset, Func<int, string, int, string> newTable, int? places = null, bool isCaretAfter = false)
     {
         DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(offset)];
         string held = table.XmlOf(paragraph);
@@ -433,7 +433,7 @@ internal static partial class DocxTableEditor
         DocxTableText edited = DocxTableText.Read(xml);
         _ = edited.Text;
         DocxTableText.Table made = edited.Tables.First(t => t.Start == tableStart);
-        return (xml, edited.Paragraphs[isCaretAfter ? made.LastParagraph + 1 : made.FirstParagraph].TextStart);
+        return (xml, edited.Paragraphs[isCaretAfter ? made.LastParagraph + 1 : made.FirstParagraph].TextStart, edited);
     }
 
     /// <summary>The width of a cell's text in twips; 0: not known.</summary>
