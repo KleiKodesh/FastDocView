@@ -7,14 +7,12 @@ namespace FastDocView.Docx;
 /// bytes a change took out and put in. VS Code keeps a change's old and new text as strings (core/textChange.ts
 /// <c>TextChange.oldText</c> / <c>newText</c>, held by model/editStack.ts <c>SingleModelEditStackElement</c>); ours keeps
 /// the pieces instead, the way VS Code's <c>PieceTreeSnapshot</c> (pieceTreeBase.ts) holds a version as its piece list:
-/// the buffers are never rewritten (<c>_buffers</c> only grows, the change buffer only appends), so a piece reads the same
+/// the buffers are never rewritten (the change buffer only appends), and a piece keeps its own from being freed, so it reads the same
 /// bytes for good. An undo of select-all bold then holds a list of pieces, not a second copy of the body (rule 4: windowed
 /// all the way down). Reads go through the buffers in windows (<see cref="ForEachChunk"/>).
 /// </summary>
 internal sealed class DocxPieceRun
 {
-    private readonly Func<DocxPieceTree.Piece, DocxPieceBuffer> _bufferOf;
-
     /// <summary>The tree whose buffers the pieces read (null: a standalone run, <see cref="OfBytes"/>, never put into a tree).</summary>
     public DocxPieceTree? Owner { get; }
 
@@ -22,13 +20,12 @@ internal sealed class DocxPieceRun
 
     public long Length { get; }
 
-    public static DocxPieceRun Empty { get; } = new(null, [], _ => throw new InvalidOperationException("An empty run has no buffer."));
+    public static DocxPieceRun Empty { get; } = new(null, []);
 
-    internal DocxPieceRun(DocxPieceTree? owner, DocxPieceTree.Piece[] pieces, Func<DocxPieceTree.Piece, DocxPieceBuffer> bufferOf)
+    internal DocxPieceRun(DocxPieceTree? owner, DocxPieceTree.Piece[] pieces)
     {
         Owner = owner;
         Pieces = pieces;
-        _bufferOf = bufferOf;
         long length = 0;
         foreach (DocxPieceTree.Piece piece in pieces) length += piece.Length;
         Length = length;
@@ -40,7 +37,7 @@ internal sealed class DocxPieceRun
         if (bytes.Length == 0) return Empty;
         var buffer = new DocxAddedBuffer(bytes.Length);
         buffer.Append(bytes, [], []);
-        return new DocxPieceRun(null, [new DocxPieceTree.Piece(0, 0, bytes.Length, 0, 0, 0, 0)], _ => buffer);
+        return new DocxPieceRun(null, [new DocxPieceTree.Piece(buffer, 0, bytes.Length, 0, 0, 0, 0)]);
     }
 
     /// <summary>The chunk size reads go by (VS Code <c>AverageBufferSize</c>).</summary>
@@ -64,7 +61,7 @@ internal sealed class DocxPieceRun
                 long pieceEnd = pieceStart + piece.Length;
                 if (pieceEnd > from && pieceStart < to)
                 {
-                    DocxPieceBuffer buffer = _bufferOf(piece);
+                    DocxPieceBuffer buffer = piece.Buffer;
                     for (long at = Math.Max(from, pieceStart), end = Math.Min(to, pieceEnd); at < end;)
                     {
                         int count = (int)Math.Min(Math.Min(array.Length, ChunkSize), end - at);
@@ -241,8 +238,8 @@ internal sealed class DocxPieceRunBuilder
         if (_current is { Length: > 0 }) buffers.Add(_current);
         if (buffers.Count == 0) return DocxPieceRun.Empty;
         var pieces = new DocxPieceTree.Piece[buffers.Count];
-        for (int i = 0; i < buffers.Count; i++) pieces[i] = new DocxPieceTree.Piece(i, 0, buffers[i].Length, 0, 0, 0, 0);
-        return new DocxPieceRun(null, pieces, piece => buffers[piece.BufferIndex]);
+        for (int i = 0; i < buffers.Count; i++) pieces[i] = new DocxPieceTree.Piece(buffers[i], 0, buffers[i].Length, 0, 0, 0, 0);
+        return new DocxPieceRun(null, pieces);
     }
 
     /// <summary>
@@ -277,7 +274,7 @@ internal sealed class DocxPieceRunBuilder
         }
     }
 
-    /// <summary>The run: its buffers registered with the tree (append-only; called under the tree's change lock).</summary>
+    /// <summary>The run, one of the tree's (called under the tree's change lock).</summary>
     public DocxPieceRun Finish()
     {
         if (_finished) throw new InvalidOperationException("The run is already finished.");
@@ -294,7 +291,7 @@ internal sealed class DocxPieceRunBuilder
         {
             if (to <= at) return;
             DocxPieceTree.Piece whole = written.Pieces[buffer];
-            pieces.Add(at == 0 && to == whole.Length ? whole : _tree.PieceOf(whole.BufferIndex, whole.Start + at, to - at));
+            pieces.Add(at == 0 && to == whole.Length ? whole : DocxPieceTree.PieceOf(whole.Buffer, whole.Start + at, to - at));
             at = to;
         }
         void AddWrittenUpTo(int toBuffer, long to)

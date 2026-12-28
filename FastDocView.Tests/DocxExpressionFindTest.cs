@@ -160,11 +160,12 @@ internal static class DocxExpressionFindTest
             var find = new DocxExpressionFind(cases[i], true, false);
             var times = new List<string>();
             int found = 0, replaced = 0;
-            for (int round = 0; round < 6; round++)
+            for (int round = 0; round < (tellsMemory ? 10 : 6); round++)
             {
                 if (isFresh) { document.Dispose(); document = Open(); }
                 long allocated = 0, held = 0;
                 int scans = 0;
+                TimeSpan paused = default;
                 Tell("-");
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places.Length / 2;
@@ -188,14 +189,50 @@ internal static class DocxExpressionFindTest
                 {
                     if (!tellsMemory) return;
                     long made = GC.GetTotalAllocatedBytes(true) - allocated;
+                    double pauses = (GC.GetTotalPauseDuration() - paused).TotalMilliseconds;
                     long now = GC.GetTotalMemory(true);
-                    if (what is not null) Console.WriteLine($"      {what}: {made / 1048576.0:0.0} MB allocated, {(now - held) / 1048576.0:+0.0;-0.0} MB held (now {now / 1048576.0:0.0}), {DocxWindowedDocument.WholeRescansForTest - scans} scans of the body");
-                    (allocated, held, scans) = (GC.GetTotalAllocatedBytes(true), now, DocxWindowedDocument.WholeRescansForTest);
+                    if (what is not null) Console.WriteLine($"      {what}: {made / 1048576.0:0.0} MB allocated, {pauses:0} ms of pauses, {(now - held) / 1048576.0:+0.0;-0.0} MB held (now {now / 1048576.0:0.0}), {DocxWindowedDocument.WholeRescansForTest - scans} scans of the body");
+                    (allocated, held, scans, paused) = (GC.GetTotalAllocatedBytes(true), now, DocxWindowedDocument.WholeRescansForTest, GC.GetTotalPauseDuration());
                 }
             }
             Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All/undo/redo ms: {string.Join(" ", times)}");
         }
         document.Dispose();
+    }
+
+    /// <summary>
+    /// --typing-time &lt;a big .docx&gt;: letters typed one at a time and an Enter after each 50, in the middle of the book, as opened and again after a Replace All over the whole of it:
+    /// ms a key (median, 99 of 100, longest) and the collector's pauses. For a comparison on one machine; the numbers that count are GitHub's.
+    /// </summary>
+    public static void RunTypingTimes(string path)
+    {
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "replace-each-time") });
+        document.ScanAhead(int.MaxValue);
+        Type("warming up", 2000);
+        Type("the book as opened", 10000);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind("\\n+", true, false), new DocxReplaceText("א\\n", true, false)));
+        Type("after a Replace All", 10000);
+
+        void Type(string what, int keys)
+        {
+            int block = document.BlockCount / 2, offset = 0;
+            List<double> letters = [], enters = [];
+            GC.Collect();
+            int[] collected = [GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2)];
+            TimeSpan paused = GC.GetTotalPauseDuration();
+            for (int key = 1; key <= keys; key++)
+            {
+                bool isEnter = key % 50 == 0;
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                document.ApplyParagraphEdit(block, isEnter ? new DocxParagraphReplaceRange(offset, block, offset, ["", ""]) : new DocxParagraphReplaceText(offset, 0, "ש"));
+                (isEnter ? enters : letters).Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                (block, offset) = isEnter ? (block + 1, 0) : (block, offset + 1);
+            }
+            TimeSpan pauses = GC.GetTotalPauseDuration() - paused;
+            Console.WriteLine($"   {what}: a letter {Of(letters)}, an Enter {Of(enters)} ms; pauses {pauses.TotalMilliseconds:0.0} ms, collections {GC.CollectionCount(0) - collected[0]}/{GC.CollectionCount(1) - collected[1]}/{GC.CollectionCount(2) - collected[2]}");
+            static string Of(List<double> times) { times.Sort(); return $"{times[times.Count / 2]:0.000} / {times[times.Count * 99 / 100]:0.000} / {times[^1]:0.0}"; }
+        }
     }
 
     /// <summary>Where places are in the whole text, its blocks joined with line ends, once the changes are made in it: one character after the other, nothing known of blocks.</summary>
