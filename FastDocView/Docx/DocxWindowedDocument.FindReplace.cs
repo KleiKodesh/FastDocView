@@ -96,10 +96,10 @@ public sealed partial class DocxWindowedDocument
                     if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) continue;
                     stop = compact.LastKnownStart(next, stop);
                     long t0 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                    (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out bool isEndExact);
+                    (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out _);
                     long t1 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     count = stop - next;
-                    blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
+                    blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, compact.BlocksInSearchBytes(next, stop), out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     if (blocks is not null)
                     {
@@ -493,7 +493,7 @@ public sealed partial class DocxWindowedDocument
         public Task Slot(ReplaceSlot slot, CancellationToken stop) => DocxSearchThreads.Run(() =>
         {
             using var low = new DocxSearchThreads.LowOnceStopped(stop);
-            slot.Blocks = DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.IsEndExact, out slot.Kinds);
+            slot.Blocks = DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.InBytes, out slot.Kinds);
             if (slot.Blocks is not null) BlocksOf(slot, slot.Bytes, stop);
         });
         public Task Blocks(ReplaceSlot slot, byte[] bytes, CancellationToken stop) => DocxSearchThreads.Run(() =>
@@ -547,7 +547,7 @@ public sealed partial class DocxWindowedDocument
         public DocxDirectionCutter Cutter { get; } = cutter;
         public byte[] Bytes = [];
         public int First, Count, Length;      // Length -1: not readable raw, the index is asked for it
-        public bool IsEndExact;
+        public int InBytes;
         public Task? Search;
         public List<(int blockIndex, int start, int length)>? Blocks;
         public WordDocumentBlockKind[] Kinds = [];
@@ -572,7 +572,8 @@ public sealed partial class DocxWindowedDocument
         if (_blocks is not DocxCompactBlockTable compact || _blockReader.Edits is { HasEdits: true }) return stop - next;
         stop = compact.LastKnownStart(next, stop);
         long t0 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out slot.IsEndExact);
+        (byte[] buffer, int start, int length) = compact.ReadSearchBytes(next, stop, out _, out _);
+        slot.InBytes = compact.BlocksInSearchBytes(next, stop);
         long t1 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         if (slot.Bytes.Length < length) slot.Bytes = new byte[Math.Max(length, slot.Bytes.Length * 2)];
         buffer.AsSpan(start, length).CopyTo(slot.Bytes);      // the table's buffer is the next read's
@@ -871,8 +872,7 @@ public sealed partial class DocxWindowedDocument
         if (inside.Offset == text.Length)
         {
             if (inside.Text.Length == 0) return here.AsSpan(0, here.Length - 1).ToArray();
-            // (a text put in at a link's end goes outside the link: DocxLinks.OutsideAt)
-            if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || DocxParagraphText.MayHoldUnplaced(bytes) || DocxParagraphText.MayHoldPicture(bytes) || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
+            if (text.Length == 0 || !DocxParagraphText.EndsInText(bytes) || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
             inside = inside with { Offset = text.Length - 1, Text = text[text.Length - 1] + inside.Text };
             isPutIn = true;
         }
@@ -1751,8 +1751,8 @@ public sealed partial class DocxWindowedDocument
             // (a line end put in last is the paragraph's own)
             if (atEnd is { Length: > 1 } && goesOver && atEnd[atEnd.Length - 1].Length == 0) atEnd = atEnd.Take(atEnd.Length - 1).ToArray();
             if (atEnd is not null) xml = WithTextAtEnd(xml, atEnd, out endPieces);
-            // nothing of its text left before the new one: that goes on from the text of the paragraph before (below)
-            string? after = goesOver && atEnd is null && start == length && own[i]![0] is { Text.Length: > 0 } alone && alone.Offset == length && !DocxParagraphEditor.HasOtherAtEdge(xml, isEnd: true) ? alone.Text : null;
+            // nothing of its text left before the new one: that goes on from the text of the paragraph before (below); two of them in one without a text, behind a control (CellChanges.Cut)
+            string? after = goesOver && atEnd is null && start == length && own[i]![0].Offset == length && !DocxParagraphEditor.HasOtherAtEdge(xml, isEnd: true) && string.Concat(own[i]!.Select(change => change.Text)) is { Length: > 0 } alone ? alone : null;
             if (after is null && own[i] is { } here)
             {
                 var places = new List<(int From, int To, string Text)>(here.Count);
@@ -1958,7 +1958,7 @@ public sealed partial class DocxWindowedDocument
         // what goes without a text of its own (DocxParagraphEditor.TrimmedForJoin), and the end of a section
         if (bytes.IndexOf("eference"u8) >= 0 || bytes.IndexOf("hyperlink"u8) >= 0 || bytes.IndexOf("fld"u8) >= 0 || bytes.IndexOf("sectPr"u8) >= 0) return null;
         if (DocxParagraphText.MayHoldUnplaced(bytes)) return null;
-        if (here[here.Count - 1].Text.Length > 0 && DocxParagraphText.MayHoldPicture(bytes)) return null;
+        if (here[here.Count - 1].Text.Length > 0 && !DocxParagraphText.EndsInText(bytes)) return null;
         PartReader reader = PartReader.Own;
         reader.Pieces.Clear();
         if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, out _, reader.Pieces) || length <= 0) return null;
@@ -2040,12 +2040,12 @@ public sealed partial class DocxWindowedDocument
                 var held = new List<string>(parts.Count);
                 if (!parts.Exists(part => part.IsControl)) held.AddRange(parts.Select(part => table.XmlOf(table.Paragraphs[part.First])));
                 else made = ReplaceOverControls(table, parts, group, held, inText);
-                // what lies between two of them (the ends of bookmarks and the like) goes where their end was, inside the paragraph made: LibreOffice's bookmarks are places in the text, which a join
-                // moves with it (sw/source/core/txtnode/ndtxt.cxx SwTextNode::JoinNext, ContentIdxStore::Restore)
+                // what lies between two of them (the ends of bookmarks and the like) goes where the second one begins, inside the paragraph made, behind new text for the end before it: so Word saves it
+                // (word-replace-over-ends-probe.ps1, "bookmark's end between the paragraphs")
                 for (int i = 0; i < parts.Count - 1; i++)
                 {
                     int gap = parts[i].End, length = parts[i + 1].Start - gap;
-                    if (length > 0 && tableXml.AsSpan(gap, length).IndexOf('<') >= 0) held[i] = DocxParagraphEditor.JoinContents(held[i], [tableXml.Substring(gap, length)], held[i]);
+                    if (length > 0 && tableXml.AsSpan(gap, length).IndexOf('<') >= 0) held[i + 1] = DocxParagraphEditor.WithContent(held[i + 1], content => tableXml.Substring(gap, length) + content);
                 }
                 int at = parts[0].IsControl || parts.Exists(part => part.IsControl) ? 0 : groupFirst;
                 replacements.Add((parts[0].Start, parts[parts.Count - 1].End, string.Concat(ReplaceInParagraphs(held.ConvertAll(Encoding.UTF8.GetBytes), made.ToArray(), at, directionOf))));

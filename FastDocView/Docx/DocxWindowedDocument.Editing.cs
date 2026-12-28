@@ -2591,7 +2591,7 @@ public sealed partial class DocxWindowedDocument
                 records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null,
                 Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count))));
             shifted = shifted.WithRecords(records);
-            UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));
+            UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts, _blockReader), (blockIndex, 1, 1));
             return;
         }
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
@@ -2599,7 +2599,7 @@ public sealed partial class DocxWindowedDocument
         int[] totals = (int[])old.TextLengthGroupTotals.Clone();
         DocxRandomAccessIndex index = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
                                                   totals, headings, pageAnchors, old.FootnotesPart, old.EndnotesPart);
-        DocxBlockXmlReader reader = DocxBlockXmlReader.OverLiveBody(live, index, _parts);
+        DocxBlockXmlReader reader = DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader);
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
         int newTextLength = reader.Table.BlockTextLengthOf(blockIndex);
         totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += newTextLength - oldTextLength;
@@ -2851,7 +2851,7 @@ public sealed partial class DocxWindowedDocument
     private bool IndexAfterTextsLocked(DocxLiveBody live, DocxTextOnlyChanges texts, bool isUndone, int first, int last)
     {
         if (_index!.WithTextsChanged(texts, isUndone) is not { } index) return false;
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, last - first + 1, last - first + 1));
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, last - first + 1, last - first + 1));
         return true;
     }
 
@@ -2908,7 +2908,7 @@ public sealed partial class DocxWindowedDocument
         }
         if (isUndone && run.Blank.Length > 0) index = index!.WithBlankPutBack(run.Blank, taken!, FactsOf);
         if (isUndone) index = index!.WithTextsChanged(run.Texts, isUndone: true)!;
-        UseLiveIndexLocked(index!, DocxBlockXmlReader.OverLiveBody(live, index!, _parts), (first, last - first + 1, last - first + 1 + (isUndone ? -run.BlockDelta : run.BlockDelta)), sectionMoved);
+        UseLiveIndexLocked(index!, DocxBlockXmlReader.OverLiveBody(live, index!, _parts, _blockReader), (first, last - first + 1, last - first + 1 + (isUndone ? -run.BlockDelta : run.BlockDelta)), sectionMoved);
         live.KeepTaken(undone: isUndone, isUndone ? null : taken);
         RunsByGroupsForTest++;
         return true;
@@ -3271,7 +3271,7 @@ public sealed partial class DocxWindowedDocument
         if (index is null) return null;
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, added), sectionMoved);
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, removed, added), sectionMoved);
         live.KeepTaken(undone, taken);
         if (sectionMoved && oldSections is { } old && SectionPropertiesOf(inserted) is { } newSectPr)
         {
@@ -3391,7 +3391,7 @@ public sealed partial class DocxWindowedDocument
         if (local && taken is not null && openFields is null && oldSections is null && _index!.WithBlocksPutBack(first, blocks, known.Start + now.Length, then.Length - now.Length, taken) is { } index)
         {
             BlocksPutBackForTest++;
-            UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, blocks, taken.Blocks));
+            UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, blocks, taken.Blocks));
             return result;
         }
         // the bytes put back, read from the tree now holding them (piece references, read in chunks)
@@ -3458,7 +3458,7 @@ public sealed partial class DocxWindowedDocument
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader));
     }
 
     private int _sectionsInRecords = -1;
