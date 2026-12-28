@@ -25,6 +25,7 @@ internal static class DocxReplacedRunTest
             RunPictureAtEnd(folder);
             RunRandom(folder, documents, seed);
             RunWork(folder);
+            RunManyWithTextBehind(folder);
         }
         finally { DocxWindowedDocument.VerifiesTreeBoundsForTest = verified; }
     }
@@ -254,6 +255,44 @@ internal static class DocxReplacedRunTest
             // (the bytes: the spans the changes stand in, a quarter of a megabyte each)
             TestReport.Check(work.All(w => w.Changes == 20 && w.Scans == 0) && work[0].Pieces == work[1].Pieces && work[1].Bytes <= work[0].Bytes + DocxRandomAccessIndex.AnchorSpanBytes,
                              $"{mode}, 20 changes that take a paragraph out, undone and redone, in 1,000 and 50,000 paragraphs: {string.Join(" and ", work)} (changes, bytes scanned, pieces of the records, scans of the body)");
+        }
+    }
+
+    /// <summary>
+    /// New text behind what stands last in a paragraph (a bookmark's end, a picture, a note's mark), in far more paragraphs than the groups a change follows one by one: each is still one paragraph with
+    /// other text, so the index follows it and the body is not scanned (it was, in a book with 300 such bookmarks: undo 265 ms, not 67).
+    /// </summary>
+    private static void RunManyWithTextBehind(string folder)
+    {
+        const int Paragraphs = 600;
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+        {
+            string path = Path.Combine(folder, "behind.docx");
+            Package(path, string.Concat(Enumerable.Range(1, Paragraphs).Select(i => (i % 3) switch
+            {
+                0 => $"<w:p><w:bookmarkStart w:id=\"{i}\" w:name=\"m{i}\"/><w:r><w:t>text</w:t></w:r><w:bookmarkEnd w:id=\"{i}\"/></w:p><w:p/>",
+                1 => "<w:p><w:r><w:t>text</w:t></w:r><w:r><w:pict/></w:r></w:p><w:p/>",
+                _ => $"<w:p><w:r><w:t>text</w:t></w:r><w:r><w:footnoteReference w:id=\"{i / 3 + 1}\"/></w:r></w:p><w:p/><w:p/>",
+            })) + "<w:p><w:r><w:t>end</w:t></w:r></w:p>", Paragraphs / 3);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "cache") });
+            document.ScanAhead(int.MaxValue);
+            string before = Text(document), wrong = "";
+            int scans = DocxWindowedDocument.WholeRescansForTest;
+            int replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"\n+", true, false), new DocxReplaceText(@"x\n", true, false))).Replaced;
+            string made = Text(document);
+            Look("replaced", made != before && document.BlockCount == Paragraphs + 2);      // (the last paragraph and the section's end)
+            document.Undo();
+            Look("undone", Text(document) == before);
+            document.Redo();
+            Look("redone", Text(document) == made);
+            scans = DocxWindowedDocument.WholeRescansForTest - scans;
+            TestReport.Check(replaced == Paragraphs && scans == 0 && wrong.Length == 0, $"{mode}, new text behind a bookmark's end, a picture or a note's mark in {replaced} paragraphs, undone and redone: {scans} scans of the body{wrong}");
+
+            void Look(string what, bool isRight)
+            {
+                if (!isRight) wrong += $" {what}: another text;";
+                if (!document.LiveIndexMatchesFreshScan(out string problem)) wrong += $" {what}: {problem};";
+            }
         }
     }
 
