@@ -1,0 +1,14 @@
+{
+  "id": "20261228-061413-word-paragraph-end-probe-25236",
+  "script": "scripts/word-paragraph-end-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 11.4,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52233794087",
+  "at": "2026-12-28T06:14:20Z",
+  "args": [],
+  "commit": "937b0f16731d007ffb5e0dd2e97136a0325fdf10",
+  "scriptSeconds": 11.1,
+  "files": [],
+  "leftOut": []
+}

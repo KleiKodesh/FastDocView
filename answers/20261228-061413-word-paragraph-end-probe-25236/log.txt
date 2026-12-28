@@ -1,0 +1,152 @@
+================ CASE text, typed
+Word 16.0 build 16.0.17932, process 7932
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE text, typed made
+================ CASE text, replaced
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE text, replaced made
+================ CASE hyperlink, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:hyperlink w:anchor="q"><w:r><w:t>Z</w:t></w:r></w:hyperlink><w:r><w:t>X</w:t></w:r></w:p>
+CASE hyperlink, typed made
+================ CASE hyperlink, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:hyperlink w:anchor="q"><w:r><w:t>Z</w:t></w:r></w:hyperlink><w:r><w:t>X</w:t></w:r></w:p>
+CASE hyperlink, replaced made
+================ CASE smartTag, typed
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE smartTag, typed made
+================ CASE smartTag, replaced
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE smartTag, replaced made
+================ CASE customXml, typed
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE customXml, typed made
+================ CASE customXml, replaced
+  <w:p><w:r><w:t>abZX</w:t></w:r></w:p>
+CASE customXml, replaced made
+================ CASE sdt, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:sdt><w:sdtPr/><w:sdtEndPr/><w:sdtContent><w:r><w:t>Z</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>X</w:t></w:r></w:p>
+CASE sdt, typed made
+================ CASE sdt, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:sdt><w:sdtPr/><w:sdtEndPr/><w:sdtContent><w:r><w:t>Z</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>X</w:t></w:r></w:p>
+CASE sdt, replaced made
+================ CASE dir, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:dir w:val="rtl"><w:r><w:t>Z</w:t></w:r><w:r><w:t>‬X</w:t></w:r></w:dir></w:p>
+CASE dir, typed made
+================ CASE dir, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:dir w:val="rtl"><w:r><w:t>Z</w:t></w:r><w:r><w:t>‬X</w:t></w:r></w:dir></w:p>
+CASE dir, replaced made
+================ CASE bdo, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bdo w:val="rtl"><w:r><w:t>Z</w:t></w:r><w:r><w:t>‬X</w:t></w:r></w:bdo></w:p>
+CASE bdo, typed made
+================ CASE bdo, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bdo w:val="rtl"><w:r><w:t>Z</w:t></w:r><w:r><w:t>‬X</w:t></w:r></w:bdo></w:p>
+CASE bdo, replaced made
+================ CASE fldSimple, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> QUOTE Z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Z</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE fldSimple, typed made
+================ CASE fldSimple, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> QUOTE Z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>Z</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE fldSimple, replaced made
+================ CASE ins, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:ins w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>Z</w:t></w:r></w:ins><w:r><w:t>X</w:t></w:r></w:p>
+CASE ins, typed made
+================ CASE ins, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:ins w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>Z</w:t></w:r></w:ins><w:r><w:t>X</w:t></w:r></w:p>
+CASE ins, replaced made
+================ CASE del, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:del w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>Z</w:delText></w:r></w:del><w:r><w:t>X</w:t></w:r></w:p>
+CASE del, typed made
+================ CASE del, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:del w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>Z</w:delText></w:r></w:del><w:r><w:t>X</w:t></w:r></w:p>
+CASE del, replaced made
+================ CASE oMath, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><m:oMath><m:r><m:t>ZX</m:t></m:r></m:oMath></w:p>
+CASE oMath, typed made
+================ CASE oMath, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><m:oMath><m:r><m:t>Z</m:t></m:r></m:oMath><w:r><w:t>X</w:t></w:r></w:p>
+CASE oMath, replaced made
+================ CASE ruby, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="10"/><w:hpsRaise w:val="18"/><w:hpsBaseText w:val="24"/><w:lid w:val="en-US"/></w:rubyPr><w:rt><w:r><w:t>r</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>Z</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE ruby, typed made
+================ CASE ruby, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="10"/><w:hpsRaise w:val="18"/><w:hpsBaseText w:val="24"/><w:lid w:val="en-US"/></w:rubyPr><w:rt><w:r><w:t>r</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>Z</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE ruby, replaced made
+================ CASE inline, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:inline/></w:drawing></mc:Choice><mc:Fallback xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:pict><v:rect style="width:28pt;height:28pt"/></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE inline, typed made
+================ CASE inline, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:inline/></w:drawing></mc:Choice><mc:Fallback xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:pict><v:rect style="width:28pt;height:28pt"/></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE inline, replaced made
+================ CASE anchor, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor/></w:drawing></mc:Choice><mc:Fallback xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:pict><v:rect style="position:absolute;width:28pt;height:28pt"/></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE anchor, typed made
+================ CASE anchor, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor/></w:drawing></mc:Choice><mc:Fallback xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:pict><v:rect style="position:absolute;width:28pt;height:28pt"/></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE anchor, replaced made
+================ CASE pict in the line, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pict><v:rect id="_x0000_s1026" style="width:28pt;height:28pt;mso-left-percent:-10001;mso-top-percent:-10001;mso-position-horizontal:absolute;mso-position-horizontal-relative:char;mso-position-vertical:absolute;mso-position-vertical-relative:line;mso-left-percent:-10001;mso-top-percent:-10001"/></w:pict></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pict in the line, typed made
+================ CASE pict in the line, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pict><v:rect id="_x0000_s1026" style="width:28pt;height:28pt;mso-left-percent:-10001;mso-top-percent:-10001;mso-position-horizontal:absolute;mso-position-horizontal-relative:char;mso-position-vertical:absolute;mso-position-vertical-relative:line;mso-left-percent:-10001;mso-top-percent:-10001"/></w:pict></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pict in the line, replaced made
+================ CASE pict floating, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pict><v:rect id="_x0000_s1026" style="position:absolute;margin-left:0;margin-top:0;width:28pt;height:28pt;z-index:251657728;mso-position-horizontal-relative:text;mso-position-vertical-relative:text"/></w:pict></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pict floating, typed made
+================ CASE pict floating, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pict><v:rect id="_x0000_s1026" style="position:absolute;margin-left:0;margin-top:0;width:28pt;height:28pt;z-index:251657728;mso-position-horizontal-relative:text;mso-position-vertical-relative:text"/></w:pict></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pict floating, replaced made
+================ CASE sym, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:sym w:font="Symbol" w:char="F061"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE sym, typed made
+================ CASE sym, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:sym w:font="Symbol" w:char="F061"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE sym, replaced made
+================ CASE ptab, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:ptab w:relativeTo="margin" w:alignment="left" w:leader="none"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE ptab, typed made
+================ CASE ptab, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:ptab w:relativeTo="margin" w:alignment="left" w:leader="none"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE ptab, replaced made
+================ CASE noBreakHyphen, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:noBreakHyphen/><w:t>X</w:t></w:r></w:p>
+CASE noBreakHyphen, typed made
+================ CASE noBreakHyphen, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:noBreakHyphen/><w:t>X</w:t></w:r></w:p>
+CASE noBreakHyphen, replaced made
+================ CASE softHyphen, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:softHyphen/><w:t>X</w:t></w:r></w:p>
+CASE softHyphen, typed made
+================ CASE softHyphen, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:softHyphen/><w:t>X</w:t></w:r></w:p>
+CASE softHyphen, replaced made
+================ CASE pgNum, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pgNum/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pgNum, typed made
+================ CASE pgNum, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:pgNum/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE pgNum, replaced made
+================ CASE comment, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>Z</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE comment, typed made
+================ CASE comment, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>Z</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE comment, replaced made
+================ CASE footnote, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE footnote, typed made
+================ CASE footnote, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>X</w:t></w:r></w:p>
+CASE footnote, replaced made
+================ CASE bookmark over Z, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="0" w:name="b"/><w:r><w:t>Z</w:t></w:r><w:bookmarkEnd w:id="0"/><w:r><w:t>X</w:t></w:r></w:p>
+CASE bookmark over Z, typed made
+================ CASE bookmark over Z, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="0" w:name="b"/><w:r><w:t>Z</w:t></w:r><w:bookmarkEnd w:id="0"/><w:r><w:t>X</w:t></w:r></w:p>
+CASE bookmark over Z, replaced made
+================ CASE bookmark, a point, typed
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="0" w:name="b"/><w:bookmarkEnd w:id="0"/><w:r><w:t>X</w:t></w:r></w:p>
+CASE bookmark, a point, typed made
+================ CASE bookmark, a point, replaced
+  <w:p><w:r><w:t>ab</w:t></w:r><w:bookmarkStart w:id="0" w:name="b"/><w:bookmarkEnd w:id="0"/><w:r><w:t>X</w:t></w:r></w:p>
+CASE bookmark, a point, replaced made
+CASES made 50 of 50
