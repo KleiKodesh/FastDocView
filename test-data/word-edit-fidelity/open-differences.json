@@ -243,29 +243,6 @@
   "cells-cut-column-word": [
     "8 lines, 2FA06FB515994469, pages 1 / 1"
   ],
-  "cells-cut-table": [
-    "17 lines, CFF75EF301C29F1D, pages 1 / 1",
-    "word/document.xml ours:   <tbl>",
-    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"0\" type=\"auto\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
-    "word/document.xml ours:    <tblGrid><gridCol w=\"4500\" /><gridCol w=\"4500\" /></tblGrid>",
-    "word/document.xml ours:    <tr>",
-    "word/document.xml ours:     <tc>",
-    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
-    "word/document.xml ours:      <p />",
-    "word/document.xml ours:     <tc>",
-    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
-    "word/document.xml ours:      <p />",
-    "word/document.xml ours:    <tr>",
-    "word/document.xml ours:     <tc>",
-    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
-    "word/document.xml ours:      <p />",
-    "word/document.xml ours:     <tc>",
-    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
-    "word/document.xml ours:      <p><pPr><pStyle val=\"Heading1\" /></pPr></p>"
-  ],
-  "cells-cut-table-word": [
-    "17 lines, CFF75EF301C29F1D, pages 1 / 1"
-  ],
   "clear-across-parts": [
     "4 lines, 2B558EAC30307BD7, pages 1 / 1",
     "word/document.xml Word:   <p><r><t>centered first words</t></r></p>",

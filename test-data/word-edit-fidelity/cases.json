@@ -8138,7 +8138,7 @@
     "to": "lower cell words|"
    }
   ],
-  "open": "LibreOffice's rule: cut empties the cells, a whole column too; Word takes the column out"
+  "open": "LibreOffice's rule: a cut empties the cells, and takes the table out when every cell is cut; a column goes only when picked at the edge of the table, which we do not have (swdtflvr.cxx SwTransferable::DeleteSelection); Word takes a whole column out"
  },
  {
   "name": "cells-cut-table",
@@ -8151,7 +8151,6 @@
     "at": "|celltwo first",
     "to": "headed cell words|"
    }
-  ],
-  "open": "LibreOffice's rule: cut empties the cells, all of them too; Word takes the table out"
+  ]
  }
 ]

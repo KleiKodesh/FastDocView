@@ -118,7 +118,9 @@ public static class WordEditFidelity
             case "deleteCells": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]) { OfSelection = true }); break;
             case "copyTo":      // cells or a whole table copied ("cut": and emptied), pasted at `into` (up to `intoEnd`): the clipboard's own HTML, read as the page reads it
                 DocxPastedTable copied = CopiedTable(document.SelectionHtml(block, offset, endBlock, endOffset));
-                if (op.TryGetProperty("cut", out _)) document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]) { OfSelection = true });
+                if (op.TryGetProperty("cut", out _))      // (every cell cut: the table, as the service does, FastDocViewOpenDocuments.Editing.cs)
+                    document.ApplyParagraphEdit(block, block == endBlock && document.IsWholeTable(block, offset, endOffset) ? new DocxTableEdit(offset, endOffset, DocxTableCommand.DeleteTable)
+                        : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]) { OfSelection = true });
                 (int place, int placeOffset) = Place(document, Text("into"), 0);
                 (int placeEnd, int placeEndOffset) = op.TryGetProperty("intoEnd", out JsonElement intoEnd) ? Place(document, intoEnd.GetString()!, 0) : (place, placeOffset);
                 document.ApplyParagraphEdit(place, place == placeEnd && document.BlockXml(place).StartsWith("<w:tbl", StringComparison.Ordinal)
