@@ -7419,7 +7419,7 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
 - A style the document lacks comes with the edit, as in the body (`StylePutLocked`): a change of its own, first in the step (`DocxLiveBody.PushStyles`), so undo,
   redo, a crash and a save keep it with the text that uses it.
 - Refused so far though LibreOffice does them, a header being ordinary nodes there: text over two cells, a new list.
-- The runs of Word named here and below are of 2026-12-24, on the same commands before they were moved onto the one undo step; not repeated since.
+- The runs of Word named here and below are of 2026-12-24, on the same commands before they were moved onto the one undo step; only the check of the written files was repeated since (below).
 Check: `--header-edit` (also in `--editing`), small and big documents.
 
 ## Headers and footers on and off, different first page, odd and even pages (2026-12-28)
@@ -7460,6 +7460,6 @@ from run 51456381298.
 - The journal keeps the command (paragraph kind 81).
 - Not yet: the page itself.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
-  run 51538536388, 13 of 13 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages).
+  run 52205771908 (919e09ae, 2026-12-28, Word 16.0.17932), 13 of 13 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
