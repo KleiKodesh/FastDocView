@@ -1,0 +1,13 @@
+{
+ "script": "scripts/word-page-starts-probe.ps1",
+ "args": [
+  "-Document",
+  "cases",
+  "-Step",
+  "1"
+ ],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
