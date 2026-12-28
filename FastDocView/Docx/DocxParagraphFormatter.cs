@@ -182,6 +182,9 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// </summary>
     public DocxBlocksChange[] Told { get => _told ?? []; init => _told = value; }
     private readonly DocxBlocksChange[]? _told;
+    /// <summary>The names of the parts of the package a header or footer command changed beside the body, as <see cref="DocxUndoneChange.Parts"/> tells its undo; empty: none.</summary>
+    public string[] Parts { get => _parts ?? []; init => _parts = value; }
+    private readonly string[]? _parts;
     /// <summary>Replace All of a plain text or an expression: the range replaced holds no match of the find any more, so nobody has to search it again. False: it may
     /// hold some (the new text makes one), or some were left out.</summary>
     public bool HasNoMatchLeft { get; init; }
