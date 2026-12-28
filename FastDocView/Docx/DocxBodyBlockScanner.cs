@@ -155,7 +155,7 @@ internal sealed class DocxBodyBlockScanner
     internal string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
     {
         int end = ListItemsEnd(item), id = ListLabels.IdAt(BlockListStarts[item], end, itemParagraph ?? 0);
-        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
+        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, 0, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
     }
 
     /// <summary>Bookmarks (w:bookmarkStart w:name) and the block each one is in - links, TOC entries and REF fields jump by them.</summary>
@@ -180,6 +180,30 @@ internal sealed class DocxBodyBlockScanner
         _listLabeller = listLabeller;
         ListLabels = new DocxListLabelTable(listLabeller);
         _headingLevelOfStyle = headingLevelOfStyle;
+    }
+
+    /// <summary>A w:tr of a body-level table itself: where it starts, how many paragraphs of its block and what of <see cref="ListLabels"/> stand before it.</summary>
+    internal readonly record struct RowMark(long Offset, int Paragraph, int ListItem);
+
+    /// <summary>The rows of the body-level tables scanned; null: not kept.</summary>
+    internal List<RowMark>? RowMarks { get; init; }
+
+    /// <summary>How many paragraphs of the last block were scanned (<see cref="DocxBlockListLabel.Paragraph"/>).</summary>
+    internal int ParagraphsInBlock => _paragraphInBlock + 1;
+
+    /// <summary>
+    /// The table that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
+    /// <see cref="DocxCompactBlockTable"/>) and all that goes on after it: the block, its kind, its length of text, no style, and what it does to the lists.
+    /// Nothing else of a block outlives it here but fields left open, which a span's scan does not know from before it either, and is not asked for.
+    /// </summary>
+    internal void PassTable(long length, int textLength, byte[] listRun)
+    {
+        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table is passed where a block starts.");
+        (_tag, _tagStartOffset, _closedChoiceDepth) = (KnownTag.Table, _offset, -1);
+        OnBodyChildStarted();
+        BlockTextLengths[BlockTextLengths.Count - 1] = textLength;
+        _listLabeller?.Pass(listRun);
+        _offset += length;
     }
 
     /// <summary>Raised when a body child starts: its index in <see cref="BlockStartOffsets"/> and its offset (before its own content is seen).</summary>
@@ -583,7 +607,11 @@ internal sealed class DocxBodyBlockScanner
         {
             if (_tag == KnownTag.ParagraphProperties) _openParagraphPropertiesDepth = _depth;
             else if (_tag == KnownTag.Table) _openTables++;
-            else if (_tag == KnownTag.TableRow) _rowDepth = _depth;
+            else if (_tag == KnownTag.TableRow)
+            {
+                _rowDepth = _depth;
+                if (RowMarks is { } marks && _depth == _bodyDepth + 1) marks.Add(new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End));
+            }
             else if (_tag == KnownTag.TableCell && _textBoxContentDepth == 0) _cellDepth = _depth;
             else if (_tag == KnownTag.TableRowProperties && _depth == _rowDepth + 1) _rowPropertiesDepth = _depth;
         }

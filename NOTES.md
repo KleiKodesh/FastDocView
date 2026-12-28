@@ -6142,7 +6142,8 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
 - Typing in a cell, its undo and its redo read the rows they change, not the table (2026-12-25, `DocxTableRowIndex`, `ReplaceTextInTableLocked`, `UndoOrRedoInTableLocked`).
-  Held for one table, the caret's: per row its bytes, its text length and two flags, summed in groups of 64 - 9.3 bytes a row, no text. Made by the read of the table's text when
+  Held for one table, the caret's: per row its bytes, its text length, two flags and how many paragraphs it has, summed in groups of 64 - 9.2 bytes a row, no text; and what its rows with list items do to their
+  lists ("What a table does to its lists" below; nothing for a table without items). Made by the read of the table's text when
   the caret comes in (`ParagraphText`), or by the first key when none is held; dropped by any other change of the body, a read of another table's text or of a paragraph's (not the
   one right before the table), and on close. The service is not told that the caret left: a caret moved to a paragraph whose text the page already knows keeps them until then.
   | Step | VS Code | Ours |
@@ -7691,8 +7692,8 @@ scripts/word-cell-lists-probe.ps1, and LibreOffice 24.2 by UNO).
   with 101,000 items (Linux, 3 x 9 runs side by side): 209-219 ms before, 243-262 ms after: about 36 ms for 100,000 items that were not counted before.
 - The corpus, all 2,132 .docx of test-data, numbers before and after: 29 files changed, all by labels in tables and controls, and the items after them. Compared with LibreOffice: 28 give the same numbers in the
   same order (it tells no text for bullets, so of those only that they are drawn); tdf38575_fullWidthLine.docx (bullets only) did not open in the LibreOffice here.
-- Rows edited stay local, items or not: the rows read are 1 for a letter, Enter and list off, 2 for list on, in 100 and in 20,000 rows. NOT yet so: after an edit that changes items, the table's
-  bytes are scanned once for its items, 30 ms at 20,000 rows (0.5 ms at 100). A letter does not (0.1 ms). LibreOffice tells each numbered paragraph after the change (SwNumberTree.cxx `NotifyInvalidChildren`, `Notify`): that grows with the items too, over nodes it holds. A bug to fix with the next piece.
+- Rows edited stay local, items or not: the rows read are 1 for a letter, Enter and list off, 2 for list on, in 100 and in 20,000 rows. The numbers
+  after them cost the same in both: "What a table does to its lists" below.
 - Told more than needed: a table with items of several lists is drawn again when any list with the same level changes; an item of a list not used before the table tells that list to the document's end.
 - Not considered: paragraph tags inside XML comments. Notes draw no list labels, as before.
 
@@ -7706,6 +7707,33 @@ the one referred to): `DocxBlockParagraphs`, `WordFieldContext.CurrentParagraph`
 - A field in a note or a header: not asked, as before (a note's stands at its reference's block).
 - Work: a bookmark in a table reads that table once a reference, as its text does; the number before a field reads that field's span, and the spans before it by what they do to the list.
 
-Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again; with it each row keeps what it does to its lists, so that the scan above goes.
+### What a table does to its lists (2026-12-28, `DocxTableRowItems`, `DocxBodyBlockScanner.PassTable`)
 
-Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; `ListNumbers`; the rows read.
+An edit that changed an item in a cell had the table's whole span scanned again for the numbers after it: 7.9 MB at 20,000 rows for an Enter. Now the changed rows are read, and nothing else of the table.
+
+| Step | LibreOffice / VS Code | Ours |
+|---|---|---|
+| what is held | LibreOffice SwNumberTree.hxx: a node per item, in a tree per list | per row with items its `DocxListRun`; up to 32 such rows are a part, the parts a balanced tree, each node with its subtree's runs composed |
+| an item changes | SwNumberTree.cxx `SwNumberTreeNode::NotifyInvalidChildren`: the ones after it are told | its row's run, its part's, and those of the nodes above: at most 45 compositions for an edit at 20,000 rows |
+| a sum on the way up | VS Code pieceTreeBase.ts `updateTreeMetadata` | the same with runs (`Part.Sum`) |
+| the numbers after the table | counted on from the last valid one | the span's scan passes over the table: it is told what the table holds (`PassTable`), and scans its other blocks |
+| the number of a shown row | ndtxt.cxx `SwTextNode::GetNumString` when it is drawn | what stands before the table, then the run of the rows before (down the tree), then the shown rows are read |
+
+- What a span's scan takes from a table, field by field of `DocxBodyBlockScanner`. Told: `BlockStartOffsets` (where the scan stands), `BlockKinds` (a table), `BlockTextLengths` (`ScannedTextLength`), `BlockStyleIds`
+  (none), `BlockListStarts` / `ListLabels` and the labeller's counters and used overrides (`ItemsRun`). Not asked of a span's scan, the index's records have them, kept by the edit itself: `Headings` (none in a
+  table; not looked for in a span), `NoteReferences`, `BookmarkNames` / `BookmarkBlocks`, `PageAnchors`, `Section*`, `HeaderFooterParts`, field counts, `BlockOpenFieldIds` / `OpenFieldStacks`. Open fields are the only state that goes on
+  after a table; a span's scan starts without those open before it, so its own were never right and are read by nobody.
+- Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
+  row (rows in a content control at its top); a namespace prefix other than w. And a table whose rows are not held.
+- The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. Any other change of the body, one of the table as a whole and Replace All lets go of them.
+- The start overrides stay open in a run, since what was used before the table can change. A run therefore names each override used in its rows: with a w:num of its own that starts anew in every row, an undo of Enter took 0.9 ms
+  at 1,000 rows and 3.3 ms at 5,000. That grows with such nums, as the spans' runs do (`DocxListSpans`); nothing else here grows.
+- Undoing the first list of a document takes back the "List Paragraph" style as well; that read the table whole. A style the step made that names no list is no reason to (`NamesListLocked`).
+- Measured (`--cell-lists`, Linux, one run each; before: 7,878,313 bytes and 30-190 ms at 20,000 rows). Bytes scanned: 225 for Enter, list on, list off, undo and redo, at row 1 and at the last but one, in 100, 1,000 and 20,000
+  rows; 0.1-0.6 ms each. The numbers of 40 paragraphs at the end of 20,000 rows: 0.1 ms, was 2.1. Held with two items in each row: 27 bytes a row; without items 9.2, and Enter scans 0 bytes.
+- Not so yet: an item changed in a paragraph beside a big table, in the table's span, scans the table: 80-125 ms at 20,000 rows, the same before lists in cells were counted. The next commit.
+
+Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again.
+
+Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; 3 x 300 in one table of 150 rows with
+start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.

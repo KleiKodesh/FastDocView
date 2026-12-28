@@ -226,6 +226,16 @@ internal static class DocxListRun
     /// <param name="NeedsUseBefore">Only so when something before them used the list: else the first paragraph of each version starts it, at its own num's numbers.</param>
     internal readonly record struct Difference(int ListId, int Levels, bool IsUntilSet, bool NeedsUseBefore);
 
+    /// <summary>The levels (a bit each) of list <paramref name="listId"/> the items of a run give a number of their own: the deeper ones they restart
+    /// (not what a start override sets at its first use). Null: the run does not use the list.</summary>
+    public static int? LevelsRestarted(byte[] run, int listId)
+    {
+        if (Array.Find(Read(run), one => one.ListId == listId) is not { } list) return null;
+        int levels = list.First.SetLevels;
+        foreach (DocxListFunction.Override used in list.Overrides) levels |= used.After.SetLevels;
+        return levels;
+    }
+
     /// <summary>Every level.</summary>
     internal const int AllLevels = (1 << DocxListCounter.MaxLevels) - 1;
 
@@ -353,4 +363,21 @@ internal interface IDocxListStart
 
     /// <summary>Whether a paragraph before used this start override.</summary>
     bool IsUsed(int numId, int level);
+}
+
+/// <summary>What stands before the paragraphs after a run: what stood before it, then the run.</summary>
+internal sealed class DocxListStartAfter(IDocxListStart before, byte[] run) : IDocxListStart
+{
+    private readonly DocxListFunction[] _lists = DocxListRun.Read(run);
+
+    public int[]? CountersOf(int listId)
+    {
+        int[]? counters = before.CountersOf(listId);
+        if (Array.Find(_lists, list => list.ListId == listId) is not { } passed) return counters;
+        counters ??= (int[])passed.Starts.Clone();
+        passed.Resolve(before.IsUsed).ApplyTo(counters);
+        return counters;
+    }
+
+    public bool IsUsed(int numId, int level) => Array.Exists(_lists, list => Array.Exists(list.Overrides, used => used.NumId == numId && used.Level == level)) || before.IsUsed(numId, level);
 }

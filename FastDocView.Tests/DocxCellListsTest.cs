@@ -38,6 +38,7 @@ public static class DocxCellListsTest
         RunCounted();
         RunCommands();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunKept(seed, 400);
+        foreach (int seed in new[] { 1, 2, 3 }) RunHeld(seed, 300);
         RunReferences();
         RunNumbers(1000);
         RunCost();
@@ -246,31 +247,144 @@ public static class DocxCellListsTest
             $"the numbers of 20 of {rows} rows asked for alone after an Enter before the table ({shown[0]}): {first:F2} ms the first time, {asked:F3} ms again; the whole table drawn {drawn:F1} ms");
     }
 
-    /// <summary>What an edit of items in a table's row costs, in a small and in a big table: the rows read do not grow; the numbers after them are counted over the table's bytes again.</summary>
+    /// <summary>
+    /// Random edits in one table of many rows, whose rows are held: what they do to their lists, joined, is a fresh scan's. Items of nums with a start override of their own stand in
+    /// several rows, the first use of one in a row that is deleted, emptied, or put back by an undo; cells merged away, deleted rows, rows put in and taken out.
+    /// </summary>
+    private static void RunHeld(int seed, int steps)
+    {
+        const string nums = "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"7\"/></w:lvlOverride></w:num>"
+            + "<w:num w:numId=\"4\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"20\"/></w:lvlOverride><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"5\"/></w:lvlOverride></w:num>"
+            + "<w:num w:numId=\"5\"><w:abstractNumId w:val=\"2\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"3\"/></w:lvlOverride></w:num>";
+        var random = new Random(seed);
+        string Any(string text) => random.Next(6) switch { 0 => L(text, random.Next(2), 3), 1 => L(text, random.Next(2), 4), 2 => L(text, 0, 5), 3 => L(text, random.Next(2)), _ => P(text) };
+        string Of(int row)
+        {
+            string cells = Cell((row == 70 ? string.Concat(Enumerable.Range(0, 80).Select(i => Any($"m{i}"))) : Any($"a{row}")) + (random.Next(3) == 0 ? Any("") : ""), random.Next(4) == 0 ? random.Next(2) == 0 ? Restart : Away : "") + Cell(row % 9 == 0 ? Table(Row(Cell(Any("in")), Cell(Any("on")))) + P("") : Any($"b{row}"));
+            return row % 11 == 0 ? $"<w:tr><w:trPr><w:del {By}/></w:trPr>{cells}</w:tr>" : row % 13 == 0 ? Row(cells) + Control(Row(Cell(Any("wrapped")), Cell(P("w")))) : Row(cells);
+        }
+        string body = Any("p") + L("before", 0, 3) + Table(Enumerable.Range(0, 150).Select(Of).ToArray()) + L("after", 0, 4) + Any("q") + Table(Row(Cell(Any("x")), Cell(Any("y")))) + Any("r");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-held-{seed}.docx", Styles, body, List + nums), InMemory);
+        document.ScanAhead(int.MaxValue);
+        string? wrong = null;
+        int done = 0, refused = 0, held = 0;
+        for (int step = 0; step < steps && wrong is null; step++)
+        {
+            string text = document.ParagraphText(2)!;
+            // half of the edits near the table's start, where the overrides are used first
+            int from = random.Next(2) == 0 ? random.Next(Math.Min(40, text.Length)) : random.Next(text.Length + 1), to = Math.Min(text.Length, from + random.Next(8)), kind = random.Next(14);
+            string what = "";
+            try
+            {
+                if (kind < 5)
+                {
+                    what = kind < 3 ? "undo" : "redo";
+                    if ((kind < 3 ? document.Undo() : document.Redo()) is null) continue;
+                }
+                else
+                {
+                    DocxParagraphEdit edit = kind switch
+                    {
+                        5 or 6 => ListFrom(2, random.Next(2) == 0 ? "none" : Decimal, from, to),
+                        7 or 8 => new DocxParagraphReplaceRange(from, 2, from, ["", ""]),
+                        9 => new DocxParagraphReplaceText(from, to - from, random.Next(2) == 0 ? "t" : ""),
+                        10 or 11 => new DocxTableEdit(from, from, DocxTableCommand.DeleteRows),
+                        12 => new DocxParagraphSetFormat(2, new DocxParagraphFormat { IndentSteps = random.Next(2) * 2 - 1, ListItemsOnly = true }) { Offset = from, EndOffset = to },
+                        _ => new DocxTableEdit(from, from, random.Next(2) == 0 ? DocxTableCommand.InsertRowsAbove : DocxTableCommand.InsertRowBelow),
+                    };
+                    what = $"{edit}";
+                    document.ApplyParagraphEdit(2, edit);
+                }
+            }
+            catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException) { refused++; continue; }
+            done++;
+            if (document.HoldsTableRowsForTest)
+            {
+                held++;
+                if (!document.TableRowsMatchFreshRead(2, out _)) wrong = $"step {step}, {what}: the rows held are not a fresh read's";
+            }
+            if (wrong is null && !document.LiveIndexMatchesFreshScan(out string problem)) wrong = $"step {step}, {what}: {problem}";
+        }
+        TestReport.Check(wrong is null && done > steps / 2 && held > done / 2, $"seed {seed}: {done} edits, undos and redos ({refused} refused) in one table with start overrides, its rows held after {held} of them {wrong}");
+    }
+
+    /// <summary>What an edit of items in a table's row costs, in a small and in a big table, at its start and at its end: the rows read, and the bytes scanned for the numbers after them and for those shown, do not grow.</summary>
     private static void RunCost()
     {
         var read = new List<string>();
         var told = new StringBuilder();
-        foreach (int rows in new[] { 100, 20000 })
+        int most = 0;
+        foreach (int rows in new[] { 100, 1000, 20000 })
         {
-            string body = L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row}")), Cell(P("b") + L($"c{row}", 1)))).ToArray()) + L("q");
+            string body = L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row:D5}")), Cell(P("b") + L($"c{row:D5}", 1)))).ToArray()) + L("q");
             using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-cost-{rows}.docx", Styles, body, List), InMemory);
             document.ScanAhead(int.MaxValue);
-            int place = document.ParagraphText(1)!.IndexOf($"a{rows / 2}", StringComparison.Ordinal);
-            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(place, 0, "t"));      // the edited body made
-            var counts = new List<int>();
-            var times = new List<string>();
-            foreach (DocxParagraphEdit edit in new DocxParagraphEdit[] { new DocxParagraphReplaceText(place, 0, "t"), new DocxParagraphReplaceRange(place + 1, 1, place + 1, ["", ""]), ListFrom(1, "none", place, place), ListFrom(1, Decimal, place, place) })
+            var counts = new List<string>();
+            foreach (int row in new[] { 1, rows - 2 })
             {
-                int before = document.TableRowsReadForTest;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                document.ApplyParagraphEdit(1, edit);
-                times.Add($"{watch.Elapsed.TotalMilliseconds:F1}");
-                counts.Add(document.TableRowsReadForTest - before);
+                int place = document.ParagraphText(1)!.IndexOf($"a{row:D5}", StringComparison.Ordinal);
+                document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(place, 0, "t"));      // the edited body made
+                var times = new List<string>();
+                void Counted(Action act)
+                {
+                    (int before, long fed, long composed) = (document.TableRowsReadForTest, DocxCompactBlockTable.FedBytesForTest, DocxTableRowItems.ComposedForTest);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    act();
+                    times.Add($"{watch.Elapsed.TotalMilliseconds:F1}");
+                    counts.Add($"{document.TableRowsReadForTest - before}+{DocxCompactBlockTable.FedBytesForTest - fed}");
+                    most = Math.Max(most, (int)(DocxTableRowItems.ComposedForTest - composed));
+                }
+                int numbers = 0;
+                foreach (DocxParagraphEdit edit in new DocxParagraphEdit[] { new DocxParagraphReplaceText(place, 0, "t"), new DocxParagraphReplaceRange(place + 1, 1, place + 1, ["", ""]), ListFrom(1, "none", place, place), ListFrom(1, Decimal, place, place) })
+                    Counted(() => document.ApplyParagraphEdit(1, edit));
+                for (int i = 0; i < 3; i++) Counted(() => document.Undo());
+                for (int i = 0; i < 3; i++) Counted(() => document.Redo());
+                Counted(() => numbers = document.ListNumbers(1, row * 3 - 3, row * 3 + 3).Count);
+                counts.Add($"{numbers} numbers");
+                if (!document.LiveIndexMatchesFreshScan(out string problem) || !document.TableRowsMatchFreshRead(1, out _)) counts.Add(problem + " rows held");
+                document.TableRowsMatchFreshRead(1, out double held);
+                told.Append($"\n      {rows} rows, at row {row}: a letter, Enter, list off, list on, 3 undos, 3 redos, numbers: {string.Join(" / ", times)} ms; {held:F0} bytes held a row");
             }
-            if (!document.LiveIndexMatchesFreshScan(out string problem)) counts.Add(-1);
             read.Add(string.Join(" ", counts));
-            told.Append($"; {rows} rows: a letter, Enter, list off, list on {string.Join(" / ", times)} ms {problem}");
+        }
+        // (a table of 100 rows shares its span with the paragraph before it, which is scanned with a letter: 107 bytes)
+        TestReport.Check(read[0].Replace("1+107", "1+0") == read[1] && read[1] == read[2], $"rows read + bytes scanned for edits of items in a cell are the same in 100, 1,000 and 20,000 rows: {string.Join("\n      | ", read.Distinct())}{told}");
+        TestReport.Check(most is > 0 and < 250, $"at most {most} joinings of what rows do to their lists for one of them");
+
+        // each row a num of its own that starts anew: what all the rows do names every such num, as the spans' runs do (DocxListSpans)
+        var restarts = new StringBuilder();
+        foreach (int rows in new[] { 1000, 5000 })
+        {
+            string nums = string.Concat(Enumerable.Range(10, rows).Select(num => $"<w:num w:numId=\"{num}\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>"));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-restarts-{rows}.docx", Styles, L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row:D5}", 0, row + 10) + L("x", 0, row + 10)), Cell(P("b")))).ToArray()) + L("q"), List + nums), InMemory);
+            document.ScanAhead(int.MaxValue);
+            int place = document.ParagraphText(1)!.IndexOf($"a{rows / 2:D5}", StringComparison.Ordinal);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(place, 0, "t"));
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(place + 1, 1, place + 1, ["", ""]));
+            var times = new List<double>();
+            for (int i = 0; i < 9; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (i % 2 == 0) document.Undo(); else document.Redo();
+                times.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            bool isFresh = document.TableRowsMatchFreshRead(1, out double held);
+            restarts.Append($"; {rows} rows: an undo of Enter {times.Order().ElementAt(4):F1} ms, {held:F0} bytes held a row{(isFresh && document.LiveIndexMatchesFreshScan(out string problem) ? "" : " WRONG")}");
+        }
+        TestReport.Check(!restarts.ToString().Contains("WRONG"), $"every row a list that starts anew{restarts}");
+
+        // without items nothing is held of them, and nothing is scanned
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-none.docx", Styles, P("p") + Table(Enumerable.Range(0, 20000).Select(row => Row(Cell(P($"a{row}")), Cell(P("b")))).ToArray()) + P("q"), List), InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            int place = document.ParagraphText(1)!.IndexOf("a15000", StringComparison.Ordinal);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(place, 0, "t"));
+            long fed = DocxCompactBlockTable.FedBytesForTest;
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(place + 1, 1, place + 1, ["", ""]));
+            document.Undo();
+            fed = DocxCompactBlockTable.FedBytesForTest - fed;
+            bool isFresh = document.TableRowsMatchFreshRead(1, out double held);
+            TestReport.Check(fed == 0 && isFresh && held < 9.4, $"20,000 rows without items: Enter and its undo scan {fed} bytes, {held:F2} bytes held a row");
         }
         // LibreOffice looks back over every empty paragraph (docnum.cxx SwDoc::SearchNumRule); here they are read in pieces
         var looked = new StringBuilder();
@@ -283,10 +397,9 @@ public static class DocxCellListsTest
             document.ApplyParagraphEdit(empty + 1, ListFrom(empty + 1, Decimal));
             looked.Append($"; a list below {empty} empty paragraphs {watch.Elapsed.TotalMilliseconds:F1} ms");
             string joined = Shown(document.RenderBlocks(empty + 1, 1).Select(block => block.Html));
-            if (joined != "2.tq") read[1] += $" (below {empty} empty paragraphs: {joined}, not 2.tq)";
+            TestReport.Check(joined == "2.tq", $"a list below {empty} empty paragraphs goes on with the one above them: {joined}");
         }
-        told.Append(looked);
-        TestReport.Check(read[0] == read[1], $"rows read for a letter, Enter, list off and on in a cell, in 100 and in 20,000 rows: {read[0]} | {read[1]}{told}");
+        TestReport.Check(looked.Length > 0, $"times{looked}");
     }
 
     private static string Marked(string item, string name, int id) => item.Replace("<w:r>", $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/><w:r>").Replace("</w:p>", $"<w:bookmarkEnd w:id=\"{id}\"/></w:p>");

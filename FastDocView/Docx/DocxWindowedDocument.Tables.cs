@@ -255,7 +255,11 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: tables read whole for <see cref="DocxTableRowIndex"/>, and rows read by typing and its undo.</summary>
     internal int TablesReadForTest, TableRowsReadForTest;
 
-    private void HoldTableRowsLocked(DocxTableRowIndex? rows) => (_tableRows, _tableRowsBody, _tableRowsVersion) = (rows, rows is null ? null : _live, _live?.Tree.Version ?? 0);
+    private void HoldTableRowsLocked(DocxTableRowIndex? rows)
+    {
+        (_tableRows, _tableRowsBody, _tableRowsVersion) = (rows, rows is null ? null : _live, _live?.Tree.Version ?? 0);
+        if (_blocks is DocxCompactBlockTable table) table.HeldTable = rows;
+    }
 
     /// <summary>The rows read from the file go on under the edited body just made over it.</summary>
     private void TableRowsOfNewBodyLocked() => HoldTableRowsLocked(_tableRowsBody is null && !_edits.HasEdits ? _tableRows : null);
@@ -281,12 +285,12 @@ public sealed partial class DocxWindowedDocument
         if (!IsTableXml(xml)) return DocxParagraphEditor.Text(xml);
         DocxTableText table = DocxTableText.Read(xml);
         string text = table.Text;
-        var rows = new DocxTableRowIndex(blockIndex, table);
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
         lock (_readLock)
             if (isOfFile && ReferenceEquals(live, _live) && version == (_live?.Tree.Version ?? 0) && (live is not null || !_edits.HasEdits))
             {
                 TablesReadForTest++;
-                HoldTableRowsLocked(rows);
+                HoldTableRowsLocked(new DocxTableRowIndex(blockIndex, table, ScanTableLocked(bytes)));
             }
         return text;
     }
@@ -297,7 +301,8 @@ public sealed partial class DocxWindowedDocument
         long start = _blocks.BlockStartOffset(blockIndex), length = _blocks.BlockEndOffset(blockIndex) - start;
         if (_tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, live) && _tableRowsVersion == live.Tree.Version && held.Bytes == length) return held;
         TablesReadForTest++;
-        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(live.ReadString(start, length), keepsCodes: true));
+        byte[] bytes = live.Read(start, length);
+        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(Encoding.UTF8.GetString(bytes), keepsCodes: true), ScanTableLocked(bytes));
         if (rows.Bytes != length) throw new DocxEditRefusedException("The table's bytes are not UTF-8 text.");
         HoldTableRowsLocked(rows);
         return rows;
@@ -347,7 +352,8 @@ public sealed partial class DocxWindowedDocument
     /// <summary>What a change of rows does to the table's record and to the index of its rows: <paramref name="Count"/> rows from <paramref name="First"/> on become <paramref name="Rows"/>.</summary>
     /// <param name="PagesAtStart">How many more (or fewer) of the table's saved page breaks stand before all its text now.</param>
     /// <param name="Lists">The lists that count otherwise after these rows, in the table too; null: the rows' items count as they did.</param>
-    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int PagesAtStart, List<DocxHtml.DocxListRun.Difference>? Lists);
+    /// <param name="AreScanned">Whether a scan finds these rows (<see cref="DocxTableRowIndex.TakeScanned"/>).</param>
+    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, bool AreScanned, int TextDelta, long ByteDelta, int PagesAtStart, List<DocxHtml.DocxListRun.Difference>? Lists);
 
     /// <summary>
     /// What <paramref name="after"/> in the place of rows <paramref name="first"/>..<paramref name="last"/> changes, before it is made. Null: more than the lengths of the
@@ -370,6 +376,7 @@ public sealed partial class DocxWindowedDocument
         if (EndOfRows(rows, last).Length is var end and > 0) made[made.Length - 1] = made[made.Length - 1] with { Bytes = made[made.Length - 1].Bytes - end };
         if (made.Sum(row => (long)row.Bytes) != after.LongLength) return null;
         DocxBodyBlockScanner old = ScanRowsLocked(rows, last, before), now = ScanRowsLocked(rows, last, after);
+        bool areScanned = DocxTableRowIndex.TakeScanned(made, now, rows.Prefix.Length + 5);
         if (!ReadElsewhereAlike(old, now, isListsToo: false) || old.PageAnchors.Count != now.PageAnchors.Count || !SameFieldMarkup(before, after)) return null;
         int textDelta = now.BlockTextLengths[0] - old.BlockTextLengths[0];
         bool hadText = old.BlockTextLengths[0] > 0, hasText = now.BlockTextLengths[0] > 0;
@@ -382,7 +389,7 @@ public sealed partial class DocxWindowedDocument
         }
         if (!records.CanChangeBlock(blockIndex, pagesAtStart)) return null;
         List<DocxHtml.DocxListRun.Difference>? lists = old.ListLabels.CountsAs(now.ListLabels) ? null : DocxHtml.DocxListRun.Differences(old.ListLabels.RunOf(0, old.ListLabels.End), now.ListLabels.RunOf(0, now.ListLabels.End));
-        return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart, lists);
+        return new RowsChange(first, last - first + 1, made, areScanned, textDelta, after.LongLength - before.LongLength, pagesAtStart, lists);
     }
 
     /// <summary>The saved page breaks from a row on that stand before all text from there on: the rows that hold one are read, up to the first with text.</summary>
@@ -406,8 +413,11 @@ public sealed partial class DocxWindowedDocument
         open.CopyTo(table, 0);
         bytes.CopyTo(table.AsSpan(open.Length));
         close.CopyTo(table, open.Length + bytes.Length);
-        return ScanBlocksAlone(table, 0, table.Length)!;
+        return ScanTableLocked(table);
     }
+
+    /// <summary>One table's bytes scanned on their own, its rows marked.</summary>
+    private DocxBodyBlockScanner ScanTableLocked(byte[] table) => ScanBlocksAlone(table, 0, table.Length, marksRows: true)!;
 
     /// <summary>Whether two versions of rows hold the same field markup and field codes, in the same order.</summary>
     private static bool SameFieldMarkup(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after)
@@ -442,7 +452,7 @@ public sealed partial class DocxWindowedDocument
         if (change.Lists is not null) records.ListItemsChangedIn(blockIndex);
         shifted = shifted.WithRecords(records);
         UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));      // (lets go of the held rows)
-        rows.Replace(change.First, change.Count, change.Rows);
+        rows.Replace(change.First, change.Count, change.Rows, change.TextDelta, change.AreScanned);
         HoldTableRowsLocked(rows);
     }
 
@@ -453,7 +463,9 @@ public sealed partial class DocxWindowedDocument
     private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block)
     {
         block = null;
-        if (next is not { KeptFirst: > 0, Note: null, Styles: null, Texts: null } step) return false;
+        if (next is not { KeptFirst: > 0, Note: null, Texts: null } step) return false;
+        // a style the step made is named in its rows alone, and one without a list counts nothing in them
+        if (step.Styles is { } styles && (ChangesOthers(styles) || Array.Exists(styles, style => NamesListLocked(XElement.Parse(style.After!))))) return false;
         int blockIndex = live.Tree.BlocksBefore(step.BlockStart + 1) - 1;
         if (!IsTableLocked(blockIndex)) return false;
         DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
@@ -476,6 +488,7 @@ public sealed partial class DocxWindowedDocument
         block = apply();
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
+        if (step.Styles is not null) StylesChangedLocked(reindex: false);
         _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
         TellCaretLocked(step, undo, () => EndOfChange(blockIndex, TextOfRows(rows, isToEnd, before), TextOfRows(rows, isToEnd, after), textStart));
         return true;
@@ -492,7 +505,8 @@ public sealed partial class DocxWindowedDocument
         {
             bytesPerRow = _tableRows?.BytesPerRowForTest ?? 0;
             return _tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, _live) && _tableRowsVersion == (_live?.Tree.Version ?? 0)
-                   && held.IsSameAs(new DocxTableRowIndex(blockIndex, DocxTableText.Read(CurrentBlockXmlLocked(blockIndex), keepsCodes: true)));
+                   && CurrentBlockXmlLocked(blockIndex) is var xml
+                   && held.IsSameAs(new DocxTableRowIndex(blockIndex, DocxTableText.Read(xml, keepsCodes: true), ScanTableLocked(Encoding.UTF8.GetBytes(xml))));
         }
     }
 

@@ -126,14 +126,14 @@ public sealed class DocxListLabelTable
 
     /// <summary>
     /// The number (<see cref="DocxListLabel.Context"/>) the item with id <paramref name="item"/> of <paramref name="table"/> would show had it the counters its list has after the last of its items
-    /// among the ids before <paramref name="end"/>; none of them there: <paramref name="before"/>, the counters where this table starts; null: the list was not used yet.
+    /// among the ids [<paramref name="from"/>, <paramref name="end"/>); none of them there: <paramref name="before"/>, the counters before the first of them; null: the list was not used yet.
     /// </summary>
-    internal string? ContextBefore(DocxListLabelTable table, int item, int end, Func<int, int[]?>? before)
+    internal string? ContextBefore(DocxListLabelTable table, int item, int from, int end, Func<int, int[]?>? before)
     {
         table.ReadPlace(ref item, out int numId, out int level);
         if (_labeller!.ListOf(numId) is not { } list) return null;
         int last = -1;
-        for (int id = 0; id < end; id = After(id)) if (ListOf(id) == list) last = id;
+        for (int id = from; id < end; id = After(id)) if (ListOf(id) == list) last = id;
         int[]? counters = before is null || last >= 0 ? null : before(list);
         if (last >= 0)
         {

@@ -418,6 +418,12 @@ public sealed class DocxDocumentParts
             _start = start;
         }
 
+        /// <summary>Counts a run of paragraphs that are not met one by one: what they do to their lists is known.</summary>
+        internal void Pass(byte[] run)
+        {
+            if (run.Length > 0) Counter?.Pass(run);
+        }
+
         /// <summary>Makes the functions of a run of paragraphs this labeller's document counts.</summary>
         internal DocxListRun.Builder NewRun() => new(_numbering);
 

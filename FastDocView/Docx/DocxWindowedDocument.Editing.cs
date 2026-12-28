@@ -741,7 +741,11 @@ public sealed partial class DocxWindowedDocument
         // the rows of the table the range starts in, where the caret is left, go on being known: a key there next reads its row
         if (parts[0].Rows is { } start && start.Rows.Block == blockIndex)
         {
-            start.Rows.Replace(start.First, start.Last - start.First + 1, DocxTableRowIndex.RowsOf(DocxTableText.Read(start.Head + parts[0].Xml, keepsCodes: true)));
+            string edited = start.Head + parts[0].Xml;
+            DocxTableRowIndex.Row[] rowsNow = DocxTableRowIndex.RowsOf(DocxTableText.Read(edited, keepsCodes: true));
+            DocxBodyBlockScanner old = ScanRowsLocked(start.Rows, start.Last, start.Bytes), now = ScanTableLocked(Encoding.UTF8.GetBytes(edited));
+            bool areScanned = DocxTableRowIndex.TakeScanned(rowsNow, now, start.Rows.HeadBytes);
+            start.Rows.Replace(start.First, start.Last - start.First + 1, rowsNow, now.BlockTextLengths[0] - old.BlockTextLengths[0], areScanned);
             HoldTableRowsLocked(start.Rows);
         }
         return new DocxEditOutcome(true);
@@ -2088,6 +2092,22 @@ public sealed partial class DocxWindowedDocument
             for (int block = 0; block < table.BlockCount; block++)
                 if (Labels(table, block) is var expected && Labels(_blocks, block) is var found && expected != found)
                 { problem = $"block {block}: list labels '{found}', a fresh scan '{expected}'"; return false; }
+            for (int block = 0; block < table.BlockCount; block++)
+                if (table.BlockTextLengthOf(block) != _blocks.BlockTextLengthOf(block)) { problem = $"block {block}: a text length of {_blocks.BlockTextLengthOf(block)}, a fresh scan {table.BlockTextLengthOf(block)}"; return false; }
+            // the numbers of some paragraphs alone, and an item's number as it would be at other places
+            var random = new Random(table.BlockCount);
+            (int Block, DocxBlockListLabel[] Labels)[] items = Enumerable.Range(0, table.BlockCount).Select(block => (block, table.ListLabelsOf(block))).Where(one => one.Item2.Length > 0).ToArray();
+            for (int i = 0; i < 30 && items.Length > 0; i++)
+            {
+                (int block, DocxBlockListLabel[] all) = items[random.Next(items.Length)];
+                int from = random.Next(all[all.Length - 1].Paragraph + 3) - 1, to = from + random.Next(12);
+                if (!_blocks.ListLabelsOf(block, from, to).Select(one => (one.Paragraph, one.Label.Context)).SequenceEqual(all.Where(one => one.Paragraph >= from && one.Paragraph < to).Select(one => (one.Paragraph, one.Label.Context))))
+                { problem = $"block {block}: the list labels of paragraphs {from}..{to} asked for alone"; return false; }
+                (int other, DocxBlockListLabel[] of) = items[random.Next(items.Length)];
+                int item = random.Next(all[all.Length - 1].Paragraph + 2), place = random.Next(of[of.Length - 1].Paragraph + 3);
+                if (_blocks.ListContextBefore(block, item, other, place) is var here && table.ListContextBefore(block, item, other, place) is var there && here != there)
+                { problem = $"paragraph {item} of block {block}, numbered at paragraph {place} of block {other}: '{here}', a fresh scan '{there}'"; return false; }
+            }
             // notes: counts and every reference's label (as drawn in its block and as looked up by id) against the fresh scan's
             int footnotes = scanned.NoteReferences.Count(r => r.Kind == WordDocumentNoteKind.Footnote);
             if (NoteCountsLocked() != (footnotes, scanned.NoteReferences.Length - footnotes))
@@ -3023,11 +3043,11 @@ public sealed partial class DocxWindowedDocument
     /// Blocks scanned on their own, as the index pass reads them (block indexes from 0): the bytes [<paramref name="from"/>,
     /// <paramref name="to"/>) of <paramref name="bytes"/>, or all of it when it holds just those bytes (offsets from <paramref name="from"/>).
     /// </summary>
-    private DocxBodyBlockScanner? ScanBlocksAlone(byte[] bytes, long from, long to)
+    private DocxBodyBlockScanner? ScanBlocksAlone(byte[] bytes, long from, long to, bool marksRows = false)
     {
         byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked) { RowMarks = marksRows ? [] : null };
         scanner.SeedAtBodyLevel(from);
         scanner.Feed(blocks, blocks.Length);
         scanner.Finish();
@@ -3248,13 +3268,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: undos and redos that put the index's own records back.</summary>
     internal static int BlocksPutBackForTest;
 
+    private static bool NamesList(XElement style) => style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
+
+    /// <summary>Whether a style's definition names a list, itself or by what it is based on (the document need not have it yet).</summary>
+    private bool NamesListLocked(XElement definition) =>
+        NamesList(definition) || _styles.ChainOf((string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+
     /// <summary>The paragraph style <paramref name="styleId"/>, or the one just made (<paramref name="definition"/>), put on paragraphs of the body or of a header.</summary>
     private DocxStylePut StylePutLocked(string? styleId, XElement? definition)
     {
-        static bool NamesList(XElement of) => of.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
-        // (a style just made is not among the document's yet: what it is based on is)
-        bool hasList = definition is not null && NamesList(definition)
-            || _styles.ChainOf(definition is null ? styleId ?? _styles.DefaultParagraphStyleId : (string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+        bool hasList = definition is not null ? NamesListLocked(definition) : _styles.ChainOf(styleId ?? _styles.DefaultParagraphStyleId).Any(layer => NamesList(layer.Style));
         return new DocxStylePut(styleId, hasList, _styles.DefaultParagraphStyleId);
     }
 
