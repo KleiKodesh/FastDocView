@@ -2240,7 +2240,9 @@ export class PagedView {
     container.replaceChildren(frame)
     const stage = frame.getClientRects().length === 0 ? this.document.createElement('div') : null
     if (stage) {
-      Object.assign(stage.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', contain: 'layout style' })
+      // (not far off: places read there are coarser, and a tab's width would differ by a hundredth of a point. A box without a size that clips: nothing of it is seen, scrolled to or found, whatever a document's own style says)
+      stage.setAttribute('aria-hidden', 'true')
+      Object.assign(stage.style, { position: 'fixed', left: '0', top: '0', width: '0', height: '0', overflow: 'clip', visibility: 'hidden', pointerEvents: 'none', contain: 'layout style' })
       stage.dir = frame.dir
       this.root.append(stage)
     }

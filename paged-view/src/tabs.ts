@@ -57,7 +57,9 @@ function parseTabData(value: string | undefined): Data {
  * The stop a tab at `x` (pt from the tab origin) goes to: LibreOffice's NewTabPortion. `right` is the text area's end (pt from
  * the origin). Returns the stop's position and alignment (a default or hanging-indent stop is left-aligned, without a leader).
  */
-function nextStop(data: Data, x: number, right: number): Stop {
+function nextStop(data: Data, at: number, right: number): Stop {
+  // in whole twips, as LibreOffice counts (SwTwips): after a tab the text stands on its stop, not a hundredth of a point before it, where the next tab would go to that stop again and have no width
+  const x = Math.round(at * 20) / 20
   const stop = data.stops.find((s) => s.alignment !== 'b' && s.position > x + 0.01)
   // inside the hanging indent the start indent is a stop when no custom stop comes first (txttab.cxx #i115705)
   if (x < data.start - 0.01 && (!stop || stop.position > data.start)) return { position: data.start, alignment: 'l', leader: '' }
@@ -234,20 +236,28 @@ export function placeTabs(root: Element) {
   for (let round = 0; round < rounds && jobs.length; round++) {
     for (const { paragraph, from, wrapped } of jobs)
       paragraph.tabs.slice(from).forEach(({ span }, k) => {
-        span.style.paddingInlineEnd = '0px'
+        if (span.style.paddingInlineEnd) span.style.paddingInlineEnd = '0px'
         delete span.dataset.leader
         delete span.dataset.underline
         const previous = span.previousSibling
         if (from + k !== wrapped && isTabBreak(previous)) previous.remove()
       })
-    // one layout: the scale (pt -> px, zoom included) from a probe, then every tab and its text
+    // one layout: the scale (pt -> px, zoom included) from a box out of the line (a tab in a justified line is stretched with it), then every tab and its text
     if (!pixelsPerPoint) {
-      const { element, tabs } = jobs[0]!.paragraph
-      const probe = tabs[0]!.span
-      probe.style.paddingInlineEnd = '100pt'
-      const box = boxOf(probe.getBoundingClientRect(), flowOf(getComputedStyle(element)))
-      pixelsPerPoint = (box.end - box.start) / 100 || 4 / 3
-      probe.style.paddingInlineEnd = '0px'
+      const probe = root.ownerDocument.createElement('span')
+      probe.style.cssText = 'position:absolute;inline-size:100pt;block-size:0;min-inline-size:0;max-inline-size:none;margin:0;border:0;padding:0;visibility:hidden'
+      const scaleIn = (element: HTMLElement) => {
+        element.append(probe)
+        const box = boxOf(probe.getBoundingClientRect(), flowOf(getComputedStyle(element)))
+        return (box.end - box.start) / 100
+      }
+      pixelsPerPoint = scaleIn(paragraphs[0]!.element)
+      // in the same layout: a tab in hidden text has no box, takes no room and ends no other tab's text (LibreOffice: the whole range is one hidden portion, itrform2.cxx lcl_BuildHiddenPortion)
+      for (const paragraph of paragraphs) paragraph.tabs = paragraph.tabs.filter(({ span }) => span.getClientRects().length > 0)
+      jobs = jobs.filter(({ paragraph }) => paragraph.tabs.length > 0)
+      // (the first paragraph itself hidden: the scale is read in the first one shown)
+      if (!pixelsPerPoint) pixelsPerPoint = (jobs.length > 0 && scaleIn(jobs[0]!.paragraph.element)) || 4 / 3
+      probe.remove()
     }
     const results = jobs.map((job) => planTabs(job, pixelsPerPoint))
     for (const result of results)

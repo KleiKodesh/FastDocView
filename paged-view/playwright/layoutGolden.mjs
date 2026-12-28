@@ -6,6 +6,7 @@
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
 //   LETTERS <i> seen=<n> lost=<n> twice=<n>   (--letters: letters drawn on no page / on more than one, over the first pages;
+//                          PLACE <i> block=<n> letters=<from>-<to> count=<n> on=<pages>: where they are;
 //                          --check-letters: a run with more of either than the file has fails: LETTERS-WORSE <i>)
 //   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
 //                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
@@ -104,7 +105,14 @@ async function letters(page, starts, i) {
   // the pages after the last one looked at hold the rest of its blocks
   const end = last < starts.length ? starts[last - 1].block : Infinity
   const isCounted = letter => Number(letter.split(':')[0]) < end
-  return { seen: pagesOf.size, lost: [...all].filter(letter => !pagesOf.has(letter) && isCounted(letter)).length, twice: [...pagesOf].filter(([letter, on]) => on.size > 1 && isCounted(letter)).length }
+  const lost = [...all].filter(letter => !pagesOf.has(letter) && isCounted(letter)), twice = [...pagesOf].filter(([letter, on]) => on.size > 1 && isCounted(letter))
+  const places = new Map()                                           // where they are: block, first to last letter, the pages
+  for (const [letter, on] of [...lost.map(letter => [letter, 'no page']), ...twice.map(([letter, on]) => [letter, [...on].join(' + ')])]) {
+    const [block, offset] = letter.split(':').map(Number), key = `${block} ${on}`, place = places.get(key)
+    if (place) { place.from = Math.min(place.from, offset); place.to = Math.max(place.to, offset); place.count++ } else places.set(key, { block, on, from: offset, to: offset, count: 1 })
+  }
+  for (const { block, on, from, to, count } of [...places.values()].slice(0, 12)) console.log(`PLACE ${i} block=${block} letters=${from}-${to} count=${count} on=${on}`)
+  return { seen: pagesOf.size, lost: lost.length, twice: twice.length }
 }
 
 const corpus = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((line, i) => ({ i: i + 1, file: line.trim() })).filter(e => e.file)

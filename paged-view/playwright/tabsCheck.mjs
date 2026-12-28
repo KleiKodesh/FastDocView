@@ -48,13 +48,26 @@ try {
   console.log(`${browser.version()}: ${modes.join(', ')}`)
   // a page number written after the tabs were placed (a line of contents), and changed later: placed again, the line stays one and the number ends at its stop
   // a paragraph over two pages (columns): each tab goes by the part its line stands in, as in the same paragraph laid out whole
+  // what the first tab of a pass may stand in: the others' widths do not follow it (null: no paragraph before)
+  const FIRST = [null, 'text-align:justify', 'text-align:justify;letter-spacing:3pt', 'word-spacing:9pt;text-align:center', 'writing-mode:vertical-rl;block-size:90pt;inline-size:200pt', 'font-size:40pt', 'text-align:justify;padding-inline:20pt;border:3pt solid', 'display:none']
   for (const direction of ['ltr', 'rtl']) {
-    const { numbers, cut, whole } = await page.evaluate(async ({ source, css, direction }) => {
+    const { numbers, beside, placed, rows, cut, whole } = await page.evaluate(async ({ source, css, direction, FIRST }) => {
       const { placeTabs } = await import(source)
       const line = 'word word word word word word word word word word word\tafter ', box = (id, style) => `<div class="word-document" id="${id}" style="inline-size:300pt;${style}">`
       document.body.innerHTML = `<style>${css} body { font: 12pt "Liberation Sans", Arial, sans-serif } p { margin: 0; white-space: pre-wrap }</style>`
         + box('contents', '') + `<p dir="${direction}" data-tabs="36 0 0 0;299.5 r d">A heading\t<span>#</span></p></div>`
+        + box('hidden', '') + `<p dir="${direction}" data-tabs="36 0 0 0;299.5 r d">A heading\t<span style="display:none">\t</span><span>page 9</span></p></div>`
+        + FIRST.map((style, i) => box(`after${i}`, '') + (style === null ? '' : `<p dir="${direction}" style="${style}" data-tabs="36 0 0 0;70 l ">1.1.\t${'some words of a justified line '.repeat(6)}</p>`)
+          + `<p dir="${direction}" data-tabs="36 0 0 0;70 l ">1.2.\tafter</p></div>`).join('')
+        + box('row', 'position:fixed;top:0') + ['35.4 0 0 0', '35.4 35.25 0 0', '36 0 0 0;35.4 l ;70.8 l ;106.2 l ;141.6 l ;177 l '].map(stops => ['', 'a', 'ab', 'abc', 'abcd', 'abcdefgh', 'il', 'mmmm'].map(text => `<p dir="${direction}" data-tabs="${stops}">${text}\t\t\tword</p>`).join('')).join('') + '</div>'
         + ['cut', 'whole'].map(id => box(id, id === 'cut' ? 'block-size:70pt;column-width:300pt;column-gap:400pt;column-fill:auto' : '') + `<p dir="${direction}" data-tabs="36 0 0 0;290 l ">${line.repeat(8)}</p></div>`).join('')
+      const placed = FIRST.map((_, i) => { const root = document.querySelector(`#after${i}`); placeTabs(root); return root.querySelector('p:last-child .tab-space').style.paddingInlineEnd })
+      // tabs in a row, each to the next stop, wherever on the screen the paragraph stands
+      const row = document.querySelector('#row'), rows = []
+      for (const left of [0, 0.3, 7.77, 1234.56, -100000, -99502.4, -97013.61]) {
+        row.style.left = `${left}px`; placeTabs(row)
+        for (const p of row.querySelectorAll('p')) { const widths = [...p.querySelectorAll('.tab-space')].slice(1).map(span => parseFloat(span.style.paddingInlineEnd)); if (widths.some(width => Math.abs(width - 35.4) > 0.1)) rows.push(`at ${left}, ${p.textContent.trim()}: ${widths}`) }
+      }
       const contents = document.querySelector('#contents'), number = contents.querySelector('p > span:last-child'), numbers = []
       placeTabs(document.body)
       for (const text of ['#', '9', '10', '1234', '8']) {
@@ -63,9 +76,16 @@ try {
         numbers.push({ text, lines: Math.round(contents.getBoundingClientRect().height / parseFloat(getComputedStyle(contents).fontSize) / 1.15), short: (direction === 'rtl' ? own.left - outer.left : outer.right - own.right) * 0.75 })
       }
       const [cut, whole] = ['cut', 'whole'].map(id => [...document.querySelectorAll(`#${id} .tab-space`)].map(span => `${span.style.paddingInlineEnd}${span.previousSibling?.classList?.contains('tab-break') ? ' on the next line' : ''}`).join(', '))
-      return { numbers, cut: document.querySelector('#cut p').getClientRects().length > 1 ? cut : 'not cut', whole }
-    }, { source, css, direction })
+      const hidden = document.querySelector('#hidden'), end = hidden.querySelector('p > span:last-child').getBoundingClientRect(), edge = hidden.getBoundingClientRect()
+      const beside = { short: (direction === 'rtl' ? end.left - edge.left : edge.right - end.right) * 0.75, added: hidden.querySelectorAll('[style*="none"] .tab-break, [style*="none"] .tab-space[style]').length }
+      return { numbers, beside, placed, rows, cut: document.querySelector('#cut p').getClientRects().length > 1 ? cut : 'not cut', whole }
+    }, { source, css, direction, FIRST })
     for (const { text, lines, short } of numbers) check(lines === 1 && Math.abs(short - 0.5) < 0.2, `${direction} page number ${text} after its tab: ${lines} lines, ends ${short.toFixed(2)} pt before the line's end`)
+    // a tab in text that is not shown takes no room and ends no other tab's text (LibreOffice: one hidden portion, itrform2.cxx lcl_BuildHiddenPortion)
+    check(Math.abs(beside.short - 0.5) < 0.2 && beside.added === 0, `${direction} a hidden tab after a shown one: the text ends ${beside.short.toFixed(2)} pt before the line's end, ${beside.added} things added to it`)
+    // (Chromium stretches a tab in a justified line: the scale of all the tabs is not read from it)
+    for (const [i, width] of placed.entries()) check(width === placed[0], `${direction} a tab after a paragraph with one (${FIRST[i]}): ${width}; alone ${placed[0]}`)
+    check(rows.length === 0, `${direction} three tabs in a row, each to the next stop: ${rows.length} are not; ${rows.slice(0, 3).join(' | ')}`)
     check(cut === whole, `${direction} a paragraph over two columns: ${cut}; whole ${whole}`)
   }
   for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {
