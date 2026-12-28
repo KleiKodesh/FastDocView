@@ -1059,7 +1059,7 @@ public sealed partial class DocxWindowedDocument
         public void Replace(int block, int lastBlock, ReadOnlySpan<DocxTextChange> here, byte[]? read = null)
         {
             _next = lastBlock + 1;
-            byte[] bytes = read ?? BytesOf(block);
+            byte[] bytes = read ?? TakenOf(block) ?? BytesOf(block);
             if (lastBlock == block && block > _firstBlock && here[here.Length - 1].EndBlock == block && DocxParagraphText.TryReplaceEach(bytes, here, _cutter ??= new(DirectionOf), _written, out int textDelta))
             {
                 if (!_written.Written().SequenceEqual(bytes))
@@ -1143,7 +1143,7 @@ public sealed partial class DocxWindowedDocument
         }
 
         /// <summary>The next changes over paragraphs' ends, in order; the first of them being made on other threads (<see cref="MadeAhead"/>).</summary>
-        private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[][]? Read)> _expected = new();
+        private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[]?[]? Read)> _expected = new();
         private readonly Queue<Paragraphs> _making = new();
         private const int MadeAhead = 32;
         /// <summary>No more is begun while the paragraphs being made are this big together: a section of a book may be one group.</summary>
@@ -1151,10 +1151,10 @@ public sealed partial class DocxWindowedDocument
         private long _makingBytes;
 
         /// <summary>Told before <see cref="Replace"/> asks for them, in order: changes over the ends of paragraphs, made on several threads while the run is built (a paragraph's XML is read and written several times for one).</summary>
-        /// <param name="read">Their bytes, when the find has them.</param>
-        public void Expect(int block, int lastBlock, DocxTextChange[] here, byte[][]? read = null) => _expected.Enqueue((block, lastBlock, here, read));
+        /// <param name="read">Their bytes, those the find has.</param>
+        public void Expect(int block, int lastBlock, DocxTextChange[] here, byte[]?[]? read = null) => _expected.Enqueue((block, lastBlock, here, read));
 
-        private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[][]? found = null)
+        private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[]?[]? found = null)
         {
             var read = new Paragraphs(document, block, here, DirectionOf);
             for (int next = block; next <= lastBlock; next++)
@@ -1166,6 +1166,13 @@ public sealed partial class DocxWindowedDocument
                 read.Held.Add(bytes);
             }
             return read;
+        }
+
+        /// <summary>The bytes of the first block of the next ones being made; null: it is not that.</summary>
+        private byte[]? TakenOf(int block)
+        {
+            MakeAhead();
+            return _making.Count > 0 && _making.Peek() is var next && next.Block == block ? next.Held[0] : null;
         }
 
         private Paragraphs Take(int block, int lastBlock, ReadOnlySpan<DocxTextChange> here, byte[] bytes)
@@ -1194,7 +1201,7 @@ public sealed partial class DocxWindowedDocument
         {
             while (_making.Count < MadeAhead && (_making.Count == 0 || _makingBytes < MadeAheadBytes) && _expected.Count > 0)
             {
-                (int first, int last, DocxTextChange[] changes, byte[][]? found) = _expected.Peek();
+                (int first, int last, DocxTextChange[] changes, byte[]?[]? found) = _expected.Peek();
                 Paragraphs read;
                 try { read = Read(first, last, changes, first == block ? bytes : null, found); }
                 catch (DocxEditRefusedException) when (first != block) { break; }      // told when its turn comes
@@ -1593,14 +1600,16 @@ public sealed partial class DocxWindowedDocument
             if (after is null && own[i] is { } here)
             {
                 var places = new List<(int From, int To, string Text)>(here.Count);
-                foreach (DocxTextChange change in here)
+                for (int k = 0; k < here.Count; k++)
                 {
+                    DocxTextChange change = here[k];
                     int to = change.EndBlock > change.Block ? length : change.EndOffset, at = change.Offset + now - length;
                     string[] lines = LinesOf(change.Text);
                     for (int line = 0, end = at; line < lines.Length - 1; line++) splits.Add(end += lines[line].Length);
                     string text = lines.Length == 1 ? lines[0] : string.Concat(lines);
                     if (to == change.Offset && text.Length == 0) continue;
-                    if (atEnd is null || change.Offset < length) places.Add((change.Offset, to, text));
+                    // (only the last one can be the text at the end: in a paragraph without text the one before it is at the same place)
+                    if (atEnd is null || k < here.Count - 1) places.Add((change.Offset, to, text));
                     if (text.Length > 0) made.Add((at - start, text.Length));
                     now += text.Length - (to - change.Offset);
                 }
@@ -1896,6 +1905,12 @@ public sealed partial class DocxWindowedDocument
         const string Open = "<w:sdt><w:sdtContent>", Close = "</w:sdtContent></w:sdt>";
         int count = blocks.Count;
         DocxTextChange end = changes[changes.Length - 1];
+        // over the last one's end, and it ends a section: left (Paragraphs.Make; the ends between them: ReplaceInTable)
+        if (end.EndBlock == firstBlock + count && SectionBreakOf(blocks[count - 1]) is not null)
+        {
+            leftOut.Add(end);
+            return changes.Length == 1 ? blocks.ConvertAll(Encoding.UTF8.GetString) : ReplaceOverBlocks(blocks, changes.AsSpan(0, changes.Length - 1).ToArray(), firstBlock, leftOut, inText);
+        }
         // only empty paragraphs go, and their own ends, behind a line end that stays
         if (end.EndBlock == firstBlock + count && end.Text is "\n" or "\r" && end.Block < firstBlock + count - 1 && end.Offset == LengthOf(end.Block)
             && blocks.Skip(end.Block - firstBlock + 1).All(block => LeavesNothing(block) || IsMarkupBlock(block)))

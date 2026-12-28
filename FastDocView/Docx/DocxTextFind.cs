@@ -224,22 +224,43 @@ public sealed class DocxExpressionFind : DocxTextFind
         int before = MarginBefore(blockAt, first, range.Block, runs), after = MarginAfter(blockAt, last, range.End, runs);
         var blocks = new DocxFindBlock[after - before];
         for (int i = 0; i < blocks.Length; i++) blocks[i] = blockAt(before + i);
-        return MatchesIn(blocks, before, range, first, last, from, isGoingOn, replace, limit, stop, out ended);
+        JoinedMatches found = MatchesIn(Joined(blocks, before, range), range, first, last, from, isGoingOn, replace, limit, stop);
+        ended = found.Ended;
+        return found.Matches;
+    }
+
+    /// <summary>What a search over joined paragraphs found.</summary>
+    internal sealed class JoinedMatches
+    {
+        public readonly List<DocxJoinedMatch> Matches = [];
+        /// <summary>Where each one stands in the joined text.</summary>
+        public readonly List<(int Start, int Length)> At = [];
+        /// <summary>Where the last one ended (null: none was found).</summary>
+        public (int Block, int Offset)? Ended;
+        /// <summary>Searched again, from inside: the first of <see cref="Matches"/> that the search before had found too, as all after it (-1: none).</summary>
+        public int Known = -1;
+    }
+
+    /// <summary>Paragraphs with their margins, from <paramref name="before"/> on, as the text they are searched in.</summary>
+    internal DocxJoinedText Joined(DocxFindBlock[] blocks, int before, JoinedRange range)
+    {
+        int after = before + blocks.Length;
+        return new DocxJoinedText(blocks, before, DropsHyphens, hasBefore: before > range.Block, isEnd: after == range.End,
+                                  before == range.Block ? range.Offset : 0, after == range.End ? range.EndOffset : int.MaxValue);
     }
 
     /// <inheritdoc cref="MatchesIn(Func{int, DocxFindBlock}, JoinedRange, int, int, ValueTuple{int, int}?, bool, DocxReplaceText?, int, CancellationToken, out ValueTuple{int, int}?)"/>
-    /// <param name="blocks">The paragraphs with their margins, from <paramref name="before"/> on.</param>
-    internal List<DocxJoinedMatch> MatchesIn(DocxFindBlock[] blocks, int before, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop,
-                                             out (int Block, int Offset)? ended)
+    /// <param name="known">
+    /// All that was found in the same text from an earlier place. The search ends at the first match that was found then too: what comes after one is told by the text and by that match alone
+    /// (textModelSearch.ts Searcher.next: lastIndex, and the match before), so the rest is the same.
+    /// </param>
+    internal JoinedMatches MatchesIn(DocxJoinedText joined, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, JoinedMatches? known = null)
     {
-        ended = from;
-        if (from is { } past && past.Block >= last) return [];      // one match went over all of them
-        int after = before + blocks.Length;
-        var joined = new DocxJoinedText(blocks, before, DropsHyphens, hasBefore: before > range.Block, isEnd: after == range.End,
-                                        before == range.Block ? range.Offset : 0, after == range.End ? range.EndOffset : int.MaxValue);
+        var found = new JoinedMatches { Ended = from };
+        if (from is { } past && past.Block >= last) return found;      // one match went over all of them
         (int Block, int Offset) begin = from ?? (first, first == range.Block ? range.Offset : 0);
-        List<DocxJoinedMatch> found = MatchesIn(joined, joined.IndexOf(begin.Block, begin.Offset), joined.EndOf(last - 1), isGoingOn, replace, limit, stop, out int end);
-        ended = end >= 0 ? joined.PlaceAfter(end) : null;
+        MatchesIn(joined, joined.IndexOf(begin.Block, begin.Offset), joined.EndOf(last - 1), isGoingOn, replace, limit, stop, found, known, out int end);
+        if (found.Known < 0) found.Ended = end >= 0 ? joined.PlaceAfter(end) : null;
         return found;
     }
 
@@ -248,9 +269,10 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// <paramref name="end"/>: where the last one ends, one that is passed over too, and the search goes on (-1: none was found).
     /// </summary>
     /// <param name="isGoingOn">A match ended at <paramref name="at"/>: when that is the end of all the text, nothing follows, not even an empty one.</param>
-    internal List<DocxJoinedMatch> MatchesIn(DocxJoinedText joined, int at, int until, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, out int end)
+    private void MatchesIn(DocxJoinedText joined, int at, int until, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, JoinedMatches into, JoinedMatches? known, out int end)
     {
-        var found = new List<DocxJoinedMatch>();
+        List<DocxJoinedMatch> found = into.Matches;
+        int next = 0;      // of the known ones
         end = -1;
         bool hasPairs = joined.HasPairs;
         ConcurrentBag<Searcher> free = hasPairs ? _freeForPairs : _free;
@@ -285,6 +307,18 @@ public sealed class DocxExpressionFind : DocxTextFind
                     if ((_wholeWord && !IsWholeWord(text.AsSpan(), start, at, 0, text.Length)) || joined.RangeOf(from + start, length) is not { } range) continue;
                     if (range.Block == range.EndBlock && range.Offset == range.EndOffset && found.Count > 0 && found[found.Count - 1] is var before
                         && (before.Block, before.Offset, before.EndBlock, before.EndOffset) == (range.Block, range.Offset, range.EndBlock, range.EndOffset)) continue;
+                    if (known is not null)
+                    {
+                        while (next < known.At.Count && known.At[next].CompareTo((from + start, length)) < 0) next++;
+                        if (next < known.At.Count && known.At[next] == (from + start, length) && found.Count + known.At.Count - next <= limit)
+                        {
+                            (into.Known, into.Ended) = (found.Count, known.Ended);
+                            found.AddRange(known.Matches.GetRange(next, known.Matches.Count - next));
+                            into.At.AddRange(known.At.GetRange(next, known.At.Count - next));
+                            free.Add(searcher);
+                            return;
+                        }
+                    }
                     if (replace is { Fixed: null })
                     {
                         var groups = new string?[match.Groups.Count];
@@ -292,12 +326,12 @@ public sealed class DocxExpressionFind : DocxTextFind
                         range = range with { Text = replace.For(groups) };
                     }
                     found.Add(range);
+                    into.At.Add((from + start, length));
                 }
             }
         }
         finally { searcher.EndLine(); }
         free.Add(searcher);
-        return found;
     }
     private protected override bool NamesSoftHyphen { get; }
 
