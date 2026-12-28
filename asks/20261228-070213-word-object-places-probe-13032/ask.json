@@ -1,0 +1,10 @@
+{
+ "script": "scripts/word-object-places-probe.ps1",
+ "args": [
+  "-Saved"
+ ],
+ "limit": 12.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
