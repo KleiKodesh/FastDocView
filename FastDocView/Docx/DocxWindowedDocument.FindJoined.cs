@@ -23,14 +23,22 @@ public sealed partial class DocxWindowedDocument
         public int Last => First + Count;
     }
 
+    /// <summary>For tests: how many blocks were looked at a second time because a match of the batch before ended among them.</summary>
+    internal static int MadeAgainForTest;
+
     /// <summary>The batches searched in one: a batch alone, or a run of them (<see cref="DocxExpressionFind.GrownRuns"/>).</summary>
     private sealed class JoinedGroup(JoinedSlot[] slots)
     {
         public readonly JoinedSlot[] Slots = slots;
         public Task Search = Task.CompletedTask;
-        public List<DocxJoinedMatch> Matches = [];
+        /// <summary>Its blocks with their margins, from <see cref="Before"/> on, and the text they make, once it was searched: searched again, they are not read and joined again.</summary>
+        public DocxFindBlock[] Blocks = [];
+        public int Before;
+        public DocxJoinedText? Joined;
+        public DocxExpressionFind.JoinedMatches Found = new();
+        public List<DocxJoinedMatch> Matches => Found.Matches;
         /// <summary>Where the last match ended; null: none was found.</summary>
-        public (int Block, int Offset)? Ended;
+        public (int Block, int Offset)? Ended => Found.Ended;
         /// <summary>It begins with an empty paragraph that nothing goes on after: a match that ended there leaves nothing to find in it (<see cref="GoesInto"/>).</summary>
         public bool EndsAtStart;
         public int First => Slots[0].First;
@@ -142,26 +150,43 @@ public sealed partial class DocxWindowedDocument
             {
                 JoinedSlot slot = _live[i];
                 if (slot.Group is not null) continue;
-                int after;
-                while ((after = MarginAfter(slot.Last, stop)) == _next && _next < range.End)
-                    if (i > 0) return true;      // its margin is not read yet: it begins once the ones before it are done
+                int after, taken;
+                while ((after = MarginAfter(slot.Last, taken = TakenFrom(i), stop)) == taken && taken < range.End)
+                    if (i > 0) return true;      // its margin's texts are not taken yet: it begins once the ones before it are done, and only the oldest is waited for
+                    else if (taken < _next) BlockAt(taken, stop);
                     else if (!ReadNext()) break;
                 // the batches after it that a match beginning in it may take whole
                 int count = 1;
                 while (i + count < _live.Count && _live[i + count].Last <= _grown.At(_live[i + count].First).End) count++;
                 var group = new JoinedGroup(_live.GetRange(i, count).ToArray());
                 foreach (JoinedSlot own in group.Slots) own.Group = group;
-                Search(group, count > 1 ? MarginAfter(group.Last, stop) : after, i == 0 ? from : null, i == 0 && isGoingOn, stop);
+                Search(group, count > 1 ? MarginAfter(group.Last, taken, stop) : after, i == 0 ? from : null, i == 0 && isGoingOn, stop);
             }
             return true;
         }
 
-        /// <summary>The oldest batches searched again, a match before it having ended inside it.</summary>
-        public void StartAgain((int Block, int Offset) from, CancellationToken stop) =>
-            Search(Oldest, MarginAfter(Oldest.Last, stop), from, isGoingOn: true, stop);
+        /// <summary>
+        /// The oldest batches searched again, a match before them having ended inside: only up to the first match that was found before too, and only the paragraphs up to there are made again.
+        /// VS Code searches the whole range's one text once (textModelSearch.ts _doFindMatchesMultiline).
+        /// </summary>
+        public void StartAgain((int Block, int Offset) from)
+        {
+            JoinedGroup group = Oldest;
+            // a search that ended at its limit does not know what comes after
+            DocxExpressionFind.JoinedMatches? known = group.Matches.Count < limit ? group.Found : null;
+            group.Search = Searched(group, find, range, from, isGoingOn: true, with, limit, replaces: run is not null, isAgain: true, known, _workers.Token);
+        }
 
-        /// <summary>Up to where a match that begins before <paramref name="last"/> sees, of what is read.</summary>
-        private int MarginAfter(int last, CancellationToken stop) => find.MarginAfter(block => BlockAt(block, stop), last, Math.Min(_next, range.End), _grown);
+        /// <summary>Up to where the texts of the batches are taken, from this one on without a gap.</summary>
+        private int TakenFrom(int index)
+        {
+            int taken = _live[index].First;
+            for (; index < _live.Count && _live[index].Reading!.IsCompleted; index++) taken = _live[index].Last;
+            return Math.Min(taken, range.End);
+        }
+
+        /// <summary>Up to where a match that begins before <paramref name="last"/> sees, at most <paramref name="end"/>.</summary>
+        private int MarginAfter(int last, int end, CancellationToken stop) => find.MarginAfter(block => BlockAt(block, stop), last, end, _grown);
 
         private DocxFindBlock BlockAt(int block, CancellationToken stop)
         {
@@ -182,31 +207,45 @@ public sealed partial class DocxWindowedDocument
             int before = find.MarginBefore(block => BlockAt(block, stop), group.First, group.First == _live[0].First && _kept.Length > 0 ? _keptFirst : range.Block, _grown);
             var blocks = new DocxFindBlock[after - before];
             for (int i = 0; i < blocks.Length; i++) blocks[i] = BlockAt(before + i, stop);
+            (group.Blocks, group.Before) = (blocks, before);
             group.EndsAtStart = DocxJoinedText.EndsAtStart(blocks, group.First - before, after == range.End);
-            group.Search = Searched(group, blocks, before, find, range, from, isGoingOn, with, limit, replaces: run is not null, _workers.Token);
+            group.Search = Searched(group, find, range, from, isGoingOn, with, limit, replaces: run is not null, isAgain: false, null, _workers.Token);
         }
 
         /// <summary>The thread's work, without the document (<see cref="BlockSearch"/>).</summary>
-        private static Task Searched(JoinedGroup group, DocxFindBlock[] blocks, int before, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? with, int limit, bool replaces,
-                                     CancellationToken stop) => DocxSearchThreads.Run(() =>
+        private static Task Searched(JoinedGroup group, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? with, int limit, bool replaces, bool isAgain,
+                                     DocxExpressionFind.JoinedMatches? known, CancellationToken stop) => DocxSearchThreads.Run(() =>
         {
             using var low = new DocxSearchThreads.LowOnceStopped(stop);
-            group.Matches = find.MatchesIn(blocks, before, range, group.First, group.Last, from, isGoingOn, with, limit, stop, out group.Ended);
-            int at = 0;
-            if (replaces) foreach (JoinedSlot slot in group.Slots) at = Make(slot, group.Matches, at, with!, block => blocks[block - before], stop);
+            DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, limit, stop, known);
+            group.Found = found;
+            if (!replaces) return;
+            int at = 0, last = found.Known >= 0 ? found.Matches[found.Known].Block : int.MaxValue;
+            foreach (JoinedSlot slot in group.Slots)
+            {
+                if (slot.First > last) break;
+                at = Make(slot, found.Matches, at, with!, block => group.Blocks[block - group.Before], isAgain, last, stop);
+            }
         });
 
         /// <summary>The paragraphs of a batch with changes of their own replaced (as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, string, DocxFindStart?)"/>'s workers do); what goes over a paragraph's end is left to the build.</summary>
         /// <param name="at">The first match of <paramref name="matches"/> that begins in it.</param>
+        /// <param name="isAgain">They were made before: those up to <paramref name="lastBlock"/> are made again, the ones after it stay.</param>
         /// <returns>The first of the next batch.</returns>
-        private static int Make(JoinedSlot slot, List<DocxJoinedMatch> matches, int at, DocxReplaceText with, Func<int, DocxFindBlock> blockAt, CancellationToken cancel)
+        private static int Make(JoinedSlot slot, List<DocxJoinedMatch> matches, int at, DocxReplaceText with, Func<int, DocxFindBlock> blockAt, bool isAgain, int lastBlock, CancellationToken cancel)
         {
-            slot.Made = new ReplacedBlock?[slot.Kinds.Length];
-            slot.New.Clear();
-            for (int i = 0; i < slot.Kinds.Length && at < matches.Count; i++)
+            if (!isAgain)
+            {
+                slot.Made = new ReplacedBlock?[slot.Kinds.Length];
+                slot.New.Clear();
+            }
+            for (int i = 0; i < slot.Kinds.Length && (isAgain || at < matches.Count); i++)
             {
                 cancel.ThrowIfCancellationRequested();
                 (int block, int start, int length) = slot.Blocks![i];
+                if (block > lastBlock) break;
+                slot.Made[i] = null;
+                if (isAgain) Interlocked.Increment(ref MadeAgainForTest);
                 int first = at, last = block;
                 while (at < matches.Count && matches[at].Block == block) at++;
                 if (at == first) continue;
@@ -339,7 +378,7 @@ public sealed partial class DocxWindowedDocument
                     search.Oldest.Search.GetAwaiter().GetResult();
                     if (held.From is not null || held.Ended is not { } place || !GoesInto(place, search.Oldest)) break;
                     held.From = place;      // searched again, from there
-                    search.StartAgain(place, default);
+                    search.StartAgain(place);
                 }
                 JoinedGroup oldest = search.Oldest;
                 foreach (DocxJoinedMatch match in oldest.Matches)
@@ -419,7 +458,7 @@ public sealed partial class DocxWindowedDocument
                 WaitFor(search.Oldest.Search, edit.Stop);
                 if (ended is { } place && GoesInto(place, search.Oldest))
                 {
-                    search.StartAgain(place, edit.Stop);
+                    search.StartAgain(place);
                     WaitFor(search.Oldest.Search, edit.Stop);
                 }
                 ended = search.Oldest.Ended ?? ended;

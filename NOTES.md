@@ -7389,6 +7389,19 @@ now (cloud machine, 4 processors, find and edit, nothing drawn; the timing run, 
 Not as fast: an edit that adds or removes paragraphs in a document with many lists reads the lists of all it changed twice, before and after (`BeforeChangeLocked`): 1.5 s of the 2.7 s on a document of
 92 MB XML and 123,000 paragraphs.
 
+Nothing is searched, read or compared twice (2026-12-28; textModelSearch.ts `_doFindMatchesMultiline` joins the range once and goes through it once, findModel.ts `_largeReplaceAll` replaces in one call).
+Batches are searched before it is known where the last match of the one before ends. When it ended inside the next (`(.)\n(.)`: in 118 of the sample book's 149 batches), that one was searched and made again whole, alone,
+while all waited; now only from there to the first match the first search found too: what follows a match is told by the text and that match alone, so the rest is the same (`JoinedMatches.Known`), and only the paragraphs
+up to it are made again. A batch's search begins once its margin's texts are taken, and that is waited for only for the oldest batch (`TakenFrom`). A paragraph the search handed on is not read again (`TakenOf`). An undo
+step keeps that the edit left the section breaks as they were (`Splice.KeepsSections`): before, undo and redo compared all of them. The sample book, cloud machine, 4 processors, nothing drawn, ms:
+
+| | Replace All | undo | redo |
+| --- | --- | --- | --- |
+| `\n+` to `x\n`, before / now | 755-798 / 663-743 | 674-703 / 260-265 | 569-591 / 237-262 |
+| `(.)\n(.)` to `$1x\n$2`, before / now | 1,074-1,244 / 750-773 | 1,038-1,095 / 263-277 | 1,330-1,418 / 266-274 |
+
+Of what is left 235-312 ms is the index: the whole body scanned again, because paragraphs came or went (`ReindexLiveLocked`); so are undo and redo. (Six rounds each, the first ones of the program left out.)
+
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
 
 ### What a match over paragraphs' ends meets: cells, tables, markup, content controls (2026-12-27)

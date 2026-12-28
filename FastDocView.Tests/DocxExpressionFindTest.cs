@@ -97,6 +97,36 @@ internal static class DocxExpressionFindTest
         RunAsLibreOfficeChecks(folder);
         RunInsideBlockChecks(folder);
         RunJoinedPartChecks(folder);
+        RunSearchedOnceCheck(folder);
+    }
+
+    /// <summary>
+    /// Matches from each paragraph into the next, in batches of ten: the next batch is made again only up to where the matches are the same as from its own start. The matches and the bytes are those of
+    /// one batch over all. In between, paragraphs of one letter, where the matches from the two starts differ for a while.
+    /// </summary>
+    private static void RunSearchedOnceCheck(string folder)
+    {
+        string path = Path.Combine(folder, "searched-once.docx");
+        DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 400).Select(i => $"<w:p><w:r><w:t>{(i % 10 is 9 or 0 or 1 && i % 40 > 20 ? "a" : $"text {i}")}</w:t></w:r></w:p>")));
+        foreach ((string source, string with) in new[] { (@"(.)\n(.)", @"$1x\n$2"), (@"\n\w", "-"), (@"(?<=\n)(.)", "$1$1") })
+        {
+            (string Text, int Replaced, int Again) Made(int? size)
+            {
+                DocxWindowedDocument.SearchPieceBlocksForTest = size;
+                try
+                {
+                    using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+                    document.ScanAhead(int.MaxValue);
+                    int before = DocxWindowedDocument.MadeAgainForTest;
+                    int replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(source, true, false), new DocxReplaceText(with, true, false))).Replaced;
+                    return (string.Join("|", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml)), replaced, DocxWindowedDocument.MadeAgainForTest - before);
+                }
+                finally { DocxWindowedDocument.SearchPieceBlocksForTest = null; }
+            }
+            var once = Made(null);
+            var parted = Made(10);
+            TestReport.Check(once.Replaced > 300 && once.Text == parted.Text && once.Replaced == parted.Replaced && parted.Again <= 100, $"/{source}/ in 40 batches: {parted.Replaced} replaced ({once.Replaced} in one), {(once.Text == parted.Text ? "the same bytes" : "OTHER BYTES")}, {parted.Again} of 400 paragraphs made again");
+        }
     }
 
     /// <summary>

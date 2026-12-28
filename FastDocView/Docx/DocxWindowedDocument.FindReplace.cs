@@ -1059,7 +1059,7 @@ public sealed partial class DocxWindowedDocument
         public void Replace(int block, int lastBlock, ReadOnlySpan<DocxTextChange> here, byte[]? read = null)
         {
             _next = lastBlock + 1;
-            byte[] bytes = read ?? BytesOf(block);
+            byte[] bytes = read ?? TakenOf(block) ?? BytesOf(block);
             if (lastBlock == block && block > _firstBlock && here[here.Length - 1].EndBlock == block && DocxParagraphText.TryReplaceEach(bytes, here, _cutter ??= new(DirectionOf), _written, out int textDelta))
             {
                 if (!_written.Written().SequenceEqual(bytes))
@@ -1166,6 +1166,13 @@ public sealed partial class DocxWindowedDocument
                 read.Held.Add(bytes);
             }
             return read;
+        }
+
+        /// <summary>The bytes of the first block of the next ones being made; null: it is not that.</summary>
+        private byte[]? TakenOf(int block)
+        {
+            MakeAhead();
+            return _making.Count > 0 && _making.Peek() is var next && next.Block == block ? next.Held[0] : null;
         }
 
         private Paragraphs Take(int block, int lastBlock, ReadOnlySpan<DocxTextChange> here, byte[] bytes)

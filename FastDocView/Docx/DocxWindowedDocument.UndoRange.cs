@@ -51,10 +51,10 @@ public sealed partial class DocxWindowedDocument
     /// What changing the blocks <paramref name="first"/>..<paramref name="last"/> (<paramref name="now"/>, to <paramref name="then"/>) will do outside them: one
     /// answer for an edit, its undo and its redo. The work follows the blocks changed.
     /// </summary>
-    private Telling BeforeChangeLocked(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last, bool keepsSections = false)
+    private Telling BeforeChangeLocked(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last)
     {
         int count = live.Tree.BlockCount;
-        Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last, keepsSections);
+        Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last);
         if (reach.Before && first > 0) first--;
         if (reach.After) last = DrawnToLocked(Math.Min(last + 1, count - 1));
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
@@ -187,7 +187,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_told is null) return null;
         DocxPieceRun removed = live.Slice(start, end), put = inserted ?? DocxPieceRun.OfBytes(Encoding.UTF8.GetBytes(bytes!));
-        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts), removed, put, undo: false, first, last, keepsSections);
+        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts, KeepsSections: keepsSections), removed, put, undo: false, first, last);
     }
 
     private void TellAfterLocked(DocxLiveBody live, Telling? telling, int[]? changedBlocks = null)
@@ -285,7 +285,7 @@ public sealed partial class DocxWindowedDocument
     /// <see cref="ReachOf"/> with the styles the step brings: one a redo makes again is not in the document yet, and the blocks that name it are scanned here (its list, its frame).
     /// Known for the scan only: the step sets them itself.
     /// </summary>
-    private Reach ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last, bool keepsSections)
+    private Reach ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last)
     {
         DocxLiveBody.StyleChange[] made = undo || step.Styles is not { } styles || ChangesOthers(styles) ? [] : styles;
         try
@@ -295,7 +295,7 @@ public sealed partial class DocxWindowedDocument
                 if (FailScanStyleForTest == style.Id) throw new System.Xml.XmlException("Test: this style does not parse.");
                 SetCascadeStyle(style.Id, style.After);
             }
-            return ReachOf(live, step, now, then, first, last, keepsSections);
+            return ReachOf(live, step, now, then, first, last);
         }
         finally { foreach (DocxLiveBody.StyleChange style in made) SetCascadeStyle(style.Id, style.Before); }
     }
@@ -312,16 +312,15 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// What changing the blocks <paramref name="now"/> to <paramref name="then"/> does outside them. Fields counted (SEQ) are compared by their state after the
-    /// range, by the caller; <paramref name="keepsSections"/>: the caller knows that the section breaks are the same. A note's text does nothing there, texts alone (Replace All) as they say themselves (<see cref="DocxTextOnlyChanges.Recounted"/>).
+    /// range, by the caller. A note's text does nothing there, texts alone (Replace All) as they say themselves (<see cref="DocxTextOnlyChanges.Recounted"/>).
     /// </summary>
-    private Reach ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last, bool keepsSections)
+    private Reach ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return new Reach(IsWhole: true);
         if (step.Texts is { } texts) return new Reach(After: DrawsInNextLocked(last), ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
         if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return default;
-        if (keepsSections && now.Length + then.Length > ReachScanBytes) return NotRead;      // nothing to look for in all of it
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
-        if (!SameSections(now, then)) return new Reach(IsWhole: true);
+        if (!step.KeepsSections && !SameSections(now, then)) return new Reach(IsWhole: true);
         if (now.Length + then.Length > ReachScanBytes || ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after)
             return NotRead;
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
