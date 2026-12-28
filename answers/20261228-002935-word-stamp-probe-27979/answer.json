@@ -1,0 +1,42 @@
+{
+  "id": "20261228-002935-word-stamp-probe-27979",
+  "script": "scripts/word-stamp-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 22.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52182423765",
+  "at": "2026-12-28T00:29:43Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 22.6,
+  "files": [
+    "probe-out/w-short-nofit.pdf",
+    "probe-out/w-short.pdf",
+    "probe-out/w-short-fitshape.pdf",
+    "probe-out/w-short-trim.pdf",
+    "probe-out/w-caps-nofit.pdf",
+    "probe-out/w-hebrew-nofit.pdf",
+    "probe-out/w-low-nofit.pdf",
+    "probe-out/w-low-fitshape.pdf",
+    "probe-out/w-low.pdf",
+    "probe-out/w-low-trim.pdf",
+    "probe-out/w-caps-trim.pdf",
+    "probe-out/w-caps-fitshape.pdf",
+    "probe-out/w-caps.pdf",
+    "probe-out/w-hebrew-fitshape.pdf",
+    "probe-out/w-hebrew.pdf",
+    "probe-out/w-hebrew-trim.pdf",
+    "probe-out/w-original.pdf",
+    "probe-out/w-small-nofit.pdf",
+    "probe-out/w-two-nofit.pdf",
+    "probe-out/w-small-trim.pdf",
+    "probe-out/w-small-fitshape.pdf"
+  ],
+  "leftOut": [
+    "probe-out/w-small.pdf (400252 bytes)",
+    "probe-out/w-two-fitshape.pdf (400773 bytes)",
+    "probe-out/w-two.pdf (400773 bytes)",
+    "probe-out/w-two-trim.pdf (400879 bytes)"
+  ],
+  "leftOutWhy": "over 2 MB, or 8 MB together"
+}
