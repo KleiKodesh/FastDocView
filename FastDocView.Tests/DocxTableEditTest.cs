@@ -731,10 +731,11 @@ public static class DocxTableEditTest
             document.ApplyParagraphEdit(1, new DocxParagraphSetStyle(1, "heading 1", null, Offset: 0, EndOffset: 1));
             TestReport.Check(document.ParagraphLooks(1, 0).StyleId == "H1" && document.ParagraphLooks(1, 3).StyleId != "H1" && DrawnText(document, 1) == document.ParagraphText(1), "a style on a cell's paragraph");
             CheckIndex(document, "a heading in a cell");
-            TestReport.Check(Refused(() => document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { List = "number:decimal:%1." }, Offset: 3, EndOffset: 3))), "a list in a cell is refused, nothing changed");
-            // the refused list left no definition behind: the next one gets the same id here and in the journal's replay
+            document.ApplyParagraphEdit(1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { List = "number:decimal:%1." }, Offset: 3, EndOffset: 3));
+            TestReport.Check(Table(document, 1).Descendants(W + "numId").Count() == 1 && document.RenderBlocks(1, 1).Single().Html.Contains(">1.<"), "a list in a cell: its paragraph alone, drawn with its number");
+            // each list's id is the same here and in the journal's replay
             document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = "number:decimal:%1)" }));
-            TestReport.Check(document.BlockXml(0).Contains("<w:numId w:val=\"1\"/>"), "the first list after a refused one is number 1: " + document.BlockXml(0));
+            TestReport.Check(document.BlockXml(0).Contains("<w:numId w:val=\"2\"/>"), "the next list, of another kind, is number 2: " + document.BlockXml(0));
             TestReport.Check(document.SelectionText(1, 1, 1, 6) == "ב\none", "copy of a range in a table: its part only: " + document.SelectionText(1, 1, 1, 6).Replace('\n', '/'));
             expected = Body(document);
             document.FlushJournalToDisk();

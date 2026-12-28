@@ -74,9 +74,9 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
         if (drawn.ReadsOtherBlocks && (Added != 0 || IsReadElsewhere || Renumbered is not null || NotesFrom is not null || Counted is not null || RenumbersFrom is not null)) return true;
         if (drawn.ShowsCounter && Counted is { } counted && block >= counted.First && block < counted.End) return true;
         if (block >= NotesFrom && drawn.Notes.Count > 0) return true;
-        if (drawn.ListId is { } list && Renumbered is { } renumbered)
+        if (Renumbered is { } renumbered)
             foreach (DocxListRenumbered one in renumbered)
-                if ((one.List is null || one.List == list) && (one.Levels & drawn.ListLevels) != 0 && block >= one.First && block < one.End) return true;
+                if ((one.List is null || drawn.ListId is null || one.List == drawn.ListId) && (one.Levels & drawn.ListLevels) != 0 && block >= one.First && block < one.End) return true;
         return false;
     }
 

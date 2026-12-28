@@ -142,9 +142,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
             for (int blocks = SpanBlockCount(anchorIndex); local < blocks; local++)
             {
                 while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
-                int id = span.Scanner.BlockListLabelIds[local];
-                if (id < 0) continue;
-                levels &= ~span.Scanner.ListLabels.LevelsSetBy(id, listId);
+                int end = span.Scanner.ListItemsEnd(local);
+                if (span.Scanner.BlockListStarts[local] == end) continue;
+                for (int id = span.Scanner.BlockListStarts[local]; id < end; id = span.Scanner.ListLabels.After(id)) levels &= ~span.Scanner.ListLabels.LevelsSetBy(id, listId);
                 if (levels == 0) return AnchorAt(anchorIndex).FirstBlock + local + 1;
             }
             return null;
@@ -161,7 +161,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         for (int local = 0; local < blockIndex - AnchorAt(anchor).FirstBlock; local++)
         {
             while (span.Scanner.BlockStartOffsets.Count <= local + 1 && !span.IsComplete) ScanMore(span);
-            if (span.Scanner.BlockListLabelIds[local] is var id and >= 0 && span.Scanner.ListLabels.ListOf(id) == listId) return true;
+            int end = span.Scanner.ListItemsEnd(local);
+            for (int id = span.Scanner.BlockListStarts[local]; id < end; id = span.Scanner.ListLabels.After(id))
+                if (span.Scanner.ListLabels.ListOf(id) == listId) return true;
         }
         return false;
     }
@@ -342,11 +344,10 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return styleIndex >= 0 ? span.Scanner.StyleIdTable[styleIndex] : null;
     }
 
-    public DocxListLabel? ListLabelOf(int blockIndex)
+    public DocxBlockListLabel[] ListLabelsOf(int blockIndex)
     {
         Span span = EnsureFinished(blockIndex, out int local);
-        int labelIndex = span.Scanner.BlockListLabelIds[local];
-        return labelIndex >= 0 ? span.Scanner.ListLabels[labelIndex] : null;
+        return span.Scanner.ListLabels.LabelsOf(span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local));
     }
 
     public string? OpenFieldsAt(int blockIndex) => _index.OpenFieldsAt(blockIndex);

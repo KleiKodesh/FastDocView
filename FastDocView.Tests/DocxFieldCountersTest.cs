@@ -420,7 +420,7 @@ public static class DocxFieldCountersTest
         string[] after;
         using (DocxWindowedDocument renewed = DocxWindowedDocument.Open(path, own)) { renewed.ScanAhead(int.MaxValue); after = Texts(renewed); }
         int now = File.Exists(files[0]) ? BitConverter.ToInt32(File.ReadAllBytes(files[0]), place) : -1;
-        TestReport.Check(after.SequenceEqual(shown) && now == version && version == 36, $"an index of version {version - 1} is made again: version {now}");
+        TestReport.Check(after.SequenceEqual(shown) && now == version && version == 37, $"an index of version {version - 1} is made again: version {now}");
 
         static int VersionPlace(byte[] file)
         {

@@ -335,11 +335,12 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A step too big to be read for it: it may do anything but to the sections.</summary>
     private static readonly Reach NotRead = new(AnyList: true, Notes: true, Before: true, After: true, ReadElsewhere: true);
 
-    private static bool ReadElsewhereAlike(DocxBodyBlockScanner one, DocxBodyBlockScanner other)
+    /// <param name="isListsToo">False: how their items count is compared by the caller.</param>
+    private static bool ReadElsewhereAlike(DocxBodyBlockScanner one, DocxBodyBlockScanner other, bool isListsToo = true)
     {
         return one.BlockStartOffsets.Count == other.BlockStartOffsets.Count && one.BookmarkNames.SequenceEqual(other.BookmarkNames) && one.BookmarkBlocks.SequenceEqual(other.BookmarkBlocks)
                && one.Headings.SequenceEqual(other.Headings) && one.IndexEntries.SequenceEqual(other.IndexEntries) && one.NoteReferences.SequenceEqual(other.NoteReferences)
-               && one.ListLabels.CountsAs(other.ListLabels) && one.BlockListLabelIds.SequenceEqual(other.BlockListLabelIds) && Styles(one).SequenceEqual(Styles(other));
+               && (!isListsToo || one.ListLabels.CountsAs(other.ListLabels) && one.BlockListStarts.SequenceEqual(other.BlockListStarts)) && Styles(one).SequenceEqual(Styles(other));
 
         static IEnumerable<string?> Styles(DocxBodyBlockScanner scanned) => scanned.BlockStyleIds.Select(id => id >= 0 ? scanned.StyleIdTable[id] : null);
     }

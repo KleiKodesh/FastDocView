@@ -289,9 +289,9 @@ public static class WordDocumentQuickSearch
         private DocxListLabel? ListLabelOf(DocxBodyBlockScanner scanner, int block)
         {
             // (the evaluator swallows a throwing lookup: the need is noted instead and ends the read)
-            if (block < 0 || block >= scanner.BlockListLabelIds.Count) { IndexNeed ??= "field reads the index (list label past the scanner)"; return null; }
-            int id = scanner.BlockListLabelIds[block];
-            return id >= 0 ? scanner.ListLabels[id] : null;
+            if (block < 0 || block >= scanner.BlockListStarts.Count) { IndexNeed ??= "field reads the index (list label past the scanner)"; return null; }
+            int id = scanner.BlockListStarts[block];
+            return scanner.BlockKinds[block] == WordDocumentBlockKind.Paragraph && id < scanner.ListItemsEnd(block) ? scanner.ListLabels[id] : null;
         }
 
         private readonly Dictionary<string, int> _firstBookmarkBlocks = new(StringComparer.Ordinal);

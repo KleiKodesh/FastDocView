@@ -104,12 +104,13 @@ internal sealed class DocxTableText
     public string Text => _text ??= MakeText();
     /// <summary>What stands at the block's ends: a content control's first and last paragraphs are neighbours of those around it (LibreOffice makes the control one in the text of each of its paragraphs,
     /// sw/source/writerfilter/dmapper/DomainMapper.cxx lcl_utext, createPlainTextControl at each paragraph's end); a table's cells are not.</summary>
-    public DocxFindEdges Edges => DocxFindEdges.Marks | (Paragraphs.Count == 0 || !_isControl ? 0
+    public DocxFindEdges Edges => DocxFindEdges.Marks | (Paragraphs.Count == 0 || !IsControl ? 0
         : (IsOwn(Paragraphs[0]) && Tables.TrueForAll(table => table.Start > Paragraphs[0].Start) ? DocxFindEdges.Start : 0)
           | (Paragraphs[Paragraphs.Count - 1] is var last && IsOwn(last) && Tables.TrueForAll(table => table.Start < last.Start) ? DocxFindEdges.End : 0));
     /// <summary>In the content control, header or footer that is the block, not in a cell.</summary>
     public bool IsOwn(Paragraph paragraph) => ReferenceEquals(paragraph.Cell.Row.Table, Root);
-    private bool _isControl;
+    /// <summary>The root is a content control of the body.</summary>
+    public bool IsControl { get; private set; }
     /// <summary>The root is a header or footer: its blocks stand beside one another as the body's do.</summary>
     public bool IsStory { get; private set; }
     /// <summary>Of a header or footer: its content controls of whole blocks not in a cell, those in others too, in document order.</summary>
@@ -208,7 +209,7 @@ internal sealed class DocxTableText
         model.IsStory = tags[0].LocalName is "hdr" or "ftr";
         stack.Push(model.IsStory ? new Frame(Element.Blocks, tags[0].Name) { Cell = new Cell(new Row(root)) }
             : isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)), Control = new Control(null, tags[0].Start, 0) } : new Frame(Element.Table, tags[0].Name) { Table = root });
-        model._isControl = isControl;
+        model.IsControl = isControl;
         if (isControl || model.IsStory) root.End = xml.Length;
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }
         for (int i = 1; i < tags.Count && stack.Count > 0; i++)

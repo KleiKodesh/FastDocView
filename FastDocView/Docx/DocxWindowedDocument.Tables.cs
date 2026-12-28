@@ -26,6 +26,12 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
+    /// <summary>A paragraph, a table or a content control of the body: what a format of whole paragraphs reaches.</summary>
+    private void ThrowUnlessHoldsParagraphs(int blockIndex)
+    {
+        if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount || _blocks.BlockKindOf(blockIndex) != WordDocumentBlockKind.ContentControl) ThrowUnlessParagraphOrTable(blockIndex);
+    }
+
     /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's or a content control's (<see cref="DocxTableText"/>).</summary>
     private static string TextOfBlock(string xml, bool keepsCodes = false) =>
         IsTableXml(xml) || IsXmlOf(xml, "<w:sdt") ? DocxTableText.Read(xml, keepsCodes).Text : DocxParagraphEditor.Text(xml, keepsCodes);
@@ -152,8 +158,13 @@ public sealed partial class DocxWindowedDocument
         live.ReplaceInside(start, end, rowStart + same, rowStart + before.Length - sameEnd, changed, blockIndex, continuesStep, joinable);
         live.MarkLastBlocks(1, 1);
         IndexAfterRowsLocked(live, blockIndex, start, rows, change);
-        TellLettersLocked(blockIndex);
+        if (change.Lists is null) TellLettersLocked(blockIndex);
+        else if (_told is { } told) DocxBlocksChange.Add(told, ToldOfRowsLocked(blockIndex, change));
     }
+
+    /// <summary>What a change of a table's rows tells: the table, and what counts otherwise after it.</summary>
+    private DocxBlocksChange ToldOfRowsLocked(int blockIndex, RowsChange change) => change.Lists is not { } lists ? new DocxBlocksChange(blockIndex, blockIndex, blockIndex)
+        : new DocxBlocksChange(blockIndex, blockIndex, blockIndex) { IsReadElsewhere = true, Renumbered = blockIndex + 1 < _blocks.BlockCount ? RenumberedFrom(lists, blockIndex, blockIndex + 1) : null };
 
     /// <summary>Rows of a table read for an edit, as a table of their own.</summary>
     /// <param name="Head">The table's own tag, properties and grid, before its first row.</param>
@@ -335,7 +346,8 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>What a change of rows does to the table's record and to the index of its rows: <paramref name="Count"/> rows from <paramref name="First"/> on become <paramref name="Rows"/>.</summary>
     /// <param name="PagesAtStart">How many more (or fewer) of the table's saved page breaks stand before all its text now.</param>
-    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int PagesAtStart);
+    /// <param name="Lists">The lists that count otherwise after these rows, in the table too; null: the rows' items count as they did.</param>
+    private readonly record struct RowsChange(int First, int Count, DocxTableRowIndex.Row[] Rows, int TextDelta, long ByteDelta, int PagesAtStart, List<DocxHtml.DocxListRun.Difference>? Lists);
 
     /// <summary>
     /// What <paramref name="after"/> in the place of rows <paramref name="first"/>..<paramref name="last"/> changes, before it is made. Null: more than the lengths of the
@@ -358,7 +370,7 @@ public sealed partial class DocxWindowedDocument
         if (EndOfRows(rows, last).Length is var end and > 0) made[made.Length - 1] = made[made.Length - 1] with { Bytes = made[made.Length - 1].Bytes - end };
         if (made.Sum(row => (long)row.Bytes) != after.LongLength) return null;
         DocxBodyBlockScanner old = ScanRowsLocked(rows, last, before), now = ScanRowsLocked(rows, last, after);
-        if (!ReadElsewhereAlike(old, now) || old.PageAnchors.Count != now.PageAnchors.Count || !SameFieldMarkup(before, after)) return null;
+        if (!ReadElsewhereAlike(old, now, isListsToo: false) || old.PageAnchors.Count != now.PageAnchors.Count || !SameFieldMarkup(before, after)) return null;
         int textDelta = now.BlockTextLengths[0] - old.BlockTextLengths[0];
         bool hadText = old.BlockTextLengths[0] > 0, hasText = now.BlockTextLengths[0] > 0;
         int pagesAtStart = 0;
@@ -369,7 +381,8 @@ public sealed partial class DocxWindowedDocument
             pagesAtStart = now.PageAnchors.Count(page => page.IsAtBlockStart) - old.PageAnchors.Count(page => page.IsAtBlockStart) + (hasText ? 0 : beyond) - (hadText ? 0 : beyond);
         }
         if (!records.CanChangeBlock(blockIndex, pagesAtStart)) return null;
-        return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart);
+        List<DocxHtml.DocxListRun.Difference>? lists = old.ListLabels.CountsAs(now.ListLabels) ? null : DocxHtml.DocxListRun.Differences(old.ListLabels.RunOf(0, old.ListLabels.End), now.ListLabels.RunOf(0, now.ListLabels.End));
+        return new RowsChange(first, last - first + 1, made, textDelta, after.LongLength - before.LongLength, pagesAtStart, lists);
     }
 
     /// <summary>The saved page breaks from a row on that stand before all text from there on: the rows that hold one are read, up to the first with text.</summary>
@@ -426,6 +439,7 @@ public sealed partial class DocxWindowedDocument
         DocxRandomAccessIndex shifted = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, offset => offset > start ? offset + change.ByteDelta : offset,
                                                     null, null, null, old.FootnotesPart, old.EndnotesPart).WithRecords(records);
         records.ChangeBlock(blockIndex, change.TextDelta, change.ByteDelta, change.PagesAtStart);
+        if (change.Lists is not null) records.ListItemsChangedIn(blockIndex);
         shifted = shifted.WithRecords(records);
         UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));      // (lets go of the held rows)
         rows.Replace(change.First, change.Count, change.Rows);
@@ -462,7 +476,7 @@ public sealed partial class DocxWindowedDocument
         block = apply();
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
-        _undoRedoChange = new DocxBlocksChange(blockIndex, blockIndex, blockIndex);
+        _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
         TellCaretLocked(step, undo, () => EndOfChange(blockIndex, TextOfRows(rows, isToEnd, before), TextOfRows(rows, isToEnd, after), textStart));
         return true;
     }

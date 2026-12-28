@@ -78,19 +78,18 @@ public static class CompactIndexTest
                 long referenceEnd = block + 1 < reference.BlockStartOffsets.Count ? reference.BlockStartOffsets[block + 1] : reference.BodyEndOffset;
                 short styleIndex = reference.BlockStyleIds[block];
                 string? referenceStyle = styleIndex >= 0 ? reference.StyleIdTable[styleIndex] : null;
-                int labelIndex = reference.BlockListLabelIds[block];
-                DocxListLabel? referenceLabel = labelIndex >= 0 ? reference.ListLabels[labelIndex] : null;
+                DocxBlockListLabel[] referenceLabels = reference.ListLabels.LabelsOf(reference.BlockListStarts[block], reference.ListItemsEnd(block));
                 bool ok = start == reference.BlockStartOffsets[block] && end == referenceEnd
                        && table.BlockKindOf(block) == reference.BlockKinds[block]
                        && table.BlockTextLengthOf(block) == reference.BlockTextLengths[block]
                        && (table.StyleIdOf(block) ?? "") == (referenceStyle ?? "")
-                       && Equals(table.ListLabelOf(block), referenceLabel);
-                if (!ok && mismatches++ < 5) Console.WriteLine($"   mismatch at block {block}: start {start} vs {reference.BlockStartOffsets[block]}, label {table.ListLabelOf(block)?.Text} vs {referenceLabel?.Text}");
+                       && table.ListLabelsOf(block).SequenceEqual(referenceLabels);
+                if (!ok && mismatches++ < 5) Console.WriteLine($"   mismatch at block {block}: start {start} vs {reference.BlockStartOffsets[block]}, labels {string.Join(" ", table.ListLabelsOf(block).Select(l => l.Label.Text))} vs {string.Join(" ", referenceLabels.Select(l => l.Label.Text))}");
             }
             times.Sort();
             Console.WriteLine($"   {probes.Count} probes: locate median {times[times.Count / 2]:F1} ms, p90 {times[times.Count * 9 / 10]:F1} ms");
             TestReport.Check(mismatches == 0, $"{probes.Count} random + span-edge blocks: position, kind, text length, style and list label equal the reference scan");
-            int labelled = Enumerable.Range(0, reference.BlockListLabelIds.Count).Count(b => reference.BlockListLabelIds[b] >= 0);
+            int labelled = Enumerable.Range(0, reference.BlockListStarts.Count).Count(b => reference.BlockListStarts[b] < reference.ListItemsEnd(b));
             Console.WriteLine($"   reference: {labelled:N0} list paragraphs, {reference.ListLabels.Count:N0} counted");
         }
     }

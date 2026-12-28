@@ -1185,6 +1185,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         }
+        else if (edit is DocxParagraphSetFormat) ThrowUnlessHoldsParagraphs(blockIndex);
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
         DocxLiveBody live = LiveForEditLocked();
@@ -1794,12 +1795,14 @@ public sealed partial class DocxWindowedDocument
     /// (<paramref name="countTable"/>) - but a range inside that one table is refused, so the user is told. <paramref name="editTable"/> gets the rows of
     /// <paramref name="inTable"/> alone (its places in the table's text) when the range is inside one table, and where their text starts in the table's.
     /// Without <paramref name="inTable"/> (a style deleted, not a range the user chose) one table alone is kept and counted too.
+    /// <paramref name="takesControls"/>: a content control's paragraphs are edited as a table's are, else it is kept.
     /// </summary>
     private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, DocxTableText, int, string>? editTable = null,
-                                         TextOnlyChangesFound? texts = null, (int From, int To)? inTable = null)
+                                         TextOnlyChangesFound? texts = null, (int From, int To)? inTable = null, bool takesControls = false)
     {
         if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
         if (countTable is null) ThrowUnlessParagraph(lastBlock);
+        else if (takesControls) ThrowUnlessHoldsParagraphs(lastBlock);
         else ThrowUnlessParagraphOrTable(lastBlock);
         if (inTable is { } places && firstBlock == lastBlock && editTable is not null && IsTableLocked(firstBlock))
         {
@@ -1824,7 +1827,7 @@ public sealed partial class DocxWindowedDocument
             // the live body holds every block as it stands: its bytes, not a read through the block reader
             byte[] bytes = live.Read(blockStart, blockEnd - blockStart);
             bool paragraph = IsParagraphBlock(bytes);
-            bool table = !paragraph && countTable is not null && IsTableBlock(bytes);
+            bool table = !paragraph && countTable is not null && (IsTableBlock(bytes) || takesControls && IsContentControlBlock(bytes));
             if (table && editTable is null)
             {
                 if (firstBlock == lastBlock) throw new DocxEditRefusedException("This is not done in table cells yet.");
@@ -2081,10 +2084,10 @@ public sealed partial class DocxWindowedDocument
                 { problem = $"anchor {i} (block {b}) is not where its block starts or carries the wrong predecessor"; return false; }
                 if (_index.AnchorIndexOf(b) != i) { problem = $"anchor {i}: AnchorIndexOf({b}) = {_index.AnchorIndexOf(b)}"; return false; }
             }
+            static string Labels(IDocxBlockTable of, int block) => string.Join(" ", of.ListLabelsOf(block).Select(one => $"{one.Paragraph}:{one.Label.Text}|{one.Label.Context}"));
             for (int block = 0; block < table.BlockCount; block++)
-                if (table.ListLabelOf(block) is var expected && _blocks.ListLabelOf(block) is var found
-                    && (expected?.Text != found?.Text || expected?.Context != found?.Context))
-                { problem = $"block {block}: list label '{found?.Text}', a fresh scan '{expected?.Text}'"; return false; }
+                if (Labels(table, block) is var expected && Labels(_blocks, block) is var found && expected != found)
+                { problem = $"block {block}: list labels '{found}', a fresh scan '{expected}'"; return false; }
             // notes: counts and every reference's label (as drawn in its block and as looked up by id) against the fresh scan's
             int footnotes = scanned.NoteReferences.Count(r => r.Kind == WordDocumentNoteKind.Footnote);
             if (NoteCountsLocked() != (footnotes, scanned.NoteReferences.Length - footnotes))
@@ -3108,7 +3111,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Whether scanned blocks hold a list item (through numPr or a numbered style).</summary>
-    private static bool HoldsListItems(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds.Any(id => id >= 0);
+    private static bool HoldsListItems(DocxBodyBlockScanner scanner) => scanner.ListLabels.Count > 0;
 
     /// <summary>
     /// The index after <paramref name="removed"/> blocks from <paramref name="first"/> (bytes [<paramref name="start"/>,

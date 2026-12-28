@@ -484,7 +484,7 @@ public static class DocxHeaderFooterEditTest
         // breaks in a header start no page
         Make("headers-breaks", "<w:p><w:r><w:t>headA</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>firstB</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>evenB</w:t></w:r></w:p>", ["pages=2 main=m"],
             document => Switch(document, 0, FirstPage), "headA firstB evenB", "headA firstB evenB");
-        // ranges over cells, out of a table and into a content control, and a new list: what is left, "1." and "2." before two of them
+        // ranges over cells, out of a table and into a content control, and a new list over all of it: what is left, each paragraph with its number
         Make("headers-ranges", Plain("headA gone") + Table(Plain("gone") + Plain("goneevenA"), Plain("gone"), Plain("gone"), Plain("firstA gone")) + Plain("gone") + Control(Plain("gonefirstB") + Plain("evenB")) + Plain("headB"),
             ["pages=1 main=m"], document =>
             {
@@ -492,8 +492,8 @@ public static class DocxHeaderFooterEditTest
                 document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(3, 0, 4, 4, "")]));
                 document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 5, 2, 4, "")]));
                 document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphSetFormat(8, new DocxParagraphFormat { List = "number:decimal:%1." }))]));
-                TestReport.Check(Short(document.PartTextForTest(Main)!) == "#headA|{evenA///firstA}|#|<firstB,evenB>|#headB", $"the ranges for Word ({Short(document.PartTextForTest(Main)!)})");
-            }, "1. headA evenA firstA 2. firstB evenB 3. headB");
+                TestReport.Check(Short(document.PartTextForTest(Main)!) == "#headA|{#evenA/#/#/#firstA}|#|<#firstB,#evenB>|#headB", $"the ranges for Word ({Short(document.PartTextForTest(Main)!)})");
+            }, "1. headA 2. evenA 3. 4. 5. firstA 6. 7. firstB 8. evenB 9. headB");
         File.WriteAllLines(WordFolder("headers-expected.txt"), expected);
         TestReport.Check(expected.Count == 7, "files for Word and LibreOffice written");
     }
@@ -931,7 +931,7 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(wrong.Count == 0, $"{compared} ranges alike in a header and in the body{(wrong.Count == 0 ? "" : $", {wrong.Count} not: {string.Join("; ", wrong.Take(12))}")}");
     }
 
-    /// <summary>A new list in a header: drawn, one step with its definition and style, continued by the next paragraph, there after a crash and in the saved file; not in a cell, as in the body.</summary>
+    /// <summary>A new list in a header: drawn, one step with its definition and style, continued by the next paragraph, there after a crash and in the saved file; in cells too, as in the body.</summary>
     private static void RunLists(bool big)
     {
         var sample = new Sample("lists", big);
@@ -947,8 +947,11 @@ public static class DocxHeaderFooterEditTest
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(1, 4, "number:decimal:%1.")]));
             text = document.PartTextForTest(Main)!;
             string[] numbers = [.. System.Text.RegularExpressions.Regex.Matches(text, "<w:numId w:val=\"(\\d+)\"").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value)];
-            TestReport.Check(Short(text) == "#one|#two|{a/b}|#three" && numbers.Length == 3 && numbers.Distinct().Count() == 1 && Drawn().Contains("3."), $"the next ones go on in its list, those in cells stay ({Drawn()})");
-            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(2, 3, "bullet:\u2022")]))) && document.PartTextForTest(Main) == text, "in cells alone it is refused");
+            TestReport.Check(Short(text) == "#one|#two|{#a/#b}|#three" && numbers.Length == 5 && numbers.Distinct().Count() == 1 && Drawn().Contains("5."), $"the next ones go on in its list, those in cells too ({Drawn()})");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(2, 3, "bullet:\u2022")]));
+            string cells = Drawn();
+            document.Undo();
+            TestReport.Check(cells.Contains("\u2022") && cells.Contains("3.") && !cells.Contains("4.") && document.PartTextForTest(Main) == text, $"in cells alone: another list there, the numbers after them go on ({cells})");
             TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(0, 0, "bullet:\u2022"), Replace(0, 0, 0, 0, "x")]))) && document.PartTextForTest(Main) == text, "and with a step after it");
             document.Undo(); document.Undo();
             TestReport.Check(!document.HasEdits && !Drawn().Contains("3.|"), "undone in two steps");
@@ -960,7 +963,7 @@ public static class DocxHeaderFooterEditTest
         {
             TestReport.Check(document.PartTextForTest(Main) == text, "there after a crash");
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(1, 1, "none")]));
-            TestReport.Check(Short(document.PartTextForTest(Main)!) == "#one|two|{a/b}|#three", "one taken out of the list");
+            TestReport.Check(Short(document.PartTextForTest(Main)!) == "#one|two|{#a/#b}|#three", "one taken out of the list");
             document.SaveEdits();
         }
         Dictionary<string, string> saved = sample.Parts();

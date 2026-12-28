@@ -16,7 +16,8 @@ internal interface IDocxBlockTable
     WordDocumentBlockKind BlockKindOf(int blockIndex);
     int BlockTextLengthOf(int blockIndex);
     string? StyleIdOf(int blockIndex);
-    DocxListLabel? ListLabelOf(int blockIndex);
+    /// <summary>The labels of the block's list items: its own, a table's or content control's those in it.</summary>
+    DocxBlockListLabel[] ListLabelsOf(int blockIndex);
     /// <summary>The complex fields open where the block starts (a link that runs across paragraphs), or null.</summary>
     string? OpenFieldsAt(int blockIndex);
     ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex);
@@ -25,4 +26,11 @@ internal interface IDocxBlockTable
     /// while its scan locates the blocks (one inflate pass), the builder reads them from <paramref name="view"/>.
     /// </summary>
     byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex);
+}
+
+internal static class DocxBlockTableLabels
+{
+    /// <summary>The label of a block that is a paragraph; null: none, or not a paragraph.</summary>
+    public static DocxListLabel? ParagraphLabelOf(this IDocxBlockTable table, int block) =>
+        table.BlockKindOf(block) == WordDocumentBlockKind.Paragraph && table.ListLabelsOf(block) is { Length: > 0 } labels ? labels[0].Label : null;
 }
