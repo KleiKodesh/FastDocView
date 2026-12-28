@@ -31,6 +31,7 @@ public static class DocxCellSelectionTest
         RunWhichCells();
         RunDrawnGrid();
         foreach (string? mode in Modes) RunCommands(mode);
+        foreach (string? mode in Modes) RunCellsTold(mode);
         RunContents();
         RunHalfMarks();
         RunMuchText();
@@ -47,6 +48,46 @@ public static class DocxCellSelectionTest
         RunFoundInMany();
         RunSaved();
         RunCopiedForWord();
+    }
+
+    /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.CellsAdded"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
+    private static void RunCellsTold(string? mode)
+    {
+        string one = Row(Cell(P("1")), Cell(P("1")), Cell(P("1"))), table = Table(one, one, one);
+        using DocxWindowedDocument document = Open(table + P("end"), mode, "cell-selection-told.docx");
+        int Cells() => document.BlockXml(0).Contains("tbl>") ? document.ParagraphText(0).Split('\x07').Length : 0;
+        int steps = 0;
+        void Tells(string what, IReadOnlyList<DocxBlocksChange> told, int before, int added, int removed)
+        {
+            TestReport.Check(told.Sum(change => change.CellsAdded) == added && told.Sum(change => change.CellsRemoved) == removed && Cells() - before == added - removed,
+                             $"{what} tells its cells: {before} -> {Cells()}, told {string.Join(" ", told)}");
+        }
+        void Made(string what, DocxParagraphEdit edit, int more)
+        {
+            int before = Cells();
+            Tells(what, document.ApplyParagraphEdit(0, edit).Told, before, Math.Max(0, more), Math.Max(0, -more));
+            document.Undo(out DocxUndoneChange? undone);
+            Tells($"{what}, undone", undone!.Blocks, before + more, Math.Max(0, -more), Math.Max(0, more));
+            document.Redo(out DocxUndoneChange? redone);
+            Tells($"{what}, made again", redone!.Blocks, before, Math.Max(0, more), Math.Max(0, -more));
+            steps++;
+        }
+        Made("a letter", new DocxParagraphReplaceText(2, 1, "2"), 0);
+        Made("a longer text", new DocxParagraphReplaceText(2, 1, "111"), 0);
+        document.Undo(); document.Undo(); steps = 0;
+        Made("a column before", new DocxTableEdit(2, 2, DocxTableCommand.InsertColumnsBefore), 3);
+        Made("a column after", new DocxTableEdit(0, 0, DocxTableCommand.InsertColumnsAfter), 3);
+        Made("a column gone", new DocxTableEdit(0, 0, DocxTableCommand.DeleteColumns), -3);
+        Made("a row above", new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsAbove), 4);
+        Made("a row below", new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsBelow), 4);
+        Made("a row gone", new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows), -4);
+        Made("cells side by side merged", new DocxTableEdit(0, 1, DocxTableCommand.MergeCells), -1);
+        Made("cells below one another merged", new DocxTableEdit(document.ParagraphText(0).Length, document.ParagraphText(0).Length, DocxTableCommand.InsertRowsBelow), 4);
+        int last = document.ParagraphText(0).Length;
+        Made("cells below one another merged", new DocxTableEdit(last - 4, last, DocxTableCommand.MergeCells), -1);
+        Made("a cell split", new DocxSplitCell(0, 0, 1, 3), 2);
+        for (int i = 0; i < steps; i++) document.Undo();
+        TestReport.Check(document.ParagraphText(0) == string.Join("\x07", Enumerable.Repeat("1", 9)), "all undone: " + document.ParagraphText(0).Replace('\x07', '|'));
     }
 
     /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>
