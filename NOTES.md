@@ -7515,6 +7515,15 @@ Tried in the same turns and not taken: groups of paragraphs made several in a ta
 Beside Monaco, the same text on the same machine (0.58, its own find widget's Replace All, a CPU profile of it): it shows the change after 470 ms, about 40 of them to find and make the text (`_largeReplaceAll`), 190 for the edit
 (`pushEditOperations`), 110 to write the undo step (`pushStackElement`), 40 for the view, 40 to search again. Ours, without the page: 491. We write each changed paragraph's XML whole, 99 MB in all, and the step holds it.
 
+Tried and dropped (2026-12-28): a changed paragraph keeps its old bytes by reference, only what is new is written. The same bytes after 1 and 10 runs; on the book, Linux, two runs each, today's way and that one:
+`\n+` 351 to 398 and 475 to 534 ms, at the tenth run after one another 308 to 397 and 1,327 to 1,354, its undo 15 and 380, pieces 1,768 and 1,140,047; held after the first 91 and 44 MB, after the tenth 974 and 686. A word: 185 and 215 ms,
+undo 11 and 37, 46 and 21 MB a run. The pieces pile up, and each run, undo and redo walks them. VS Code does not let them: past 1,000 edits the whole span is written anew as one (pieceTreeTextBuffer.ts `_reduceOperations`,
+`_toSingleEditOperation`), in chunks of 65,535 (`createNewPieces`). So does ours.
+
+What an undo step holds. VS Code: the old text and the new of the whole span, two bytes a character each (textChange.ts `write`; `applyEdits` makes the undo from the reduced operation): for this book's 15.9 million characters about 64 MB,
+by count, not measured. No limit on an open file's steps or bytes (undoRedoService.ts `ResourceEditStack.pushElement`; editStack.ts): the 20 MB of modelService.ts `MAX_MEMORY_FOR_CLOSED_FILES_UNDO_STACK` are closed files' (`_onWillDispose`), and
+textModel.ts' large-file limits (20 MB, 300,000 lines) turn off tokens, not undo. Ours: 46 MB for a word, 97 for `\n+` (the new paragraphs' XML, UTF-8; the old ones are the file's or the step's before), no limit either.
+
 **Fault, not mended yet: the page asks for all weights (435 KB) and all sections (735 KB) again after a Replace All** (run 52255853309), work by the size of the document, beside the rows it waits for.
 
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
