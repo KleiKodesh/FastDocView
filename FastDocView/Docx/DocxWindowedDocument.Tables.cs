@@ -19,7 +19,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
         edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
-            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxParagraphRemoveField;
+            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxPasteTable or DocxParagraphRemoveField;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
     {
@@ -108,9 +108,9 @@ public sealed partial class DocxWindowedDocument
         if (selected is not null && cells is not null)
         {
             DocxTableText.Cell target = replace.Text.Length == 0 && replace.PointIsStart ? cells.First : cells.Last;
-            (string emptied, int caret) = DocxTableEditor.ReplaceCells(selected.Table, cells, target, [replace.Text], (made, at) =>
+            (string emptied, int caret) = DocxTableEditor.ReplaceCells(selected.Table, cells, target, [replace.Text], intoEach: false, (cell, made, at) =>
             {
-                DirectLinesLocked(made, at, [replace.Text], ofStyle: new CellDirections(this, selected.Table).Of(FirstOf(selected.Table, target)));
+                DirectLinesLocked(made, at, [replace.Text], ofStyle: new CellDirections(this, selected.Table).Of(FirstOf(selected.Table, cell)));
                 if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatRange(made[0], at, at + replace.Text.Length, LooksLocked(format, selected.Head), out _);
             }, null);
             return CellsOutcome(PutRowsLocked(live, blockIndex, selected, emptied), blockIndex, selected.TextStart + caret);
@@ -252,10 +252,17 @@ public sealed partial class DocxWindowedDocument
     /// there at the latest; the caret goes there when the last rows are deleted) and down to the nearest one below that no merged cell reaches. LibreOffice: swnewtable.cxx
     /// <c>lcl_LineIndex</c> and <c>PrepareDelBoxes</c> look at the lines a merged cell spans.
     /// </summary>
-    private TableRowsRead RowsForCommandLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, bool all)
+    private TableRowsRead RowsForPlacesLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, bool all)
     {
         DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
-        int first = rows.AtText(Math.Min(offset, endOffset)).Row, last = rows.AtText(Math.Max(offset, endOffset)).Row, end = rows.RowCount - 1;
+        return RowsForCommandLocked(live, blockIndex, rows.AtText(Math.Min(offset, endOffset)).Row, rows.AtText(Math.Max(offset, endOffset)).Row, all);
+    }
+
+    /// <summary>The same from row <paramref name="first"/> to row <paramref name="last"/>.</summary>
+    private TableRowsRead RowsForCommandLocked(DocxLiveBody live, int blockIndex, int first, int last, bool all)
+    {
+        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
+        int end = rows.RowCount - 1;
         if (all || ReadsAllRowsForTest) return ReadRowsLocked(live, blockIndex, rows, 0, end, keepsCodes: false);
         DocxTableText.Row Read(int row) => ReadRowsLocked(live, blockIndex, rows, row, row, keepsCodes: true).Table.Root.Rows[0];
         if (first > 0) first--;
@@ -571,8 +578,9 @@ public sealed partial class DocxWindowedDocument
         }, runsIn, runsOut, pasted is null ? WithNextStyleLocked : null, items, noteMarksBefore: noteMarksBefore);
 
     /// <summary>
-    /// The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing. With cells selected each is emptied and the lines go into the
-    /// one the selection was moved to (<paramref name="pointIsStart"/>: its first; LibreOffice wrtsh1.cxx SwWrtShell::SplitNode, fecopy.cxx SwFEShell::Paste: DelRight, then at the point);
+    /// The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing. With cells selected each is emptied; the lines of an Enter go into
+    /// the one the selection was moved to (<paramref name="pointIsStart"/>: its first; LibreOffice wrtsh1.cxx SwWrtShell::SplitNode: DelRight, then at the point), pasted ones into every one
+    /// (24.2.7.2, run: fecopy.cxx SwFEShell::Paste goes over the cursors of a table selection, one in each cell);
     /// <c>Caret</c>: the place after them, -1: no cells were selected.
     /// </summary>
     private (TableRowsRead Read, string Edited, int Caret) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, DocxRangeItems items = default,
@@ -587,12 +595,102 @@ public sealed partial class DocxWindowedDocument
             ?? throw new DocxEditRefusedException("The table has no text to edit.");
         if (cells is null) return (read, ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, items, noteMarksBefore), -1);
         DocxTableText.Cell target = pointIsStart ? cells.First : cells.Last;
-        (string edited, int caret) = DocxTableEditor.ReplaceCells(read.Table, cells, target, lines, (made, at) =>
+        bool isPaste = pasted is not null || !IsDeleteOrEnter(lines);
+        var added = new PastedAdditions();
+        var directions = new CellDirections(this, read.Table);
+        if (pasted is not null) ThrowIfNotPasted(pasted);
+        (string edited, int caret) = DocxTableEditor.ReplaceCells(read.Table, cells, target, lines, isPaste, (cell, made, at) =>
         {
-            if (pasted is not null) FormatPastedLocked(made, at, pasted);
-            DirectLinesLocked(made, at, lines, ofStyle: new CellDirections(this, read.Table).Of(FirstOf(read.Table, target)));
+            if (pasted is not null) FormatPastedParagraphsLocked(made, at, pasted, added);
+            DirectLinesLocked(made, at, lines, ofStyle: directions.Of(FirstOf(read.Table, cell)));
         }, pasted is null ? WithNextStyleLocked : null);
         return (read, edited, read.TextStart + caret);
+    }
+
+    /// <summary>Lines that are no text put in: a delete's one, or an Enter's two.</summary>
+    private static bool IsDeleteOrEnter(IReadOnlyList<string> lines) => lines.Count is 1 or 2 && lines.All(line => line.Length == 0);
+
+    /// <summary>Cells pasted in a table (<see cref="DocxPasteTable"/>): the rows they go into are read, and the last one when rows are added.</summary>
+    private DocxEditOutcome PasteTableLocked(DocxLiveBody live, int blockIndex, DocxPasteTable paste)
+    {
+        if (!IsTableLocked(blockIndex) || paste.EndBlock != blockIndex) throw new DocxEditRefusedException("Cells are pasted this way only inside one table.");
+        if (paste.EndOffset < paste.Offset) throw new DocxPlaceOutsideParagraphException(nameof(paste), $"The range ends at {paste.EndOffset}, before it starts at {paste.Offset}.");
+        DocxPastedTable source = CheckedPaste(paste.Table, isPlain: false);
+        TableRowsRead read = RowsOfSelectionLocked(live, blockIndex, paste.Offset, paste.EndOffset, keepsCodes: false, out DocxTableEditor.SelectedCells? cells) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+        var look = new PastedLook(this);
+        DocxTableEditor.PastedCells made;
+        if (cells is not null) made = DocxTableEditor.PasteOver(read.Table, cells, paste.PointIsStart, source, look);
+        else
+        {
+            bool addsRows = false;
+            if (DocxTableEditor.OverwrittenFrom(read.Table, paste.Offset - read.TextStart) is { } from && ReferenceEquals(from.Row.Table, read.Table.Root))
+            {
+                int row = read.First + read.Table.Root.Rows.IndexOf(from.Row), end = read.Rows.RowCount - 1, last = row + source.Rows.Length - 1;
+                addsRows = last > end;
+                if (addsRows)
+                {
+                    read = RowsForCommandLocked(live, blockIndex, row, end, all: false);
+                    if (!read.IsWhole && DocxTableCellConditions.HasMarks(read.Table, read.Table.Root, _styles)) read = RowsForCommandLocked(live, blockIndex, row, end, all: true);
+                }
+                else if (!read.IsWhole && last > read.Last) read = ReadRowsLocked(live, blockIndex, read.Rows, read.First, last, keepsCodes: false);
+            }
+            made = PastedAtLocked(read.Table, paste.Offset - read.TextStart, paste.EndOffset - read.TextStart, source, look);
+        }
+        // (an undo selects again what was selected, whichever end it was moved to)
+        DocxCaret start = new(blockIndex, paste.Offset), stop = new(blockIndex, paste.EndOffset);
+        (DocxCaret point, DocxCaret mark) = paste.PointIsStart ? (start, stop) : (stop, start);
+        int caret = read.TextStart + made.Caret, selectedFrom = made.From < 0 ? -1 : read.TextStart + made.From;
+        bool changed = PutRowsLocked(live, blockIndex, read, made.Xml);
+        return CellsOutcome(changed, blockIndex, caret) with
+        {
+            SelectedFrom = selectedFrom, CellsLeftOut = made.LeftOut, JournalAs = paste with { Table = source },
+            Carets = new DocxStepCarets(point, new(blockIndex, caret), start == stop ? null : mark, selectedFrom < 0 ? null : new DocxCaret(blockIndex, selectedFrom)),
+        };
+    }
+
+    /// <summary>Cells pasted at a caret in a table, or at a selection in one of its cells, which goes first.</summary>
+    private DocxTableEditor.PastedCells PastedAtLocked(DocxTableText table, int offset, int endOffset, DocxPastedTable source, PastedLook look)
+    {
+        DocxTableText before = table;
+        DocxTableText.Table inner = DocxTableEditor.TableOf(table, offset);
+        if (endOffset > offset)
+        {
+            table = DocxTableText.Read(ReplacedInTableLocked(table, offset, endOffset, [""], null, false, false), takesAnyParagraph: table.IsStory);
+            (table.Root.RowsBefore, table.Root.RowsAfter) = (before.Root.RowsBefore, before.Root.RowsAfter);
+        }
+        if (DocxTableEditor.OverwrittenFrom(table, offset) is not { } from) return DocxTableEditor.PasteInto(table, offset, source, look);
+        DocxTableEditor.PastedCells made = DocxTableEditor.PasteFrom(table, from, source, look);
+        return made with { Xml = DocxTableCellConditions.WithMarks(before, inner, made.Xml, _styles) };
+    }
+
+    private static DocxPastedTable CheckedPaste(DocxPastedTable table, bool isPlain)
+    {
+        DocxPastedTable source = table.Checked(isPlain);
+        ThrowIfNotPasted(source.Paragraphs());
+        return source;
+    }
+
+    /// <summary>The look of pasted cells: their paragraphs' as an ordinary paste's, a table in a cell as a new one there.</summary>
+    private sealed class PastedLook(DocxWindowedDocument document) : DocxTableEditor.IPastedLook
+    {
+        private readonly PastedAdditions _added = new();
+        private (DocxTableText Table, CellDirections Of)? _directions;
+
+        public void Format(DocxTableText table, DocxTableText.Cell cell, List<string> made, DocxPastedParagraph[] paragraphs)
+        {
+            // every paragraph of a cell comes with its own mark: none is the last one, which takes the destination's
+            DocxPastedParagraph[] own = [.. paragraphs, new DocxPastedParagraph([])];
+            document.FormatPastedParagraphsLocked(made, 0, own, _added);
+            Array.Copy(own, paragraphs, paragraphs.Length);
+            if (_directions?.Table != table) _directions = (table, new CellDirections(document, table));
+            document.DirectLinesLocked(made, 0, [.. paragraphs.Select(paragraph => paragraph.Text)], ofStyle: _directions.Value.Of.Of(FirstOf(table, cell)));
+        }
+
+        public string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf)
+        {
+            int wide = cellWidth > 0 ? document.TableWidthTwips(cellWidth, isInCell: true) : 0;
+            return DocxTableEditor.NewTable("w:", source, wide, document.BuiltInStyleLocked("Table Grid", "table"), document.CellParagraphOf(paragraphXml, 0).IsRightToLeft, contentOf);
+        }
     }
 
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
@@ -725,7 +823,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome CommandInTableLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, bool all, bool usesColumns,
         Func<DocxTableText, int, int, (DocxTableText.Table Table, (string Xml, int CaretOffset)? Made)> command, bool isDeletedWhenNull)
     {
-        TableRowsRead read = RowsForCommandLocked(live, blockIndex, offset, endOffset, all);
+        TableRowsRead read = RowsForPlacesLocked(live, blockIndex, offset, endOffset, all);
         (DocxTableText.Table table, (string Xml, int CaretOffset)? made) = command(read.Table, offset - read.TextStart, endOffset - read.TextStart);
         if (!read.IsWhole && ReferenceEquals(table, read.Table.Root)
             && (made is { } some && !KeepsHead(read, some.Xml) || usesColumns && !DocxTableEditor.HoldsColumns(table) || DocxTableCellConditions.HasMarks(read.Table, table, _styles)))

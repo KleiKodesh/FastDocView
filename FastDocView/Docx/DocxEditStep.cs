@@ -34,6 +34,7 @@ public readonly record struct DocxEditStep(DocxEditStepKind Kind, string Text = 
         DocxParagraphSetNoteText or DocxParagraphEditNote or DocxSetNoteProperties => new(DocxEditStepKind.Note),
         DocxEditHeaderFooter or DocxSwitchHeaderFooter or DocxLinkHeaderFooter => new(DocxEditStepKind.HeaderFooter),
         DocxInsertTable => new(DocxEditStepKind.InsertTable),
+        DocxPasteTable => new(DocxEditStepKind.Paste),
         DocxSplitCell or DocxTableEdit => new(DocxEditStepKind.Table),
         _ => default,
     };

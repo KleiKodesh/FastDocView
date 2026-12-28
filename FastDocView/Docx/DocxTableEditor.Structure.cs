@@ -297,11 +297,19 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above).</summary>
-    private static int PlaceInCell(string xml, int tableStart, int row, int column)
+    private static int PlaceInCell(string xml, int tableStart, int row, int column) => PlacesInCells(xml, tableStart, [(row, column)])[0];
+
+    /// <summary>The same for several cells.</summary>
+    private static int[] PlacesInCells(string xml, int tableStart, (int Row, int Column)[] cells)
     {
         DocxTableText edited = DocxTableText.Read(xml);
         _ = edited.Text;
         DocxTableText.Table inner = edited.Root.Start == tableStart ? edited.Root : edited.Tables.First(nested => nested.Start == tableStart);
+        return Array.ConvertAll(cells, one => PlaceIn(edited, inner, one.Row, one.Column));
+    }
+
+    private static int PlaceIn(DocxTableText edited, DocxTableText.Table inner, int row, int column)
+    {
         DocxTableText.Cell? cell = null;
         for (int at = Math.Min(row, inner.Rows.Count - 1); at >= 0 && cell is not { IsDrawn: true }; at--)
             cell = CellAt(inner, at, column) ?? inner.Rows[at].Cells.LastOrDefault();

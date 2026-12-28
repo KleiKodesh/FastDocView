@@ -73,19 +73,23 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
-    /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>; the place after them.
+    /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>, or <paramref name="intoEach"/> of them
+    /// that is drawn (pasted text; none then holds a locked content control); the place after them in the target.
     /// One paragraph is left in a cell, with its first one's properties, and the look of its first text for what is typed there. A table the cell begins with stays, emptied the same way,
     /// before that paragraph; what else is in the cell goes. A cell merged into the one above is emptied with the rest.
     /// </summary>
-    public static (string Xml, int CaretOffset) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew,
+    public static (string Xml, int CaretOffset) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, bool intoEach, Action<DocxTableText.Cell, List<string>, int>? formatNew,
         Func<string, string>? afterEnd)
     {
+        // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
+        List<CellContent> apart = [.. cells.Cells.Select(cell => TakenApart(ContentOf(table, cell), table.Prefix, keepsTable: true, refusesLocked: intoEach))];
         var replacements = new List<(int start, int end, string xml)>();
+        int i = 0;
         foreach (DocxTableText.Cell cell in cells.Cells)
         {
-            bool isTarget = ReferenceEquals(cell, target);
+            bool isTarget = intoEach ? cell.IsDrawn : ReferenceEquals(cell, target);
             int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
-            string held = ContentOf(table, cell), left = Emptied(held, table.Prefix, isTarget ? lines : [""], isTarget ? formatNew : null, afterEnd);
+            string held = ContentOf(table, cell), left = Emptied(held, apart[i++], isTarget ? lines : [""], isTarget && formatNew is not null ? (made, at) => formatNew(cell, made, at) : null, afterEnd);
             if (held != left) replacements.Add((start, start + held.Length, left));
         }
         string edited = Splice(table.Xml, replacements);
@@ -93,14 +97,23 @@ internal static partial class DocxTableEditor
         return (edited, at + lines.Sum(line => line.Length) + lines.Count - 1);
     }
 
-    /// <summary>What is left of a cell's content, and <paramref name="lines"/> in it.</summary>
-    private static string Emptied(string content, string prefix, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew, Func<string, string>? afterEnd)
+    /// <param name="Paragraph">Its first own paragraph's properties and look, without content; as one of no look when it has none.</param>
+    /// <param name="Table">The table it begins with; null: none, or that one goes too.</param>
+    /// <param name="Stays">The marks in the rest whose other ends stand outside, in order.</param>
+    /// <param name="IsBlank">It is one paragraph that holds nothing.</param>
+    private readonly record struct CellContent(string Paragraph, string? Table, List<string> Stays, bool IsBlank);
+
+    /// <summary>What a cell's content leaves when it goes.</summary>
+    private static CellContent TakenApart(string content, string prefix, bool keepsTable, bool refusesLocked)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(content);
         if (!DocxLinks.HoldsWholeFields(content, tags, -1, tags.Count))
             throw new DocxEditRefusedException("A cell holding one end of a field is not emptied: the field's other end would stay.", DocxEditRefusal.Field);
-        string table = "";
-        string? first = null;
+        // ECMA-376 Part 1 17.5.2.23 w:lock: the control is not to be deleted, its content not to be changed, or both
+        if (refusesLocked && tags.Exists(tag => tag.LocalName == "lock" && tag.Prefix == prefix
+                                                && DocxParagraphPropertyXml.Attribute(content.Substring(tag.Start, tag.End - tag.Start), prefix + "val") is not (null or "unlocked")))
+            throw new DocxEditRefusedException("A selected cell holds a locked content control: nothing is pasted over it.");
+        string? first = null, table = null;
         var stays = new List<string>();      // the marks whose other ends stand outside, in order
         int blocks = 0;
         for (int i = 0; i < tags.Count; i++)
@@ -120,17 +133,23 @@ internal static partial class DocxTableEditor
             }
             else if (name != "tbl") throw new DocxEditRefusedException("Content that is not a paragraph lies in the cell: it is not emptied.");
             // viscrs.cxx / swcrsr.cxx SwTableCursor::MakeBoxSels: the box is taken from its first text on, in the table it begins with: that table is not in the range as a whole
-            else if (blocks == 1)
-            {
-                table = EmptiedTable(xml, lines, formatNew, afterEnd);
-                (lines, formatNew) = ([""], null);
-            }
+            else if (blocks == 1 && keepsTable) table = xml;
             else stays.Add(DocxRangeContent.MarksIn(xml, withComments: true));
         }
-        bool isEmpty = lines.Count == 1 && lines[0].Length == 0;
-        if (isEmpty && blocks == 1 && first is not null && DocxParagraphEditor.HoldsNothing(first)) return content;
-        string gaps = "";
-        List<string> made = DocxParagraphEditor.ReplaceRange([first is null ? $"<{prefix}p><{prefix}r></{prefix}r></{prefix}p>" : WithoutContent(first)], stays, ref gaps, 0, 0, lines, runsIn: true, runsOut: true, afterEnd);
+        return new CellContent(first is null ? $"<{prefix}p><{prefix}r></{prefix}r></{prefix}p>" : WithoutContent(first), table, stays, blocks == 1 && first is not null && DocxParagraphEditor.HoldsNothing(first));
+    }
+
+    /// <summary>What is left of a cell's content, and <paramref name="lines"/> in it.</summary>
+    private static string Emptied(string content, CellContent parts, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew, Func<string, string>? afterEnd)
+    {
+        if (parts.IsBlank && lines.Count == 1 && lines[0].Length == 0) return content;
+        string table = "", gaps = "";
+        if (parts.Table is { } first)
+        {
+            table = EmptiedTable(first, lines, formatNew, afterEnd);
+            (lines, formatNew) = ([""], null);
+        }
+        List<string> made = DocxParagraphEditor.ReplaceRange([parts.Paragraph], parts.Stays, ref gaps, 0, 0, lines, runsIn: true, runsOut: true, afterEnd);
         formatNew?.Invoke(made, 0);
         return table + string.Concat(made);
     }
@@ -143,7 +162,7 @@ internal static partial class DocxTableEditor
         var replacements = new List<(int start, int end, string xml)>();
         foreach (DocxTableText.Cell cell in table.Root.Rows.SelectMany(row => row.Cells))
         {
-            string held = ContentOf(table, cell), left = Emptied(held, table.Prefix, lines, formatNew, afterEnd);
+            string held = ContentOf(table, cell), left = Emptied(held, TakenApart(held, table.Prefix, keepsTable: true, refusesLocked: false), lines, formatNew, afterEnd);
             int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
             if (held != left) replacements.Add((start, start + held.Length, left));
             (lines, formatNew) = ([""], null);

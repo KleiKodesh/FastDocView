@@ -812,7 +812,12 @@ public static class DocxHeaderFooterEditTest
             OneEdit(Blocks, $"from {from}:{at} to {to}:{end} deleted", deleted, Replace(from, at, to, end, ""));
             if (typed is not null) OneEdit(Blocks, "and typed over", typed, Replace(from, at, to, end, "Q"));
         }
-        OneEdit(Blocks, "two lines over cells: both where the selection was moved to", "first|{/Q,R/c one/d one}|middle|<k one,k two,k three>|last", Replace(1, 3, 3, 3, "Q", "R"));
+        OneEdit(Blocks, "two lines over cells: into each", "first|{Q,R/Q,R/c one/d one}|middle|<k one,k two,k three>|last", Replace(1, 3, 3, 3, "Q", "R"));
+        DocxPastedTable cells = DocxPastedCellsTest.Small;      // (bold 1, 2 / 3 and 33, 4)
+        OneEdit(Blocks, "copied cells from a caret on, a row added", "first|{a one,a two/b one/*1/2/3,33/4}|middle|<k one,k two,k three>|last", new DocxNoteStep(4, new DocxPasteTable(0, 4, 0, cells)));
+        OneEdit(Blocks, "over selected cells", "first|{*1/b one/3,33/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(1, new DocxPasteTable(0, 4, 2, cells)));
+        OneEdit(Blocks, "in a cell's second paragraph, a table of its own", "first|{a one,a,{*1/2/3,33/4}, two/b one/c one/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(2, new DocxPasteTable(1, 2, 1, cells)));
+        OneEdit(Blocks, "outside a table: not yet", "refused: Cells are pasted this way only inside one table.", new DocxNoteStep(0, new DocxPasteTable(1, 0, 1, cells)));
         OneEdit(Blocks, "a page number over cells", "first|{/(PAGE)1/c one/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(1, new DocxInsertField(3, "PAGE", "1", 3, 3)));
         string held = Control(Plain("k") + Table(Plain("a"), Plain("b"), Plain("c"), Plain("d"), Plain("e"), Plain("f")));      // (paragraphs 0 k, 1-6 the cells)
         OneEdit(held, "a column of a table in a control deleted", "<k,{a//c//e/}>", Replace(2, 0, 6, 1, ""));

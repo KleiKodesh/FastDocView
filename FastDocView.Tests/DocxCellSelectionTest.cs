@@ -33,6 +33,7 @@ public static class DocxCellSelectionTest
         RunContents();
         RunMergedAndNested();
         RunCopied();
+        DocxPastedCellsTest.Run(Modes, (body, mode) => Open(body, mode));
         RunJournal();
         foreach (int seed in new[] { 1, 2, 3 }) RunRandom(seed);
         RunRowsRead();
@@ -49,12 +50,14 @@ public static class DocxCellSelectionTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(At(document, "b"), At(document, "e") + 1 - At(document, "b"), "typed"));
             document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(At(document, "c"), 0, At(document, "i"), new DocxRunFormat(Bold: true)));
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(At(document, "g"), 0, At(document, "h"), ["one", "two"]));
+            document.ApplyParagraphEdit(2, new DocxPasteTable(At(document, "f", 2), 2, At(document, "f", 2), DocxPastedCellsTest.Small));
             document.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(0, 2, At(document, "b", 2), [""]));
+            document.ApplyParagraphEdit(2, new DocxPasteTable(At(document, "33", 2), 2, At(document, "33", 2), DocxPastedCellsTest.Rich));
             document.SaveEdits();
         }
         using DocxWindowedDocument saved = DocxWindowedDocument.Open(path, InMemory);
         saved.ScanAhead(int.MaxValue);
-        TestReport.Check(Short(saved) == ">*a,a2||*c/d|typed|*f/|one,two|*i" && Short(saved, 2) == "||c/~||f", $"saved and read back: {Short(saved)} and {Short(saved, 2)}");
+        TestReport.Check(Short(saved) == ">*a,a2||*c/d|typed|*f/one,two|one,two|*i" && Short(saved, 2) == "||c/~||*1/||3,{in,{deep},|/*item},33", $"saved and read back: {Short(saved)} and {Short(saved, 2)}");
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
@@ -124,7 +127,9 @@ public static class DocxCellSelectionTest
             // typed text goes into the last cell, whichever way the cells were selected
             OneEdit("typed over" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceText(from, to - from, "x"), ">*||c/|x|f/g|h|i", 6, isStart);
             OneEdit("Enter" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRange(from, 0, to, ["", ""]), isStart ? ">*,>*||c/||f/g|h|i" : ">*||c/|,|f/g|h|i", isStart ? 1 : 6, isStart);
-            OneEdit("two lines pasted" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRange(from, 0, to, ["x", "yz"]), isStart ? ">*x,>*yz||c/||f/g|h|i" : ">*||c/|x,yz|f/g|h|i", isStart ? 4 : 9, isStart);
+            // pasted text goes into every one (24.2.7.2, run; Word 16 too)
+            OneEdit("two lines pasted" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRange(from, 0, to, ["x", "yz"]), ">*x,>*yz|x,yz|c/x,yz|x,yz|f/g|h|i", isStart ? 4 : 21, isStart);
+            OneEdit("a formatted word pasted" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRangeFormatted(from, 0, to, [new DocxPastedParagraph([new DocxPastedRun("w", new DocxRunFormat(Bold: true))])]), ">*w|*w|c/*w|*w|f/g|h|i", isStart ? 1 : 9, isStart);
         }
         OneEdit("a column's cells, not those between in the text", Plain, mode, "b", "h", (from, to) => new DocxParagraphReplaceRange(from, 0, to, [""]), ">*a,a2||c/d||f/g||i", -1);
         OneEdit("the other corners: the same cells", Plain, mode, "c", "d", (from, to) => new DocxParagraphReplaceRange(from, 0, to, [""]), ">*||/||/g|h|i", -1);
@@ -200,12 +205,16 @@ public static class DocxCellSelectionTest
             document.ScanAhead(int.MaxValue);
             document.AttachJournal(journals);
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, At(document, "e"), ["x", "y"]) { OfSelection = true, PointIsStart = true });
+            document.ApplyParagraphEdit(0, new DocxPasteTable(At(document, "i"), 0, At(document, "i"), DocxPastedCellsTest.Rich));
+            document.ApplyParagraphEdit(0, new DocxPasteTable(0, 0, At(document, "h"), DocxPastedCellsTest.Rich) { OfSelection = true, PointIsStart = true });
             made = Short(document);
             document.FlushJournalToDisk();
         }
         using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
         recovered.ScanAhead(int.MaxValue);
         bool isRead = recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Short(recovered) == made;
+        recovered.Undo();
+        recovered.Undo();
         recovered.Undo(out DocxUndoneChange? undone);
         TestReport.Check(isRead && undone!.Caret.Offset == 0 && undone.SelectedFrom?.Offset == At(recovered, "e"), $"after a crash: the same cells, the selection the way round it was ({made}, {undone.Caret}, {undone.SelectedFrom})");
     }
@@ -232,11 +241,12 @@ public static class DocxCellSelectionTest
             else
             {
                 int length = byRows.ParagraphText(0).Length, from = random.Next(length + 1), to = Math.Min(length, from + random.Next(60));
-                DocxParagraphEdit edit = random.Next(5) switch
+                DocxParagraphEdit edit = random.Next(6) switch
                 {
                     0 => new DocxParagraphReplaceRange(from, 0, to, [""]),
                     1 => new DocxParagraphReplaceRange(from, 0, to, ["one", "two"]) { PointIsStart = true },
                     2 => new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Bold: random.Next(2) == 0)),
+                    4 => new DocxPasteTable(from, 0, random.Next(2) == 0 ? from : to, random.Next(3) == 0 ? DocxPastedCellsTest.Rich : DocxPastedCellsTest.Small),
                     3 => new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, from, to),
                     _ => new DocxParagraphReplaceText(from, to - from, "k"),
                 };
@@ -273,6 +283,9 @@ public static class DocxCellSelectionTest
             document.Undo();
             document.ApplyParagraphEdit(0, new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Bold: true)));
             _ = document.SelectionText(0, from, 0, to);
+            document.ApplyParagraphEdit(0, new DocxPasteTable(from, 0, from, DocxPastedCellsTest.Small));
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxPasteTable(from, 0, to, DocxPastedCellsTest.Small));
             read.Add($"{document.TableRowsReadForTest - before} rows, {document.TablesReadForTest - tables} tables");
         }
         using (DocxWindowedDocument document = Open(Table([.. Enumerable.Range(0, 20000).Select(row => Row(Cell(P($"r{row}a")), Cell(P($"r{row}b")), Cell(P($"r{row}c"))))]) + P("after"), name: "cell-selection-column.docx"))
@@ -285,9 +298,16 @@ public static class DocxCellSelectionTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(from, 0, to, [""]));
             double deleted = watch.Elapsed.TotalMilliseconds;
             bool isColumn = Regex.Matches(document.ParagraphText(0), "r\\d+b").Count == 0 && Regex.Matches(document.ParagraphText(0), "r\\d+[ac]").Count == 40000;
+            watch.Restart();
             document.Undo();
-            TestReport.Check(isColumn && Regex.Matches(document.ParagraphText(0), "r\\d+b").Count == 20000, $"a column of 20,000 cells emptied and undone (copied in {copied:0} ms, {length} characters; emptied in {deleted:0} ms)");
+            double undone = watch.Elapsed.TotalMilliseconds;
+            watch.Restart();
+            document.ApplyParagraphEdit(0, new DocxPasteTable(from, 0, to, DocxPastedCellsTest.Small));
+            double pasted = watch.Elapsed.TotalMilliseconds;
+            TestReport.Check(Regex.Matches(document.ParagraphText(0), "r\\d+b").Count == 0, $"two rows pasted over a column of 20,000 cells, again and again, in {pasted:0} ms");
+            document.Undo();
+            TestReport.Check(isColumn && Regex.Matches(document.ParagraphText(0), "r\\d+b").Count == 20000, $"a column of 20,000 cells emptied and undone (copied in {copied:0} ms, {length} characters; emptied in {deleted:0} ms, undone in {undone:0} ms)");
         }
-        TestReport.Check(read[0] == read[1] && read[0].EndsWith(" 0 tables", StringComparison.Ordinal), $"a delete, its undo, a format and a copy of two cells of 100 and of 20,000 rows read: {string.Join(" / ", read)}");
+        TestReport.Check(read[0] == read[1] && read[0].EndsWith(" 0 tables", StringComparison.Ordinal), $"a delete, its undo, a format, a copy and two pastes of two cells of 100 and of 20,000 rows read: {string.Join(" / ", read)}");
     }
 }

@@ -1,0 +1,164 @@
+using System.Text;
+
+namespace FastDocView.Docx;
+
+/// <summary>Cells pasted where a table is (<see cref="DocxPasteTable"/>). Rules read in LibreOffice core 519be9d0 and run in 24.2.7.2 (NOTES.md, "Selecting table cells").</summary>
+internal static partial class DocxTableEditor
+{
+    /// <summary>What the document gives a paste: the look of the paragraphs put into a cell, and a table made in a cell (its width there, the paragraph it is like, what is in its cells).</summary>
+    internal interface IPastedLook
+    {
+        void Format(DocxTableText table, DocxTableText.Cell cell, List<string> made, DocxPastedParagraph[] paragraphs);
+        string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf);
+    }
+
+    /// <param name="Caret">The start of the cell the caret was in, or of the one the selection was moved to; after a table put into a cell.</param>
+    /// <param name="From">The start of the cell at the selection's other end; -1: none was selected.</param>
+    /// <param name="LeftOut">Pasted cells past the table's last column.</param>
+    internal readonly record struct PastedCells(string Xml, int Caret, int From = -1, int LeftOut = 0);
+
+    /// <summary>
+    /// The cell whose content pasted cells replace: the one the place is in, when that is in its first paragraph (fecopy.cxx SwFEShell::Paste: the paragraph right after the cell's start
+    /// node, so not one after a table the cell begins with). Null: they go in as a table of their own.
+    /// </summary>
+    public static DocxTableText.Cell? OverwrittenFrom(DocxTableText table, int offset)
+    {
+        int at = table.ParagraphAt(offset);
+        DocxTableText.Cell cell = table.Paragraphs[at].Cell;
+        return at == table.FirstParagraphAfter(cell.Start) && !table.Tables.Exists(nested => ReferenceEquals(nested.Parent, cell) && nested.Start < table.Paragraphs[at].Start)
+               && !((table.IsStory || table.IsControl) && ReferenceEquals(cell.Row.Table, table.Root)) ? cell : null;
+    }
+
+    /// <summary>
+    /// The one rule of which pasted cell goes where (tblcpy.cxx TableStructure::assignBoxes), row by row. Over selected cells the pasted rows and the cells of each are taken again from the first
+    /// when they are used up. From a cell on, a pasted row's cells go one by one into the cells that end past that cell's left edge, whatever the widths; a pasted row that begins further in
+    /// than the first one begins as many edges further here. A cell merged into the one above it uses up a pasted one, which is then in no cell.
+    /// </summary>
+    private static List<(DocxTableText.Cell Cell, DocxPastedCell Source)> Placed(IReadOnlyList<(DocxTableText.Row Row, List<DocxTableText.Cell> Cells)> rows, DocxTableText.Cell? from, DocxPastedTable source, out int leftOut)
+    {
+        var placed = new List<(DocxTableText.Cell, DocxPastedCell)>();
+        leftOut = 0;
+        List<int> edges = from is null ? [] : EdgesOf(rows.Select(row => (row.Row.GridBefore, row.Row.Cells.Select(cell => cell.Column + cell.Span)))),
+            sourceEdges = from is null ? [] : EdgesOf(source.Rows.Select(row => (row.Before, row.Cells.Select((_, i) => row.Before + row.Cells.Take(i + 1).Sum(cell => cell.Span)))));
+        for (int i = 0; i < rows.Count; i++)
+        {
+            DocxPastedRow pasted = source.Rows[i % source.Rows.Length];
+            if (pasted.Cells.Length == 0) continue;
+            int next = 0;
+            if (from is null)
+            {
+                foreach (DocxTableText.Cell cell in rows[i].Cells) placed.Add((cell, pasted.Cells[next++ % pasted.Cells.Length]));
+                continue;
+            }
+            int start = edges.IndexOf(from.Column) + Math.Max(0, sourceEdges.IndexOf(pasted.Before) - sourceEdges.IndexOf(source.Rows[0].Before));
+            foreach (DocxTableText.Cell cell in rows[i].Cells)
+                if (next < pasted.Cells.Length && edges.IndexOf(cell.Column + cell.Span) > start) placed.Add((cell, pasted.Cells[next++]));
+            leftOut += pasted.Cells.Skip(next).Count(cell => !cell.IsCovered);
+        }
+        placed.RemoveAll(place => !place.Item1.IsDrawn);
+        return placed;
+    }
+
+    /// <summary>The columns at which a cell of these rows begins or ends, in order: the edges TableStructure::addBox gathers.</summary>
+    private static List<int> EdgesOf(IEnumerable<(int Before, IEnumerable<int> Ends)> rows) => [.. new SortedSet<int>(rows.SelectMany(row => row.Ends.Append(row.Before)).Append(0))];
+
+    /// <summary>Selected cells filled with pasted ones; they are selected after it.</summary>
+    public static PastedCells PasteOver(DocxTableText table, SelectedCells cells, bool pointIsStart, DocxPastedTable source, IPastedLook look)
+    {
+        DocxTableText.Table inner = cells.Range.Table;
+        var rows = new List<(DocxTableText.Row, List<DocxTableText.Cell>)>();
+        foreach (DocxTableText.Cell cell in cells.Cells)
+        {
+            if (rows.Count == 0 || !ReferenceEquals(rows[rows.Count - 1].Item1, cell.Row)) rows.Add((cell.Row, []));
+            rows[rows.Count - 1].Item2.Add(cell);
+        }
+        string edited = Filled(table, Placed(rows, null, source, out _), look);
+        (DocxTableText.Cell point, DocxTableText.Cell mark) = pointIsStart ? (cells.First, cells.Last) : (cells.Last, cells.First);
+        int[] places = PlacesInCells(edited, inner.Start, [(inner.Rows.IndexOf(point.Row), point.Column), (inner.Rows.IndexOf(mark.Row), mark.Column)]);
+        return new PastedCells(edited, places[0], places[1]);
+    }
+
+    /// <summary>
+    /// The cells from <paramref name="from"/> on, right and down, filled with pasted ones. Rows the table lacks are added like its last one, empty where nothing comes (InsNewTable:
+    /// InsertRow behind the last line); <paramref name="table"/> then holds that row, and those a cell of it is merged down from.
+    /// </summary>
+    public static PastedCells PasteFrom(DocxTableText table, DocxTableText.Cell from, DocxPastedTable source, IPastedLook look)
+    {
+        DocxTableText.Table inner = from.Row.Table;
+        if (inner.HasWrappedRows) throw new DocxEditRefusedException("Rows in a content control are not edited yet.");
+        int row = inner.Rows.IndexOf(from.Row), missing = row + source.Rows.Length - inner.Rows.Count, column = from.Column, start = inner.Start;
+        if (missing > 0)
+        {
+            (int before, int after) = (inner.RowsBefore, inner.RowsAfter);
+            table = DocxTableText.Read(InsertRows(table, inner, inner.Rows.Count - 1, above: false, missing).Xml);
+            inner = table.Root.Start == start ? table.Root : table.Tables.Find(nested => nested.Start == start)!;
+            (inner.RowsBefore, inner.RowsAfter) = (before, after);
+            from = CellAt(inner, row, column)!;
+        }
+        var rows = inner.Rows.Skip(row).Take(source.Rows.Length).Select(held => (held, held.IsDeleted ? [] : held.Cells.FindAll(cell => !cell.IsDeleted))).ToList();
+        string edited = Filled(table, Placed(rows, from, source, out int leftOut), look);
+        return new PastedCells(edited, PlaceInCell(edited, start, row, column), LeftOut: leftOut);
+    }
+
+    /// <summary>The pasted table put into the cell at a place of its text; the caret after it.</summary>
+    public static PastedCells PasteInto(DocxTableText table, int offset, DocxPastedTable source, IPastedLook look)
+    {
+        DocxTableText.Cell cell = table.Paragraphs[table.ParagraphAt(offset)].Cell;
+        string paragraph = WithoutContent(table.XmlOf(table.Paragraphs[table.ParagraphAt(offset)]));
+        (string edited, int caret) = InsertNested(table.Xml, offset, (width, held, _) => look.InnerTable(width, held, source, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)), isCaretAfter: true);
+        return new PastedCells(edited, caret);
+    }
+
+    /// <summary>Each cell's content replaced by its pasted one's: the cell keeps its own properties, so its width, shading and merging (tblcpy.cxx lcl_CpyBox copies the nodes in the box).</summary>
+    private static string Filled(DocxTableText table, List<(DocxTableText.Cell Cell, DocxPastedCell Source)> placed, IPastedLook look)
+    {
+        // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
+        List<CellContent> apart = placed.ConvertAll(place => TakenApart(ContentOf(table, place.Cell), table.Prefix, keepsTable: false, refusesLocked: true));
+        var replacements = new List<(int start, int end, string xml)>();
+        for (int i = 0; i < placed.Count; i++)
+        {
+            (DocxTableText.Cell cell, DocxPastedCell source) = placed[i];
+            string held = ContentOf(table, cell), filled = PastedContent(table, cell, apart[i].Paragraph, apart[i].Stays, source, InnerWidthOf(cell), look);
+            int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
+            if (held != filled) replacements.Add((start, start + held.Length, filled));
+        }
+        return Splice(table.Xml, replacements);
+    }
+
+    /// <summary>A cell's content as pasted: its paragraphs like <paramref name="paragraph"/> but for the look they bring, its tables; it ends with a paragraph (CT_Tc), as one stands between two tables.</summary>
+    private static string PastedContent(DocxTableText table, DocxTableText.Cell cell, string paragraph, IReadOnlyList<string> stays, DocxPastedCell source, int width, IPastedLook look)
+    {
+        var content = new StringBuilder();
+        void Put(DocxPastedParagraph[] paragraphs)
+        {
+            string gaps = "";
+            List<string> made = DocxParagraphEditor.ReplaceRange([paragraph], stays, ref gaps, 0, 0, [.. paragraphs.Select(one => one.Text)], runsIn: true, runsOut: true, afterEnd: null);
+            look.Format(table, cell, made, paragraphs);
+            foreach (string one in made) content.Append(one);
+            stays = [];
+        }
+        DocxPastedBlock[] blocks = source.IsCovered ? [] : source.Content;
+        bool needsParagraph = false;
+        for (int i = 0; i < blocks.Length;)
+        {
+            if (blocks[i].Table is { } inner)
+            {
+                if (needsParagraph) Put([new DocxPastedParagraph([])]);
+                content.Append(look.InnerTable(width, paragraph, inner, (pasted, wide) => PastedContent(table, cell, paragraph, [], pasted, wide, look)));
+                needsParagraph = true;
+                i++;
+                continue;
+            }
+            int end = i;
+            while (end < blocks.Length && blocks[end].Table is null) end++;
+            DocxPastedParagraph[] paragraphs = [.. blocks.Skip(i).Take(end - i).Select(block => block.Paragraph!)];
+            Put(paragraphs);
+            // (a style the paste added has its id on the paragraph now, for the journal)
+            for (int at = 0; at < paragraphs.Length; at++) blocks[i + at] = blocks[i + at] with { Paragraph = paragraphs[at] };
+            needsParagraph = false;
+            i = end;
+        }
+        if (needsParagraph || content.Length == 0) Put([new DocxPastedParagraph([])]);
+        return content.ToString();
+    }
+}

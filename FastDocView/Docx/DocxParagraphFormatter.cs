@@ -167,6 +167,10 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     public int CaretOffset { get; init; }
     /// <summary>The edit was over selected cells: <see cref="CaretBlock"/> and <see cref="CaretOffset"/> say where the caret goes on.</summary>
     public bool IsOfCells { get; init; }
+    /// <summary>After pasted cells were put over selected ones these are selected again: from here to <see cref="CaretOffset"/>; -1: a bare caret.</summary>
+    public int SelectedFrom { get; init; } = -1;
+    /// <summary>Pasted cells that had no column to go to: the table is not made wider.</summary>
+    public int CellsLeftOut { get; init; }
     /// <summary>Where an undo and a redo of it leave the caret, when the edit made tells more than the edit asked; null: <see cref="DocxStepCarets.Of"/>.</summary>
     internal DocxStepCarets? Carets { get; init; }
     /// <summary>Paragraph properties over a range: it holds a list item (one already at its last level too).</summary>

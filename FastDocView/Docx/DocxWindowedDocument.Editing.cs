@@ -995,7 +995,20 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void FormatPastedLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
     {
-        // every format checked before anything changes (a bad one refuses the whole paste)
+        ThrowIfNotPasted(pasted);
+        FormatPastedParagraphsLocked(paragraphs, offset, pasted, new PastedAdditions());
+    }
+
+    /// <summary>What one paste adds to the document, wherever its text goes: its lists by kind and its styles by name.</summary>
+    private sealed class PastedAdditions
+    {
+        public readonly Dictionary<string, int> Lists = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string?> StyleIds = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>Every format is checked before anything changes: a bad one refuses the whole paste.</summary>
+    private static void ThrowIfNotPasted(IEnumerable<DocxPastedParagraph> pasted)
+    {
         var checkedFormats = new HashSet<DocxRunFormat>();
         foreach (DocxPastedParagraph paragraph in pasted)
         {
@@ -1004,14 +1017,12 @@ public sealed partial class DocxWindowedDocument
             if (paragraph.ListKind is not (null or "bullet" or "number"))
                 throw new ArgumentException($"List kind \"{paragraph.ListKind}\" is not \"bullet\" or \"number\".");
         }
-        FormatPastedParagraphsLocked(paragraphs, offset, pasted);
     }
 
-    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
+    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted, PastedAdditions added)
     {
-        var pasteLists = new Dictionary<string, int>(StringComparer.Ordinal);
+        (Dictionary<string, int> pasteLists, Dictionary<string, string?> styleIds) = (added.Lists, added.StyleIds);
         var shapes = new DocxPastedParagraphShapes();
-        var styleIds = new Dictionary<string, string?>(StringComparer.Ordinal);
         for (int i = 0; i < pasted.Length && i < paragraphs.Count; i++)
         {
             DocxPastedParagraph paragraph = pasted[i];
@@ -1091,6 +1102,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>Lists a paste added (<see cref="PastedListNumIdLocked"/>): the save writes them into numbering.xml.</summary>
     private readonly List<(XElement AbstractNum, XElement Num)> _addedLists = [];
+    internal int ListCountForTest => _addedLists.Count;
     /// <summary>The bullet list pastes share (bullets have no count to restart); 0 before the first.</summary>
     private int _pastedBulletNumId;
 
@@ -1224,6 +1236,7 @@ public sealed partial class DocxWindowedDocument
             case DocxInsertTable insertTable: return InsertTableLocked(live, blockIndex, insertTable);
             case DocxTableEdit tableEdit: return EditTableLocked(live, blockIndex, tableEdit);
             case DocxSplitCell split: return SplitCellLocked(live, blockIndex, split);
+            case DocxPasteTable cells: return PasteTableLocked(live, blockIndex, cells);
             case DocxParagraphReplaceText inTable when IsTableLocked(blockIndex): return ReplaceTextInTableLocked(live, blockIndex, inTable);
             case DocxParagraphEnter enter: return EnterLocked(live, blockIndex, enter);
             case DocxParagraphSplit split:
