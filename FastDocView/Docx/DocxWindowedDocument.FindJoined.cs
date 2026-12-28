@@ -15,6 +15,10 @@ public sealed partial class DocxWindowedDocument
     {
         /// <summary>Its blocks' texts, by their number from <see cref="ReplaceSlot.First"/> on; a block the reader passed over has none.</summary>
         public DocxFindBlock[] Read = [];
+        /// <summary>The bytes of their texts as the index counts them; -1: the index is to be asked.</summary>
+        public int[] TextBytes = [];
+        /// <summary>By block from the first on, a Replace All's: such bytes from the search's first block on up to it, but of those the index is to be asked for (<see cref="ReplaceRun.AskedFor"/>).</summary>
+        public long[] TextBefore = [];
         public Task? Reading;
         public JoinedGroup? Group;
         /// <summary>How much of it a Replace All has not put in its run yet: its buffers are not used again before, also when the search is done with it (<see cref="IsDropped"/>).</summary>
@@ -103,8 +107,10 @@ public sealed partial class DocxWindowedDocument
 
         private DocxFindBlock Kept(int block) => _kept[block - _keptFirst];
 
-        private static DocxFindBlock[] TextsOf(int first, int count, byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds)
+        /// <param name="textBytes">Receives <see cref="JoinedSlot.TextBytes"/>.</param>
+        private static DocxFindBlock[] TextsOf(int first, int count, byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, int[]? textBytes = null)
         {
+            if (textBytes is not null) for (int i = 0; i < count; i++) textBytes[i] = -1;
             var read = new DocxFindBlock[count];
             char[] chars = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
             try
@@ -113,11 +119,14 @@ public sealed partial class DocxWindowedDocument
                 {
                     bool isParagraph = kinds[i] == WordDocumentBlockKind.Paragraph;
                     // most paragraphs, as FindPlain reads them
-                    if (isParagraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, out int[]? marks))
+                    if (isParagraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, out int[]? marks, out int ofText))
                     {
-                        if (length >= 0) read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), marks, DocxFindEdges.Paragraph);
+                        if (textBytes is not null) textBytes[blocks[i].blockIndex - first] = ofText >= 0 ? ofText : DocxParagraphText.TextBytesOf(bytes.AsSpan(blocks[i].start, blocks[i].length));
+                        if (length < 0) continue;
+                        read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), marks, DocxFindEdges.Paragraph);
                         continue;
                     }
+                    if (textBytes is not null) textBytes[blocks[i].blockIndex - first] = DocxParagraphText.TextBytesOf(bytes.AsSpan(blocks[i].start, blocks[i].length));
                     read[blocks[i].blockIndex - first] = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 }
             }
@@ -140,10 +149,11 @@ public sealed partial class DocxWindowedDocument
             if (slot.Count == 0) { _free.Push(slot); return false; }
             if (slot.Length < 0) document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
             _next += slot.Count;
+            if (run is not null && slot.TextBytes.Length < slot.Count) slot.TextBytes = new int[slot.Count];
             slot.Reading = DocxSearchThreads.Run(() =>
             {
                 slot.Blocks ??= DocxBlockSpans.Find(slot.Bytes.AsSpan(0, slot.Length), slot.First, slot.Count, slot.IsEndExact, out slot.Kinds);
-                if (slot.Blocks is not null) slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds);      // null: what the bytes do not tell, the index is asked (Read)
+                if (slot.Blocks is not null) slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds, run is null ? null : slot.TextBytes);      // null: what the bytes do not tell, the index is asked (Read)
             });
             _live.Add(slot);
             return true;
@@ -155,7 +165,7 @@ public sealed partial class DocxWindowedDocument
             if (slot.Blocks is null)
             {
                 document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
-                WaitFor(slot.Reading = DocxSearchThreads.Run(() => slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds)), stop);
+                WaitFor(slot.Reading = DocxSearchThreads.Run(() => slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds, run is null ? null : slot.TextBytes)), stop);
             }
             return slot.Read;
         }
@@ -287,7 +297,7 @@ public sealed partial class DocxWindowedDocument
                 if (last > block && !takesOthers) { slot.Made[i] = new ReplacedBlock(here, length, VerifiesTreeBounds ? HashOf(before) : 0, LastBlock: last); continue; }
                 bool isRead = slot.Kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(slot.Bytes, start, length, ref slot.Chars, out int read, out _, slot.Pieces) && read >= 0;
                 ReplacedBlock replaced = Replaced(block, before, here, isRead, slot);
-                slot.Made[i] = !takesOthers ? replaced : replaced.Left is null ? replaced with { LastBlock = last, TakesOthers = true, BeforeLength = slot.Blocks[i + last - block].start + slot.Blocks[i + last - block].length - start } : replaced with { Left = null, LastBlock = last };
+                slot.Made[i] = !takesOthers ? replaced : replaced.Left is null ? replaced with { LastBlock = last, TakesOthers = true, GoneAt = slot.Blocks[i + 1].start, BeforeLength = slot.Blocks[i + last - block].start + slot.Blocks[i + last - block].length - start } : replaced with { Left = null, LastBlock = last };
             }
             return at;
         }
@@ -432,7 +442,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ReplaceJoinedLocked(DocxLiveBody live, DocxExpressionFind find, int firstBlock, DocxParagraphReplacePlain edit)
     {
         // whether a match is left is known only of the new paragraphs joined: the page searches again (as findModel.ts replaceAll -> research)
-        var run = new ReplaceRun(this, live) { MayMatchAgain = true, Stop = edit.Stop };
+        var run = new ReplaceRun(this, live) { MayMatchAgain = true, Stop = edit.Stop, SearchedFrom = firstBlock };
         var range = new DocxExpressionFind.JoinedRange(firstBlock, edit.Offset, edit.EndBlock + 1, edit.EndOffset);
         var changes = new List<DocxTextChange>();
         var search = new JoinedSearch(this, find, range, edit.With, run, int.MaxValue);
@@ -475,6 +485,7 @@ public sealed partial class DocxWindowedDocument
             inflated?.BeginReadAhead();
             search.Begin(firstBlock);
             (int Block, int Offset)? ended = null;
+            long textBefore = 0;
             while (!search.IsAtEnd && search.Start(readsAhead: true, null, false, edit.Stop))
             {
                 WaitFor(search.Oldest.Search, edit.Stop);
@@ -484,6 +495,7 @@ public sealed partial class DocxWindowedDocument
                     WaitFor(search.Oldest.Search, edit.Stop);
                 }
                 ended = search.Oldest.Ended ?? ended;
+                foreach (JoinedSlot slot in search.Oldest.Slots) textBefore = run.SumTexts(slot, textBefore);
                 foreach (JoinedSlot slot in search.Oldest.Slots)
                 for (int i = 0; i < slot.Kinds.Length; i++)
                 {
@@ -511,8 +523,8 @@ public sealed partial class DocxWindowedDocument
                     (JoinedSlot slot, int i, var step) = steps.Peek();
                     if (!search.IsLast && held < HeldBatches && run.IsBeingMade(step?.Block ?? slot.Blocks![i].blockIndex)) break;
                     steps.Dequeue();
-                    if (step is { } group) run.Matched(group.Block, group.Made with { Here = group.Here.ToArray(), LastBlock = group.LastBlock }, slot.New);
-                    else if (i < slot.Made.Length && slot.Made[i] is { } replaced) run.Matched(slot.Blocks![i].blockIndex, replaced, slot.New);
+                    if (step is { } group) run.Matched(group.Block, group.Made with { Here = group.Here.ToArray(), LastBlock = group.LastBlock }, slot.New, slot);
+                    else if (i < slot.Made.Length && slot.Made[i] is { } replaced) run.Matched(slot.Blocks![i].blockIndex, replaced, slot.New, slot);
                     else run.Unmatched(slot.Blocks![i].blockIndex, slot.Bytes.AsSpan(slot.Blocks[i].start, slot.Blocks[i].length));
                     Release(slot);
                 }

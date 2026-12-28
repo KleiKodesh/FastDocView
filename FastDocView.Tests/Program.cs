@@ -83,6 +83,15 @@ for (int i = 0; i < args.Length; i++)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions
         case "--replace-line-ends": DocxExpressionFindTest.RunLineEndChecks(); skipSynthetic = true; break;   // the part of that over paragraphs' ends (seconds)
+        case "--replaced-run":
+        {
+            // the index after a Replace All that joins and splits paragraphs (seconds); [documents [seed]]
+            var runArgs = new List<int>();
+            while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { runArgs.Add(value); i++; }
+            DocxReplacedRunTest.Run(runArgs.Count > 0 ? runArgs[0] : 24, runArgs.Count > 1 ? runArgs[1] : 1);
+            skipSynthetic = true;
+            break;
+        }
         case "--field-counters": DocxFieldCountersTest.Run(); skipSynthetic = true; break;   // counted fields (SEQ, AUTONUM, LISTNUM) through edits (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--built-in-styles": DocxBuiltInStylesTest.Run(); skipSynthetic = true; break;   // Word's built-in styles made with their first use
