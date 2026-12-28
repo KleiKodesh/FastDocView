@@ -59,8 +59,6 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
   const pen = document.createElement('canvas').getContext('2d')
   const inkTop = (node, i, box) => { const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(node.parentElement); pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`; const size = pen.measureText(node.data[i]); return box.top + size.fontBoundingBoxAscent - size.actualBoundingBoxAscent }
   const isShown = box => { const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2; return x > paper.left && x < paper.right && y > top && y < body.bottom }
-  // (the rows a page hands on to the next one take no room there and are not painted; their letters keep a place)
-  const isHandedOn = one => getComputedStyle(one).visibility === 'collapse'
   for (const block of element.querySelectorAll('.paged-block')) {
     if (block.dataset.block < from || block.dataset.block > to) continue
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -69,7 +67,7 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
     // (what the page adds itself is not counted: a letter has the same place on every page)
     const isAdded = node => node.parentElement.closest('.paged-repeated-header, .paged-mark-line') !== null
     for (let node = walker.nextNode(); node; place += isAdded(node) ? 0 : node.data.length, node = walker.nextNode()) {
-      if (isAdded(node) || node.parentElement.closest('style, script, tr[data-header-row]') || isHandedOn(node.parentElement)) continue
+      if (isAdded(node) || node.parentElement.closest('style, script, tr[data-header-row]')) continue
       for (let i = 0; i < node.data.length; i++) {
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
@@ -95,7 +93,7 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
   const elsewhere = []
   for (const row of element.querySelectorAll('.paged-block tr')) {
     const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, node => /\S/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode()
-    if (!text || text.parentElement.closest('tr') !== row || isHandedOn(row)) continue
+    if (!text || text.parentElement.closest('tr') !== row) continue
     range.setStart(text, text.data.search(/\S/)); range.setEnd(text, text.data.search(/\S/) + 1)
     const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2, top = document.elementFromPoint(x, y)
     const rest = row.closest('.paged-cut-rest')?.getClientRects()[0].top ?? -Infinity
