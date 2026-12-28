@@ -14,10 +14,10 @@ public sealed record WordDocumentBlockHtml(int BlockIndex, WordDocumentBlockKind
     // What in it stands on the blocks before it or elsewhere, for a host that keeps drawn blocks while the document is edited: an edit names what
     // moved (Docx.DocxBlocksChange), and only the kept blocks that show it are read again (DocxBlocksChange.Reaches). Told by the edited format, .docx.
 
-    /// <summary>The list its label is counted in; null: no label, or one without a number (a bullet).</summary>
+    /// <summary>The list the numbers of its labels are counted in; null: no number (<see cref="ListLevels"/> 0; a bullet is none), or numbers of several lists (a table).</summary>
     public int? ListId { get; init; }
 
-    /// <summary>The levels of that list (a bit each) whose numbers the label shows.</summary>
+    /// <summary>The levels (a bit each) whose numbers the labels show.</summary>
     public int ListLevels { get; init; }
 
     /// <summary>A field in it or in its notes read other blocks: another one's number or text, the headings, or the place of a block (a page reference's

@@ -20,6 +20,7 @@ internal static class DocxListFunctionTest
     {
         RunLaw(runs, seed);
         RunSpans(Math.Max(200, runs / 10), seed);
+        RunRows(1500, seed);
         RunManyOverrides();
         RunReferences();
         RunTypingAtSpanEnds();
@@ -177,6 +178,35 @@ internal static class DocxListFunctionTest
     /// Every item a num of its own with a start override, as Word leaves after many copies. An edit in one span looks at the overrides of that span (what
     /// 256 KB of paragraphs hold) and of no other: the same for 5,000 nums and for 50,000.
     /// </summary>
+    /// <summary>The rows of a table, changed at random: what stands joined in the tree is what the rows make one after the other.</summary>
+    private static void RunRows(int edits, int seed)
+    {
+        var random = new Random(seed);
+        string? wrong = null;
+        for (int table = 0; table < 6 && wrong is null; table++)
+        {
+            DocxNumberingDefinitions lists = Definitions(random);
+            int plain = random.Next(1, 5);
+            byte[]? Any() => random.Next(plain) > 0 ? null : RunOf(lists, Enumerable.Range(0, 1 + random.Next(3)).Select(_ => Place(random)).ToArray()) is { Length: > 0 } run ? run : null;
+            var rows = new List<byte[]?>();
+            var items = new DocxTableRowItems();
+            for (int edit = 0; edit < edits && wrong is null; edit++)
+            {
+                int first = random.Next(rows.Count + 1), count = Math.Min(rows.Count - first, random.Next(4) == 0 ? random.Next(200) : random.Next(3));
+                byte[]?[] put = Enumerable.Range(0, random.Next(2) == 0 ? count : random.Next(6) == 0 ? random.Next(300) : random.Next(3)).Select(_ => Any()).ToArray();
+                items.Replace(first, count, put);
+                rows.RemoveRange(first, count);
+                rows.InsertRange(first, put);
+                List<byte[]?> now = items.RowsForTest(out bool isSummed);
+                int row = random.Next(rows.Count + 1), next = rows.FindIndex(row, one => one is not null);
+                byte[] before = rows.Take(row).Aggregate(DocxListRun.Empty, (all, one) => one is null ? all : DocxListRun.Compose(all, one));
+                if (!isSummed || now.Count != rows.Count || !now.Zip(rows, (a, b) => a is null ? b is null : b is not null && a.SequenceEqual(b)).All(same => same)) wrong = $"table {table}, edit {edit}: the rows";
+                else if (!items.RunBefore(row).SequenceEqual(before) || items.NextWithItem(row) != next) wrong = $"table {table}, edit {edit}: what stands before row {row}";
+            }
+        }
+        TestReport.Check(wrong is null, $"{6 * edits} changes of a table's rows: what they do to their lists, joined {wrong}");
+    }
+
     private static void RunManyOverrides()
     {
         const int perSpan = 1250;       // 256 KB of items of some 200 bytes
@@ -237,8 +267,8 @@ internal static class DocxListFunctionTest
     private static void RunReferences()
     {
         const string between = "<w:r><w:t xml:space=\"preserve\"> | </w:t></w:r>";
-        // \r outside the list is the item's own level alone, and in the list the levels the field's paragraph does not share (Word 16, WordFieldEvaluator.ParagraphNumber):
-        // so a second \r stands in an item of the list
+        // \r gives the levels in which the item differs from the list's last item before the field (Word 16, scripts/word-cell-refs-probe.ps1; WordFieldEvaluator.ParagraphNumber): all of them where there is none,
+        // and a second \r stands in an item of the list
         var body = new StringBuilder("<w:p>" + Field("REF far \\w") + between + Field("REF far \\r") + "</w:p>");
         body.Append("<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>" + between + Field("REF far \\r") + "</w:p>");
         const int items = 4000;
@@ -255,7 +285,7 @@ internal static class DocxListFunctionTest
         string undone = Shown();
         document.Redo();
         string redone = Shown();
-        string Expected(int number) => $"{number})a) | a); {number})a); {number})a)";
+        string Expected(int number) => $"{number})a) | {number})a); {number})a); {number})a)";
         TestReport.Check(document.CurrentIndex.AnchorCount >= 3 && before == Expected(items) && entered == Expected(items + 1) && undone == before && redone == entered,
                          $"REF \\w, \\r (outside the list, in it) and STYLEREF \\w of an item {document.CurrentIndex.AnchorCount - 1} spans on: {before} / Enter: {entered} / undo: {undone} / redo: {redone}");
     }

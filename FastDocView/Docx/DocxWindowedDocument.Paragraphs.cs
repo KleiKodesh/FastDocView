@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
@@ -12,9 +13,11 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The list each Bullets / Numbering / Multilevel spec made last (a bullet list is shared; a number list continues from the paragraph above).</summary>
     private readonly Dictionary<string, int> _formatListNumIds = new(StringComparer.Ordinal);
 
-    private sealed class ParagraphFormatContext(DocxWindowedDocument document, int listNumId) : IDocxParagraphFormatContext
+    /// <param name="listNumId">The list a paragraph is put in: asked for at the first one, so a range that takes none makes no list (a definition no journal record brings back).</param>
+    private sealed class ParagraphFormatContext(DocxWindowedDocument document, Func<int>? listNumId = null) : IDocxParagraphFormatContext
     {
-        public int ListNumId => listNumId;
+        private int? _listNumId;
+        public int ListNumId => _listNumId ??= listNumId?.Invoke() ?? 0;
         public string? StyleWithList(string? styleId, bool isListed)
         {
             bool isDefault = styleId is null || styleId == document._styles.DefaultParagraphStyleId;
@@ -164,14 +167,13 @@ public sealed partial class DocxWindowedDocument
         format.Validate();
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
-        // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
-        if (format.List is not null && !HasParagraphLocked(blockIndex, edit.EndBlock)) throw new DocxEditRefusedException("A list is not made in table cells yet.");
-        int listNumId = format.List is { } list && list != "none" ? FormatListNumIdLocked(list, BodyParagraph(blockIndex - 1)) : 0;
-        var context = new ParagraphFormatContext(this, listNumId);
+        // looked for before the body changes: the paragraph above is the one above the range
+        string? above = format.List is { } list && list != "none" && !list.StartsWith("bullet:", StringComparison.Ordinal) ? ListAboveLocked(live, StartOfFirstParagraphLocked(live, blockIndex, edit.Offset)) : null;
+        var context = new ParagraphFormatContext(this, () => FormatListNumIdLocked(format.List!, above));
         var shapes = new Dictionary<string, string>(StringComparer.Ordinal);
         int tables = 0;
         bool inTable = false;
-        bool setsIndents = format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null || format.IndentSteps != 0;
+        bool setsIndents = format.IndentStart is not null || format.IndentEnd is not null || format.FirstLine is not null || format.IndentSteps != 0 || format.List is not null;
         string? BodyParagraph(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block).TrimStart() : null;
         string Formatted(int block, string held)
         {
@@ -191,9 +193,10 @@ public sealed partial class DocxWindowedDocument
             }
             return string.Concat(lead, split.Head.Substring(0, split.TagEnd), made, split.Tail);
         }
-        // a list in a cell is not made: the page draws no number or bullet there (a list label is the block's, and a table is one block)
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset),
-            editTable: format.List is not null || format.ListItemsOnly ? null : (block, text, textStart) =>
+        // LibreOffice does: every paragraph of the range alike, in cells and content controls too (sw/source/core/edit/ednumber.cxx SwEditShell::SetCurNumRule,
+        // docnum.cxx SwDoc::SetNumRule: the nodes from the selection's start to its end)
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset), takesControls: true,
+            editTable: (block, text, textStart) =>
             {
                 var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
@@ -203,10 +206,13 @@ public sealed partial class DocxWindowedDocument
                     {
                         if (!setsIndents) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
-                        context.InCell(text, cell);
-                        context.Around = () => AroundInCell(text, at);
+                        // a content control's own paragraphs are the body's
+                        bool isInCell = !text.IsControl || !text.IsOwn(text.Paragraphs[at]);
+                        context.InCell(isInCell ? text : null, isInCell ? cell : null);
+                        context.Around = () => AroundInCell(text, at) is var (before, after) && isInCell ? (before, after)
+                            : (before ?? (at == 0 ? BodyParagraph(block - 1) : null), after ?? (at == text.Paragraphs.Count - 1 ? BodyParagraph(block + 1) : null));
                         string made = Formatted(block, paragraph);
-                        if (!ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
+                        if (isInCell && !ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
                         return made;
                     }, more: () => DocxTableCellConditions.MarksOf(text, indented, _styles));
                 }
@@ -224,20 +230,52 @@ public sealed partial class DocxWindowedDocument
         (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
          at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
 
-    private bool HasParagraphLocked(int first, int last)
+    /// <summary>Where the paragraph at <paramref name="offset"/> of a block's text starts in the body.</summary>
+    private long StartOfFirstParagraphLocked(DocxLiveBody live, int blockIndex, int offset)
     {
-        for (int block = first; block <= last; block++)
-            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) return true;
-        return false;
+        long start = _blocks.BlockStartOffset(blockIndex);
+        if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Paragraph) return start;
+        if (IsTableLocked(blockIndex))
+        {
+            if (RowsOfRangeLocked(live, blockIndex, offset, offset, keepsCodes: true) is not { } read) return start;
+            int at = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)].Start;
+            return start + read.Rows.StartOf(read.First) + Encoding.UTF8.GetByteCount(read.Table.Xml.Substring(read.Head.Length, at - read.Head.Length));
+        }
+        string xml = live.ReadString(start, _blocks.BlockEndOffset(blockIndex) - start);
+        DocxTableText control = DocxTableText.Read(xml, keepsCodes: true);
+        return control.Paragraphs.Count == 0 ? start : start + Encoding.UTF8.GetByteCount(xml.Substring(0, control.Paragraphs[control.ParagraphAt(offset)].Start));
+    }
+
+    /// <summary>
+    /// The paragraph above a place whose list a new one goes on with: the nearest that is an item, empty ones without a list passed over; null when one with text and no list
+    /// comes first. LibreOffice does: sw/source/core/doc/docnum.cxx <c>SwDoc::SearchNumRule</c>, back over every paragraph whatever cell it is in, until one has a list or text.
+    /// </summary>
+    private string? ListAboveLocked(DocxLiveBody live, long before) => ListAboveIn(DocxParagraphsBefore.In(live.Read, _blocks.BlockStartOffset(0), before));
+
+    private string? ListAboveIn(IEnumerable<string> paragraphsBefore)
+    {
+        foreach (string paragraph in paragraphsBefore)
+        {
+            if (IsListItemLocked(paragraph)) return paragraph;
+            if (DocxParagraphsBefore.HoldsContent(paragraph)) return null;
+        }
+        return null;
+    }
+
+    private bool IsListItemLocked(string xml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+        return ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level).IsList;
     }
 
     /// <summary>
     /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a number spec joins the number list of the
-    /// paragraph just above (the file's own lists too) when its first level is this spec's, or any with
+    /// item above (the file's own lists too) when its first level is this spec's, or any with
     /// <see cref="DocxParagraphLists.ContinuePrefix"/>, none with "new:" (<see cref="DocxParagraphLists.WithoutNew"/>); a multilevel spec joins its own last list there; else a new list counting
     /// from 1. Deterministic (a journal replay makes the same ids).
     /// </summary>
-    /// <param name="above">The paragraph just above, of the body or of the same header; null: none.</param>
+    /// <param name="above">The item above (<see cref="ListAboveLocked"/>), of the body or of the same header; null: none.</param>
     private int FormatListNumIdLocked(string spec, string? above)
     {
         bool joinsAny = spec.StartsWith(DocxParagraphLists.ContinuePrefix, StringComparison.Ordinal);

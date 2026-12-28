@@ -470,15 +470,14 @@ public static class DocxNoteEditor
     internal static bool IsHeaderFooter(string storyXml) => DocxEditXmlTags.Read(storyXml).Find(IsStoryRoot) is { LocalName: "hdr" or "ftr" };
 
     /// <summary>
-    /// For each of the paragraphs <paramref name="first"/>..<paramref name="last"/> the cell it is in and the outermost table around that (their places in the XML; -1: none),
-    /// and whether it is the header's own: in no table and no content control.
+    /// For each of the paragraphs <paramref name="first"/>..<paramref name="last"/> the cell it is in and the outermost table around that (their places in the XML; -1: none).
     /// </summary>
-    internal static List<(int Cell, int Table, bool IsOwn)> PlacesOf(string storyXml, List<(int start, int end)> spans, int first, int last)
+    internal static List<(int Cell, int Table)> PlacesOf(string storyXml, List<(int start, int end)> spans, int first, int last)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(storyXml);
         int root = tags.FindIndex(IsStoryRoot);
         var open = new List<(int Close, bool IsCell, bool IsTable)>();
-        var places = new List<(int Cell, int Table, bool IsOwn)>();
+        var places = new List<(int Cell, int Table)>();
         var starts = new List<int>();
         for (int i = root + 1, paragraph = first; i < tags.Count && paragraph <= last; i++)
         {
@@ -487,7 +486,7 @@ public static class DocxNoteEditor
             if (tags[i].Start == spans[paragraph].start)
             {
                 int cell = open.FindLastIndex(one => one.IsCell), table = open.FindIndex(one => one.IsTable);
-                places.Add((cell < 0 ? -1 : starts[cell], table < 0 ? -1 : starts[table], open.Count == 0));
+                places.Add((cell < 0 ? -1 : starts[cell], table < 0 ? -1 : starts[table]));
                 paragraph++;
                 i = DocxEditXmlTags.CloseOf(tags, i);
             }

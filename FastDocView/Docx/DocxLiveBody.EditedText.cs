@@ -13,14 +13,14 @@ internal sealed partial class DocxLiveBody
     /// <summary>For tests: the file's bytes held.</summary>
     internal long HeldOfFileBytesForTest => _held.Sum(one => one.Bytes.LongLength);
 
-    private bool IsOfFile(DocxPieceTree.Piece piece) => IsOverFile && _tree.BufferOf(piece) is DocxOriginalBodyBuffer;
+    private bool IsOfFile(DocxPieceTree.Piece piece) => IsOverFile && piece.Buffer is DocxOriginalBodyBuffer;
 
     /// <summary>What the file has of the body's bytes [<paramref name="start"/>, <paramref name="end"/>), whole blocks or whole table rows about to be edited, is held.</summary>
     public void HoldOfFile(long start, long end)
     {
         if (!IsOverFile) return;
         foreach (DocxPieceTree.Piece piece in _tree.Slice(start, end).Pieces)
-            if (IsOfFile(piece)) Hold(_tree.BufferOf(piece), piece.Start, piece.End);
+            if (IsOfFile(piece)) Hold(piece.Buffer, piece.Start, piece.End);
     }
 
     /// <summary>
@@ -81,7 +81,7 @@ internal sealed partial class DocxLiveBody
         foreach (DocxPieceTree.Piece piece in _tree.Snapshot())
         {
             long end = offset + piece.Length;
-            bool isWritten = _tree.BufferOf(piece) is not DocxOriginalBodyBuffer;
+            bool isWritten = piece.Buffer is not DocxOriginalBodyBuffer;
             int first = isWritten || !FollowsOn(before, piece) ? _tree.BlocksBefore(offset + 1) - 1 : -1;
             // (two stretches of the file that meet where a block starts: whole blocks between them went, nothing of this one)
             if (first >= 0 && (isWritten || _tree.BlockStartOffset(first) < offset))
@@ -97,7 +97,7 @@ internal sealed partial class DocxLiveBody
 
     /// <summary>False: between two pieces of the body as it was, one after the other now, something stood then.</summary>
     private bool FollowsOn(DocxPieceTree.Piece? before, DocxPieceTree.Piece piece) =>
-        before is not { } first || _tree.BufferOf(first) is not DocxOriginalBodyBuffer || _tree.BufferOf(piece) is not DocxOriginalBodyBuffer || first.End == piece.Start;
+        before is not { } first || first.Buffer is not DocxOriginalBodyBuffer || piece.Buffer is not DocxOriginalBodyBuffer || first.End == piece.Start;
 
     private List<(DocxPieceBuffer? Buffer, long Start, long Length, byte[]? Bytes)> EditedTextOf(DocxPieceRun block)
     {
@@ -107,7 +107,7 @@ internal sealed partial class DocxLiveBody
         DocxPieceTree.Piece? before = null;
         foreach (DocxPieceTree.Piece piece in block.Pieces)
         {
-            DocxPieceBuffer buffer = _tree.BufferOf(piece);
+            DocxPieceBuffer buffer = piece.Buffer;
             isEdited |= buffer is not DocxOriginalBodyBuffer || !FollowsOn(before, piece);
             before = piece;
             if (!IsOfFile(piece)) { edited.Add((buffer, piece.Start, piece.Length, null)); continue; }

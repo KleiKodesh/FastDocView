@@ -210,7 +210,7 @@ public static class DocxSectionMarkNumberTest
         var scanner = new DocxBodyBlockScanner(document.ListLabellerForTest());
         for (int at = 0; at < xml.Length; at += chunk) scanner.Feed(xml.AsSpan(at, Math.Min(chunk, xml.Length - at)).ToArray(), Math.Min(chunk, xml.Length - at));
         scanner.Finish();
-        return string.Join(" ", scanner.BlockListLabelIds.Select(id => id >= 0 ? scanner.ListLabels[id].Text : "-"));
+        return string.Join(" ", scanner.BlockListStarts.Select((id, block) => id < scanner.ListItemsEnd(block) ? scanner.ListLabels[id].Text : "-"));
     }
 
     /// <summary>

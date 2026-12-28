@@ -4808,6 +4808,8 @@ SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, Sav
   installed Word each time (111-127 s of 174-247 s). No run open: the script says so and how to start one (about 3 min); it closes after 40 min without an ask.
 - Asks run one after the other, each in a clean work folder with Word as installed, up to 5 minutes (`--limit`). `--at <branch>` for the files of a pushed
   branch, `--harness '<mode>'` for the files a harness mode writes. Asks and answers are public. Files over 2 MB (8 MB together) are named, not sent.
+- A script that can open a dialog holds the shared Word until its limit, for every session (`DisplayAlerts = 0` does not stop them all). Seen 2026-12-28: `Selection.TypeBackspace` over
+  selected table cells never came back (the dialog itself was not seen; three asks stopped at their limit). Leave such a call out, and give a new script a short `--limit`.
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
@@ -6140,9 +6142,10 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   13 ms, undo 14 ms; big (sidecar) document 21, 16-76, 85, 15, 8 ms. A later run with the row and column commands: a row above 6 ms, a
   column after 8 ms, columns deleted 6 ms, rows deleted 5 ms in memory; 12, 11, 10, 11 ms sidecar.
 - Typing in a cell, its undo and its redo read the rows they change, not the table (2026-12-25, `DocxTableRowIndex`, `ReplaceTextInTableLocked`, `UndoOrRedoInTableLocked`).
-  Held for one table, the caret's: per row its bytes, its text length and two flags, summed in groups of 64 - 9.3 bytes a row, no text. Made by the read of the table's text when
-  the caret comes in (`ParagraphText`), or by the first key when none is held; dropped by any other change of the body, a read of another table's text or of a paragraph's (not the
-  one right before the table), and on close. The service is not told that the caret left: a caret moved to a paragraph whose text the page already knows keeps them until then.
+  Held for one table, the caret's: per row its bytes, its text length, two flags and how many paragraphs it has, summed in groups of 64 - 9.2 bytes a row, no text; and what its rows with list items do to their
+  lists ("What a table does to its lists" below; nothing for a table without items). Made by the read of the table's text when
+  the caret comes in (`ParagraphText`), or by the first key when none is held; kept through edits of other blocks (only its block's number moves, 2026-12-28);
+  dropped by any other change of the table, an index made anew, a read of another table's text, and on close.
   | Step | VS Code | Ours |
   |---|---|---|
   | find the place | pieceTreeBase.ts `nodeAt`: down the tree by the sums | the groups' sums, then the rows of one group (the groups are 1/64 of the rows) |
@@ -6634,7 +6637,7 @@ Ours differs because the document is not held in memory: a step names bytes, and
   journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
 - A held document that grew over the limit writes what its steps need of its old text out the same way when the saved copy takes the history
   over. That can be much more than the document ever was: every text its steps took out.
-- A step waiting on the stack knows only the buffers it reads (`DocxCarriedBuffers`), never the body it came from: with a reference to that,
+- A step waiting on the stack knows only the buffers it reads and a mark for the saved body (`DocxSavedBodyMark`), never the body it came from: with a reference to that,
   each autosave kept one more closed document in memory.
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
@@ -7025,8 +7028,7 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
   (DocumentTimerManager.cxx `GetNextIdleJob`, `DoIdleJobs`); a letter marks nothing in ndtxt.cxx, thints.cxx or DocumentContentOperationsManager.cxx (no `SetFieldsDirty`
   there; other callers not looked for). STYLEREF alone also with the page fields (`UpdatePageFields` -> `UpdateStyleReferences`).
 - A page that is not shown is not laid out again because a number in it got wider, only read again when drawn.
-- List items in table cells show no number and are not counted: the scan reads w:numPr of a body paragraph only (DocxBodyBlockScanner.cs `OnTagNameComplete`), so the
-  items of the same list after the table are numbered as if the cells were not there. LibreOffice and Word: not looked up here.
+- List items in cells and content controls: "Lists in table cells and content controls" below.
 
 Notes, headers and footers as drawn, and the note list, stay through an edit too (every key threw them away, and a key in a paragraph with a note told the host its list anew):
 
@@ -7442,9 +7444,35 @@ headings, bookmarks, fields, SEQ, sections, tables, tracked insertions, text box
 breaks stay as they were (`KeepsSections`); that is checked wherever the tests check the tree's bounds.
 
 Held after the step, the book: about 3 MB more than before (which blocks changed and by how much, 12 bytes a block; the blank ones' places; their records until a save). It is bounded by the paragraphs changed. The step as a whole
-holds 84-112 MB there, as before it: the new paragraphs' bytes. They stay when it is undone and another Replace All takes its place, until a save or the document closes, as VS Code's buffers do.
+holds 84-112 MB there, as before it: the new paragraphs' bytes. They go when nothing can read them any more, below.
+
+**What a dropped step wrote is freed (2026-12-28).** VS Code's pieces name their buffer by number, and its list of buffers only grows (pieceTreeBase.ts `_buffers.push`): what a Replace All wrote stays after it is undone and
+another takes its place. LibreOffice deletes what a step took out with the step (undel.cxx `SwUndoDelete::~SwUndoDelete`: `Delete` in the undo's nodes array). Ours: a piece names the buffer itself (`DocxPieceTree.Piece.Buffer`) and there is no list, so a buffer
+lives as long as a tree, an undo step, a state to go back to or a snapshot reads it, and the collector does the rest; nothing decides that a buffer is no longer needed. A carried step's place in the saved body, which no
+document has opened yet, is a mark (`DocxSavedBodyMark`) that is exchanged for the body when the step is next, and says so when read before.
+
+Held, MB, the book, ten rounds of Replace All, undo, redo, undo on one open document; after each round's Replace All:
+
+| | before | now |
+| --- | --- | --- |
+| `\n+` to `x\n` | 160, 258, 353, 447 ... 1,014 | 160, 258, 259, 259 ... 259 |
+| `(.)\n(.)` to `$1x\n$2` | 147, 237, 321, 405 ... 909 | 147, 236, 238, 238 ... 238 |
+| a plain word | 84, 129, 172, 215 ... 472 | 84, 129, 129, 129 ... 129 |
+
+Two steps' text and not one: the redo a change drops comes back when the change's journal record cannot be written (`RestoreClearedRedo`), so it is kept until the change after it. The change buffer is one and is not freed (typing and
+inserts up to 64 KB each), as VS Code's. Times and pauses are the same within what the rounds differ: Replace All, its undo and redo, and 20,000 letters and Enters typed in the middle of the book (`--typing-time`: a letter 0.82 ms as
+opened, 0.68 after a Replace All, before and now).
+Test: `--piece-tree` (`RunFreedBuffers`: freed only once dropped; a step of the journal taken back; an undo that fails), `--undo-across-save`.
 
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
+
+What a find of all and a Replace All allocate, the same book, MB before / now: `\n+` to `x\n` 793-804 / 638-654, `(.)\n(.)` to `$1x\n$2` 926-938 / 775-789, a plain word 282-289 / 192-199. A batch's bytes are read into the buffer of
+the batch before it when that one is done with (`ReadFindBatch`; Replace All did so already), the joined text is put together in an array of the pool (`DocxJoinedText`), and a paragraph's tag list is made as long as the paragraph
+has `<` (`DocxEditXmlTags.Read`; it doubled its way up). The collector's pauses in `\n+`: about 53 ms before, 18 now, in half the rounds; in `(.)\n(.)` about 148 in both, and the times are the same within what the rounds differ.
+What is left is mostly the new paragraphs' own bytes, which the step keeps, a string for each paragraph searched, and .NET's match objects. VS Code makes one string of the whole range to search and one more of the new text
+(textModel.ts `getValueInRange`, findModel.ts `_largeReplaceAll`).
+
+A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
 
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
@@ -7635,7 +7663,7 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
 | Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | - |
 | Text over cells, out of or into a table | eddel.cxx `SwEditShell::DeleteSel`: with an end in a table, each box's text goes and the boxes stay; from outside, all is one range (`DeleteAndJoin`). Measured (24.2.7, UNO): the cells touched are emptied whole, a range from a paragraph into a table takes the table whole and joins | the body's rule ("Editing tables"): only the covered text goes, the cells stay, new text goes into the first; a table covered whole goes, text and table are never joined | named, as in the body: LibreOffice and Word empty the whole cells. Word puts typed text into the first cell, LibreOffice into the last |
 | Text over an end of a content control | measured: the paragraphs are joined, the control's rest inline. Its import keeps a control over several paragraphs in the first only | the control stays with its rest, not joined; new text goes where the range starts | named; as Word: a paragraph cannot be half in a block's control. Word puts typed text beside the control in a paragraph of its own when the range runs into it |
-| A new list, `DocxParagraphFormat.List` | ednumber.cxx `SwEditShell::SetCurNumRule`: `SwDoc::SetNumRule` on the whole range | the header's own paragraphs of the range, in the list of the item above when it is of the same kind; those in cells and controls left, refused when there are no others | named, as in the body (no label is drawn in them): LibreOffice and Word number those too |
+| A new list, `DocxParagraphFormat.List` | ednumber.cxx `SwEditShell::SetCurNumRule`: `SwDoc::SetNumRule` on the whole range | every paragraph of the range, those in cells and controls too, in the list of the item above when it is of the same kind | - |
 | A new note in a header | textsh1.cxx `GetState` FN_INSERT_FOOTNOTE: off in `FrameTypeFlags::HEADER` / `FOOTER` | refused | - |
 | Sections that share a header | sections of one page style show one header; others hold copies | data as Word's file: the edit is made in the part shown, so every section that refers to it or inherits it shows it | named: Word's file has one part there |
 
@@ -7693,6 +7721,89 @@ from run 51456381298.
 - Not yet: the page itself.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
   run 52205771908 (2026-12-28, Word 16.0.17932), 15 of 15 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages; ranges
-  over cells and a control with a new list).
+  over cells and a control with a new list, then without the cells: its expected text changed with "Lists in table cells and content controls", to be run again).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
+## Lists in table cells and content controls (2026-12-28; docx, index version 37, journal version 17)
+
+A list item in a cell showed no number, was not counted, and could not be made there. One count now runs through the document, as in LibreOffice and Word (both asked:
+scripts/word-cell-lists-probe.ps1, and LibreOffice 24.2 by UNO).
+
+| | LibreOffice | Here | Word |
+|---|---|---|---|
+| Order | the nodes' order: cells row by row, a table in a cell, controls | the same (`DocxBodyBlockScanner`, a paragraph counts at its w:pPr's end) | the same |
+| Empty items; deleted rows (tracked) | counted | counted | counted |
+| Cells merged away (w:vMerge without restart) | none counted: unotbl.cxx `SwXCell::setPropertyValue` "VerticalMerge" -> ndtxt.cxx `SetCountedInList(false)`, set from unotext.cxx `lcl_ApplyCellProperties` / `lcl_MergeCells` | none | DIFFERENT: counts those with text |
+| Text boxes | a text of its own | not counted with the body, no label, as before | a story of its own |
+| The list command | every paragraph of the range: ednumber.cxx `SetCurNumRule` | the same; every other paragraph format reaches cells and controls the same way | the same |
+| Which list a new item joins | docnum.cxx `SwDoc::SearchNumRule`: back over every paragraph, whatever its cell, past empty ones, to the first item (joined when of the same kind) or the first with text | the same (`DocxParagraphsBefore`); it also passes over covered cells and deleted rows, as LibreOffice does | not asked |
+| A content-locked control | pam.cxx `HasReadonlySel`: only a checkbox, picture or drop-down control at the selection's start is read-only | paragraph formats do not look at the lock | not asked |
+
+- An .odt written by LibreOffice has empty covered cells, and our .odt renderer skips covered cells: numbers in cells of .odt, .rtf and .doc were not checked here.
+- The rule that an item that only ends a section counts with text in it only is unchanged. When a control or a table holds that paragraph, its other text says nothing about it: both forms
+  are scanned (`DocxTextOnlyChanges.MayChangeSectionEndItem`).
+- A label carries `data-paragraph` (which of the block's paragraphs) in tables and controls. `DocxWindowedDocument.ListNumbers(block, first, end)` gives the numbers of those paragraphs alone, for the rows a page
+  shows; labels are made only for them (20 of 1,000 rows: 0.03 ms; the whole table drawn: 31 ms). What an edit tells (`DocxBlocksChange`: list, levels, up to which block) says which
+  kept tables have old numbers; the page asks when it shows a row, and measures the row again when a number's text got longer. The page's part is not written yet.
+- The search back for a list reads the body in pieces from the place up. Nothing bounds a run of empty paragraphs but its own length, as in LibreOffice: below 20,000 of them the command took 25 ms, below 100 33 ms
+  (one run each on Linux: no difference to see).
+- A saved index of version 36 is not read; the book opens as one never opened: the first blocks at once, the rest as it is read on (`WordIndexPolicy.IndexesOnDemand`). First index of 1,000 tables of 100 rows
+  with 101,000 items (Linux, 3 x 9 runs side by side): 209-219 ms before, 243-262 ms after: about 36 ms for 100,000 items that were not counted before.
+- The corpus, all 2,132 .docx of test-data, numbers before and after: 29 files changed, all by labels in tables and controls, and the items after them. Compared with LibreOffice: 28 give the same numbers in the
+  same order (it tells no text for bullets, so of those only that they are drawn); tdf38575_fullWidthLine.docx (bullets only) did not open in the LibreOffice here.
+- Rows edited stay local, items or not: the rows read are 1 for a letter, Enter and list off, 2 for list on, in 100 and in 20,000 rows. The numbers
+  after them cost the same in both: "What a table does to its lists" below.
+- Told more than needed: a table with items of several lists is drawn again when any list with the same level changes; an item of a list not used before the table tells that list to the document's end.
+- Not considered: paragraph tags inside XML comments. Notes draw no list labels, as before.
+
+### REF \n \r \w and cells (2026-12-28)
+
+A number was looked up by block, so a bookmark in a cell gave none and a field in a cell had no number of its own. Both are paragraphs now (LibreOffice reffld.cxx `MakeRefNumStr`: the field's text node and
+the one referred to): `DocxBlockParagraphs`, `WordFieldContext.CurrentParagraph` / `BookmarkParagraph`; the search's two readers count the same paragraphs.
+
+- `\r` from a field outside the list was wrong in the body too: it showed the item's own level. Word and LibreOffice (SwNodeNum.cxx `GetPrecedingNodeNumOf`) take the list's last item before the field, and give the
+  full number when there is none. Asked: scripts/word-cell-refs-probe.ps1 (run 52205771908, Word 16.0.17932), 8 places with 19 references, all as here. In .doc and .rtf it still shows the own level: not done.
+- A field in a note or a header: not asked, as before (a note's stands at its reference's block).
+- Work: a bookmark in a table reads that table once a reference, as its text does; the number before a field reads that field's span, and the spans before it by what they do to the list.
+
+### What a table does to its lists (2026-12-28, `DocxTableRowItems`, `DocxBodyBlockScanner.PassTable`)
+
+An edit that changed an item in a cell had the table's whole span scanned again for the numbers after it: 7.9 MB at 20,000 rows for an Enter. Now the changed rows are read, and nothing else of the table.
+
+| Step | LibreOffice / VS Code | Ours |
+|---|---|---|
+| what is held | LibreOffice list.cxx `SwList` (`maListTrees`): a tree per list, SwNumberTree.cxx a node per item (`mChildren`) | per row with items its `DocxListRun`; up to 32 such rows are a part, the parts a balanced tree, each node with its subtree's runs composed |
+| an item changes | SwNumberTree.cxx `SwNumberTreeNode::NotifyInvalidChildren`: the ones after it are told | its row's run, its part's, and those of the nodes above: at most 45 compositions for an edit at 20,000 rows |
+| a sum on the way up | VS Code rbTreeBase.ts `updateTreeMetadata` | the same with runs (`Part.Sum`) |
+| the numbers after the table | counted on from the last valid one | the span's scan passes over the table: it is told what the table holds (`PassTable`), and scans its other blocks |
+| the number of a shown row | ndtxt.cxx `SwTextNode::GetNumString` when it is drawn | what stands before the table, then the run of the rows before (down the tree), then the shown rows are read |
+
+- What a span's scan takes from a table, field by field of `DocxBodyBlockScanner`. Told: `BlockStartOffsets` (where the scan stands), `BlockKinds` (a table), `BlockTextLengths` (`ScannedTextLength`), `BlockStyleIds`
+  (none), `BlockListStarts` / `ListLabels` and the labeller's counters and used overrides (`ItemsRun`). Not asked of a span's scan, the index's records have them, kept by the edit itself: `Headings` (none in a
+  table; not looked for in a span), `NoteReferences`, `BookmarkNames` / `BookmarkBlocks`, `PageAnchors`, `Section*`, `HeaderFooterParts`, field counts, `BlockOpenFieldIds` / `OpenFieldStacks`. Open fields are the only state that goes on
+  after a table; a span's scan starts without those open before it, so its own were never right and are read by nobody.
+- Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
+  row (rows in a content control at its top); a namespace prefix other than w.
+- The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. An edit of other blocks keeps them; one of the table as a whole and Replace All let go of them.
+- What a run is made from does not change under it: a w:num or w:abstractNum there is never changed, a new one is only added (`DocxNumberingDefinitions.Add`: FormatListNumIdLocked, PastedListNumIdLocked, AddBuiltInListLocked; "new from" a number
+  is a new list too). A style changed or deleted has the index made anew, which lets go of the rows and the known tables: `ChangeStylesLocked` sets `_stylesChanging` (or tells `StylesChangedLocked` to), `UndoOrRedoLocked` and
+  `ReplayBodyChangeLocked` the same -> `ReindexLiveLocked` -> `UseLiveIndexLocked` without an edit.
+- The start overrides stay open in a run, since what was used before the table can change. A run therefore names each override used in its rows: with a w:num of its own that starts anew in every row, an undo of Enter took 0.9 ms
+  at 1,000 rows and 3.3 ms at 5,000. That grows with such nums, as the spans' runs do (`DocxListSpans`); nothing else here grows.
+- Undoing the first list of a document takes back the "List Paragraph" style as well; that read the table whole. A style the step made that names no list is no reason to (`NamesListLocked`).
+- Measured (`--cell-lists`, Linux, one run each; before: 7,878,313 bytes and 30-190 ms at 20,000 rows). Bytes scanned: 225 for Enter, list on, list off, undo and redo, at row 1 and at the last but one, in 100, 1,000 and 20,000
+  rows; 0.1-0.6 ms each. The numbers of 40 paragraphs at the end of 20,000 rows: 0.1 ms, was 2.1. Held with two items in each row: 27 bytes a row; without items 9.2, and Enter scans 0 bytes.
+- An item changed in a paragraph beside a big table, in the table's span (`DocxKnownTables`): the table is passed over as well. Its rows are held when the caret was in it last; of any other table longer than a span (256 KB) the last
+  scan of its span leaves four numbers and what the whole table does to its lists, 83 bytes at 20,000 rows of one list, no rows, items or labels. An edit lets go of those in its range, the others move with their blocks.
+  Enter, list off, undo, redo in the item before the table, with the item after it drawn: 259-398 bytes scanned at 5,000 and at 20,000 rows, mostly 0.1-0.5 ms (two single runs 2.4 and 4.4). Before: 7.9 MB, 80-125 ms, the same on
+  master before lists in cells were counted. The first such change since the book was opened still reads the span with the table, once: 7.9 MB at 20,000 rows, 33 ms; the saved index has nothing of this. The numbers of shown rows
+  in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
+- A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
+  before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against
+  25, the 20,000 items now counted; the same items as body paragraphs cost a scan the same 6 ms there. (This table is over half the body, so the index is made anew: `IsWorthLocal`.)
+
+Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again.
+
+Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; 3 x 300 in one table of 150 rows with
+start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned; the first use of a start override emptied, deleted, moved and taken from its list; a style's list deleted beside a held and a known table; a delete into a table only checked. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.

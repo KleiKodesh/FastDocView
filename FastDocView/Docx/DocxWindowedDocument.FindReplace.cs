@@ -48,12 +48,14 @@ public sealed partial class DocxWindowedDocument
         long characters = 0;
         bool reachedEnd;
         lock (_readLock) end = Math.Min(BlockCount, from + Math.Max(0, maxBlocks));
+        byte[] buffer = [];
         while (next < end && characters < FindTextsCharacters)
         {
-            int count = ReadFindBatch(next, end, fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            int count = ReadFindBatch(next, end, fromIndex, ref buffer, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
             if (count == 0) break;
             var read = new DocxFindBlock[count];      // a block the reader passed over stays null
             int first = next;
+            byte[] bytes = buffer;
             Parallel.For(0, kinds.Length, i =>
             {
                 DocxFindBlock found = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
@@ -74,9 +76,9 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
-    private int ReadFindBatch(int next, int end, bool fromIndex, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
+    /// <param name="bytes">The caller's buffer, written over when it is long enough: nobody may be reading the batch before in it.</param>
+    private int ReadFindBatch(int next, int end, bool fromIndex, ref byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
     {
-        bytes = [];
         blocks = null!;
         kinds = [];
         int count = 0;
@@ -99,7 +101,11 @@ public sealed partial class DocxWindowedDocument
                     count = stop - next;
                     blocks = DocxBlockSpans.Find(buffer.AsSpan(start, length), next, count, isEndExact, out kinds)!;      // null: what the bytes do not tell, the loop asks the index
                     long t2 = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                    if (blocks is not null) bytes = buffer.AsSpan(start, length).ToArray();      // the buffer is the next read's
+                    if (blocks is not null)
+                    {
+                        if (bytes.Length < length) bytes = new byte[Math.Max(length, bytes.Length * 2)];
+                        buffer.AsSpan(start, length).CopyTo(bytes);      // the table's buffer is the next read's
+                    }
                     if (FineTimings) { _findInflateTicks += t1 - t0; Interlocked.Add(ref _findSpansTicks, t2 - t1); _findCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t2; }
                     continue;
                 }
@@ -341,7 +347,7 @@ public sealed partial class DocxWindowedDocument
                 byte[] bytes = slot.Bytes;
                 if (slot.Blocks is null)
                 {
-                    ReadFindBatch(slot.First, slot.First + slot.Count, fromIndex: true, out bytes, out slot.Blocks, out slot.Kinds);
+                    ReadFindBatch(slot.First, slot.First + slot.Count, fromIndex: true, ref bytes, out slot.Blocks, out slot.Kinds);
                     WaitFor(slot.Search = search.Blocks(slot, bytes, workers.Token), stop);
                 }
                 Collect(bytes, slot.Blocks, slot.Found, slot);
@@ -388,6 +394,7 @@ public sealed partial class DocxWindowedDocument
         }
         AskedFind asked = Asked($"{find!.Key}\n{with?.Key}\n{seesLines}", fromBlock, fromOffset, endBlock, endOffset);
         var batch = (HeldFind?)TakeHeldFind(finder, asked);
+        byte[] buffer = [];      // of the batches read here: the next one is read when the one before is searched whole, else the step ends
         for (; batch is not null || next < end; batch = null)
         {
             batch ??= Begin();
@@ -423,8 +430,9 @@ public sealed partial class DocxWindowedDocument
         // the next batch read, and its search begun; null: nothing is left to read
         HeldFind? Begin()
         {
-            int count = ReadFindBatch(next, end, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+            int count = ReadFindBatch(next, end, fromIndex: false, ref buffer, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
             if (count == 0) return null;
+            byte[] bytes = buffer;
             var begun = new HeldFind(blocks, next + count);
             begun.Search = search.Batch(begun, bytes, kinds, Math.Max(milliseconds, BatchMilliseconds));
             return begun;
@@ -1477,9 +1485,8 @@ public sealed partial class DocxWindowedDocument
         private static bool HaveSameFacts(DocxBodyBlockScanner a, DocxBodyBlockScanner b, bool isRecounted)
         {
             static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
-            static DocxListLabel? LabelOf(DocxBodyBlockScanner scanner) => scanner.BlockListLabelIds[0] is var label and >= 0 ? scanner.ListLabels[label] : null;
             return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
-                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || Equals(LabelOf(a), LabelOf(b))) && a.LastListPlace == b.LastListPlace
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || a.ListLabels.CountsAs(b.ListLabels)) && a.LastListPlace == b.LastListPlace
                    && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
                    && a.Counts.SequenceEqual(b.Counts)

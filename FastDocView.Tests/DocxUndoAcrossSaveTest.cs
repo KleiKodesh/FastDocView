@@ -651,6 +651,10 @@ public static class DocxUndoAcrossSaveTest
         GC.Collect();
         int alive = documents.Count(document => document.IsAlive);
         TestReport.Check(history is not null && alive == 0, $"after {documents.Count} saves the history keeps no closed document in memory ({alive} alive)");
+        // what the last edit put in is in the saved file, which no document has opened: read now, the step says so
+        bool isTold = false;
+        try { history!.CarriedSteps().Undo[0].Inserted.ToArray(); } catch (InvalidOperationException) { isTold = true; }
+        TestReport.Check(isTold, "a waiting step's text of the saved body is not read before a document has the step next");
         GC.KeepAlive(history);
         history!.Dispose();
 
