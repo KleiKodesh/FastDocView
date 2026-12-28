@@ -1,0 +1,119 @@
+================ CASE a page break alone | '^p' -> '_'
+Word 16.0 build 16.0.17932, process 7500
+  True one_\f_two_\r
+    <w:p><w:r><w:t>one_</w:t></w:r><w:r><w:br w:type="page"/><w:t>_</w:t></w:r><w:r><w:t>two_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^p' -> '_' made
+================ CASE a page break alone | '^l' -> '_'
+  False AS IT WAS one\r\f\rtwo\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>two</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^l' -> '_' made
+================ CASE a page break alone | '^13' -> '_' wildcards
+  True one_\f_two_\r
+    <w:p><w:r><w:t>one_</w:t></w:r><w:r><w:br w:type="page"/><w:t>_</w:t></w:r><w:r><w:t>two_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^13' -> '_' wildcards made
+================ CASE a page break alone | '^11' -> '_' wildcards
+  False AS IT WAS one\r\f\rtwo\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>two</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^11' -> '_' wildcards made
+================ CASE a page break alone | '^m' -> '_'
+  True one\r_\rtwo\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>_</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>two</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^m' -> '_' made
+================ CASE a page break alone | '^p^m' -> '_'
+  True one_\rtwo\r
+    <w:p><w:r><w:t>one_</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>two</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a page break alone | '^p^m' -> '_' made
+================ CASE breaks in the text | '^p' -> '_'
+  True one\vtwo\fthree^four_five_\r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:br/><w:t>two</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four_</w:t></w:r><w:r><w:t>five_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^p' -> '_' made
+================ CASE breaks in the text | '^l' -> '_'
+  True one_two\fthree^four\rfive\r
+    <w:p><w:r><w:t>one_</w:t></w:r><w:r><w:t>two</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four</w:t></w:r></w:p>
+    <w:p><w:r><w:t>five</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^l' -> '_' made
+================ CASE breaks in the text | '^13' -> '_' wildcards
+  True one\vtwo\fthree^four_five_\r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:br/><w:t>two</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four_</w:t></w:r><w:r><w:t>five_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^13' -> '_' wildcards made
+================ CASE breaks in the text | '^11' -> '_' wildcards
+  True one_two\fthree^four\rfive\r
+    <w:p><w:r><w:t>one_</w:t></w:r><w:r><w:t>two</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four</w:t></w:r></w:p>
+    <w:p><w:r><w:t>five</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^11' -> '_' wildcards made
+================ CASE breaks in the text | '^m' -> '_'
+  True one\vtwo_three^four\rfive\r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:br/><w:t>two_</w:t></w:r><w:r><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four</w:t></w:r></w:p>
+    <w:p><w:r><w:t>five</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^m' -> '_' made
+================ CASE breaks in the text | '^p^m' -> '_'
+  False AS IT WAS one\vtwo\fthree^four\rfive\r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:br/><w:t>two</w:t></w:r><w:r><w:br w:type="page"/></w:r><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r><w:r><w:br w:type="column"/><w:t>four</w:t></w:r></w:p>
+    <w:p><w:r><w:t>five</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE breaks in the text | '^p^m' -> '_' made
+================ CASE a section's end | '^p' -> '_'
+  True one_two\fthree_\r
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>one_</w:t></w:r><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^p' -> '_' made
+================ CASE a section's end | '^l' -> '_'
+  False AS IT WAS one\rtwo\fthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^l' -> '_' made
+================ CASE a section's end | '^13' -> '_' wildcards
+  True one_two\fthree_\r
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>one_</w:t></w:r><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three_</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^13' -> '_' wildcards made
+================ CASE a section's end | '^11' -> '_' wildcards
+  False AS IT WAS one\rtwo\fthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^11' -> '_' wildcards made
+================ CASE a section's end | '^m' -> '_'
+  False AS IT WAS one\rtwo\fthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^m' -> '_' made
+================ CASE a section's end | '^p^m' -> '_'
+  False AS IT WAS one\rtwo\fthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:pPr>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:pPr><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:lastRenderedPageBreak/><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE a section's end | '^p^m' -> '_' made
+CASES made 18 of 18
