@@ -567,8 +567,9 @@ public static class DocxParagraphFormatEditTest
             ("SL", "leftChars=0 left=100", "number:decimal:%1.", [1], "left=460 leftChars=0", "leftChars=0", 1440, -360, "leftChars=0"),
             ("SF", "", "number:decimal:%1.", [1], "left=840 hangingChars=0", "hangingChars=0", 1440, -360, "hangingChars=0"),
         ];
+        // (text between them: over an empty paragraph a new list goes on with the one above, LibreOffice docnum.cxx SwDoc::SearchNumRule)
         string path = DocxFormatEditTest.WritePackage("paragraph-level-indents-v1.docx", styles, string.Concat(cases.Select((c, i) =>
-            $"<w:p><w:pPr>{(c.Style.Length > 0 ? $"<w:pStyle w:val=\"{c.Style}\"/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>left {c.Left} right {(c.Held.Contains("right") ? 300 : 0)} first {c.First}</w:t></w:r></w:p><w:p/>")));
+            $"<w:p><w:pPr>{(c.Style.Length > 0 ? $"<w:pStyle w:val=\"{c.Style}\"/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>left {c.Left} right {(c.Held.Contains("right") ? 300 : 0)} first {c.First}</w:t></w:r></w:p><w:p><w:r><w:t>text</w:t></w:r></w:p>")));
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         string Held(int block) => string.Join(" ", System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Match(document.BlockXml(block), "<w:ind[^>]*/>").Value, "<w:ind |/>|w:|\"", "")
