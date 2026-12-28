@@ -8841,12 +8841,22 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
   HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
 - Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have.
 - Word pastes OUR copy (run: scripts/word-paste-ours-check.ps1, `Selection.Paste` of the clipboard HTML `--cell-selection` writes, a left-to-right and a right-to-left table, 68 facts each beside the same table read from the file; Chromium's
-  `clipboard.write` keeps what the check needs, run): one table, everything as in the file but the table style's NAME (its look comes on the cells; the name would need a style sheet in the copy). For that the copy says, as Word's own clipboard does:
+  `clipboard.write` keeps what the check needs, run): one table, everything as in the file but the table style's NAME (its look comes on the cells). For that the copy says, as Word's own clipboard does:
   a fill as a plain colour (Word knows no `light-dark()`: the cell came without its fill), `windowtext` for an automatic border, a double border by its whole width (three times w:sz), every side's margin (Word gives 0.75 pt where none is said),
-  `class=MsoNormal` and the spacing of each paragraph, of all copied text and not tables alone (without them: Times New Roman and 5 pt before and after), `dir=rtl` on right-to-left text in a left-to-right paragraph.
+  `dir=rtl` on right-to-left text in a left-to-right paragraph.
 - `w:left` of a cell's margins is the PAGE's left in a right-to-left table too: Word's own copy of such a table (run) and LibreOffice (CellMarginHandler.cxx `lcl_sprm`). The copy has it so. Open: the drawing
   (`DocxTableFormatting.CellMarginCss`) still puts it at the table's start, the right side there; seen only where left and right margins differ.
-- Not copied for Word: a paragraph's indents and line spacing of its own, and a font that comes from a style other than Normal inside a heading or list item (not asked).
+- The copy has a style sheet of the styles it uses, as Word's own (`DocxClipboardHtml.ClassOf`: `h1`, `p.MsoNormal`, `p.MsoTitle`, any other by `mso-style-name`): each once, all of its look, since what a rule leaves out is HTML's own to Word. Chromium 159
+  keeps the sheet in what a page writes, and Word reads it inside the clipboard's fragment, where Chromium puts the whole page (scripts/word-copied-sheet-probe.ps1, run). Before, each paragraph said its style's letters or came in Times New Roman, and a style came
+  under our class's name. Other Chromium versions: not checked. A name with `{ } ; \` Word allows no style to have: such a paragraph comes with the look and no name. LibreOffice 24.2 reads the copy too (run).
+- A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
+  multiple as a percentage: Word does not read `1.5`; an exact one with `mso-line-height-rule:exactly`), its alignment, its style's too where a table's style changes it. Letters in a rule are a set for each kind of script: the style's direction's as plain CSS, the other's as
+  `mso-bidi-` or `mso-ansi-`. A run says what it takes off (`font-weight:normal`), and right-to-left text its bCs, iCs, szCs, which it shows.
+- A list item: 36 pt further in for each list, to which Word ADDS its margin, so ours is the difference, below 0 too; its first line goes by `mso-text-indent-alt` alone; a 0 of either is not read, a twip stands for it.
+- With Ctrl+V a style the document has is the document's own, as with Word's copy; Keep Source Formatting gives the look (scripts/word-copied-headings-probe.ps1, run). A style with an outline level that is not "heading N" is a paragraph of its class, as Word writes it (run),
+  no longer an `h1`.
+- Checked in real Word (scripts/word-paste-ours-check.ps1): 19 paragraphs in each direction, with Ctrl+V and with Keep Source Formatting, each beside the same in the file: place, lines, lists, letters, style names: no difference.
+- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); character styles.
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 

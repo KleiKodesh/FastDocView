@@ -47,6 +47,7 @@ public static class DocxCellSelectionTest
         RunFoundInMany();
         RunSaved();
         RunCopiedForWord();
+        RunCopiedParagraphsForWord();
     }
 
     /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>
@@ -215,9 +216,76 @@ public static class DocxCellSelectionTest
         foreach ((string name, int block) in new[] { ("left", 0), ("hebrew", 2) })
         {
             string html = document.SelectionHtml(block, 0, block, document.ParagraphText(block).Length);
-            TestReport.Check(html.StartsWith("<table", StringComparison.Ordinal) && html.Contains("data-word-properties"), $"the copy of a table with a look ({name})");
+            TestReport.Check(html.Contains("<!--StartFragment--><table") && html.Contains("data-word-properties"), $"the copy of a table with a look ({name})");
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, $"cell-selection-copied-{name}.html"), html);
         }
+    }
+
+    /// <summary>
+    /// A copied paragraph says what its indents, line spacing and alignment are beside its style's, and the copy's style sheet all of the style, as Word reads them (scripts/word-copied-indents-probe.ps1, word-copied-sheet-probe.ps1, run). The copy is also written beside the file:
+    /// scripts/word-paste-ours-check.ps1 pastes it in real Word and compares each paragraph with the file's.
+    /// </summary>
+    private static void RunCopiedParagraphsForWord()
+    {
+        const string look = "<w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>";
+        string styles = "<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>" + Styles + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:before=\"240\" w:line=\"300\" w:lineRule=\"auto\"/><w:ind w:left=\"200\"/><w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/></w:pPr>" + look + "</w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Item\"><w:name w:val=\"Item\"/><w:basedOn w:val=\"Normal\"/>" + look + "</w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Chapter\"><w:name w:val=\"\u05E4\u05E8\u05E7 &quot;1&quot; &lt;a\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+        static string Level(int level, int left, int hanging) => $"<w:lvl w:ilvl=\"{level}\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%{level + 1}.\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"{left}\" w:hanging=\"{hanging}\"/></w:pPr></w:lvl>";
+        string numbering = $"<w:abstractNum w:abstractNumId=\"0\">{Level(0, 720, 360)}{Level(1, 1440, 500)}</w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>";
+        const string item = "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", deeper = "<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr>";
+        // the properties before and after w:bidi (CT_PPr's order), and what the copy says left to right; null: only compared in Word
+        (string Before, string After, string Says)[] cases =
+        [
+            ("", "<w:ind w:left=\"720\" w:right=\"300\" w:firstLine=\"360\"/>", " style=\"margin-left:36pt;margin-right:15pt;text-indent:18pt;\""),
+            ("", "<w:ind w:left=\"720\" w:hanging=\"360\"/>", " style=\"margin-left:36pt;text-indent:-18pt;\""),
+            ("", "<w:ind w:left=\"-200\"/>", "margin-left:-10pt;"),
+            ("", "<w:spacing w:line=\"360\" w:lineRule=\"auto\"/>", " style=\"line-height:150%;\""),
+            ("", "<w:spacing w:after=\"160\" w:line=\"259\" w:lineRule=\"auto\"/>", "margin-bottom:8pt;line-height:107.92%;"),
+            ("", "<w:spacing w:line=\"400\" w:lineRule=\"exact\"/>", "line-height:20pt;mso-line-height-rule:exactly;"),
+            ("", "<w:spacing w:line=\"400\" w:lineRule=\"atLeast\"/>", "line-height:20pt;"),
+            ("<w:keepNext/>", "", "<p class=\"MsoNormal\" dir=\"ltr\">"),
+            ("<w:pStyle w:val=\"Heading1\"/>", "", "<h1 dir=\"ltr\">"),
+            ("<w:pStyle w:val=\"Heading1\"/>", "<w:spacing w:before=\"240\" w:after=\"60\" w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:left=\"0\"/><w:jc w:val=\"both\"/>", " style=\"text-align:justify;margin-bottom:3pt;margin-left:0pt;line-height:100%;\""),
+            ("<w:pStyle w:val=\"Item\"/>", "", "<p class=\"fdv-style-3\" dir=\"ltr\">"),
+            ("", "<w:spacing w:before=\"100\" w:beforeAutospacing=\"1\"/>", " style=\"mso-margin-top-alt:auto;\""),
+            ("<w:pStyle w:val=\"Chapter\"/>", "", "<p class=\"fdv-style-4\" dir=\"ltr\">"),
+            (item, "", "<ol><li class=\"MsoNormal\" dir=\"ltr\">"),
+            (item, "<w:spacing w:line=\"360\" w:lineRule=\"auto\"/><w:ind w:left=\"1440\" w:hanging=\"500\"/>", "margin-left:36pt;mso-text-indent-alt:-25pt;line-height:150%;"),
+            (item, "<w:ind w:left=\"0\" w:firstLine=\"0\"/>", "margin-left:-35.95pt;mso-text-indent-alt:0.05pt;"),
+            (item, "<w:spacing w:before=\"80\" w:after=\"160\"/>", " style=\"margin-top:4pt;margin-bottom:8pt;\""),
+            (deeper, "", " style=\"mso-text-indent-alt:-25pt;\""),
+            ("<w:pStyle w:val=\"Item\"/>" + deeper, "<w:ind w:right=\"400\"/>", " style=\"margin-right:20pt;mso-text-indent-alt:-25pt;\""),
+        ];
+        foreach (bool rightToLeft in new[] { false, true })
+        {
+            string text = rightToLeft ? "\u05D0\u05D1" : "ab", name = "cell-selection-copied-" + (rightToLeft ? "lines-hebrew" : "lines-left");
+            string path = DocxFormatEditTest.WritePackage(name + ".docx", styles, string.Concat(cases.Select(one => P(text, $"<w:pPr>{one.Before}{(rightToLeft ? "<w:bidi/>" : "")}{one.After}</w:pPr>", rightToLeft ? "<w:rPr><w:rtl/></w:rPr>" : ""))), numbering);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+            document.ScanAhead(int.MaxValue);
+            for (int i = 0; i < cases.Length; i++)
+            {
+                string html = document.SelectionHtml(i, 0, i, text.Length), says = cases[i].Says;
+                if (rightToLeft) says = Regex.Replace(says, "margin-(left|right)", side => side.Value == "margin-left" ? "margin-right" : "margin-left").Replace("\"ltr\"", "\"rtl\"");
+                // (a rule's margins stay on its sides: right to left the paragraph says both, as Word's own copy)
+                if (rightToLeft && says.StartsWith("<h1", StringComparison.Ordinal)) says = "<h1 dir=\"rtl\" style=\"margin-right:10pt;margin-left:0pt;\">";
+                else if (rightToLeft && says.Contains("justify")) says = says.Replace("margin-right", "margin-left");
+                TestReport.Check(html.Contains(says.Replace("fdv-style-3", "fdv-style-2").Replace("fdv-style-4", "fdv-style-2")), $"a copied paragraph says where it stands, for Word ({cases[i].Before}{cases[i].After}, {name}): {html}");
+            }
+            string all;
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, name + ".html"), all = document.SelectionHtml(0, 0, cases.Length - 1, text.Length));
+            const string letters = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:14pt;mso-bidi-font-size:17pt;font-weight:bold;mso-bidi-font-weight:normal;font-style:normal;text-decoration:none;color:#C00000;";
+            TestReport.Check(all.Contains("p.MsoNormal, li.MsoNormal {margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;") && all.Split(["p.MsoNormal"], StringSplitOptions.None).Length == 2
+                             && all.Contains("p.fdv-style-4, li.fdv-style-4 {mso-style-name:\"\u05E4\u05E8\u05E7 \\00221\\0022 \\003Ca\";") && all.Contains("h1 {margin-top:12pt;margin-bottom:0pt;margin-left:10pt;margin-right:0pt;line-height:125%;" + letters + "text-align:center;mso-outline-level:1;}")
+                             && all.Contains("li.fdv-style-3 {mso-style-name:\"Item\";margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;" + letters + "}"), $"each style once in the copy's sheet, all of its look ({name}): {all}");
+        }
+        string runsPath = DocxFormatEditTest.WritePackage("cell-selection-copied-runs.docx", styles, string.Concat(new[] { "Item", "Heading1" }.Select(style => $"<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr><w:r><w:rPr><w:b w:val=\"0\"/></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val=\"20\"/><w:szCs w:val=\"40\"/><w:rtl/></w:rPr><w:t>\u05D0</w:t></w:r></w:p>")));
+        using DocxWindowedDocument runs = DocxWindowedDocument.Open(runsPath, InMemory);
+        runs.ScanAhead(int.MaxValue);
+        string heading = runs.SelectionHtml(1, 0, 1, 3);
+        TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
+        string both = runs.SelectionHtml(0, 0, 0, 3);
+        TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
