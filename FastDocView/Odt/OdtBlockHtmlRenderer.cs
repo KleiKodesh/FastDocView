@@ -587,9 +587,11 @@ public sealed partial class OdtBlockHtmlRenderer
                             : ReferenceEquals(current, paragraphBase) ? _styles.ResolveSpan(paragraphStyle, current, spanStyle)
                             : _styles.ApplySpan(current, spanStyle);                // nested span: over its parent span, not cached
                         string css = !paragraphBase.HasBaselineShift ? run.ToCss(current) : ReferenceEquals(run, current) ? "" : run.WithoutBaselineShift().ToCss(current.WithoutBaselineShift(), WordDecorationOutput.None);
+                        int openedAt = html.Length;
                         if (css.Length > 0) html.Append("<span style=\"").Append(css).Append("\">");
+                        int contentAt = html.Length;
                         RenderInline(element, html, paragraphStyle, paragraphBase, run, hasLabel);
-                        if (css.Length > 0) html.Append("</span>");
+                        if (css.Length > 0) WordEmptyRunHtml.CloseSpan(html, openedAt, contentAt);
                         continue;
                     }
                     case "s":
