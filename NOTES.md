@@ -8785,7 +8785,7 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - One end of a mark is never left where the other goes (`DocxRangeContent.IsMark`, `Paired`): bookmarks, permissions, and the ranges of a tracked move and of tracked custom XML. An end stays when the other stands outside what goes, both
   go together, in cells and in the text. Word does so with a move (scripts/word-cells-marks-probe.ps1, run: Delete and typing over one cell and over two, a range over paragraphs); it opens a file with half a move without a word and makes
   an insertion or a deletion of what is left. Different: of tracked custom XML Word deletes the control with all its marks when one of its ends is in the cell; ours keeps the two.
-- A page break of the first cell's first paragraph goes to the table a pasted cell begins with, as with a table put there (below).
+- The page break a table starts with (on its first paragraph, in a table its first cell begins with too) stays its first paragraph's when that cell is filled with a copy, text or a table: it is the table's own (below).
 - Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
   A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
@@ -8909,3 +8909,11 @@ Measured on this path (Chromium, 20,000 rows, one local run, only to find where 
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
 The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
 Shift+Left near the start 2.0 to 2.1 s and 2.0 to 2.1 s, near the end 4.2 to 4.7 s and 4.1 to 4.4 s.
+
+## Sections lost after a page with a footnote (2026-12-28; Pages view)
+
+A page with a footnote is laid out over blocks that end where a section with another paper or other margins begins a page. Such a page has no next one in its layout, and `continuousSectionAfterNotes` took that for the
+document's end: it found the next continuous section, however far on, and the page after began there. All between was on no page, in Chromium 131 and 147 (60 paragraphs: 2 pages, now 6 as in LibreOffice).
+Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
+`PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
+Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).
