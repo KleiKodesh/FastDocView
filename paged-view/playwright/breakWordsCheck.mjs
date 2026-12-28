@@ -92,6 +92,12 @@ const farTable = rows => `<w:tbl><w:tblPr><w:tblW w:w="30000" w:type="dxa"/><w:t
 const textBox = (word, x) => `<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>${x}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="800000" cy="400000"/><wp:wrapNone/><wp:docPr id="9" name="Box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="800000" cy="400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>${word}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
 /** Name: the document; `off`: its words that stand off the paper, looked for on no page. */
 const KNOWN = {
+  // an indent out into the gap between the columns: the paragraph's parts touch or lie over each other, and a tab stands in the one its line begins in (tabs.ts partOf)
+  'columns, a tab alone between two breaks': { ...of([], { items: ['{page}', 'W011', '{page}', '{tab}', '{page}', 'W016'], indent: -720 }, ['W017']), columns: 2 },
+  'columns over each other, a tab first': { ...of({ items: ['W011', '{column}', '{tab}', 'W012', '{page}', 'W016'], indent: -1200 }, ['W017']), columns: 2 },
+  'columns over each other, a tab after a letter': { ...of({ items: ['W011', '{column}', 'i', '{tab}', 'W012', '{page}', 'W016'], indent: -1200 }, ['W017']), columns: 2 },
+  'columns over each other, a tab at the end of the first': { ...of({ items: ['{tab}', '{line}', 'W002 ', '{page}', 'W005'], indent: -1200, jc: 'end' }), columns: 2 },
+  'columns, a hanging line begins in the gap': { ...of({ items: ['{tab}', '{page}', 'W001'], first: -400, isRtl: true }), columns: 2 },
   'a note, a break, a picture': of(['W001', '{note}', '{page}', '{picture}'], ['W002']),
   'a note and breaks without text': of(['{note}', '{page}', '{column}'], ['{page}', '{page}', '{line}'], ['W001']),
   'a note, a line break, a break': of(['W001', '{column}', 'W002', '{note}', '  ', '{line}', '{page}'], ['W003']),
@@ -210,13 +216,29 @@ const drawnPages = () => [...document.querySelectorAll('.paged-page')].sort((a, 
 })
 
 const pages = {}
-/** The words of `one` missing or drawn twice, laid out at `perPass` pages a pass (0: as always); '' when none. */
+let isUnanswered = false
+/** As laidOut. A document whose request got no connection to the demo's own web server (seen on a Windows runner, as in layoutGolden.mjs) is laid out once more; never one that only lost a word. */
 async function lost(one, perPass, name) {
+  isUnanswered = false
+  try { return await laidOut(one, perPass, name) } catch (error) {
+    if (!isUnanswered) throw error
+    console.log(`AGAIN ${name}${perPass ? ', a page a pass' : ''}: ${String(error).split('\n')[0]}`)
+    return laidOut(one, perPass, name)
+  }
+}
+/** The words of `one` missing or drawn twice, laid out at `perPass` pages a pass (0: as always); '' when none. */
+async function laidOut(one, perPass, name) {
   const file = path.join(folder, `${name}.docx`)
   fs.writeFileSync(file, zipOf(docxParts(one)))
   let page = pages[perPass]
   if (!page) {
     page = pages[perPass] = await browser.newPage({ viewport: { width: 1000, height: 6500 }, deviceScaleFactor })
+    page.on('requestfailed', request => {
+      const why = request.failure()?.errorText ?? ''
+      if (!/CONNECTION/.test(why)) return
+      isUnanswered = true
+      console.log(`REQUEST-FAILED ${request.method()} ${new URL(request.url()).pathname} ${why}`)
+    })
     await page.goto(perPass ? `${address}?pagesPerPass=${perPass}` : address)
     if (cssZoom !== 1) await page.evaluate(zoom => { document.documentElement.style.zoom = String(zoom) }, cssZoom)
   }

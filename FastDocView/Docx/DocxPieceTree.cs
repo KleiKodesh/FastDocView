@@ -59,6 +59,13 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// <summary>Goes up on every change (VS Code's version id): a view made at one version refuses to read at another.</summary>
     public long Version { get; private set; }
 
+    /// <summary>The last <see cref="Replace"/> or <see cref="ReplaceWithRun"/>: the versions before and after it, and the bytes that went and came.</summary>
+    private (long From, long To, long At, long Removed, long Added)? _lastChange;
+
+    /// <summary>What changed since version <paramref name="version"/>, when that was one change (nothing changed: an empty one); null: more, or not known.</summary>
+    internal (long At, long Removed, long Added)? ChangeSince(long version) =>
+        version == Version ? (Length, 0, 0) : _lastChange is { } last && last.From == version && last.To == Version ? (last.At, last.Removed, last.Added) : null;
+
     #region pieces
 
     /// <summary>A piece over [<paramref name="start"/>, start + <paramref name="length"/>) of <paramref name="buffer"/>, its blocks counted.</summary>
@@ -333,6 +340,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             if (end > start) Delete(start, end - start);
             FailAfterDeleteForTest?.Invoke();
             if (run.Length > 0) InsertRun(start, run);
+            _lastChange = (version, Version, start, end - start, run.Length);
         }
         catch
         {
@@ -386,6 +394,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     {
         ThrowUnlessChangeLockHeld();
         Version = version;
+        _lastChange = null;
     }
 
     #endregion
@@ -430,6 +439,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             if (end > start) Delete(start, end - start);
             FailAfterDeleteForTest?.Invoke();
             if (!bytes.IsEmpty) Insert(start, bytes, blockStarts, blockEnds);
+            _lastChange = (version, Version, start, end - start, bytes.Length);
         }
         catch
         {

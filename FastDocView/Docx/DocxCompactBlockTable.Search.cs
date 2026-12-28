@@ -63,6 +63,14 @@ internal sealed partial class DocxCompactBlockTable
         return (_searchBuffer, 0, length);
     }
 
+    /// <summary>How many blocks from <paramref name="fromBlock"/> on <see cref="ReadSearchBytes"/> reads for the ones up to <paramref name="endBlock"/>: to the next start the index knows.</summary>
+    internal int BlocksInSearchBytes(int fromBlock, int endBlock)
+    {
+        if (endBlock >= BlockCount) return BlockCount - fromBlock;
+        int anchor = _index.AnchorIndexOf(endBlock);
+        return (AnchorAt(anchor).FirstBlock == endBlock ? endBlock : anchor + 1 < AnchorCount ? AnchorAt(anchor + 1).FirstBlock : BlockCount) - fromBlock;
+    }
+
     /// <summary>The last block in (<paramref name="after"/>, <paramref name="upTo"/>] whose start the index knows without a scan; <paramref name="upTo"/> when there is none.</summary>
     internal int LastKnownStart(int after, int upTo)
     {

@@ -459,7 +459,8 @@ public sealed class DocxBlockHtmlRenderer
             // in a paragraph without a strut (PlanRunLines) the label is part of its first line like a run: its own line-height
             if (!labelCss.Contains("line-height"))
             {
-                if (_runLines.ExactLineCss is { } exactLine) labelCss = exactLine + labelCss;
+                // an exact line is its value whatever stands in it (itrform2.cxx SwTextFormatter::CalcRealHeight, Fix), also where the text itself is all in the paragraph's face
+                if (formatting.HasExactLines) labelCss = "line-height:0;" + labelCss;
                 else if (_runLines.Multiple > 0)
                 {
                     // the face drawn: the last font-family of the label's css (the level's own font, else the mark's)
@@ -975,7 +976,7 @@ public sealed class DocxBlockHtmlRenderer
 
     private RunLinePlan PlanRunLines(IReadOnlyList<XElement> paragraphs, WordParagraphFormatting formatting)
     {
-        bool isExact = !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0;
+        bool isExact = formatting.HasExactLines;
         if (!formatting.HasAutoLineHeight && !isExact) return default;
         WordRunFormatting baseRun = formatting.RunFormatting;
         static double Points(WordRunFormatting run, double fallback) => run.EffectiveFontSizeHalfPoints > 0 ? run.EffectiveFontSizeHalfPoints / 2.0 : fallback;

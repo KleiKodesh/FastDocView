@@ -68,10 +68,13 @@ public sealed class DocxBlockXmlReader : IDisposable
     /// An edited body (<see cref="DocxLiveBody"/>) read through its live piece tree (no snapshot, no
     /// copy of the body). <see cref="Body"/> is null: the file's body is not what it reads.
     /// </summary>
-    internal static DocxBlockXmlReader OverLiveBody(DocxLiveBody live, DocxRandomAccessIndex index, DocxDocumentParts parts)
+    /// <param name="before">The reader this one takes the place of: its buffers go over (<see cref="DocxCompactBlockTable.TakeBuffersOf"/>).</param>
+    internal static DocxBlockXmlReader OverLiveBody(DocxLiveBody live, DocxRandomAccessIndex index, DocxDocumentParts parts, DocxBlockXmlReader before)
     {
         var view = new DocxPieceTreeStream(live.Tree);
-        return new DocxBlockXmlReader(view, new DocxCompactBlockTable(index, view, parts.CreateListLabeller), null);
+        var table = new DocxCompactBlockTable(index, view, parts.CreateListLabeller);
+        if (before is { _documentXml: DocxPieceTreeStream old, Table: DocxCompactBlockTable oldTable } && old.IsOver(live.Tree)) table.TakeBuffersOf(oldTable, live.Tree.ChangeSince(old.Version));
+        return new DocxBlockXmlReader(view, table, null);
     }
 
     /// <summary>In-memory mode: the whole inflated body (a small document; what <see cref="DocxLiveBody"/> edits). Null in sidecar mode.</summary>

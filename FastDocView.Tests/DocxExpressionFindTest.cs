@@ -398,7 +398,7 @@ internal static class DocxExpressionFindTest
             string where = isTable ? "a cell" : "a content control";
             var marks = Made(Block(Paragraph("ab") + Start + Paragraph("cd", after: End) + Paragraph("ef")), @"\n", " ");
             string order = string.Concat(System.Text.RegularExpressions.Regex.Matches(marks.Xml, "bookmarkStart|bookmarkEnd|(?<=<w:t[^>]*>)[^<]+").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Value));
-            TestReport.Check(marks.Text.TrimEnd('#') == "ab cd ef" && order == "ab bookmarkStartcdbookmarkEnd ef" || order == "ab bookmarkStartcd bookmarkEndef", $"paragraphs of {where} joined, a bookmark between them: {marks.Text}, {order}");
+            TestReport.Check(marks.Text.TrimEnd('#') == "ab cd ef" && order == "ab bookmarkStartcdbookmarkEnd ef", $"paragraphs of {where} joined, a bookmark between them: {marks.Text}, {order}");
             var kept = Made(Block(Paragraph("ab") + Start + Paragraph("cd", after: End) + Paragraph("ef")), "b\\n", "x\\n");
             TestReport.Check(kept.Text.TrimEnd('#') == "ax/cd/ef" && kept.Xml.IndexOf(Start, StringComparison.Ordinal) < kept.Xml.IndexOf("cd", StringComparison.Ordinal), $"a new end put in {where}, a bookmark after it: {kept.Text}");
             var field = Made(Block(Paragraph("ab") + Paragraph("", after: Field) + Paragraph("ef")), @"(.*)\n", "");
@@ -540,15 +540,15 @@ internal static class DocxExpressionFindTest
             ("a note at the second one's start", one + P(Note + R("two")) + three, @"one\ntwo", "X", "{200}one|Ntwo|three", "0/0/0", null),
             ("a note at the second one's start", one + P(Note + R("two")) + three, @"\n", " ", "{200}one Ntwo three", "2/2/0", null),
             ("a bookmark over both", P(Start + R("one")) + P(R("two") + End) + three, @"one\ntwo", "X", "<X>|three", "1/1/0", "X|three"),
-            ("a bookmark over both", P(Start + R("one")) + P(R("two") + End) + three, @"\n", " ", "<one two >three", "2/2/0", null),
+            ("a bookmark over both", P(Start + R("one")) + P(R("two") + End) + three, @"\n", " ", "<one two> three", "2/2/0", null),
             ("a bookmark from inside to inside", P(R("o") + Start + R("ne")) + P(R("t") + End + R("wo")) + three, @"one\ntwo", "X", "X<>|three", "1/1/0", "X|three"),
             ("a bookmark from inside to inside", P(R("o") + Start + R("ne")) + P(R("t") + End + R("wo")) + three, @"\n", " ", "o<ne t>wo three", "2/2/0", null),
             ("a bookmark at the first one's end", P(R("one") + Start + End) + two + three, @"one\ntwo", "X", "X<>|three", "1/1/0", "X|three"),
-            ("a bookmark at the first one's end", P(R("one") + Start + End) + two + three, @"\n", " ", "one <>two three", "2/2/0", null),
+            ("a bookmark at the first one's end", P(R("one") + Start + End) + two + three, @"\n", " ", "one<> two three", "2/2/0", null),
             ("a bookmark's end between the paragraphs", P(Start + R("one"), Indent(200)) + End + two + three, @"one\ntwo", "X", "{200}<X>|three", "1/1/0", "X|three"),
             ("a bookmark's end between the paragraphs", P(Start + R("one"), Indent(200)) + End + two + three, @"\n", " ", "{200}<one >two three", "2/2/0", null),
             ("a comment over both", P(CommentStart + R("one")) + P(R("two") + CommentEnd + Comment) + three, @"one\ntwo", "X", "(cXc)C|three", "1/1/0", "X(cc)C|three"),
-            ("a comment over both", P(CommentStart + R("one")) + P(R("two") + CommentEnd + Comment) + three, @"\n", " ", "(cone two c)Cthree", "2/2/0", "(cone twoc)C three "),
+            ("a comment over both", P(CommentStart + R("one")) + P(R("two") + CommentEnd + Comment) + three, @"\n", " ", "(cone twoc)C three", "2/2/0", null),
             ("a comment's end between the paragraphs", P(CommentStart + R("one")) + CommentEnd + P(Comment + R("two")) + three, @"one\ntwo", "X", "(cXc)C|three", "1/1/0", "as it was"),
             ("a comment's end between the paragraphs", P(CommentStart + R("one")) + CommentEnd + P(Comment + R("two")) + three, @"\n", " ", "(cone c)Ctwo three", "2/2/0", null),
             ("a field over both", P(Field + R("one")) + P(R("two") + FieldEnd) + three, @"one\ntwo", "X", "FFone|twoF|three", "0/0/0", "FFXF|three"),
@@ -613,7 +613,7 @@ internal static class DocxExpressionFindTest
             ("a control without properties in a cell", Table(one + "<w:sdt><w:sdtContent>" + two + four + "</w:sdtContent></w:sdt>" + three, P(R("x"))) + four, @"e\n", "X", "#{200}one|[{400}two|{800}four]|three#x|{800}four", "1/0/1", null),
             ("a control with nothing in it, in another", one + Control("<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>" + two) + three + four, @"\n", " ", "{200}one|[[]|{400}two]|three four", "3/1/2", null),
             ("a control with nothing in it, in another", one + Control(two + "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>") + three + four, @"o\nt|e\nf", "X", "{200}one|[{400}two|[]]|threXour", "2/1/1", null),
-            ("a control with nothing in it, between two", Control(one + "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>" + two) + three + four, @"\n", " ", "[{200}one[] two]|three four", "3/2/1", null),
+            ("a control with nothing in it, between two", Control(one + "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>" + two) + three + four, @"\n", " ", "[{200}one []two]|three four", "3/2/1", null),
             ("a new end before a control", one + Control(two) + three, @"e\n", @"e\nx\n", "{200}one|{200}x|[{400}two]|three", "1/1/0", null),
             ("a new end before a control", one + Control(two) + three, @"one\n", "", "{400}[two]|three", "1/1/0", null),
             ("a new end before a control", one + Control(two) + three, @"\n", @"\n", "{200}one|[{400}two]|three", "2/2/0", null),
@@ -629,6 +629,7 @@ internal static class DocxExpressionFindTest
             ("a text put in at the end, a control before it", P(R("a") + Control(R("b"))) + two, @"a\n|\n", "x", "x[b]two", "1/1/0", null),
             ("a text put in at an inserted end", P(R("o") + $"<w:ins w:id=\"52\" {By}>{R("ne")}</w:ins>", Marked("ins")) + two, "$", @"x\ny", "oi(ne)x|{i}y|{400}twox|{400}y", "2/2/0", null),
             ("a line end put in over a control's end", Control(one + P("")) + P(R(" ")) + two, @"\s*\n", @"x\n", "{200}[onex]|{400}two", "1/1/0", null),
+            ("a line end put in over a control's end, blank paragraphs behind it", Control(two) + P("") + P("") + three, @"\n", @"x\ny", "[{400}twox]|yx|yx|ythree", "3/3/0", null),
             ("a line end put in in a control and at its end", Control(P(R("a c"))) + two, @"\s|\n", @"x\n", "[ax|cx]|{400}two", "2/2/0", null),
             ("a line end put in in a control and over its end", Control(P(R("a c"))) + two, @" |\nt", @"x\ny", "[ax|ycx]|{400}ywo", "2/2/0", null),
             ("a line end put in in a control and over its end", Control(one + two) + three, @"\nt|o\nt", @"x\ny", "[{200}onex|{400}ywx]|yhree", "2/2/0", null),
@@ -773,6 +774,14 @@ internal static class DocxExpressionFindTest
         }
     }
 
+    /// <summary>What a test document's checks are drawn by: its own name (FNV-1a), so that a document more or less moves no other one's.</summary>
+    private static int DrawOf(string folder, string file)
+    {
+        uint draw = 2166136261;
+        foreach (char c in file.Substring(folder.Length).Replace('\\', '/')) draw = (draw ^ c) * 16777619;
+        return (int)(draw & int.MaxValue);
+    }
+
     /// <summary>
     /// Find and Replace All of expressions with a line end over whole documents, the test data's, in batches of a few blocks and of the usual size: the places of the texts joined at once,
     /// step by step too; the bytes, the undo and the journal's replay of the same changes given one by one. The file held whole or read, edited before or not, a part of it or all.
@@ -792,12 +801,13 @@ internal static class DocxExpressionFindTest
             foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
             {
                 if (new FileInfo(file).Length > 300_000) continue;
-                var random = new Random(files);
-                (string source, string withText) = kinds[files % kinds.Length];
+                int draw = DrawOf(data, file);
+                var random = new Random(draw);
+                (string source, string withText) = kinds[draw % kinds.Length];
                 var find = new DocxExpressionFind(source, true, false);
                 var with = new DocxReplaceText(withText, true, false);
-                var policy = new WordIndexPolicy { ForcedMode = files % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
-                bool isEditedBefore = files % 2 == 0;
+                var policy = new WordIndexPolicy { ForcedMode = draw % 3 == 0 ? WordIndexMode.Sidecar : WordIndexMode.InMemory };
+                bool isEditedBefore = draw % 2 == 0;
                 DocxWindowedDocument Opened(bool withJournal)
                 {
                     DocxFindReplaceTest.CopyWithOwnTime(file, copy);
@@ -809,19 +819,18 @@ internal static class DocxExpressionFindTest
                     return opened;
                 }
                 // (nor which of two runs of one look, side by side, holds a letter)
-                // (nor white space between tags, nor where among the letters a floating picture is anchored: only that it is there)
+                // (nor white space between tags)
                 static string WithoutSpace(string xml)
                 {
                     xml = System.Text.RegularExpressions.Regex.Replace(xml, @"(?<=>)\s+(?=[<|])(?!</w:t>)", "").Replace("<w:pPr></w:pPr>", "");
-                    int all = xml.Length;
-                    xml = System.Text.RegularExpressions.Regex.Replace(xml, "<w:drawing><wp:anchor.*?</wp:anchor></w:drawing>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
-                    xml = all - xml.Length + "|" + xml;
                     xml = System.Text.RegularExpressions.Regex.Replace(xml, " xml:space=\"preserve\"|<w:(bookmark|proofErr)[^>]*>|<w:r( [^>]*)?>(<w:rPr>((?!</w:rPr>).)*</w:rPr>)?</w:r>|(?<=<w:r) [^>]*(?=>)", "").Replace("</w:t><w:t>", "");
                     for (string was = ""; was != xml;) xml = System.Text.RegularExpressions.Regex.Replace(was = xml, "(<w:r>((?:<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?)(?:(?!</w:r>).)*)</w:r><w:r>\\2(?!<w:rPr>)", "$1").Replace("</w:t><w:t>", "");
                     return xml;
                 }
+                static string WithoutDirectionOfBlanks(string xml) => System.Text.RegularExpressions.Regex.Replace(xml, "(<w:r(?: [^>]*)?><w:rPr>(?:(?!</w:rPr>).)*?)<w:rtl(?: [^>]*)?/>((?:(?!</w:rPr>).)*</w:rPr>(?:<w:t(?: [^>]*)?>\\s*</w:t>)+</w:r>)", "$1$2",
+                    System.Text.RegularExpressions.RegexOptions.Singleline).Replace("<w:rPr></w:rPr>", "");
                 static string Blocks(DocxWindowedDocument of) => string.Join("|", Enumerable.Range(0, of.BlockCount).Select(of.BlockXml));
-                DocxWindowedDocument.SearchPieceBlocksForTest = files % 4 == 3 ? null : 1 + files % 5;
+                DocxWindowedDocument.SearchPieceBlocksForTest = draw % 4 == 3 ? null : 1 + draw % 5;
                 try
                 {
                     string expected, before;
@@ -844,7 +853,7 @@ internal static class DocxExpressionFindTest
                         changes = asFound.Select(change => DocxWindowedDocument.WithoutSameEnd(change, blocks[change.EndBlock])).ToArray();
                         var stepped = new List<DocxTextChange>();
                         (int block, int offset, bool isGoingOn) = (range.Block, range.Offset, false);
-                        listed.IsWaitedFor = files % 3 == 0 ? () => random.Next(2) == 0 : null;
+                        listed.IsWaitedFor = draw % 3 == 0 ? () => random.Next(2) == 0 : null;
                         while (block >= 0)
                         {
                             DocxPlainMatches step = listed.FindPlain(find, block, offset, range.End - 1, range.EndOffset, int.MaxValue, 0, with, start: new(range.Block, range.Offset, isGoingOn));
@@ -861,10 +870,10 @@ internal static class DocxExpressionFindTest
                         keep = Enumerable.Range(0, 5).SelectMany(_ => { int at = random.Next(blocks.Length); return new[] { at, random.Next(1 + (blocks[at].Text?.Length ?? 0)) }; }).ToArray();
                         try { keptByEach = listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes) { Keep = keep }).Kept; } catch (DocxEditRefusedException exception) { reason = exception.Reason; refused++; }
                         expected = Blocks(listed);
-                        // the same changes made as edits of their own, in order as LibreOffice makes them (it decides whose properties stay): the same paragraphs (where no direction is written: a space's is known only once all are made; nor formulas, which have no length: the text is before or after one)
+                        // the same changes made as edits of their own, in order as LibreOffice makes them (it decides whose properties stay): the same paragraphs (blanks in either direction: theirs is known only once all are made, and none turns what an earlier one wrote; not formulas, which have no length: the text is before or after one)
                         // (nor where a content control becomes one in the text: its text is gone for the changes before it)
                         bool joinsControl = changes.Any(change => change.EndBlock > change.Block && Enumerable.Range(change.Block, change.EndBlock - change.Block + 1).Any(block => blocks[block].Edges.HasFlag(DocxFindEdges.Marks)));
-                        if (reason is null && expected != before && !joinsControl && changes.Length is > 1 and < 80 && !expected.Contains("rtl", StringComparison.Ordinal) && !expected.Contains("oMath", StringComparison.Ordinal))
+                        if (reason is null && expected != before && !joinsControl && changes.Length is > 1 and < 80 && !expected.Contains("oMath", StringComparison.Ordinal))
                         {
                             listed.Undo();
                             int[] ends = [.. changes.SelectMany(change => new[] { change.Block, change.Offset, change.EndBlock, change.EndOffset })];
@@ -876,13 +885,15 @@ internal static class DocxExpressionFindTest
                             // (new text with a line end: made alone it leaves an empty paragraph, whose look is the mark's as after an Enter; LibreOffice's look is in RunLookChecks)
                             string Compared(string xml) => WithoutSpace(changes.Any(change => change.Text.IndexOf('\n') >= 0) ? System.Text.RegularExpressions.Regex.Replace(xml, "<w:rPr>((?!</w:rPr>).)*</w:rPr>|<w:rPr/>", "", System.Text.RegularExpressions.RegexOptions.Singleline).Replace("<w:pPr></w:pPr>", "") : xml);
                             oneByOne++;
-                            if (Compared(Blocks(listed)) != Compared(expected)) Differs($"{Path.GetFileName(file)}: /{source}/ {withText} {range}: otherwise as edits of their own");
+                            string own = Blocks(listed);
+                            bool isDirected = own.Contains("<w:rtl", StringComparison.Ordinal) || expected.Contains("<w:rtl", StringComparison.Ordinal);
+                            if (Compared(isDirected ? WithoutDirectionOfBlanks(own) : own) != Compared(isDirected ? WithoutDirectionOfBlanks(expected) : expected)) Differs($"{Path.GetFileName(file)}: /{source}/ {withText} {range}: otherwise as edits of their own");
                         }
                     }
                     matches += changes.Length;
                     crossing += changes.Count(change => change.EndBlock > change.Block);
                     string found = "";
-                    DocxWindowedDocument.ParagraphsOfOneThreadForTest = files % 2 == 0 ? 3 : null;
+                    DocxWindowedDocument.ParagraphsOfOneThreadForTest = draw % 2 == 0 ? 3 : null;
                     using (DocxWindowedDocument document = Opened(true))
                     {
                         DocxEditRefusal? was = null;

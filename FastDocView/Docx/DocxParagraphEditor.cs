@@ -749,22 +749,30 @@ public static class DocxParagraphEditor
     }
 
     /// <summary>
-    /// A run with <paramref name="text"/> for the paragraph's very end ("": none), when something without a place in its text stands behind the last character: a note's mark, an insertion, a deletion or a
-    /// content control in the text. Null: nothing does, the text's end is the paragraph's. The run looks as the last one with a text (Word: the same).
+    /// A run with <paramref name="text"/> for the paragraph's very end ("": none), when the paragraph does not end in text a run can go on with: new text goes behind whatever stands last, a picture, an
+    /// anchor, a mark's end, any element. Word: the same for each of them (word-paragraph-end-probe.ps1, 2026-12-28). LibreOffice: ndtxt.cxx <c>SwTextNode::Update</c> moves neither a bookmark's end,
+    /// a tracked change's nor an anchor that stands where text is put in. Null: the last run ends in text, or a link or a field does, whose own rule says where text after it goes. The run looks as the last one with a text (Word: the same).
     /// </summary>
     internal static string? RunAtEnd(string paragraphXml, string text)
     {
         List<DocxEditXmlTag> tags = ParagraphTags(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return null;
         List<int> children = DocxEditXmlTags.ChildrenOf(tags, 0);
-        int last = children.FindLastIndex(child => tags[child].LocalName is not ("pPr" or "bookmarkStart" or "bookmarkEnd" or "commentRangeStart" or "commentRangeEnd" or "proofErr" or "permStart" or "permEnd") && !HoldsNothing(tags, child));
-        if (last < 0 || !(tags[children[last]].LocalName is "ins" or "del" or "moveFrom" or "moveTo" or "sdt" || (tags[children[last]].LocalName == "r" && (Holds(children[last], "footnoteReference", "endnoteReference") || EndsWithPicture(tags, children[last]))))) return null;
+        // (marks of a spelling check and runs that hold nothing say nothing)
+        int last = children.FindLastIndex(child => tags[child].LocalName is not ("pPr" or "proofErr") && !(tags[child].LocalName == "r" && (HoldsNothing(tags, child) || ContentsOf(child).Count == 0)));
+        if (last < 0 || tags[children[last]].LocalName is "hyperlink" or "fldSimple") return null;
+        if (tags[children[last]].LocalName == "r")
+        {
+            List<int> contents = ContentsOf(children[last]);
+            if (tags[contents[contents.Count - 1]].LocalName is "t" or "tab" or "br" or "cr" or "fldChar" or "instrText") return null;
+        }
         return text.Length == 0 ? "" : RunLikeLast(paragraphXml, text);
 
-        bool Holds(int element, string name, string other) => HoldsOne(tags, element, name, other);
+        List<int> ContentsOf(int run) => DocxEditXmlTags.ChildrenOf(tags, run).FindAll(content => tags[content].LocalName is not ("rPr" or "lastRenderedPageBreak")
+            && !(tags[content].LocalName == "t" && (tags[content].Kind == DocxEditXmlTagKind.Empty || tags[DocxEditXmlTags.CloseOf(tags, content)].Start == tags[content].End)));
     }
 
-    /// <summary>A run with <paramref name="text"/> that looks as the paragraph's last one with a text or a picture in the line; with none, as its last one; without a run, as its mark.</summary>
+    /// <summary>A run with <paramref name="text"/> that looks as the paragraph's last one with a character (<see cref="HoldsCharacter"/>); with none, as its last one; without a run, as its mark.</summary>
     internal static string RunLikeLast(string paragraphXml, string text)
     {
         List<DocxEditXmlTag> tags = ParagraphTags(paragraphXml);
@@ -775,25 +783,20 @@ public static class DocxParagraphEditor
         {
             // (a text box has paragraphs of its own)
             if (tags[i].Kind == DocxEditXmlTagKind.Open && tags[i].LocalName is "drawing" or "pict" or "object" or "AlternateContent") i = DocxEditXmlTags.CloseOf(tags, i);
-            else if (tags[i].LocalName == "r" && tags[i].Prefix == prefix && tags[i].Kind == DocxEditXmlTagKind.Open && ((HoldsOne(tags, i, "t", "delText") || EndsWithPicture(tags, i)) is var holds && (holds || !isWithText))) (last, isWithText) = (i, holds);
+            else if (tags[i].LocalName == "r" && tags[i].Prefix == prefix && tags[i].Kind == DocxEditXmlTagKind.Open && (HoldsCharacter(paragraphXml, tags, i) is var holds && (holds || !isWithText))) (last, isWithText) = (i, holds);
         }
         string? look = last < 0 ? DocxParagraphMark.LookOf(paragraphXml, tags)
             : DocxEditXmlTags.ChildrenOf(tags, last) is { Count: > 0 } children && tags[children[0]].LocalName == "rPr" ? paragraphXml.Substring(tags[children[0]].Start, tags[DocxEditXmlTags.CloseOf(tags, children[0])].End - tags[children[0]].Start) : null;
         return $"<{prefix}r>{look}{DocxRunEditor.Pieces(prefix, text)}</{prefix}r>";
     }
 
-    /// <summary>Whether a picture in the line, a character in LibreOffice and in Word, is the last in a run.</summary>
-    private static bool EndsWithPicture(List<DocxEditXmlTag> tags, int run)
-    {
-        List<int> contents = DocxEditXmlTags.ChildrenOf(tags, run);
-        return contents.Count > 0 && contents[contents.Count - 1] is var end && (tags[end].LocalName is "pict" or "object" || (tags[end].LocalName == "drawing" && HoldsOne(tags, end, "inline", "inline")));
-    }
-
-    private static bool HoldsOne(List<DocxEditXmlTag> tags, int element, string name, string other)
-    {
-        for (int i = element + 1, close = DocxEditXmlTags.CloseOf(tags, element); i < close; i++) if (tags[i].LocalName == name || tags[i].LocalName == other) return true;
-        return false;
-    }
+    /// <summary>
+    /// Whether the run holds a character of the text: letters, a tab, a break, a symbol, a hyphen, a picture in the line. Not a floating anchor, a note's or a comment's mark: new text behind one looks as the text before it
+    /// (word-paragraph-end-probe.ps1 -Looks, 2026-12-28; LibreOffice: an anchor is a place in the text, not a character of it, ndtxt.cxx <c>SwTextNode::Update</c>).
+    /// </summary>
+    private static bool HoldsCharacter(string xml, List<DocxEditXmlTag> tags, int run) => DocxEditXmlTags.ChildrenOf(tags, run).Exists(content =>
+        tags[content].LocalName is "t" or "delText" or "tab" or "br" or "cr" or "sym" or "ptab" or "noBreakHyphen" or "softHyphen" or "pgNum" or "ruby"
+        || (DocxRangeContent.HoldsDrawing(tags[content].LocalName) && !DocxRangeContent.IsAnchored(xml.Substring(tags[content].Start, tags[DocxEditXmlTags.CloseOf(tags, content)].End - tags[content].Start))));
 
     /// <summary>
     /// What a paragraph brings to a join it is not the first of: its children but its properties (refused for a paragraph

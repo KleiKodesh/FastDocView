@@ -5812,6 +5812,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
   for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
   SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
+- A list label too, also where the text is all in the paragraph's own face and size (2026-12-28; .docx and RTF, .doc did): a 7 pt bullet made each 12 pt line 0.8 pt higher (tdf81345.docx, five bullets
+  in a cell that fills its page: 8 pages, not 6; `WordParagraphFormatting.HasExactLines`).
 
 ## Auto line heights to 4 decimals; the "gap after the line" fit tried and not taken (2026-12-04)
 
@@ -5904,6 +5906,11 @@ Since the page library places the tabs (`placeTabs`), text was lost or drawn twi
   The measurer goes by `#`: a number that does not fit its line though the tab gives way would take a line more than measured (not seen).
 - In a paragraph over two columns the line's end was read from the box around both parts. A tab goes by the part its line stands in (tabs.ts `partOf`; LibreOffice: each part is a frame with its own width, txttab.cxx
   `SwTabPortion::PreFormat`).
+  An indent out into the gap between the columns makes the parts touch or lie over each other: a tab at the head of column 2 was taken for one past the end of column 1's line, went to a line of its own, and the next page began a
+  line too low (seed 3088 of `breakWordsCheck`, a word on no page). The place alone cannot tell, since one line's end may be the other's start (seed 4048: a right-aligned line that ends with its tab). There the text up to the tab is
+  followed through the parts in its order: into the next one where a piece stands above the one before it, or beside it after a break or at that part's start. A hanging first line begins before its part, in the gap,
+  nearer to the other column's edge: a part counts from there (`Part.hang`). Only where a tab may stand in more than one part, or in none; the walk is as long as
+  the paragraph's text before the tab. Not told apart: a paragraph of two lines, one in each column, centred or right-aligned, without a break.
 
 Three more faults of `placeTabs`, in the continuous view as well; the first two gave a paragraph other heights by where a layout pass began, so other page starts from run to run (bug65649.docx in one of about 60, under load):
 
@@ -7903,6 +7910,14 @@ The body is still scanned whole when: there are more groups than 64 and than the
 section's end whose w:sectPr changed); blank paragraphs went and it is undone after a save, their records gone with the old tree; it is redone after a save and one of the index's anchors stands among them now. In the sample book
 `\n+` to `x\n` and `(.)\n(.)` to `$1x\n$2` need no scan in any of the three; `\n` to a space, which makes one paragraph of nearly all, needs one in each.
 
+A paragraph whose new text stands behind a bookmark's end, a picture or a note's mark (in a run of its own, as Word does) is no group: `TextOnlyChangesFound.IsTextChange` compares what the two versions scan to, not their markup alone. Before
+that, some 550 paragraphs of the sample book (counted in the file) were groups, more than its 349 spans, and all three were scans again (888558ff: undo 264-271 ms, redo 239-242). Check: `--replaced-run`, 600 such paragraphs, no scan.
+
+All blocks' text lengths, which the host asks for after every edit (`EstimatedTextLengths`; the pages view and the outline of the app each ask), are averages of 64 blocks, and an edit that adds or takes a block shifts those 64
+against the file's own. An exact sum at each then read the lengths of the file's group there: 1,435-1,778 groups of the sample book, 254-335 ms under the document's lock. Now a place inside such a group is its share of the total the
+index holds (`DocxBlockRecordTree.EstimatedTextBefore`, exact where a piece of the records starts): nothing read, 2-12 ms (cloud machine, `\n+` to `x\n`, undone, redone). The work is still a sum for each 64 blocks and a number for each block sent; the blocks on
+screen have their exact lengths over it. Who needs the exact text before a block goes on asking `TextBefore`. VS Code reads no lengths after an edit: its nodes hold their sums, told by how much a piece grew (pieceTreeBase.ts `deleteNodeTail`, `deleteNodeHead`: `updateTreeMetadata`), as the pieces here. Check: `--replaced-run`, 0 groups read.
+
 The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
 
 | | Replace All | undo | redo |
@@ -7936,6 +7951,26 @@ inserts up to 64 KB each), as VS Code's. Times and pauses are the same within wh
 opened, 0.68 after a Replace All, before and now).
 Test: `--piece-tree` (`RunFreedBuffers`: freed only once dropped; a step of the journal taken back; an undo that fails), `--undo-across-save`.
 
+**A key makes no buffer anew (2026-12-28).** Every edit makes a new block reader and table over the changed body (`DocxBlockXmlReader.OverLiveBody`), and each made its own buffers: the ring of 512 KB, two of 64 KB. With what it
+read again, about 750 KB a letter, most of it on the large object heap, whose every few keys were a full collection. It also read the span around the paragraph again, from the file where the text is the file's (64 to 192 KB
+inflated). VS Code's buffers stay with the model and an edit changes the pieces (pieceTreeBase.ts `insert`, `appendToNode`). Ours now: the new table takes the old one's buffers (`TakeBuffersOf`), and what the ring holds stays, moved
+by the change (`WordIndexByteRing.Follow`, `DocxPieceTree.ChangeSince`): only the new bytes are read. Several changes at once, or another tree: the buffers alone go over. Held: what one table held before, but that the buffer of the last
+read may be 512 KB, not 64. The work of a key: the span it stands in, scanned again (up to 192 KB in the test) from memory; the document's length has no part in it.
+
+| | before | now |
+| --- | --- | --- |
+| bytes of the body read by a letter, 1,000 / 50,000 paragraphs | 65,536 / 196,608 | 0 / 0 |
+| made by a key, KB, 1,000 / 5,000 / 50,000 / 200,000 paragraphs | 650 / - / 780 / - | 52 / 98 / 97 / 98 |
+| full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
+| a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
+
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
+(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+
+The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
+first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
+Test: `--typing-cost` (what is kept against the body itself over 300 edits, undos, redos and windows; the ring against plain bytes; the counts above).
+
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
 
 What a find of all and a Replace All allocate, the same book, MB before / now: `\n+` to `x\n` 793-804 / 638-654, `(.)\n(.)` to `$1x\n$2` 926-938 / 775-789, a plain word 282-289 / 192-199. A batch's bytes are read into the buffer of
@@ -7946,7 +7981,7 @@ What is left is mostly the new paragraphs' own bytes, which the step keeps, a st
 
 A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
 
-A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
+A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
@@ -8024,7 +8059,7 @@ What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the 
 | --- | --- | --- | --- |
 | Properties (indent, style), list | the first one's or the last one's: the table below | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it |
 | Look of the new text | the text before it, in the paragraph being made, goes on; with none before it, its own paragraph's | not asked | LibreOffice's (was: an empty paragraph's new text looked as the text after it) |
-| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | not asked | the same (was: before it, where a text stood before the picture) |
+| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | behind it | the same (was: before it, where a text stood before the picture) |
 | `w:pPrChange` | with the properties | with the properties | with the properties, so the first one's where Word has the second one's |
 | The paragraph's end inserted, deleted, moved in tracked changes | the redline lies over the end itself (DomainMapper_Impl.cxx `CheckParaMarkerRedline`), and goes with it | the last one's | the last one's (`DocxParagraphEditor.WithMarkOf`) (was: the first one's) |
 | Bookmark in the match | places in the text: DocumentContentOperationsManager.cxx `ReplaceRangeImpl` takes no bookmark out, a join moves them (`ContentIdxStore`) | goes when all of it is in the match; `^p` leaves it where it was | LibreOffice's: stays, around the new text or beside it |
@@ -8034,6 +8069,34 @@ What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the 
 | Note, control in the text, at the first one's end | a character in the text: no match over it | no match over it; new text for `^p` stands behind it | the same (`RunAtEnd`; was: before it). Also where the new text is put in at `$`, or begins with a line's text |
 | Tracked insertion at the first one's end | text as any | found | its text is not in the text searched (as all of the search): `one\ntwo` is not found; `\n` as Word |
 | Tracked deletion at the second one's start | - | not found over it | found: what is deleted is no text here |
+
+A paragraph's end (2026-12-28; `scripts/word-paragraph-end-probe.ps1`, 28 kinds of last element, each typed at and by Replace All of `^p`, 56 of 56 cases; `--paragraph-end`, 38 kinds). New text goes behind whatever stands last;
+there is no list of names any more (`RunAtEnd`). LibreOffice: ndtxt.cxx `SwTextNode::Update` moves neither a bookmark's end, a tracked change's end nor an at-char anchor that stands where text is put in.
+
+| What stands last | Word | Ours, Replace All, before | now | Ours, typed (no side in the edit: open) |
+| --- | --- | --- | --- | --- |
+| letters, tab, break | in or behind that run | the same | the same | the same |
+| `w:hyperlink`, `w:fldSimple`, a field | behind | behind | behind | behind |
+| `w:sdt`, `w:ins`, `w:del`, `w:moveTo`, picture in the line, `w:pict`, `w:object`, footnote | behind | behind | behind | before |
+| `w:smartTag`, `w:customXml` | behind; Word drops the element | before | behind, the element kept | before |
+| `w:dir`, `w:bdo` | inside, behind a U+202C it writes there | before | behind the element: the same place to a reader | before |
+| `m:oMath` | typed: in the formula; Replace All: behind | before | behind | before |
+| `w:ruby`, `w:sym`, `w:ptab`, `w:noBreakHyphen`, `w:softHyphen`, `w:pgNum`, a comment's mark, picture in `mc:AlternateContent` | behind | before | behind | before |
+| `m:oMathPara`, `w:subDoc`, `w:annotationRef` | not asked | before | behind | before |
+| floating anchor (`wp:anchor`, `mc:AlternateContent`, VML), bookmark's end | behind: it stays where it was | before | behind | before |
+
+The new text's look: that of the last run with a character (letters, tab, break, symbol, hyphen, picture in the line), never a floating anchor's or a note mark's (Word, typed: the same, `-Looks`; but for a picture in the line, where
+Word takes the text's before it and we LibreOffice's, a character with attributes; and a line break, which Word leaves plain). What Word's Replace All gives is the mark's look; ours stays LibreOffice's (above).
+A mark between two paragraphs that become one stands where the second begins, behind the new text (Word: `[START]one [END]two`); inside a control or a cell it stood before it. So `\n` to a space gives `<one two> three` for a bookmark over both,
+`(cone twoc)C three` for a comment, as Word saves them. A floating shape stays in its own paragraph when a line end is put in behind it: at once and one change after the other the same (tdf138739, shape-3d-effect-preservation), so the test
+over documents no longer leaves anchors out. The fast route takes only a paragraph that ends in letters (`DocxParagraphText.EndsInText`; a spelling check's mark behind them passed over).
+
+Text lost: new text with a line end in its middle over a control's end, two or more empty paragraphs behind the control (`{b}`, 3 empty ones, `\n` to `[\n]`: 3 told, 2 made). `CellChanges.Cut` makes two changes of one, both at offset 0 of the
+empty paragraph, and `ReplaceInParagraphs` took the first alone for its end. All of them now (tdf64531; "a line end put in over a control's end, blank paragraphs behind it").
+
+Tags that do not match (`<w:pPr>...</w:pw:r>`, ofz9934-1.docx): the index pairs tags by depth, the raw cut of a search (`DocxBlockSpans`) by name, so the blocks lay one apart, and a batch that ended between two starts the index knows was not
+compared with it: a block's text was told for another one. The cut goes on to the next start the index knows and must come to the same number of blocks and the same end, else the index is asked: a cost by one anchor's gap at most, only for a
+batch that ends inside one. Not covered: two such faults within one gap that cancel each other out.
 
 Whose properties a match over `one`, `two` leaves (LibreOffice 24.2 run through its API, 2026-12-28; ours the same in all 36 cases, of two and of three paragraphs: `DocxExpressionFindTest.RunAsLibreOfficeChecks`):
 
@@ -8158,6 +8221,7 @@ the app's FastDocViewBlock.vue), so an object's gap reaches no other block's tex
 which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
 stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  A mark takes nothing over a letter of its alphabet; a Hebrew point on a Latin letter counts as a letter, since the browser draws it by itself with its own spacing (wholeWordsCheck seed 4068).
   Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
@@ -8501,6 +8565,10 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   Enter, list off, undo, redo in the item before the table, with the item after it drawn: 259-398 bytes scanned at 5,000 and at 20,000 rows, mostly 0.1-0.5 ms (two single runs 2.4 and 4.4). Before: 7.9 MB, 80-125 ms, the same on
   master before lists in cells were counted. The first such change since the book was opened still reads the span with the table, once: 7.9 MB at 20,000 rows, 33 ms; the saved index has nothing of this. The numbers of shown rows
   in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
+- The same for a content control longer than a span (2026-12-28; before, only tables): Enter, undo and redo in the paragraph before one read all of it, to find where the numbers are the same again (`EndOfListDifference`). A scan takes the same
+  from it as from a table, its kind aside: no style of its own, no heading. Bytes scanned by Enter before a control of 10,000 and 100,000 paragraphs: 3,289 (was 1,602,233 at 10,000). The first such change after the book is opened, and after an
+  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
+  and in three such controls). `--contextual-spacing` runs without `VerifiesTreeBoundsForTest`, which reads all the table holds twice at each key (850 KB of the 954 it told); the 640 KB of buffers made by every key before had hidden the reading of the control.
 - A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
   before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against
   25, the 20,000 items now counted; the same items as body paragraphs cost a scan the same 6 ms there. (This table is over half the body, so the index is made anew: `IsWorthLocal`.)

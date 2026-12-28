@@ -9,14 +9,15 @@ namespace FastDocView.Docx;
 /// </summary>
 internal static class DocxBlockSpans
 {
-    /// <param name="isWhole">The bytes end where block <paramref name="first"/> + <paramref name="count"/> starts; else they may go on past it.</param>
-    public static List<(int blockIndex, int start, int length)>? Find(ReadOnlySpan<byte> bytes, int first, int count, bool isWhole, out WordDocumentBlockKind[] kinds)
+    /// <param name="inBytes">The blocks the index has in the bytes, <paramref name="count"/> or more: they end where the one after them starts, and are gone through to there. Tags that do not match are paired here
+    /// by their names, in the index by their depth: without that look, a block's text would be told for another one (ofz9934-1.docx).</param>
+    public static List<(int blockIndex, int start, int length)>? Find(ReadOnlySpan<byte> bytes, int first, int count, int inBytes, out WordDocumentBlockKind[] kinds)
     {
         kinds = new WordDocumentBlockKind[count];
         if (bytes.IndexOf("<!"u8) >= 0 || bytes.IndexOf("<?"u8) >= 0) return null;
         var blocks = new List<(int, int, int)>(count);
         int at = 0;
-        while (blocks.Count < count)
+        for (int i = 0; i < inBytes; i++)
         {
             int open = bytes.Slice(at).IndexOf((byte)'<');
             if (open < 0) return null;
@@ -35,11 +36,11 @@ internal static class DocxBlockSpans
             else return null;
             at = end + 1;
             if (tag[tag.Length - 1] != '/' && (at = ElementEnd(bytes, at, name)) < 0) return null;
-            kinds[blocks.Count] = kind;
+            if (i >= count) continue;
+            kinds[i] = kind;
             blocks.Add((first + blocks.Count, start, at - start));
         }
         // the piece's last bytes: nothing more, or the body's own section
-        if (!isWhole) return blocks;
         int rest = bytes.Slice(at).IndexOf((byte)'<');
         return rest < 0 || bytes.Slice(at + rest + 1).IndexOf("sectPr"u8) is >= 0 and < 12 ? blocks : null;
     }

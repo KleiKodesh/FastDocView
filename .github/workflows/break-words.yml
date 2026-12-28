@@ -75,9 +75,9 @@ jobs:
         if: ${{ matrix.run.breaks && matrix.chromium == 'current' }}
         shell: bash
         run: cd paged-view && node playwright/breakLiftCheck.mjs
-      # which blocks a pass lays out follows the machine's speed: tabs in justified text gave other pages by it (bug65649.docx, Bug50936_2.doc)
+      # which blocks a pass lays out follows the machine's speed: tabs in justified text gave other pages by it (bug65649.docx, Bug50936_2.doc); layoutGolden takes a Chromium from 143 on
       - name: Passes that begin elsewhere - the same page starts
-        if: ${{ !cancelled() && matrix.run.breaks }}
+        if: ${{ !cancelled() && matrix.run.breaks && matrix.chromium == 'current' }}
         shell: bash
         run: |
           cd paged-view && node playwright/layoutGolden.mjs playwright/layout-justified-tabs.txt --record "$RUNNER_TEMP/starts.txt" --pages-per-pass 2
