@@ -152,7 +152,7 @@ internal sealed class DocxClipboardHtml
         }
     }
 
-    /// <summary>Selected cells as a table of them alone; where a row has none between the others an empty one (LibreOffice 24.2.7.2 copies them so, run).</summary>
+    /// <summary>Selected cells as a table of them alone; where a row has none between the others an empty one (LibreOffice copies them so, run).</summary>
     public void AddCells(DocxTableText text, DocxTableEditor.SelectedCells cells) =>
         AddTable(text, cells.Range.Table, cells.Range.Table.Rows.Skip(cells.Range.FirstRow).Take(cells.Range.LastRow - cells.Range.FirstRow + 1), [.. cells.Cells]);
 

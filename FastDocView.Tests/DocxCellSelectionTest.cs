@@ -5,7 +5,7 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// A selection whose two places are in different cells of one table: the cells between them, whole. What each command does with them is what LibreOffice 24.2.7.2 did when run
+/// A selection whose two places are in different cells of one table: the cells between them, whole. What each command does with them is what LibreOffice did when run
 /// (NOTES.md, "Selecting table cells"); test-data/cell-selection/libreoffice-cells.txt holds the cells it took for every two cells of fourteen tables.
 /// </summary>
 public static class DocxCellSelectionTest
@@ -32,6 +32,8 @@ public static class DocxCellSelectionTest
         RunDrawnGrid();
         foreach (string? mode in Modes) RunCommands(mode);
         RunContents();
+        RunHalfMarks();
+        RunMuchText();
         RunMergedAndNested();
         RunCopied();
         DocxPastedCellsTest.Run(Modes, (body, mode) => Open(body, mode));
@@ -187,7 +189,7 @@ public static class DocxCellSelectionTest
             // typed text goes into the last cell, whichever way the cells were selected
             OneEdit("typed over" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceText(from, to - from, "x"), ">*||c/|x|f/g|h|i", 6, isStart);
             OneEdit("Enter" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRange(from, 0, to, ["", ""]), isStart ? ">*,>*||c/||f/g|h|i" : ">*||c/|,|f/g|h|i", isStart ? 1 : 6, isStart);
-            // pasted text goes into every one (24.2.7.2, run; Word 16 too)
+            // pasted text goes into every one (LibreOffice, run; Word 16 too)
             OneEdit("two lines pasted" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRange(from, 0, to, ["x", "yz"]), ">*x,>*yz|x,yz|c/x,yz|x,yz|f/g|h|i", isStart ? 4 : 21, isStart);
             OneEdit("a formatted word pasted" + way, Plain, mode, "a", e, (from, to) => new DocxParagraphReplaceRangeFormatted(from, 0, to, [new DocxPastedParagraph([new DocxPastedRun("w", new DocxRunFormat(Bold: true))])]), ">*w|*w|c/*w|*w|f/g|h|i", isStart ? 1 : 9, isStart);
         }
@@ -195,6 +197,61 @@ public static class DocxCellSelectionTest
         OneEdit("the other corners: the same cells", Plain, mode, "c", "d", (from, to) => new DocxParagraphReplaceRange(from, 0, to, [""]), ">*||/||/g|h|i", -1);
         OneEdit("bold", Plain, mode, "b", "h", (from, to) => new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Bold: true)), ">*a,a2|*b|c/d|*e|f/g|*h|i", -1);
         OneEdit("centred", Plain, mode, "a", "d", (from, to) => new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, from, to), "^*a,^a2|b|c/^d|e|f/g|h|i", -1);
+    }
+
+    /// <summary>Text of several lines goes into each selected cell, up to a limit; past it nothing changes. One cell takes any.</summary>
+    private static void RunMuchText()
+    {
+        var wrong = new List<string>();
+        foreach ((string to, int lines, bool isRefused) in new[] { ("i", 11_111, false), ("i", 11_112, true), ("a", 100_001, false) })
+        {
+            using DocxWindowedDocument document = Open(Table(Row(Cell(P("a")), Cell(P("b")), Cell(P("c"))), Row(Cell(P("d")), Cell(P("e")), Cell(P("f"))), Row(Cell(P("g")), Cell(P("h")), Cell(P("i")))) + P("z"));
+            string before = document.BlockXmlForTest(0);
+            DocxEditRefusal? refused = null;
+            try { document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, At(document, to) + (to == "a" ? 1 : 0), [.. Enumerable.Repeat("t", lines)])); }
+            catch (DocxEditRefusedException refusal) { refused = refusal.Reason; }
+            if (refused != (isRefused ? DocxEditRefusal.TooMuchPasted : null) || (document.BlockXmlForTest(0) == before) != isRefused) wrong.Add($"{lines} to {to}: {refused}");
+        }
+        TestReport.Check(wrong.Count == 0, $"text of many lines over cells: 99,999 paragraphs go in, 100,008 do not and nothing changes, 100,001 into one cell do {string.Join("; ", wrong)}");
+    }
+
+    /// <summary>The ends of a tracked move and of tracked custom XML, in cells and paragraphs that go: one whose other end stays, stays; both go together (Word: scripts/word-cells-marks-probe.ps1, run).</summary>
+    private static void RunHalfMarks()
+    {
+        var wrong = new List<string>();
+        int cases = 0;
+        foreach (string kind in new[] { "moveFrom", "moveTo", "customXmlIns", "customXmlDel", "customXmlMoveFrom", "customXmlMoveTo" })
+        {
+            const string by = "w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"";
+            string start = $"<w:{kind}RangeStart w:id=\"11\" {by}{(kind.StartsWith("move", StringComparison.Ordinal) ? " w:name=\"m\"" : "")}/>", end = $"<w:{kind}RangeEnd w:id=\"11\"/>";
+            static string Held(string marks, string text = "") => $"<w:p>{marks}{(text.Length > 0 ? $"<w:r><w:t>{text}</w:t></w:r>" : "")}</w:p>";
+            void Case(string what, string body, Action<DocxWindowedDocument> act, bool isKept)
+            {
+                cases++;
+                using DocxWindowedDocument document = Open(body);
+                act(document);
+                string xml = string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest));
+                int starts = Regex.Matches(xml, $"<w:{kind}RangeStart ").Count, ends = Regex.Matches(xml, $"<w:{kind}RangeEnd ").Count;
+                if (starts != ends || starts != (isKept ? 1 : 0)) wrong.Add($"{kind}, {what}: {starts} starts, {ends} ends");
+            }
+            string Three(string a, string b, string c) => Table(Row(Cell(a), Cell(b), Cell(c))) + P("z");
+            foreach ((string how, Action<DocxWindowedDocument, string, string> act) in new (string, Action<DocxWindowedDocument, string, string>)[]
+            {
+                ("deleted", (document, from, to) => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(At(document, from), 0, At(document, to), [""]))),
+                ("typed over", (document, from, to) => document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(At(document, from), At(document, to) - At(document, from), "Q") { OfSelection = true })),
+                ("cells pasted over", (document, from, to) => document.ApplyParagraphEdit(0, new DocxPasteTable(At(document, from), 0, At(document, to), DocxPastedCellsTest.Small) { OfSelection = true })),
+            })
+            {
+                Case($"the start in what is {how}", Three(Held(start, "a"), P("b"), Held(end, "c")), document => act(document, "a", "b"), isKept: true);
+                Case($"the end in what is {how}", Three(Held(start, "a"), P("b"), Held(end, "c")), document => act(document, "b", "c"), isKept: true);
+                Case($"both in one cell {how}", Three(Held(start + "<w:r><w:t>a</w:t></w:r>" + end), P("b"), P("c")), document => act(document, "a", "b"), isKept: false);
+            }
+            void Text(DocxWindowedDocument document) => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 2, 1, [""]));
+            Case("the start in paragraphs that go", P("xx") + Held(start, "a") + P("yy") + Held(end, "zz"), Text, isKept: true);
+            Case("both in paragraphs that go", P("xx") + Held(start + "<w:r><w:t>a</w:t></w:r>" + end) + P("yy"), Text, isKept: false);
+            Case("the start in a table that goes", P("xx") + Table(Row(Cell(Held(start, "a")), Cell(P("b")))) + P("yy") + Held(end, "zz"), Text, isKept: true);
+        }
+        TestReport.Check(wrong.Count == 0, $"half a move's or custom XML's marks is never left, {cases} cases{string.Concat(wrong.Select(one => "\n      " + one))}");
     }
 
     /// <summary>What is in a cell: fields, notes, marks with an end outside, a content control; a place inside the text of a cell takes all of it.</summary>

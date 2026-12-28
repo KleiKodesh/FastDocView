@@ -61,6 +61,8 @@ public enum DocxEditRefusal
     FindNotRead,
     /// <summary>A selection that starts in one table and ends in another, one inside the other's cell included: a host does not make one.</summary>
     TwoTables,
+    /// <summary>Text of several lines over table cells, into each of which it goes, that would be more than <see cref="DocxTableEditor.MostParagraphsIntoCells"/> paragraphs.</summary>
+    TooMuchPasted,
 }
 
 /// <summary>An edit the editor does not make, because the place holds structure it does not model yet (fields, tracked changes, ...).</summary>

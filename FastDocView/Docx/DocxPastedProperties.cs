@@ -91,7 +91,7 @@ internal static class DocxPastedProperties
                 value = style;
             }
             // (an element is nothing without what it says first of all; without another word it is as if that were not written)
-            else if (!IsValue(parent, name, own, value = InWhole(name, value))) { if (own is "val" or "type" or "hRule" or "w") return null; continue; }
+            else if (!IsValue(parent, name, own, value = InWhole(parent, name, own, value))) { if (own is "val" or "type" or "hRule" or "w") return null; continue; }
             if (!written.Add(own)) return null;
             element.Append(" w:").Append(own).Append("=\"").Append(DocxEditXmlText.EscapeAttribute(value)).Append('"');
         }
@@ -197,10 +197,24 @@ internal static class DocxPastedProperties
     private static double Decimal(string value) => double.Parse(value, CultureInfo.InvariantCulture);
     private static bool IsTwips(string value, int least = -MostTwips) => IsWhole(value, least, MostTwips);
 
-    /// <summary>A measure with its unit (ST_UniversalMeasure) as the whole number Word writes, in twips, a letter's size in half points; anything else as it is.</summary>
-    private static string InWhole(string element, string value)
+    /// <summary>
+    /// Whether the attribute may have a measure with its unit (wml.xsd ST_TwipsMeasure, ST_SignedTwipsMeasure, ST_MeasurementOrPercent, ST_HpsMeasure, whose number counts half points). A border's width and
+    /// space (ST_EighthPointMeasure, ST_PointMeasure), a count and hundredths of a letter or a line are bare numbers: with a unit they are no value.
+    /// </summary>
+    private static bool IsMeasure(string parent, string element, string attribute) => element switch
     {
-        if (element is "name" or "basedOn" or "tblCaption" or "tblDescription" or "rFonts" or "style" || Measure.Match(value) is not { Success: true } match) return value;
+        "tblW" or "tcW" or "tblInd" or "tblCellSpacing" => attribute == "w",
+        "trHeight" or "sz" or "szCs" => attribute == "val",
+        "tblpPr" => attribute is "leftFromText" or "rightFromText" or "topFromText" or "bottomFromText" or "tblpX" or "tblpY",
+        "spacing" => parent == "rPr" ? attribute == "val" : attribute is "before" or "after" or "line",
+        "ind" => attribute is "left" or "right" or "start" or "end" or "firstLine" or "hanging",
+        _ => parent is "tblCellMar" or "tcMar" && attribute == "w",
+    };
+
+    /// <summary>A measure with its unit as the whole number Word writes, in twips, a letter's size in half points; anything else as it is.</summary>
+    private static string InWhole(string parent, string element, string attribute, string value)
+    {
+        if (!IsMeasure(parent, element, attribute) || Measure.Match(value) is not { Success: true } match) return value;
         double twips = Decimal(match.Groups[1].Value) * (match.Groups[2].Value switch { "pt" => 20, "in" => 1440, "cm" => 1440 / 2.54, "mm" => 1440 / 25.4, _ => 240 });
         return Math.Round(element is "sz" or "szCs" ? twips / 10 : twips).ToString(CultureInfo.InvariantCulture);
     }

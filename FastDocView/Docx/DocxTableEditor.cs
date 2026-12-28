@@ -189,7 +189,7 @@ internal static partial class DocxTableEditor
     /// each is over the whole table, and the last one when the range goes on past the table (int.MaxValue; Word: scripts/word-header-ranges-probe.ps1, from the last cell out, bold) or takes
     /// all of it and comes from another cell (whole cells are then selected) - not an empty one the range merely comes to the start of, as a triple click in the cell before gives.
     /// </summary>
-    /// <param name="cells">The range is a selection of cells of this table: their paragraphs whole, those merged away too (LibreOffice 24.2.7.2, run: bold and centred over a merged cell and the next).</param>
+    /// <param name="cells">The range is a selection of cells of this table: their paragraphs whole, those merged away too (LibreOffice, run: bold and centred over a merged cell and the next).</param>
     public static string EditParagraphs(DocxTableText table, int offset, int endOffset, SelectedCells? cells, Func<string, int, int, bool, string> edit)
     {
         string tableXml = table.Xml;
@@ -393,13 +393,16 @@ internal static partial class DocxTableEditor
     public static (string Table, string Paragraph) WithPageBreakOf(string paragraphXml, string tableXml)
     {
         string xml = paragraphXml.TrimStart(), prefix = DocxParagraphPropertyXml.PrefixOf(xml);      // the body's whitespace before a block stays before the paragraph
-        if (DocxParagraphPropertyXml.Child(xml, "pageBreakBefore") is not { } pageBreak
-            || DocxParagraphPropertyXml.Attribute(pageBreak, prefix + "val") is { } value && !DocxOnOff.IsOn(value)) return (tableXml, paragraphXml);
+        if (!HasPageBreak(xml)) return (tableXml, paragraphXml);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(tableXml);
         int open = tags.FindIndex(tag => tag.LocalName == "p" && tag.Prefix == prefix), start = tags[open].Start, end = tags[DocxEditXmlTags.CloseOf(tags, open)].End;
         string first = DocxParagraphPropertyXml.SetChild(tableXml.Substring(start, end - start), "pageBreakBefore", $"<{prefix}pageBreakBefore/>");
         return (tableXml.Substring(0, start) + first + tableXml.Substring(end), paragraphXml.Substring(0, paragraphXml.Length - xml.Length) + DocxParagraphPropertyXml.SetChild(xml, "pageBreakBefore", null));
     }
+
+    /// <summary>Whether the paragraph has a page break before of its own.</summary>
+    private static bool HasPageBreak(string paragraphXml) => DocxParagraphPropertyXml.Child(paragraphXml, "pageBreakBefore") is { } pageBreak
+        && !(DocxParagraphPropertyXml.Attribute(pageBreak, DocxParagraphPropertyXml.PrefixOf(paragraphXml) + "val") is { } value && !DocxOnOff.IsOn(value));
 
     /// <summary>Whether the paragraph is the first thing in the first cell of its table.</summary>
     public static bool IsFirstInTable(DocxTableText table, DocxTableText.Paragraph paragraph) =>

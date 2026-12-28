@@ -66,7 +66,7 @@ public sealed partial class DocxWindowedDocument
         return lines;
     }
 
-    /// <summary>The lines of selected cells: their drawn paragraphs one by one (LibreOffice's plain text of copied cells has no tabs either: 24.2.7.2, run).</summary>
+    /// <summary>The lines of selected cells: their drawn paragraphs one by one (LibreOffice's plain text of copied cells has no tabs either: run).</summary>
     private static IEnumerable<string> CellLines(DocxTableText table, DocxTableEditor.SelectedCells cells) =>
         table.Paragraphs.Where(paragraph => cells.Hold(paragraph.Start)).Select(paragraph => DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), 0, int.MaxValue));
 
@@ -593,7 +593,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing. With cells selected each is emptied; the lines of an Enter go into
     /// the one the selection was moved to (<paramref name="pointIsStart"/>: its first; LibreOffice wrtsh1.cxx SwWrtShell::SplitNode: DelRight, then at the point), pasted ones into every one
-    /// (24.2.7.2, run: fecopy.cxx SwFEShell::Paste goes over the cursors of a table selection, one in each cell);
+    /// (LibreOffice, run: fecopy.cxx SwFEShell::Paste goes over the cursors of a table selection, one in each cell);
     /// <c>Caret</c>: the place after them, -1: no cells were selected. <c>Made</c>: the rows after it, when they were read; <c>Place</c>: where it was in them, no cells being selected.
     /// </summary>
     private (TableRowsRead Read, string Edited, int Caret, DocxTableText? Made, (int From, int To)? Place) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, DocxRangePlaces places = default,

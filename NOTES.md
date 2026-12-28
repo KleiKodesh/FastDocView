@@ -8706,7 +8706,8 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
 ## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting; find and headers in the page are to come; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
-also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
+also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). For all of this section, its code comments and its test data:
+LibreOffice "read" is its source at 519be9d0 (master), "run" is the installed program, 24.2.7.2, by UNO; Word "run" is 16.0.17932.
 
 **State.** Only the two places, as now: where it was begun (M) and where it was moved to (P). Nothing says "cells": M and P in different cells of the same innermost table is cells, everywhere (page, service,
 undo, journal), as in `SwCursorShell::UpdateCursor` (crsrsh.cxx). So there is no second kind of selection to keep in step.
@@ -8745,7 +8746,7 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 | Delete, Backspace | every selected cell emptied, its first paragraph's properties left on the one empty paragraph; cells stay (`DeleteSel`, eddel.cxx; run). A table the cell BEGINS with stays, emptied, before that paragraph; one further on goes (run) | the same but for that table, which goes (Delete); Backspace cannot be asked |
 | A letter | all emptied, the text into the LATER cell of the two ends, whichever is P (`SwWrtShell::Insert`, wrtsh1.cxx: Push, DelRight, Pop, `NormalizePam(false)`; run both ways), with the look of its first text; one undo step. An IME's word: by its code at P, not run; ours as a letter | only the first cell |
 | Enter | all emptied, then a new paragraph in P's cell, both with its first paragraph's properties (`SplitNode`; run) | only the first cell |
-| Paste text | all emptied, the text into EVERY one (`SwFEShell::Paste` goes over the cursors, one in each cell; run) | the same (tabs in plain text spread over the cells) |
+| Paste text | all emptied, the text into EVERY one, all its lines (`SwFEShell::Paste` goes over the cursors, one in each cell; run, 1 to 12 lines and 3,000) | the same (tabs in plain text spread over the cells) |
 | Paste cells | below | cell by cell; a table of its own in each once the document copied from is closed (below) |
 | Copy | a table of the selected cells (`CopySelToDoc`), an empty cell where a row has none of them between others, marked as Word marks that room (`mso-cell-special:placeholder`); as plain text a line for each paragraph, no tabs (both run). One cell selected as a cell: a table of it (the host says `isCell`). Ours has no borders yet | the same (one column asked) |
 | Cut | every cell of the table: the TABLE goes, one undo step, a table in a cell too (swdtflvr.cxx `SwTransferable::DeleteSelection`: `HasWholeTabSelection`, `DeleteTable`; run, both ways round); fewer: emptied as by Delete, which never takes the table. The test is LibreOffice's: the first and the last cell are selected, so in an uneven table cells outside the rectangle go too (read) | not asked |
@@ -8778,6 +8779,13 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection.
 - A locked content control in a cell whose whole content goes (Delete, typing, cells or text pasted over it, one way for all): `sdtLocked` and `sdtContentLocked` refuse all of it, `contentLocked` alone goes, as in
   Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). Not looked at: a control around a whole cell, and a range over paragraphs in the body.
+- Text of several lines over cells that would make more than 100,000 paragraphs (`DocxTableEditor.MostParagraphsIntoCells`) is refused, nothing changes and the user is told: OURS, by the coordinator's decision. LibreOffice puts all of it
+  into each cell without a limit: 3,000 lines over 10 cells took it 2.7 s, 12,000 were not done after three minutes. Ours before the limit: 10,000 lines over 10 cells 0.6 s; 130,000 (a copied table past `MOST_PASTED_CELLS`, as text) 7.2 s and 13 million
+  letters in one table, which the page would draw whole. One cell takes any number of lines (130,000: 0.4 s).
+- One end of a mark is never left where the other goes (`DocxRangeContent.IsMark`, `Paired`): bookmarks, permissions, and the ranges of a tracked move and of tracked custom XML. An end stays when the other stands outside what goes, both
+  go together, in cells and in the text. Word does so with a move (scripts/word-cells-marks-probe.ps1, run: Delete and typing over one cell and over two, a range over paragraphs); it opens a file with half a move without a word and makes
+  an insertion or a deletion of what is left. Different: of tracked custom XML Word deletes the control with all its marks when one of its ends is in the cell; ours keeps the two.
+- A page break of the first cell's first paragraph goes to the table a pasted cell begins with, as with a table put there (below).
 - Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
   A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
@@ -8811,14 +8819,16 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - Tables in cells of one another go in 32 deep; the text of those deeper stands as paragraphs in the 32nd's cell. Word made all 40 of the 40 asked (run); ours stops where the reader of tables does.
 - What the cells of a new table take of the paragraph the caret was in, in the text and in a cell alike: nothing when the copy brings styles (Word, Keep Source Formatting, run; LibreOffice `CopyImplImpl` copies the nodes with their own
   attributes), its style, alignment, spacing and letters with Merge Formatting (Word, run). Never its list, its page break or its w14:paraId.
-- A copy of more than 100,000 cells goes in as its text, cells parted by tabs, and the user is told (`MOST_PASTED_CELLS` in fastDocViewPasteHtml.ts). OURS: neither Word nor LibreOffice has this limit. The page draws a table whole, in
+- A copy of more than 100,000 cells goes in as its text, cells parted by tabs, and the user is told (`MOST_PASTED_CELLS` in fastDocViewPasteHtml.ts). Counted are the
+  cells the table is made of, those a merged cell covers too, not the copy's td: 200 td of `rowspan=65534` and 2,000 empty tr are 400,200. OURS: neither Word nor LibreOffice has this limit; the user has been told of it (2026-12-28). The page draws a table whole, in
   a heap of 512 MB: 5,000 rows of 20 bordered cells answer after 17 s, 65,000 of 2 after 67 s, 10,000 of 20 not within a minute, and a FILE with 20,000 rows of 20 does not open either, before this paste existed too (Chromium, local,
   one run each). It goes when a table's rows are drawn windowed. 1,048,576 rows of one cell: 31 s as text, the page alive (52 s before tables were pasted). For comparison: Word took 183 s to paste 32,768 rows of one cell (scripts/word-many-rows-probe.ps1, run).
 - Beside a picture, symbol or note mark, which have no length in the text, the table goes on the side the caret is on (`PlacesBefore`), as in LibreOffice, where each is a character; so do cells pasted as a table of their own in a cell.
 - Why the empty paragraph: two w:tbl one after another are one table for Word (run); the file must read as what the user sees.
 - The look: our own copy carries each w:tblPr, w:trPr, w:tcPr, the widths and the table style's definition in `data-word-` attributes beside plain CSS for other programs (`DocxCopiedTableLook`); the paste takes only what
   `DocxPastedProperties` lists, the clipboard being anyone's to write: names, schema order, and for each element's attributes the values wml.xsd has for it, within what Word reads as written
-  (scripts/word-table-limits-probe.ps1, run: a width past 32,767 comes back negative, a border's w:sz is a byte, w:space ends at 31, `tblpX="5%"` makes Word refuse the markup). A measure with a unit becomes whole twips; a border or margin with a bad
+  (scripts/word-table-limits-probe.ps1, run: a width past 32,767 comes back negative, a border's w:sz is a byte, w:space ends at 31, `tblpX="5%"` makes Word refuse the markup). A measure with a unit becomes whole twips, or half points
+  for a letter's size, where the schema's type is a measure (`DocxPastedProperties.IsMeasure`); a border's width, a band's size and other counts with a unit are no value; a border or margin with a bad
   value goes, the rest of the cell's look stays. Checked by wml.xsd and the package check on TestOutput/package-save/pasted-properties.docx, which real Word opens and saves (run). The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the
   HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
 - Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have.
@@ -8851,7 +8861,8 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
 - Pasting (`fastDocViewPasteHtml.ts htmlToPasteBlocks`, read once; `pasteTableOf`: the table it begins with, for a place in a table; each look read and sent once a table): by HTML's own grid (colspan, rowspan as cells merged into the one
-  above, `rowspan=0` down to the end of its thead, tbody or tfoot and none past it; Word (run) and LibreOffice (htmltab.cxx `InsertCell`, read) take 0 as 1); room marked `mso-cell-special:placeholder` is no cell. Where the caret is in no
+  above, `rowspan=0` down to the end of its thead, tbody or tfoot; Word (run) and LibreOffice (htmltab.cxx `InsertCell`, read) take 0 as 1). Any other goes on past that end: `InsertCell` asks no section, Word reads it so and writes it so
+  itself (a header cell merged down into the body: `<thead><tr><td rowspan=2>`, scripts/word-cells-marks-probe.ps1, run), and our copy the same; a browser cuts it there; room marked `mso-cell-special:placeholder` is no cell. Where the caret is in no
   table, `htmlToPasteBlocks` (all of it in order) is what goes (`pasteTables`); the lines and paragraphs are for a note. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
 - Another paste option: undo, then the other paste over the places the first one was put over, selected text and cells included (VS Code postEditWidget.ts does the edit anew over its own ranges).
 - A table of one cell: Ctrl+A twice selects it as a cell, as LibreOffice; a third time goes on outward.
@@ -8871,7 +8882,8 @@ the page does the same (`fastDocViewTextChange.ts`), so a letter typed in anothe
 - A cell's paragraphs side by side are one change, a table in it is gone into cell by cell; if that is another table now, it and what follows in the cell are one change. Rows a paste adds are one insertion behind the last cell (`IsBehind`: a caret at that cell's end stays).
 - Null, not known: an edit that leaves other rows or other cells in a row than there were, but for rows added at the end. An edit in one paragraph is told by the page itself, as before.
 - An undo or a redo is told by its blocks alone. The page then compares the two texts, in a table cell by cell (`textChangesBetween`): caret and selection stay in their cells; with rows more or fewer, the cells between those that are the same at both ends
-  are taken as added or gone at the end of what changed (OURS: the texts do not say which). Letters typed in the other window before it heard of the undo are not made, and the user is told; the same in a paragraph.
+  are taken as added or gone at the end of what changed (OURS: the texts do not say which). Letters typed in the other window before it heard of the undo are not made, and the user is told so in those words
+  (`RefusedAsChanged`; decided in `handOverTyping`, useFastDocViewEditor.ts, by the paragraph's text, and in `editHere` at the edit's turn); the same in a paragraph.
 - Work: the cells of the rows the edit read. A column of 20,000 cells emptied: 775 to 933 ms, before this 812 to 934 ms (three runs each, taken in turns, local; before = 8f9cc76b).
 
 **Undo.** One step. Stored: the bytes of the rows from the first to the last selected, as for every edit in a table now, and `DocxStepCarets` (both places): undo gives back text and selection the way round it was (LibreOffice selects only the last cell's text again; Word and VS Code the whole selection), redo the caret where the edit left it. No list of cells is

@@ -2,7 +2,7 @@ using System.Text;
 
 namespace FastDocView.Docx;
 
-/// <summary>Cells pasted where a table is (<see cref="DocxPasteTable"/>). Rules read in LibreOffice core 519be9d0 and run in 24.2.7.2 (NOTES.md, "Selecting table cells").</summary>
+/// <summary>Cells pasted where a table is (<see cref="DocxPasteTable"/>). Rules read and run in LibreOffice (which: NOTES.md, "Selecting table cells").</summary>
 internal static partial class DocxTableEditor
 {
     /// <summary>What the document gives a paste: the look of the paragraphs put into a cell (of <c>table</c>; null: of one being made), and a table made in a cell (the cell's width, a paragraph beside it, what is in its cells).</summary>
@@ -135,7 +135,11 @@ internal static partial class DocxTableEditor
         for (int i = 0; i < placed.Count; i++)
         {
             (DocxTableText.Cell cell, DocxPastedCell source) = placed[i];
-            string held = ContentOf(table, cell), filled = PastedContent(table, cell, apart[i].Paragraph, apart[i].Stays, source, InnerWidthOf(cell), look);
+            string held = ContentOf(table, cell), paragraph = apart[i].Paragraph;
+            // (the page the table starts: with the table that now stands first in it, as InsertNested)
+            bool movesBreak = !source.IsCovered && source.Content.Length > 0 && source.Content[0].Table is not null && IsFirstCell(cell) && ReferenceEquals(table.Paragraphs[cell.Row.Table.FirstParagraph].Cell, cell) && HasPageBreak(paragraph);
+            string filled = PastedContent(table, cell, movesBreak ? DocxParagraphPropertyXml.SetChild(paragraph, "pageBreakBefore", null) : paragraph, apart[i].Stays, source, InnerWidthOf(cell), look);
+            if (movesBreak) filled = WithPageBreakOf(paragraph, filled).Table;
             int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
             if (held != filled) replacements.Add((start, start + held.Length, filled));
         }

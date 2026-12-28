@@ -6,7 +6,7 @@ using FastDocView.Docx;
 namespace FastDocView.Tests;
 
 /// <summary>
-/// Copied cells pasted where a table is (<see cref="DocxPasteTable"/>), part of --cell-selection: what LibreOffice 24.2.7.2 made of each case of test-data/cell-selection/libreoffice-pasted-cells.txt
+/// Copied cells pasted where a table is (<see cref="DocxPasteTable"/>), part of --cell-selection: what LibreOffice made of each case of test-data/cell-selection/libreoffice-pasted-cells.txt
 /// (scripts/libreoffice-paste-cells.py asked it; the notation of a table is explained there), and what the file does not hold: the journal, headers, locked controls, the rows read.
 /// </summary>
 internal static class DocxPastedCellsTest
@@ -446,6 +446,15 @@ internal static class DocxPastedCellsTest
         using DocxWindowedDocument pastedIn = open(TableXml("a|c").Replace("<w:p><w:pPr></w:pPr><w:r><w:t>c</w:t></w:r></w:p>", head) + "<w:p/>");
         string put = Try(() => pastedIn.ApplyParagraphEdit(0, new DocxPasteBlocks(2, 0, 2, [.. pasted, .. Text("e").Content])));
         TestReport.Check(put.Length == 0 && Breaks(pastedIn.BlockXmlForTest(0)) == "a 1 2 ^etext", $"and a pasted one ({put}{Breaks(pastedIn.BlockXmlForTest(0))})");
+        // a copied cell that begins with a table, put over the cell the page starts with, and over another one
+        DocxPastedTable begins = Of(new DocxPastedRow([new DocxPastedCell([.. pasted, .. Text("e").Content])])), ends = Of(new DocxPastedRow([new DocxPastedCell([.. Text("e").Content, .. pasted])]));
+        foreach ((string cell, DocxPastedTable copy, string expected) in new[] { ("a", begins, "^1 2 e c"), ("c", begins, "a 1 2 ^e"), ("a", ends, "^e 1 2  c") })
+        {
+            using DocxWindowedDocument document = open(TableXml("a|c").Replace($"<w:p><w:pPr></w:pPr><w:r><w:t>{cell}</w:t></w:r></w:p>", head) + "<w:p/>");
+            int at = cell == "a" ? 0 : 2;
+            string wrong = Try(() => document.ApplyParagraphEdit(0, new DocxPasteTable(at, 0, at, copy)));
+            TestReport.Check(wrong.Length == 0 && Breaks(document.BlockXmlForTest(0)) == expected, $"the {(cell == "a" ? "first" : "second")} cell, with a page break, filled with a copy that {(copy == begins ? "begins" : "ends")} with a table ({wrong}{Breaks(document.BlockXmlForTest(0))})");
+        }
     }
 
     /// <summary>Tables in one another past what is written: the text of the inner ones goes into the last one's cell.</summary>
@@ -479,19 +488,19 @@ internal static class DocxPastedCellsTest
             ("tblPr", "<w:tblOverlap w:val=\"#\"/>", "never overlap", "always"), ("tblPr", "<w:bidiVisual w:val=\"#\"/>", "0 1 true false on off", "yes 2"),
             ("tblPr", "<w:tblpPr w:tblpX=\"#\"/>", "-31680 5", "5% 31681 -31681"), ("tblPr", "<w:tblpPr w:leftFromText=\"#\"/>", "0 180", "-5 5% 31681"),
             ("tblPr", "<w:tblpPr w:tblpXSpec=\"#\"/>", "left center right inside outside", "top inline"), ("tblPr", "<w:tblpPr w:tblpYSpec=\"#\"/>", "inline top center bottom inside outside", "left"),
-            ("tblPr", "<w:tblpPr w:horzAnchor=\"#\"/>", "text margin page", "cell"), ("tblPr", "<w:tblStyleRowBandSize w:val=\"#\"/>", "1 3", "-1 1.5 5%"),
+            ("tblPr", "<w:tblpPr w:horzAnchor=\"#\"/>", "text margin page", "cell"), ("tblPr", "<w:tblStyleRowBandSize w:val=\"#\"/>", "1 3", "-1 1.5 5% 1pt"),
             ("tblPr", "<w:tblCellMar><w:left w:w=\"#\" w:type=\"dxa\"/></w:tblCellMar>", "0 108 31680", "-100 31681"),
             ("tblPr", "<w:tblBorders><w:top w:val=\"#\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders>", "nil none single thinThickThinSmallGap dashSmallGap inset", "apples solid"),
             ("trPr", "<w:trHeight w:val=\"#\"/>", "0 5 31680", "-5 5% 31681"), ("trPr", "<w:trHeight w:val=\"5\" w:hRule=\"#\"/>", "auto exact atLeast", "least"), ("trPr", "<w:cantSplit w:val=\"#\"/>", "0 on", "-1"),
             ("tcPr", "<w:tcW w:w=\"#\" w:type=\"dxa\"/>", width, noWidth), ("tcPr", "<w:tcMar><w:left w:w=\"#\" w:type=\"dxa\"/></w:tcMar>", "0 108", "-100 31681"),
             ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:sz=\"#\" w:space=\"0\" w:color=\"auto\"/></w:tcBorders>", "0 2 96 255", "-1 256 5pt 1.5"),
-            ("tcPr", "<w:tcBorders><w:tl2br w:val=\"single\" w:space=\"#\"/></w:tcBorders>", "0 31", "-1 32"), ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:color=\"#\"/></w:tcBorders>", "auto 00ff00", "red 0F0 #00FF00"),
+            ("tcPr", "<w:tcBorders><w:tl2br w:val=\"single\" w:space=\"#\"/></w:tcBorders>", "0 31", "-1 32 2pt"), ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:color=\"#\"/></w:tcBorders>", "auto 00ff00", "red 0F0 #00FF00"),
             ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:themeColor=\"#\"/></w:tcBorders>", "accent1 text2", "accent9"), ("tcPr", "<w:tcBorders><w:top w:val=\"single\" w:themeColor=\"accent1\" w:themeTint=\"#\"/></w:tcBorders>", "99 0f", "9 099 G0"),
             ("tcPr", "<w:shd w:val=\"#\" w:color=\"auto\" w:fill=\"00FF00\"/>", "nil clear pct12 thinDiagCross", "pct11 grey"), ("tcPr", "<w:shd w:val=\"clear\" w:fill=\"#\"/>", "auto AABBCC", "red"),
             ("tcPr", "<w:shd w:val=\"clear\" w:themeFill=\"accent1\" w:themeFillTint=\"#\"/>", "33", "9"), ("tcPr", "<w:vAlign w:val=\"#\"/>", "top center both bottom", "middle"),
             ("tcPr", "<w:textDirection w:val=\"#\"/>", "lrTb tbRl btLr lrTbV tbRlV tbLrV", "sideways"),
             ("pPr", "<w:jc w:val=\"#\"/>", "left center right start end both", "middle"), ("pPr", "<w:spacing w:before=\"#\"/>", "0 240", "-5 5% 31681"), ("pPr", "<w:spacing w:line=\"#\" w:lineRule=\"auto\"/>", "240 -240", "5% 31681"),
-            ("pPr", "<w:spacing w:beforeLines=\"#\"/>", "0 100", "1.5 5%"), ("pPr", "<w:ind w:left=\"#\"/>", "-720 720", "5% 31681"), ("pPr", "<w:ind w:hanging=\"#\"/>", "0 360", "-360 5%"), ("pPr", "<w:ind w:leftChars=\"#\"/>", "-100 100", "1.5"),
+            ("pPr", "<w:spacing w:beforeLines=\"#\"/>", "0 100", "1.5 5% 1pt"), ("pPr", "<w:ind w:left=\"#\"/>", "-720 720", "5% 31681"), ("pPr", "<w:ind w:hanging=\"#\"/>", "0 360", "-360 5%"), ("pPr", "<w:ind w:leftChars=\"#\"/>", "-100 100", "1.5 1cm"),
             ("rPr", "<w:sz w:val=\"#\"/>", "2 24 3276", "-2 0 5% 3277 1.5"), ("rPr", "<w:spacing w:val=\"#\"/>", "-20 20", "5% 31681"), ("rPr", "<w:color w:val=\"#\"/>", "auto 00FF00", "red"),
             ("rPr", "<w:u w:val=\"#\"/>", "single words none wavyDouble", "line"), ("rPr", "<w:vertAlign w:val=\"#\"/>", "baseline superscript subscript", "sub"),
             ("rPr", "<w:rFonts w:asciiTheme=\"#\"/>", "minorHAnsi majorBidi", "minor"), ("rPr", "<w:b w:val=\"#\"/>", "0 1", "yes"),
@@ -505,14 +514,16 @@ internal static class DocxPastedCellsTest
         foreach ((string within, string element, string good, string bad) in values)
         {
             Match own = Regex.Match(element, "w:(\\w+)=\"#\"");
+            string of = Regex.Match(element, "<w:(\\w+)[^<>]*#").Groups[1].Value;
             foreach (string value in (good + " " + bad).Split(' '))
             {
                 string xml = $"<w:{within}>{element.Replace("#", value)}</w:{within}>", made;
                 bool isGood = good.Split(' ').Contains(value);
                 if (within is "pPr" or "rPr") made = DocxPastedProperties.Style($"<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"V{styles.Count}\"><w:name w:val=\"V{styles.Count}\"/>{xml}</w:style>") ?? "";
                 else made = string.Concat(DocxPastedProperties.Read(xml, "w:").Select(one => one.Xml));
-                // (what is not taken goes with its element or alone; what is taken stands as it came)
-                if (made.Contains($"w:{own.Groups[1].Value}=\"{value}\"") != isGood) { wrong.Add($"{within} {element.Replace("#", value)}: {(isGood ? "left out" : "taken")}"); }
+                // (what is not taken goes with its element or alone, never as another value; what is taken stands as it came)
+                Match stands = Regex.Match(made, $"<w:{of}(?=[ />])[^>]* w:{own.Groups[1].Value}=\"([^\"]*)\"");
+                if (isGood ? stands.Groups[1].Value != value : stands.Success) { wrong.Add($"{within} {element.Replace("#", value)}: {(isGood ? "left out" : "taken")}"); }
                 // (the schema has them, the Open XML SDK's validator does not: older)
                 if (isGood && (element.Contains("bidiVisual") || element.Contains("cantSplit")) && value is not ("on" or "off") || element.Contains("BandSize") || within != "pPr" && value is "start" or "end" || element.Contains("vAlign") && value == "both") continue;
                 if (within is "pPr" or "rPr") { styles.Add(made); continue; }

@@ -142,7 +142,7 @@ internal sealed record DocxPastedBlocks(DocxPastedParagraph[] Paragraphs, int[] 
     public string[] Lines => [.. Paragraphs.Select(paragraph => paragraph.Text)];
 
     /// <summary>
-    /// As LibreOffice puts them (DocumentContentOperationsManager.cxx CopyImplImpl; 24.2.7.2, run): a table at a paragraph's start stands before it, in its middle between its halves, and a copy
+    /// As LibreOffice puts them (DocumentContentOperationsManager.cxx CopyImplImpl; run): a table at a paragraph's start stands before it, in its middle between its halves, and a copy
     /// that begins and ends with a table put at a paragraph's end stands after it, no empty paragraph left (Word leaves one). Two tables have a paragraph between them.
     /// </summary>
     /// <param name="isAtStart">Nothing stands before the place in its paragraph.</param>

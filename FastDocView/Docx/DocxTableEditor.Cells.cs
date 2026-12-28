@@ -4,7 +4,7 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// A selection of cells: its two places are in different cells of one table (LibreOffice crsrsh.cxx SwCursorShell::UpdateCursor makes a table cursor of such a selection).
-/// Every cell of it is taken whole, whatever the places in the two cells. Rules read in LibreOffice core 519be9d0 and run in 24.2.7.2 (NOTES.md, "Selecting table cells").
+/// Every cell of it is taken whole, whatever the places in the two cells. Rules read and run in LibreOffice (which: NOTES.md, "Selecting table cells").
 /// </summary>
 internal static partial class DocxTableEditor
 {
@@ -88,6 +88,12 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
+    /// The most paragraphs that text of several lines pasted into several cells may make. OURS: LibreOffice has no limit and puts it into each (run: 3,000 lines over 10 cells, 2.7 s; 12,000 not done after three minutes);
+    /// 130,000 over 10 took 7 s here, and a page draws a table whole.
+    /// </summary>
+    internal const int MostParagraphsIntoCells = 100_000;
+
+    /// <summary>
     /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>, or <paramref name="intoEach"/> of them
     /// that is drawn (pasted text); the place after them in the target, and the table read again.
     /// One paragraph is left in a cell, with its first one's properties, and the look of its first text for what is typed there. A table the cell begins with stays, emptied the same way,
@@ -96,6 +102,8 @@ internal static partial class DocxTableEditor
     public static (string Xml, int CaretOffset, DocxTableText Made) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, bool intoEach, Action<DocxTableText.Cell, List<string>, int>? formatNew,
         Func<string, string>? afterEnd)
     {
+        if (intoEach && lines.Count > 1 && cells.Cells.Count(cell => cell.IsDrawn) is > 1 and int filled && (long)filled * lines.Count > MostParagraphsIntoCells)
+            throw new DocxEditRefusedException($"{lines.Count} lines into each of {filled} cells: too much for one table.", DocxEditRefusal.TooMuchPasted);
         // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
         List<CellContent> apart = [.. cells.Cells.Select(cell => TakenApart(ContentOf(table, cell), table.Prefix, keepsTable: true))];
         var replacements = new List<(int start, int end, string xml)>();
