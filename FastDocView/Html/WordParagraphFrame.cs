@@ -116,6 +116,27 @@ public sealed record WordParagraphFrame
         }
     }
 
+    /// <summary>
+    /// A framed paragraph of the body: a block of its own as before, in the text, with the frame's width and its side or distance in the column - in place of the paragraph's margins, its
+    /// indents inside the frame. Nothing is said for paragraphs that share a frame without a width: that is the column's (fly.cxx lcl_CalcAutoWidth). A place outside the column is its edge.
+    /// </summary>
+    /// <param name="textLeftPt">Where the column begins on the page.</param>
+    public string? BodyCss(bool isShared, double leftIndentPt, double rightIndentPt, double textLeftPt)
+    {
+        if (Width == 0 && isShared) return null;
+        static string Points(double points) => points.ToString("0.##", CultureInfo.InvariantCulture) + "pt";
+        string? alignX = X is null ? AlignX : null;
+        double width = Width / 20.0, offset = Math.Max(0, (X ?? 0) / 20.0 - (OriginX == "page" && X is not null ? textLeftPt : 0));
+        var css = new StringBuilder("box-sizing:content-box;max-width:100%;width:").Append(Width > 0 ? Points(Math.Max(0, width - leftIndentPt - rightIndentPt)) : "fit-content").Append(';');
+        if (alignX is "center") css.Append("margin-left:auto;margin-right:auto;");
+        else if (alignX is "right" or "outside") css.Append("margin-left:auto;margin-right:").Append(Points(rightIndentPt)).Append(';');
+        else if (offset <= 1) css.Append("margin-left:").Append(Points(leftIndentPt)).Append(";margin-right:auto;");
+        else if (Width > 0) css.Append("margin-left:calc(").Append(Points(leftIndentPt)).Append(" + max(0px,min(").Append(Points(offset)).Append(",100% - ").Append(Points(width)).Append(")));margin-right:auto;");
+        else css.Append("margin-left:min(").Append(Points(offset + leftIndentPt)).Append(",50%);margin-right:auto;");      // (as wide as its text: how wide is not known here)
+        if (Height > 0 && !isShared) css.Append("min-height:").Append(Points(Height / 20.0)).Append(';');                  // (exactly that high: Word cuts the text there, here it is all shown)
+        return css.ToString();
+    }
+
     public const string Close = "</span></span>";
 
     /// <summary>The room a paragraph's line at a side takes: its space and its width.</summary>

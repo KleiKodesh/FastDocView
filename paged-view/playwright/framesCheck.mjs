@@ -19,7 +19,7 @@ const page = await browser.newPage({ viewport: { width: 1000, height: 1300 } })
 await page.goto(server.resolvedUrls.local[0])
 let failed = 0, passed = 0, known = 0, absent = 0
 for (const [name, word] of Object.entries(JSON.parse(readFileSync(table, 'utf8')))) {
-  if (name.startsWith('b-') || only && name !== only) continue
+  if (only && name !== only) continue
   const [document, number] = name.split('#'), file = path.resolve(folder, `${document}.${extension}`)
   if (!existsSync(file)) { if (extension === 'docx') { console.log(`MISSING ${name}`); failed++ } else absent++; continue }      // (test-data/word-frames holds some of the .doc and .rtf)
   await page.evaluate((f) => window.__pagedViewTest.open(f), file)
@@ -50,6 +50,14 @@ for (const [name, word] of Object.entries(JSON.parse(readFileSync(table, 'utf8')
   }, Number(number ?? 0))
   const wrong = []
   if (/^v-/.test(name) && !(ours.FRAME1?.[1] > 0 && ours.FRAME1[1] < 260 && ours.FRAME1[2] < 610)) wrong.push('the turned text is not at its place')
+  if (name.startsWith('b-')) {      // in the body a frame is a block of its own in the text: its side and its width alone are Word's
+    for (const [what, left, , right] of word.filter(([what]) => what.startsWith('FRAME'))) {
+      const mine = ours[what]
+      if (!mine) wrong.push(`${what} is not there`)
+      else if (Math.abs(mine[0] - left) > 0.8 || Math.abs(mine[2] - right) > 1.5 && name !== 'b-same-three-wide') wrong.push(`${what} ${(mine[0] - left).toFixed(1)}, ${(mine[2] - right).toFixed(1)} pt off Word's ${left} - ${right}`)
+    }
+    word.length = 0
+  }
   if (ours.over && !name.endsWith('wrap-none') && extension === 'docx' && !/^(m|e14|fm14|t14|u14)/.test(name))      // (before mode 15 it does in Word too)
     wrong.push('text runs under the frame')
   for (const [what, left, top, right] of word) {

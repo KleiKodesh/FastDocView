@@ -116,6 +116,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _lastBordered = null;
         _isBorderJoinedAbove = index.IsBorderJoinedToNext(blockIndex - 1);
         _isBorderJoinedBelow = index.IsBorderJoinedToNext(blockIndex);
+        _sharesFrame = index.SharesFrame(blockIndex);
         _isFirstParagraph = true;
         _fields.Restore(table.FieldStateOf(blockIndex));
         _fieldLinks.Clear();
@@ -445,6 +446,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         WordParagraphFormatting formatting = ParagraphFormatting(state);
         int outline = isTopLevel ? (state.OutlineLevel is >= 0 and <= 8 ? state.OutlineLevel : state.OutlineLevel == 9 ? -1 : _tables.OutlineLevelOfStyle(state.Style)) : -1;
         string tag = _flow.IsTextBox ? "span" : outline is >= 0 and <= 5 ? "h" + (outline + 1) : "p";
+        if (isTopLevel && _storyParagraphs is null && formatting.Frame is { IsInline: false })
+            (formatting.BodyFrame, formatting.SharesFrame, formatting.BodyFrameTextLeftPt) = (formatting.Frame, _sharesFrame, PageBox.TextLeftPt);
         if (isTopLevel && formatting.BorderGroupKey is not null)
         {
             formatting.IsBorderJoinedAbove = _isBorderJoinedAbove;
@@ -640,7 +643,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     }
 
     /// <summary>The paragraph's frame; distances to the text alone make none (rtfdocumentimpl.cxx RTFFrame::hasProperties).</summary>
-    private static WordParagraphFrame? FrameOf(in RtfGroupState state)
+    internal static WordParagraphFrame? FrameOf(in RtfGroupState state)
     {
         RtfFrameFlags across = state.Frame & RtfFrameFlags.AlignXMask, down = state.Frame & RtfFrameFlags.AlignYMask;
         if (state.DropCapLines > 0 || state.FrameX == 0 && state.FrameY == 0 && state.FrameWidth == 0 && state.FrameHeight == 0
@@ -814,6 +817,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     public override bool WantsPictureData => _capturedPictureOrdinal >= 0;
 
     private int _blockIndex;
+    private bool _sharesFrame;                                 // the block's paragraph stands in one frame with the block before or after (from the index)
     private bool _isBorderJoinedAbove, _isBorderJoinedBelow;   // the block's paragraph shares its border box with the block before / after (from the index)
     private ulong _cellsMergedBelow;     // the outer row's cells that the next row continues (\clvmrg), from the index
     private int _pictureOrdinal;                 // pictures met in this block so far (their ids count them)
