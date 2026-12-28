@@ -539,6 +539,7 @@ public sealed class DocxBlockHtmlRenderer
     private bool _isInDropCap;              // rendering a drop-cap frame paragraph's runs inside the next paragraph
     private bool _isParagraphRightToLeft;   // the paragraph being rendered: a right-to-left run in a left-to-right one is embedded
 
+    // (the app's page writes the same spans itself at a key, fastDocViewFormatDrawing.ts: a change here runs its scenario format-drawing, NOTES.md "The page's copies")
     private IEnumerable<RenderStep> RenderRun(XElement run, StringBuilder html, WordRunFormatting paragraphBase)
     {
         XElement? rPr = run.Element(W + "rPr");
@@ -844,6 +845,7 @@ public sealed class DocxBlockHtmlRenderer
     private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces, string? ExactLineCss = null);
     private RunLinePlan _runLines;
 
+    // (copied in the app's page, as RenderRun is: format-drawing and join-at-key)
     private RunLinePlan PlanRunLines(IReadOnlyList<XElement> paragraphs, WordParagraphFormatting formatting)
     {
         bool isExact = !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0;

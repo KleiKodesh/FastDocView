@@ -1369,6 +1369,8 @@ writerfilter/dmapper and Word 16 (COM / PDF export of synthetic files). Regressi
   text. Its height is the paragraph mark's (LibreOffice porlay.cxx `SwLineLayout::CalcLine`, itratr.cxx `SwAttrIter::SeekToEnd`; the flag is set for .docx, .rtf and
   .doc; .odt: the paragraph's own look). It stands in the break's run when the mark's line is as high, so letters typed there take that run's look as in the file; else in a
   span `mark-line` of its own. The span is needed: in Chromium a `<br>`'s own line-height does nothing in standards mode (159 and 131, measured).
+  Real Word gives that line the mark's height as well (word-last-line-probe.ps1, Word 16.0.17932, 2026-12-28, Arial, .docx): two lines, a 20 pt break over an 11 pt mark, are 36 pt
+  high (single lines: 22.5 and 12.75), an 11 pt break over a 20 pt mark 35.25, over a 30 pt mark 47.25; a 20 pt blank after the break leaves it the mark's (36).
   Not drawn: after a break followed only by a floating shape or a blank (a line of blanks is as the drawing makes it), and in DrawingML shape text.
 - **Compatibility** (settings.xml w:compat, `DocxCompatibilitySettings`, read like LibreOffice SettingsTable):
   compatibilityMode (highest valid, absent = 12), doNotExpandShiftReturn (default: lines ending in a manual break
@@ -7874,3 +7876,16 @@ The app's page draws a format (bold, underline, superscript...) itself, at the k
 
 Only for .docx: the app edits nothing else. On samples/dor-hamelaktim-shabbat.docx (123,007 blocks) the HTML grows by 1.1 % (73.0 to 73.8 million characters: 42,404 labels, 230 runs).
 Checks: RaisedStylesTest, DocxFidelityTest (list labels); in the app, `format-drawing` (e2e-hosted) compares the page's drawings with the service's.
+
+### The page's copies of the renderer's rules, and what a renderer change has to run
+
+Two files of the app draw what this library will, before its answer: `fastDocViewFormatDrawing.ts` (formats) and `notebookDomText.ts` (Enter, joins, a delete or a letter over paragraphs).
+The answer always takes the place of what they drew, so a rule that is changed here alone shows as a flash at the key, not as a wrong page. No unit test holds the two languages
+together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <name>`, or notebook-live.yml), and a change to a rule in the table has to run its scenario:
+
+| The rule here | Its copy | Scenario |
+| --- | --- | --- |
+| `WordRunFormatting.ToCss` (order and names of a run's declarations), `DocxBlockHtmlRenderer.RenderRun` (which span is in which) | fastDocViewFormatDrawing.ts `read`, `write`, `drawRunFormat` | `format-drawing` |
+| `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
+| `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing`, `typeAt` | `join-at-key` |
+| `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |

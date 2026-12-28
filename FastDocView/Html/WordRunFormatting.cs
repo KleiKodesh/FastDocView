@@ -280,6 +280,7 @@ public sealed class WordRunFormatting
 
     /// <summary>CSS for what differs from <paramref name="baseline"/>; empty when nothing differs. Text decorations are not
     /// diffed: they are written whenever the run has them (<paramref name="decorations"/> says which).</summary>
+    /// <remarks>The app's page writes the same declarations in the same order (fastDocViewFormatDrawing.ts ORDER): a change here runs its scenario format-drawing.</remarks>
     public string ToCss(WordRunFormatting? baseline, WordDecorationOutput decorations = WordDecorationOutput.Combined)
     {
         var css = new StringBuilder();
